@@ -39,6 +39,68 @@ Every entity type is a TextAsset `<Type>.json` (`{"items": [...]}`) in the Addre
   more; each with `VariableSets`, `RootContainer`, `AddressableLabel` and patterns, and store ids. Code also knows
   `StoryPack_Galmland`, which has no data yet.
 
+## How the game loads its database (read from the code, 2026-12-12)
+
+`GameManager.OnSceneLoadedAsync` → `VeinsDatabaseManager.LoadAsync()` (cached in `LoadTask`) → `LoadRuntimeData()` →
+`SetInitialStoryPack` → save files, cloud, store, startup managers.
+
+`VeinsDatabaseManager.LoadInternalAsync` (the async body of `LoadAsync`):
+
+1. Clears `jsonByName` (`Dictionary<string,string>`, file name without `.json` → text) and `consumedJsonFileNames`.
+2. If `overrideDirectory` is null: loads every Addressables `TextAsset` with the label `database` into `jsonByName`.
+   Otherwise reads every `*.json` in `overrideDirectory` instead (a full replacement, not a merge).
+3. `ParseFlowNodes()`: `AddFlowNodes<…List>` for FlowDialogue, FlowDialogueFragment, FlowCondition, FlowInstruction,
+   FlowFragment, FlowHub, FlowJump, FlowComment, FlowRoll, FlowConnector, FlowFunction, … with `JsonUtility.FromJson`,
+   reading the `items` field; each file is marked consumed.
+4. `_Variables` and `_Enums` the same way, then `DropConsumedJson()` frees the parsed text. Entity files stay in
+   `jsonByName` ("retained for per-scene entity loading").
+
+`LoadRuntimeData()`: about 80 `AddEntities<T>(…, filterWip: true)` calls (`GetJson(typeName)` →
+`DataSerializer.DeserializeFromJson`; entities with `IsWIP` are dropped), `_GameFlow` and `_StoryPacks`, then
+`VeinsRuntimeManager.LoadFromData(entitiesByType, flowNodes, variables, gameFlows, enums, storyPacks)`, then
+`RegisterLuaFunctions()`.
+
+**The override directory** is `Application.persistentDataPath/Database` (on Proton:
+`…/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain/Database`). It is switched on by
+`PersistenceManager.LoadDatabase`, which the main-menu and escape-menu "Load database" buttons call (the buttons are shown
+or hidden by `BuildConfiguration`, likely a developer build only). It replaces the whole database, so it cannot hold a partial mod.
+
+### The injection point
+
+A Harmony prefix on `VeinsDatabaseManager.ParseFlowNodes` runs when `jsonByName` holds the whole database as text and
+nothing has been parsed yet. The runtime merges each mod's JSON into those texts there (append items; replace by `Id` or
+`NameInDatabase`; add variables, enums, game-flow steps, story packs), and the game then parses everything as its own.
+One hook covers flow nodes, variables, enums, entities, the game flow and story packs, and works with both the Addressables path
+and the override directory. Because `JsonUtility` ignores unknown fields and leaves missing ones at defaults, mod
+files can stay small; the editor should still write full records.
+
+## Saves
+
+`SaveData` = `variables` (a Lua table string from `VeinsRuntimeManager.GetVariablesSaveString`, filtered to the story pack's
+variable sets) + `entityUpdates` (`List<EntityUpdate>`: nameInDatabase, field, value) + `warSaveData`, turn, pack, version.
+No flow node ids or dialogue position are stored, so a mod can be added to a running campaign (its variables start
+at their defaults). A mod's variable set must be listed in its story pack's `VariableSets` (patch `_StoryPacks`) or it
+won't be saved.
+
+## Running a conversation
+
+`GameFlow.TryProcessConversation(fragment)` → `ConversationPanel.SetupCoroutine` → `VeinsRuntimeManager.StartDialogue(
+ConversationProperties.Dialogue)`. The dialogue key is the container path: the `DisplayName`s from below the flow `root` down
+to the `FlowDialogue`, joined by `/` (`Rizia/Turn 1/A_ReligiousCeremony`). `FlowRunner` walks the graph from the start
+nodes (`IsStartNode`, else the first by canvas position), runs instructions and stage directions as Lua, gathers player
+choices from the fragments behind the next hub (sorted by canvas position, `MenuText` is the button text), and raises
+`VeinsEvents` (`OnDialogueLine`, `OnChoicesPresented`, …) that `ConversationHandler` draws. Condition nodes have two pins
+(true, false). Jumps have `Target`. A browser preview can follow the same rules.
+
+## Expressions and Lua
+
+Designers write articy-style expressions (`BaseGame.Economy += 2;`, `==`, `&&`, `||`, `!`); `LuaEngine.ConvertExpression`
+turns them into MoonSharp Lua. Variables are `Set.Name` (17,041 in 4.0). The game exposes 147 functions to Lua through
+`[LuaFunction]` methods on `ILuaFunctionProvider` classes, gathered by `FunctionRegistry`; the full list with signatures
+is in `../lab/cpp2il-4.0/lua_functions.json` (examples: `AddConversant`, `PlayMusic`, `EnableConversation`, `EnableNews`,
+`AddTokenStatus`, `EnableCodexEntry`, `EnactDecree`, `UpdateCountryRelationship`, `SpawnWarToken`, `QuestStageIs`). That
+list is the editor's autocomplete. `LuaEngine.RegisterFunction` lets the runtime add functions of its own.
+
 ## Entry points found so far
 
 - `EntityStore.LoadFromJson(string typeName, string json)`, `LoadEntities`, `IndexEntity`, `Get`, `GetById`,
@@ -48,10 +110,22 @@ Every entity type is a TextAsset `<Type>.json` (`{"items": [...]}`) in the Addre
 
 ## Open questions
 
-1. When and in what order does the game call `LoadFromJson`; can a mod load after it without a reload?
-2. How does a conversation run: who walks the flow graph, how are pins and conditions evaluated, how are choices shown?
-3. How do flow nodes find their entity (`Parent` chains up to a `FlowDialogue`; `Dialogue` path on the conversation)?
-4. Do saves record node ids or positions? (Decides whether mods can be added to or removed from a running game.)
-5. Variables: can new variable sets be registered, and do they persist in saves?
-6. Text: localisation tables, and how `Text` and `MenuText` are shown.
-7. Assets: portraits and images are Addressables paths (`Portraits/p_adarfo`); how can a mod add its own?
+Answered above: load order and injection (1), how a conversation runs (2), how dialogue is found (3), saves (4), variable
+sets (5). Still open:
+
+6. Text: is there any localisation table, or is the English in the JSON the only text?
+7. Assets: portraits and images are Addressables keys (`Portraits/p_adarfo`); a mod adding its own needs a hook where
+   `VeinsImageAttribute` fields are resolved, loading PNGs from the mod folder.
+8. The war map: `WarOperationData`, `WarTileData` and friends live in Assembly-CSharp, probably as ScriptableObjects
+   rather than JSON. A new war (Zille) likely still needs C# on top of the data, so the kit should allow code plugins.
+9. New story packs (Borrowed Crown): `_StoryPacks` and `StoryPackDetails` are data, but `StoryPackManager.IsStoryPackEnabled`
+   and the store decide what shows. Needs care so a fan pack never touches DLC ownership.
+10. Confirm in a real run that a prefix on `ParseFlowNodes` sees the full dictionary (one headless test launch).
+
+## Tools
+
+`tools/re/` (our code, no game code): `addrmap.py` maps method addresses from Cpp2IL dummy DLLs; `sym.py` annotates
+Cpp2IL's ISIL dump with method names, string literals, classes, generic methods and static fields; `pe.py` reads
+GameAssembly.dll and the metadata. The work dir is `../lab/cpp2il-4.0` (dummy DLLs, `cs/`, `isil/` for the game's
+assemblies); the full ISIL dump (419 MB) is on workhorse in `~/zw-interop/tools/isil_out`. Example:
+`cd ../lab/cpp2il-4.0 && python3 ../../modkit/tools/re/sym.py isil/Assembly-CSharp/PersistenceManager.txt LoadDatabase`
