@@ -4,7 +4,7 @@
 #   tools/run-headless.sh [STOP_ON regex] [TIMEOUT seconds]
 # Linux + Steam only. Steam must be running (the game checks ownership through it).
 set -u
-STOP_ON=${1:-'load-report|ModKit.*failed'}
+STOP_ON=${1:-'Load report written|story mods failed|Load report failed'}
 TIMEOUT=${2:-300}
 STEAM=${STEAM:-$HOME/.local/share/Steam}
 GAME=${GAME:-$STEAM/steamapps/common/Suzerain}

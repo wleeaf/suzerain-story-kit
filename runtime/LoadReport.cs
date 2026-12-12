@@ -49,7 +49,9 @@ public static class LoadReport
                 added = rec.Added, replaced = rec.Replaced, patched = rec.Patched, removed = rec.Removed, notFound = rec.Missing, dialogues = modDialogues });
         }
         var doc = new { runtime = "0.1.0", time = DateTime.Now.ToString("s"), mods = mods.Select(m => new { m.Id, m.Name, m.Version }), files = report };
-        File.WriteAllText(Path.Combine(modsDir, "load-report.json"), JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+        var path = Path.Combine(modsDir, "load-report.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+        log.Msg("Load report written to " + path);
     }
 
     static string FindDialoguePath(Il2CppSystem.Collections.Generic.Dictionary<string, FlowDialogueData> dialogues, string displayName)
