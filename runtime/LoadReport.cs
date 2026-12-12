@@ -36,6 +36,17 @@ public static class LoadReport
                     catch (Exception e) { badExpr.Add($"{key}: {e.Message.Split('\n')[0]}"); }
                 }
             }
+            // Fragments placed in the turn schedule must be in the live schedule and be real story fragments.
+            if (rec.File == "_GameFlow")
+                foreach (var item in rec.Items)
+                    if (item.TryGetProperty("$steps", out var ops) && ops.ValueKind == JsonValueKind.Array)
+                        foreach (var op in ops.EnumerateArray())
+                            if (op.TryGetProperty("add", out var add))
+                                foreach (var nm in add.ValueKind == JsonValueKind.Array ? add.EnumerateArray().Select(x => x.GetString()) : new[] { add.GetString() })
+                                {
+                                    if (!InSchedule(nm)) badExpr.Add($"'{nm}' is not in the live turn schedule");
+                                    if (entities.GetByNameInDatabase(nm) == null) badExpr.Add($"'{nm}' is not a story fragment the game knows");
+                                }
             var modDialogues = rec.File == "FlowDialogueData"
                 ? rec.Items.Select(i => i.TryGetProperty("Id", out var d) ? d.GetString() : null).Where(d => d != null)
                     .Select(id => KeysOf(dialogues, id)).ToList()
@@ -58,6 +69,15 @@ public static class LoadReport
         var path = Path.Combine(modsDir, "load-report.json");
         File.WriteAllText(path, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
         log.Msg("Load report written to " + path);
+    }
+
+    static bool InSchedule(string name)
+    {
+        foreach (var flow in VeinsRuntimeManager.GameFlows)
+            foreach (var turn in flow.Turns)
+                foreach (var step in turn.Steps)
+                    if (step.Fragments.Contains(name)) return true;
+        return false;
     }
 
     static string KeysOf(Il2CppSystem.Collections.Generic.Dictionary<string, FlowDialogueData> dialogues, string id)

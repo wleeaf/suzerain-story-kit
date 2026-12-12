@@ -1,0 +1,5 @@
+{"items": [
+ {"StoryPack": "StoryPack_Rizia", "$patch": true, "$steps": [
+   {"add": ["ModKitTest_Hello"], "with": "Turn01_A_TorasPoliticalOverview"}
+ ]}
+]}

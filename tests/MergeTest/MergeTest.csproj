@@ -6,5 +6,5 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../runtime/JsonMerge.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../runtime/JsonMerge.cs" /><Compile Include="../../runtime/GameFlowOps.cs" /></ItemGroup>
 </Project>

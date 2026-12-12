@@ -11,11 +11,15 @@ public class MergeRecord
     /// <summary>For each item in <see cref="Items"/>: the field it was matched on, and its value.</summary>
     public List<(string field, string key)> ItemKeys = new();
     public List<string> Added = new(), Replaced = new(), Patched = new(), Removed = new(), Missing = new();
+    /// <summary>Game-flow placements done and ones that could not be done.</summary>
+    public List<string> Placed = new(), NotPlaced = new();
     /// <summary>The mod's items as written (for the load report).</summary>
     public List<JsonElement> Items = new();
     public override string ToString() =>
         $"{ModId} → {File}: +{Added.Count} added, {Replaced.Count} replaced, {Patched.Count} patched, {Removed.Count} removed" +
-        (Missing.Count > 0 ? $", {Missing.Count} not found ({string.Join(", ", Missing.Take(5))})" : "");
+        (Missing.Count > 0 ? $", {Missing.Count} not found ({string.Join(", ", Missing.Take(5))})" : "") +
+        (Placed.Count > 0 ? $"; placed: {string.Join("; ", Placed)}" : "") +
+        (NotPlaced.Count > 0 ? $"; NOT placed: {string.Join("; ", NotPlaced)}" : "");
 }
 
 /// <summary>
@@ -30,7 +34,7 @@ public static class JsonMerge
     public static string[] KeyFieldsFor(string file) => file switch
     {
         "_Variables" or "_Enums" => new[] { "name", "id" },
-        "_GameFlow" => new[] { "id" },
+        "_GameFlow" => new[] { "id", "StoryPack" },
         "_StoryPacks" => new[] { "NameInDatabase" },
         _ when file.StartsWith("Flow") => new[] { "Id" },
         _ => new[] { "Id", "NameInDatabase" },
@@ -70,7 +74,7 @@ public static class JsonMerge
                 else if (mode == "patch")
                 {
                     var baseJson = replace.TryGetValue(gi, out var r) && r != null ? r : Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
-                    replace[gi] = Patch(baseJson, item); rec.Patched.Add(key);
+                    replace[gi] = Patch(baseJson, item, rec); rec.Patched.Add(key);
                 }
                 else { replace[gi] = Clean(item); rec.Replaced.Add(key); }
             }
@@ -112,12 +116,29 @@ public static class JsonMerge
         return node.ToJsonString();
     }
 
-    static string Patch(string baseJson, JsonElement patch)
+    static string Patch(string baseJson, JsonElement patch, MergeRecord rec)
     {
         var target = JsonNode.Parse(baseJson)!.AsObject();
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
         DeepMerge(target, p);
+        if (patch.TryGetProperty("$append", out var app) && app.ValueKind == JsonValueKind.Object) Append(target, app);
+        if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
         return target.ToJsonString();
+    }
+
+    /// <summary>"$append": {"Field": [values]} adds values to the item's list fields, skipping ones already there, so
+    /// several mods can extend the same list (a story pack's VariableSets, say).</summary>
+    static void Append(JsonObject target, JsonElement app)
+    {
+        foreach (var f in app.EnumerateObject())
+        {
+            if (f.Value.ValueKind != JsonValueKind.Array) continue;
+            if (target[f.Name] is not JsonArray arr) { arr = new JsonArray(); target[f.Name] = arr; }
+            var have = new HashSet<string>();
+            foreach (JsonNode x in arr) have.Add(x?.ToJsonString() ?? "null");
+            foreach (var v in f.Value.EnumerateArray())
+                if (have.Add(v.GetRawText())) arr.Add(JsonNode.Parse(v.GetRawText()));
+        }
     }
 
     static void DeepMerge(JsonObject target, JsonObject patch)

@@ -1,0 +1,41 @@
+import type { Compiled } from './compile.ts';
+import type { Mod } from './model.ts';
+import { zip } from './zip.ts';
+
+/** Files of the mod folder, relative to it. The project file lets the editor open the mod again. */
+export function modFiles(mod: Mod, out: Compiled): Record<string, string> {
+  const files: Record<string, string> = {
+    'mod.json': JSON.stringify(out.manifest, null, 2),
+    'project.modkit.json': JSON.stringify(mod, null, 1),
+  };
+  for (const [name, content] of Object.entries(out.files)) files[`data/${name}.json`] = JSON.stringify(content, null, 1);
+  return files;
+}
+
+export function download(name: string, blob: Blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+export function downloadZip(mod: Mod, out: Compiled) {
+  const files = Object.fromEntries(Object.entries(modFiles(mod, out)).map(([k, v]) => [`${mod.id}/${k}`, v]));
+  download(`${mod.id}-${mod.version}.zip`, zip(files));
+}
+
+/** Writes the mod straight into the game's StoryMods folder (Chromium browsers). Replaces the mod's data folder. */
+export async function writeToFolder(dir: FileSystemDirectoryHandle, mod: Mod, out: Compiled) {
+  const target = await dir.getDirectoryHandle(mod.id, { create: true });
+  try { await target.removeEntry('data', { recursive: true }); } catch { /* not there yet */ }
+  for (const [path, text] of Object.entries(modFiles(mod, out))) {
+    const parts = path.split('/');
+    let d = target;
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+    const f = await d.getFileHandle(parts.at(-1)!, { create: true });
+    const w = await f.createWritable();
+    await w.write(text);
+    await w.close();
+  }
+}

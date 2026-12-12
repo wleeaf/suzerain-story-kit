@@ -15,6 +15,7 @@ namespace ModKit.Runtime;
 /// </summary>
 public class Plugin : MelonMod
 {
+    public const string Version = "0.1.0";
     internal static MelonLogger.Instance Log;
     internal static string ModsDir;
     internal static List<StoryMod> Mods = new();
@@ -27,7 +28,10 @@ public class Plugin : MelonMod
         Directory.CreateDirectory(ModsDir);
         Mods = StoryMod.Discover(ModsDir, Log);
         Log.Msg($"{Mods.Count} story mod(s) in {ModsDir}: {string.Join(", ", Mods.Select(m => $"{m.Id} {m.Version}"))}");
+        Playtest.Arm(ModsDir);
     }
+
+    public override void OnUpdate() => Playtest.Update();
 }
 
 [HarmonyPatch(typeof(VeinsDatabaseManager), nameof(VeinsDatabaseManager.ParseFlowNodes))]
@@ -37,6 +41,8 @@ static class MergeBeforeParse
     {
         try
         {
+            try { GameIndex.Collect(VeinsDatabaseManager.jsonByName, Plugin.Log); }
+            catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
             var sw = System.Diagnostics.Stopwatch.StartNew();
             Plugin.LastMerge = DatabaseMerger.Apply(VeinsDatabaseManager.jsonByName, Plugin.Mods, Plugin.Log);
             Plugin.Log.Msg($"Merged {Plugin.LastMerge.Count} mod file(s) into the database in {sw.ElapsedMilliseconds} ms.");
@@ -53,6 +59,8 @@ static class ReportAfterLoad
 {
     static void Postfix()
     {
+        try { GameIndex.Finish(Plugin.Log); }
+        catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
         try { LoadReport.Write(Plugin.Mods, Plugin.LastMerge, Plugin.ModsDir, Plugin.Log); }
         catch (Exception e) { Plugin.Log.Error("Load report failed: " + e); }
     }
