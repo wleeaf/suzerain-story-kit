@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte.ts';
   import { modSet } from '../lib/model.ts';
-  import { friendly } from '../lib/vars.svelte.ts';
+  import { friendly, storyVariables } from '../lib/vars.svelte.ts';
   import DocHead from './DocHead.svelte';
   const prefix = $derived(modSet(app.mod));
   const short = (name: string) => name.slice(name.indexOf('.') + 1);
@@ -16,7 +16,7 @@
   }
   let search = $state('');
   const found = $derived(search.trim().length < 2 ? [] :
-    (app.index?.variables ?? []).filter(v => (v.name + ' ' + v.description).toLowerCase().includes(search.toLowerCase())).slice(0, 80));
+    storyVariables().filter(v => (v.name + ' ' + v.description).toLowerCase().includes(search.toLowerCase())).slice(0, 80));
 </script>
 
 <section class="mem">
@@ -55,7 +55,7 @@
   </div>
 
   <h2>The game’s own values</h2>
-  <p>Your rules and changes can also use the game’s values, like Authority or Budget. Search to see what exists.</p>
+  <p>Your rules and changes can also use the game’s values, like Authority or Budget. Search to see what exists. Only values from your mod’s story and values shared by every story are listed.</p>
   <label class="search box"><span>Search the game’s index</span><input placeholder="Search, e.g. Budget, Hugo, Decision" bind:value={search} /></label>
   {#if found.length}
     <table>

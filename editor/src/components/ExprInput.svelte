@@ -2,6 +2,7 @@
   // An expression field (condition or instruction) with suggestions for variables and functions, and a syntax check.
   import { app } from '../lib/state.svelte.ts';
   import { parse } from '../lib/expr.ts';
+  import { storyVariables } from '../lib/vars.svelte.ts';
   let { value = $bindable(''), kind = 'condition', placeholder = '' }: { value?: string; kind?: 'condition' | 'instruction'; placeholder?: string } = $props();
   let el: HTMLTextAreaElement;
   let word = $state(''), open = $state(false), active = $state(0);
@@ -9,7 +10,7 @@
   const vocab = $derived.by(() => {
     const out: { name: string; detail: string; fn?: boolean }[] = [];
     for (const v of app.mod.variables) out.push({ name: v.name, detail: `${v.type} · this mod` });
-    for (const v of app.index?.variables ?? []) out.push({ name: v.name, detail: `${v.type}${v.description ? ' · ' + v.description : ''}` });
+    for (const v of storyVariables()) out.push({ name: v.name, detail: `${v.type}${v.description ? ' · ' + v.description : ''}` });
     for (const f of app.index?.luaFunctions ?? []) out.push({ name: f.name, detail: `(${f.params.map(p => `${p.name}: ${p.type}`).join(', ')})${f.returns && f.returns !== 'Void' ? ' → ' + f.returns : ''}`, fn: true });
     return out;
   });

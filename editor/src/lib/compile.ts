@@ -60,6 +60,13 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   const charByName = new Map((ix.entities.CharacterData ?? []).map(c => [c.name, c]));
   const player = playerOf(ix, mod.pack);
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name)]);
+  // A value set belongs to the story whose set name it starts with (longest match); others are shared.
+  const setOwner = (set: string) => {
+    let best: { NameInDatabase: string; DisplayName: string } | null = null, len = 0;
+    for (const p of ix.storypacks) for (const r of p.VariableSets ?? []) if (set.startsWith(r) && r.length > len) { best = p; len = r.length; }
+    return best;
+  };
+  const storyName = ix.storypacks.find(p => p.NameInDatabase === mod.pack)?.DisplayName ?? mod.pack;
   const fnArity = new Map(ix.luaFunctions.map(f => [f.name, f.params.length]));
   const keys = new Set<string>();
   const hidden: string[] = [];   // flags the editor makes for "only once" options
@@ -73,6 +80,10 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
       const walk = (n: any) => {
         if (!n || typeof n !== 'object') return;
         if ((n.n === 'var' || n.n === 'assign') && !knownVars.has(n.name)) warn(`${where} uses “${n.name}”, which is neither in the game nor in your story memory.`);
+        else if ((n.n === 'var' || n.n === 'assign') && !mod.variables.some(v => v.name === n.name)) {
+          const owner = setOwner(n.name.split('.')[0]);
+          if (owner && owner.NameInDatabase !== mod.pack) warn(`${where} uses “${n.name}”, which belongs to ${owner.DisplayName}. In a ${storyName} campaign it keeps its starting value.`);
+        }
         if (n.n === 'call' && !fnArity.has(n.fn)) warn(`${where} uses ${n.fn}(), which the game doesn't have.`);
         else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warn(`${where}: ${n.fn}() needs ${fnArity.get(n.fn)} value(s), but gets ${n.args.length}.`);
         Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(walk) : walk(v));

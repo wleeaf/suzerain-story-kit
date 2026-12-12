@@ -39,6 +39,12 @@ ok(Object.keys(out.files).sort().join() === ['ConversationData', 'FlowConditionD
 ok(out.files.ConversationData.items[0].ConversationProperties.Dialogue === 'Rizia/Test Mod/TestMod_Hello', 'dialogue path');
 ok(compile(mod, ix).files.FlowDialogueFragmentData.items[0].Id === out.files.FlowDialogueFragmentData.items[0].Id, 'ids are stable');
 
+{
+  const other = structuredClone(mod);
+  other.conversations[0].condition = 'BaseGame.Agnolia_Alliance == false && RiziaDLC.Resources_Budget >= 1';
+  const w = compile(other, ix).warnings;
+  ok(w.some(x => x.includes('BaseGame.Agnolia_Alliance') && x.includes('belongs to Sordland')) && !w.some(x => x.includes('RiziaDLC.Resources_Budget')), 'warns about another story\'s value: ' + w.join(' / '));
+}
 const names = new Map(ix.entities.CharacterData.map((c: any) => [c.id, c.name]));
 const p = new Preview(out.graphs.TestMod_Hello, mod.variables, id => names.get(id) as string);
 let s = p.advance();
