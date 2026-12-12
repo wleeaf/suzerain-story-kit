@@ -65,16 +65,16 @@
 <style>
   .ex { position: relative; }
   textarea {
-    width: 100%; font-family: var(--mono); font-size: .84rem; resize: vertical; line-height: 1.6; color: #2c2416;
-    background: #fffdf8 repeating-linear-gradient(transparent 0 calc(1.6em - 1px), #efe5d1 calc(1.6em - 1px) 1.6em); background-position: 0 .52rem;
+    width: 100%; font-family: var(--type); font-size: .92rem; resize: vertical; line-height: 1.6; color: var(--typed);
+    background: #fffffff0 repeating-linear-gradient(transparent 0 calc(1.6em - 1px), #6f9fc240 calc(1.6em - 1px) 1.6em); background-position: 0 .48rem;
   }
-  .bad textarea { border-color: #d99a8f; }
-  .err { display: flex; gap: .35rem; align-items: baseline; color: var(--bad); font-size: .8rem; margin-top: .25rem; font-family: var(--mono); }
+  .bad textarea { border-color: var(--bad); }
+  .err { display: flex; gap: .35rem; align-items: baseline; color: var(--bad); font-size: .84rem; margin-top: .25rem; font-family: var(--type); }
   .err::before { content: "●"; font-size: .6rem; }
-  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .38rem .7rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 7px; }
-  li.active button { background: #f3e7cc; }
-  li.active button::before { content: ""; position: absolute; left: 0; top: .4rem; bottom: .4rem; width: 3px; border-radius: 3px; background: var(--brass-deep); }
-  code { background: transparent; border: none; padding: 0; color: var(--ink); font-weight: 500; }
-  code.fn { color: var(--navy); }
+  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .38rem .8rem .38rem 1rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li.active button { background: #f6e04f8c; }
+  li.active button::before { content: "▶"; position: absolute; left: .3rem; top: .55rem; font-size: .5rem; color: var(--red); }
+  code { background: transparent; border: none; padding: 0; color: var(--typed); font-weight: 700; }
+  code.fn { color: var(--k-choice); }
   small { color: var(--muted); }
 </style>

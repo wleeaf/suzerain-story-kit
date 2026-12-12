@@ -3,7 +3,7 @@
 </script>
 
 <div class="page">
-  <DocHead no="05" label="Help" />
+  <DocHead no="5" label="Reference: terms and questions" />
   <h1>Help</h1>
   <p class="lead">Words used in the editor, and answers to common questions.</p>
 
@@ -46,16 +46,20 @@
   </div>
 </div>
 <style>
-  dl { display: grid; grid-template-columns: 11.5rem 1fr; gap: 0; margin: 1rem 0 0; border-top: 1px solid var(--line-2); }
-  dt, dd { padding: .7rem 0; border-bottom: 1px solid var(--line); }
-  dt { font-family: var(--display); font-weight: 600; font-size: 1.05rem; padding-right: 1rem; }
-  dd { margin: 0; color: var(--ink-2); }
-  .qa { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; margin-top: 1rem; }
-  .qa section { background: #fffcf5; border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.15rem 1.05rem; box-shadow: var(--shadow); transition: border-color .2s, box-shadow .2s; }
-  .qa section:hover { border-color: var(--line-2); box-shadow: var(--shadow-lift); }
-  .qa h3 { margin: 0 0 .35rem; font-size: 1.08rem; display: flex; gap: .5rem; }
-  .qa h3::before { content: "Q."; font-family: var(--mono); font-size: .72rem; font-weight: 600; color: var(--red); padding-top: .32rem; letter-spacing: .05em; }
-  .qa p { margin: 0; color: var(--ink-2); font-size: .97rem; }
+  dl { display: grid; grid-template-columns: 12rem 1fr; margin: 1rem 0 0; border: 1px solid var(--rule); background: #ffffff4d; counter-reset: t; }
+  dt, dd { padding: .65rem .9rem; border-bottom: 1px solid var(--rule-2); }
+  dt { font: 700 1rem/1.5 var(--type); color: var(--typed); border-right: 1px solid var(--rule-2); counter-increment: t; display: flex; gap: .6rem; }
+  dt::before { content: counter(t, decimal-leading-zero); font: 600 .72rem/2 var(--caps); letter-spacing: .08em; color: var(--form); }
+  dd { margin: 0; color: var(--text-2); }
+  dt:last-of-type, dd:last-of-type { border-bottom: none; }
+  dl > :nth-child(4n+1), dl > :nth-child(4n+2) { background: #ffffff40; }
+  .qa { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 1rem; border-left: 1px solid var(--rule); border-top: 1px solid var(--rule); counter-reset: q; }
+  .qa section { counter-increment: q; position: relative; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 1.7rem 1.15rem 1.05rem; background: #ffffff40; transition: background-color .2s; }
+  .qa section:hover { background: #ffffffb0; }
+  .qa section:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .qa section::before { content: "Question " counter(q); position: absolute; left: 1.15rem; top: .55rem; font: 700 .7rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
+  .qa h3 { margin: 0 0 .35rem; font-size: 1.08rem; }
+  .qa p { margin: 0; color: var(--text-2); font-size: .98rem; }
   @media (max-width: 760px) { .qa { grid-template-columns: 1fr; } }
-  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-bottom: none; padding-bottom: 0; } }
+  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-right: none; border-bottom: none; padding-bottom: 0; } }
 </style>

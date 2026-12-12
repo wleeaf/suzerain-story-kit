@@ -6,6 +6,7 @@
   import PreviewPanel from '../components/PreviewPanel.svelte';
   import Problems from '../components/Problems.svelte';
   import Memory from '../components/Memory.svelte';
+  import DocHead from '../components/DocHead.svelte';
 
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
   const index = $derived(/^\d+$/.test(sub) ? Number(sub) : -1);
@@ -43,37 +44,34 @@
 
 <div class="ws" class:with-side={!!conv}>
   <aside class="rail">
-    <a class="modcard" class:on={sub === ''} href="#/write">
-      <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M2.5 5.2c0-.9.7-1.6 1.6-1.6h3.6l1.7 1.9h6.5c.9 0 1.6.7 1.6 1.6v7.7c0 .9-.7 1.6-1.6 1.6H4.1c-.9 0-1.6-.7-1.6-1.6z" fill="currentColor" /></svg></span>
-      <span class="mc"><b>{app.mod.name || 'My mod'}</b><small>Overview</small></span>
-    </a>
-    <div class="label">Conversations</div>
-    <div class="convlist">
-      {#each app.mod.conversations as c, i}
-        <div class="item" class:on={index === i}>
-          <a class="nav" href="#/write/{i}" title={c.title || 'Untitled'}>
-            <svg class="doc" viewBox="0 0 16 18" aria-hidden="true"><path d="M3 1.5h6.5L13 5v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V2.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M5 8h6M5 10.8h6M5 13.6h4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" /></svg>
-            <span class="t">{c.title || 'Untitled'}</span>
-            {#if problemCount(i)}<span class="bad" title="Has problems">●</span>{/if}
-          </a>
-          <button class="ghost small x" title="Delete" aria-label="Delete {c.title || 'Untitled'}" onclick={() => remove(i)}>✕</button>
-        </div>
-      {/each}
+    <div class="card-rail">
+      <p class="cardhead" aria-hidden="true"><span>Register</span><span>No. {String(app.mod.conversations.length).padStart(3, '0')}</span></p>
+      <a class="modcard" class:on={sub === ''} href="#/write">
+        <span class="mc"><small>File</small><b>{app.mod.name || 'My mod'}</b><small class="ov">Overview</small></span>
+      </a>
+      <div class="label">Conversations</div>
+      <div class="convlist">
+        {#each app.mod.conversations as c, i}
+          <div class="item" class:on={index === i}>
+            <a class="nav" href="#/write/{i}" title={c.title || 'Untitled'}>
+              <span class="no" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+              <span class="t">{c.title || 'Untitled'}</span>
+              {#if problemCount(i)}<span class="bad" title="Has problems">●</span>{/if}
+            </a>
+            <button class="ghost small x" title="Delete" aria-label="Delete {c.title || 'Untitled'}" onclick={() => remove(i)}>✕</button>
+          </div>
+        {/each}
+      </div>
+      <button class="small new" onclick={addConversation}>+ New conversation</button>
+      <div class="label">Your mod</div>
+      <a class="nav" class:on={sub === 'memory'} href="#/write/memory">
+        <span class="no" aria-hidden="true">M</span><span class="t">Story memory</span><small class="cnt">{app.mod.variables.length}</small></a>
+      <a class="nav" href="#/test"><span class="no" aria-hidden="true">→</span><span class="t">Test in game →</span></a>
+      <a class="nav" href="#/learn"><span class="no" aria-hidden="true">→</span><span class="t">Lessons →</span></a>
     </div>
-    <button class="small new" onclick={addConversation}>+ New conversation</button>
-    <div class="label">Your mod</div>
-    <a class="nav" class:on={sub === 'memory'} href="#/write/memory">
-      <svg class="doc" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3" width="14" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3" /><rect x="2" y="10" width="14" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M7.5 5.5h3M7.5 12.5h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg>
-      <span class="t">Story memory</span><small class="cnt">{app.mod.variables.length}</small></a>
-    <a class="nav" href="#/test">
-      <svg class="doc" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2.5l11 6.5-11 6.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg>
-      <span class="t">Test in game →</span></a>
-    <a class="nav" href="#/learn">
-      <svg class="doc" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4c2.5-1 4.5-1 7 .6 2.5-1.6 4.5-1.6 7-.6v10.5c-2.5-1-4.5-1-7 .6-2.5-1.6-4.5-1.6-7-.6zM9 4.6v10.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg>
-      <span class="t">Lessons →</span></a>
   </aside>
 
-  <main>
+  <main class="sheet">
     {#key sub}
     <div class="pane">
     {#if sub === 'memory'}
@@ -82,30 +80,29 @@
       <ConversationEditor bind:conv={app.mod.conversations[index]} />
     {:else}
       <section class="overview">
+        <DocHead no="3" label="Register of the mod" />
         <p class="eyebrow">Overview</p>
         <h1>Your mod</h1>
         <p class="lead">Name your mod and choose which story it adds to. Then write conversations.</p>
         {#if !app.index}
           <div class="callout warn"><b>Your game isn’t connected yet.</b> The editor needs it to know the characters, places and turns. <a href="#/setup">Finish setting up</a>.</div>
         {/if}
-        <div class="card form">
-          <label class="field"><span>Name</span><input bind:value={app.mod.name} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.</small></label>
-          <label class="field"><span>Story</span>
+        <h2 class="part"><span class="pn">Part A</span>Particulars</h2>
+        <div class="boxes form">
+          <label class="box"><span>1. Name</span><input bind:value={app.mod.name} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.</small></label>
+          <label class="box"><span>2. Story</span>
             <select bind:value={app.mod.pack} disabled={!packs.length}>
               {#each packs as p}<option value={p.NameInDatabase}>{p.DisplayName}</option>{/each}
               {#if !packs.length}<option value={app.mod.pack}>{app.mod.pack.replace('StoryPack_', '')}</option>{/if}
             </select><small>Your conversations happen in this story. The lessons use Rizia.</small></label>
-          <label class="field"><span>Folder name</span><input class="mono" bind:value={app.mod.id} spellcheck="false" /><small>The name of your mod’s folder in StoryMods. Lowercase letters, digits and dashes.</small></label>
-          <label class="field"><span>Version</span><input class="mono" bind:value={app.mod.version} /><small>Raise it when you share an update, e.g. 0.2.0.</small></label>
-          <label class="field wide"><span>Description</span><textarea bind:value={app.mod.description} rows="3" placeholder="What your mod adds, in a sentence or two"></textarea></label>
+          <label class="box"><span>3. Folder name</span><input bind:value={app.mod.id} spellcheck="false" /><small>The name of your mod’s folder in StoryMods. Lowercase letters, digits and dashes.</small></label>
+          <label class="box"><span>4. Version</span><input bind:value={app.mod.version} /><small>Raise it when you share an update, e.g. 0.2.0.</small></label>
+          <label class="box wide"><span>5. Description</span><textarea bind:value={app.mod.description} rows="3" placeholder="What your mod adds, in a sentence or two"></textarea></label>
         </div>
 
-        <h2>Conversations</h2>
+        <h2 class="part"><span class="pn">Part B</span>Conversations</h2>
         {#if app.mod.conversations.length === 0}
-          <div class="empty">
-            <svg viewBox="0 0 120 80" aria-hidden="true"><rect x="22" y="14" width="64" height="54" rx="3" fill="#e6dbc4" transform="rotate(-6 54 41)" /><rect x="32" y="10" width="64" height="56" rx="3" fill="#fffcf5" stroke="#cbbb9c" /><path d="M42 24h40M42 32h44M42 40h30" stroke="#cbbb9c" stroke-width="3" stroke-linecap="round" /><circle cx="84" cy="54" r="10" fill="none" stroke="#9a2a1e" stroke-width="2" stroke-dasharray="3 3" /><path d="M84 49v10M79 54h10" stroke="#9a2a1e" stroke-width="2" stroke-linecap="round" /></svg>
-            <div class="callout tip"><b>No conversations yet.</b> Click <b>New conversation</b> on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes one with you.</div>
-          </div>
+          <div class="callout tip"><b>No conversations yet.</b> Click <b>New conversation</b> on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes one with you.</div>
         {:else}
           <ul class="convs">
             {#each app.mod.conversations as c, i}
@@ -114,10 +111,10 @@
           </ul>
         {/if}
 
-        <h2>Problems</h2>
+        <h2 class="part"><span class="pn">Part C</span>Problems</h2>
         <Problems />
 
-        <h2>Files</h2>
+        <h2 class="part"><span class="pn">Part D</span>Files</h2>
         <p>Your work saves in this browser automatically. To keep a copy, or to move to another computer, download it from <a href="#/test">Test in game</a>: the zip contains a project file you can open here again.</p>
         <div class="row">
           <label class="btn">Open a project file…<input type="file" accept=".json" class="vh" onchange={openProject} /></label>
@@ -131,114 +128,127 @@
 
   {#if conv}
     <aside class="side">
-      <h4>Try it</h4>
+      <h4><span>Try it</span><small aria-hidden="true">Teleprinter · plays as the game does</small></h4>
       <PreviewPanel convKey={conv.key} />
-      <h4>Problems in this conversation</h4>
-      <div class="probs"><Problems only={index} /></div>
+      <h4><span>Problems in this conversation</span></h4>
+      <div class="probs"><Problems only={index} compact /></div>
     </aside>
   {/if}
 </div>
 
 <style>
-  .ws { display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); min-height: calc(100vh - var(--bar)); }
-  .ws.with-side { grid-template-columns: 16.5rem minmax(0, 1fr) 26rem; }
+  .ws { --top: calc(var(--bar) + 6px); display: grid; grid-template-columns: 16rem minmax(0, 1fr); min-height: calc(100vh - var(--top)); }
+  .ws.with-side { grid-template-columns: 15.5rem minmax(0, 1fr) 24rem; }
 
-  /* the left rail: the desk drawer */
-  .rail {
-    position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow: auto; padding: 1.1rem .8rem 2rem; display: flex; flex-direction: column; gap: .12rem;
-    background: linear-gradient(180deg, #161a21, #11141a); border-right: 1px solid #000; box-shadow: inset -1px 0 0 #ffffff0a; color: var(--desk-text);
+  /* the left rail: a register card */
+  .rail { position: sticky; top: var(--top); height: calc(100vh - var(--top)); padding: .9rem .2rem 1rem .7rem; overflow: hidden; display: flex; }
+  .card-rail {
+    flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 0; padding: .6rem .6rem 1.2rem;
+    background-color: var(--c-card); background-image: var(--grain), linear-gradient(#0000 0 2.15rem, #c9463f 2.15rem calc(2.15rem + 1px), #0000 0),
+      repeating-linear-gradient(#0000 0 calc(1.9rem - 1px), #6f9fc233 calc(1.9rem - 1px) 1.9rem);
+    background-position: 0 0, 0 0, 0 .6rem;
+    box-shadow: 0 1px 2px #0004, 0 14px 26px -14px #0008; border-radius: 2px;
   }
-  .modcard {
-    display: flex; align-items: center; gap: .7rem; padding: .7rem .75rem; border-radius: 10px; text-decoration: none; color: var(--desk-text);
-    background: linear-gradient(135deg, #232a34, #1a1f27); border: 1px solid #c9a45c40; transition: border-color .2s, background-color .2s, transform .2s var(--ease);
-  }
-  .modcard:hover { border-color: #c9a45c99; color: #fff; text-decoration: none; }
-  .modcard.on { border-color: var(--brass); box-shadow: 0 0 0 3px #c9a45c22; }
-  .modcard .ico { flex: none; width: 2.1rem; height: 2.1rem; border-radius: 8px; display: grid; place-items: center; background: linear-gradient(160deg, #d9b77a, #a57f3e); color: #5a3f13; box-shadow: inset 0 1px 0 #ffffff66; }
-  .modcard .ico svg { width: 1.15rem; height: 1.15rem; opacity: .75; }
+  .cardhead { display: flex; justify-content: space-between; margin: 0 .2rem .9rem; font: 700 .7rem/1.35rem var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); }
+  .modcard { display: block; padding: .45rem .55rem .5rem; text-decoration: none; color: var(--text); border: 1px solid var(--rule); background: #ffffff80; transition: background-color .15s, box-shadow .15s; }
+  .modcard:hover { background: #fffffff0; color: var(--text); text-decoration: none; }
+  .modcard.on { box-shadow: inset 4px 0 0 var(--form); background: #fff; }
   .mc { display: flex; flex-direction: column; min-width: 0; }
-  .mc b { font-family: var(--display); font-weight: 600; font-size: 1.05rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mc small { font-family: var(--mono); font-size: .62rem; letter-spacing: .14em; text-transform: uppercase; color: var(--brass); }
-  .label { font-family: var(--mono); font-size: .64rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: #857e70; margin: 1.4rem .6rem .45rem; display: flex; align-items: center; gap: .6rem; }
-  .label::after { content: ""; flex: 1; height: 1px; background: #ffffff12; }
-  .convlist { display: flex; flex-direction: column; gap: .12rem; }
+  .mc small { font: 600 .64rem/1.2 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
+  .mc b { font: 700 1.04rem/1.3 var(--type); color: var(--typed); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mc .ov { margin-top: .1rem; }
+  .label { font: 700 .7rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); margin: 1.3rem .3rem .4rem; display: flex; align-items: center; gap: .5rem; }
+  .label::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  .convlist { display: flex; flex-direction: column; }
   .nav {
-    display: flex; align-items: center; gap: .6rem; padding: .5rem .65rem; border-radius: 8px; color: #cfc7b6; text-decoration: none; min-width: 0; font-size: .93rem;
+    display: flex; align-items: center; gap: .5rem; padding: .38rem .4rem; color: var(--text); text-decoration: none; min-width: 0; font: 400 .95rem/1.25 var(--type);
     transition: background-color .15s, color .15s;
   }
-  .doc { flex: none; width: 1rem; height: 1rem; opacity: .55; transition: opacity .15s; }
+  .no { flex: none; min-width: 1.4rem; font: 700 .72rem/1 var(--caps); letter-spacing: .04em; color: var(--form); }
   .item .nav { flex: 1; }
   .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cnt { font-family: var(--mono); font-size: .7rem; color: #9d9686; background: #ffffff0f; border-radius: 99px; padding: 0 .45rem; }
-  .nav:hover, .item:hover { background: #ffffff0b; color: #fff; text-decoration: none; }
-  .nav:hover .doc { opacity: .9; }
-  .item { position: relative; display: flex; align-items: center; border-radius: 8px; transition: background-color .15s; }
-  .item.on, .nav.on { background: linear-gradient(90deg, #f6efe0, #ece2cd); color: var(--ink); box-shadow: 0 6px 14px -8px #000; }
-  .item.on .nav, .nav.on { color: var(--ink); font-weight: 600; }
-  .item.on .doc, .nav.on .doc { opacity: .8; color: var(--red); }
-  .item.on::before { content: ""; position: absolute; left: -.8rem; top: 20%; bottom: 20%; width: 3px; border-radius: 0 3px 3px 0; background: var(--brass); }
+  .cnt { font: 700 .74rem/1 var(--type); color: var(--form); border: 1px solid var(--rule); padding: .1rem .3rem; }
+  .nav:hover, .item:hover { background: #ffffff9c; color: var(--typed); text-decoration: none; }
+  .item { position: relative; display: flex; align-items: center; transition: background-color .15s; }
+  /* the open one is marked with a highlighter */
+  .item.on, .nav.on { background: linear-gradient(100deg, #0000 0 .2rem, #f6e04fd9 .3rem calc(100% - .3rem), #0000 100%); }
+  .item.on .nav, .nav.on { font-weight: 700; color: var(--typed); }
+  .item.on::before, .nav.on::before { content: "▶"; position: absolute; left: -.85rem; font-size: .62rem; color: var(--red); }
+  .nav.on { position: relative; }
   .item.on .nav:hover { background: transparent; }
-  .item .x { opacity: 0; padding: .2rem .45rem; margin-right: .2rem; color: inherit; }
-  .item:hover .x, .item .x:focus-visible { opacity: .65; }
-  .item .x:hover { opacity: 1; background: #9a2a1e22; color: #e0574a; }
-  .item.on .x:hover { color: var(--red); }
-  .bad { color: #e0574a; font-size: .65rem; }
-  .new {
-    margin: .45rem .1rem 0; justify-content: center; background: transparent; color: var(--brass-2); border: 1px dashed #c9a45c77; box-shadow: none; padding: .5rem;
-  }
-  .new:hover:not(:disabled) { background: #c9a45c1a; border-style: solid; border-color: var(--brass); color: #fff; box-shadow: none; }
+  .item .x { opacity: 0; padding: .15rem .4rem; color: var(--muted); font-family: var(--body); }
+  .item:hover .x, .item .x:focus-visible { opacity: .8; }
+  .item .x:hover:not(:disabled) { opacity: 1; color: var(--bad); background: var(--bad-soft); text-decoration: none; }
+  .bad { color: var(--bad); font-size: .7rem; }
+  .new { margin: .5rem 0 0; justify-content: center; border-style: dashed; }
+  .new:hover:not(:disabled) { border-style: solid; }
 
-  /* the paper in the middle */
-  main { min-width: 0; padding: 2rem 2.4rem 7rem; background: var(--paper) var(--grain); box-shadow: inset 0 10px 18px -12px #0006; }
-  .pane { animation: route-in .35s var(--ease) backwards; }
+  /* the white original in the middle */
+  .sheet {
+    position: relative; min-width: 0; padding: 1.4rem 2.6rem 7rem 4.6rem; margin: .9rem .2rem 0 .5rem;
+    background-color: var(--c-white); background-image: var(--fibre), var(--grain);
+    box-shadow: var(--sheet-shadow), 4px 5px 0 0 var(--c-yellow), 8px 10px 0 0 var(--c-pink);
+  }
+  .sheet::after {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3rem; pointer-events: none;
+    background:
+      radial-gradient(circle, var(--desk-2) 0 .44rem, #00000059 .47rem, #0000 .6rem) center 3.4rem / 1.3rem 1.3rem no-repeat,
+      radial-gradient(circle, var(--desk-2) 0 .44rem, #00000059 .47rem, #0000 .6rem) center 30rem / 1.3rem 1.3rem no-repeat,
+      radial-gradient(circle, var(--desk-2) 0 .44rem, #00000059 .47rem, #0000 .6rem) center 56.6rem / 1.3rem 1.3rem no-repeat,
+      radial-gradient(circle, var(--rule) 0 1.1px, #0000 1.6px) right center / 2px 7px repeat-y;
+  }
+  .pane { animation: pane-in .3s var(--ease) backwards; }
+  @keyframes pane-in { from { opacity: 0; } }
   .overview { max-width: 50rem; margin: 0 auto; }
-  .eyebrow { font-family: var(--mono); font-size: .7rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--red); margin: .4rem 0 .3rem; }
-  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.1rem; margin-top: 1.4rem; padding: 1.5rem 1.6rem .6rem; }
+  .eyebrow { font: 700 .74rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--red); margin: .2rem 0 .5rem; }
+  h2.part { display: flex; align-items: baseline; gap: .8rem; border-bottom: 2px solid var(--form); padding-bottom: .35rem; margin: 2.4rem 0 1rem; font-size: 1.6rem; }
+  .pn { font: 700 .78rem/1 var(--caps); letter-spacing: .16em; color: var(--c-white); background: var(--form); padding: .28rem .45rem .22rem; translate: 0 -.2rem; }
+  .form { margin-top: .6rem; }
   .wide { grid-column: 1 / -1; }
-  .mono { font-family: var(--mono); font-size: .92rem; }
-  .convs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .4rem; }
-  .convs a { display: flex; align-items: baseline; gap: .7rem; padding: .75rem 1rem; border-radius: 9px; background: #fffcf5; border: 1px solid var(--line); color: var(--ink); text-decoration: none;
-             box-shadow: var(--shadow); transition: transform .2s var(--ease), box-shadow .2s, border-color .2s; }
-  .convs a:hover { transform: translateX(4px); box-shadow: var(--shadow-lift); border-color: var(--line-2); }
-  .num { font-family: var(--mono); font-size: .75rem; color: var(--red); font-weight: 600; }
-  .ct { font-family: var(--display); font-weight: 600; font-size: 1.08rem; }
-  .convs .muted { flex: 1; font-size: .88rem; }
-  .convs .go { color: var(--red); opacity: 0; transition: opacity .2s; }
-  .convs a:hover .go { opacity: 1; }
-  .empty { display: grid; grid-template-columns: 7.5rem 1fr; gap: 1.2rem; align-items: center; }
-  .empty svg { width: 100%; }
+  .convs { list-style: none; padding: 0; margin: 0; border: 1px solid var(--rule); }
+  .convs li + li { border-top: 1px solid var(--rule-2); }
+  .convs a { display: flex; align-items: baseline; gap: .8rem; padding: .7rem .9rem; color: var(--text); text-decoration: none; transition: background-color .15s; }
+  .convs a:hover { background: #16625b0d; }
+  .convs a:hover .ct { text-decoration: underline; }
+  .num { font: 800 1.2rem/1 var(--stencil); color: var(--form); }
+  .ct { font: 700 1.05rem/1.3 var(--type); color: var(--typed); }
+  .convs .muted { flex: 1; font-size: .9rem; }
+  .convs .go { color: var(--form); opacity: 0; transition: opacity .2s, transform .2s var(--ease); }
+  .convs a:hover .go { opacity: 1; transform: translateX(3px); }
 
-  /* the preview on the right: back on the desk */
-  .side {
-    position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow: auto; padding: 1.1rem 1rem 1.6rem; display: flex; flex-direction: column; gap: .5rem;
-    background: linear-gradient(180deg, #161a21, #101318); border-left: 1px solid #000; box-shadow: inset 1px 0 0 #ffffff0a;
-  }
-  h4 { margin: .1rem .15rem .15rem; font-family: var(--mono); font-size: .64rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--brass); display: flex; align-items: center; gap: .6rem; }
-  h4::after { content: ""; flex: 1; height: 1px; background: #c9a45c2e; }
-  .side h4:not(:first-child) { margin-top: 1rem; }
-  .probs { background: var(--sheet) var(--grain); border-radius: 10px; padding: .7rem; color: var(--ink); }
+  /* the teleprinter on the right, on the desk */
+  .side { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; padding: .9rem 1rem 1.2rem .9rem; display: flex; flex-direction: column; gap: .5rem; }
+  h4 { margin: 0 .1rem; display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; color: var(--desk-text); }
+  h4 span { font: 800 1.05rem/1 var(--display); text-transform: uppercase; letter-spacing: .06em; }
+  h4 small { font: 600 .66rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--desk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side h4:not(:first-child) { margin-top: .9rem; }
+  .probs { flex: none; }
 
   @media (max-width: 1400px) {
     .ws { grid-template-columns: 14rem minmax(0, 1fr); }
-    .ws.with-side { grid-template-columns: 14rem minmax(0, 1fr) 23rem; }
-    main { padding: 1.8rem 1.8rem 7rem; }
+    .ws.with-side { grid-template-columns: 13.5rem minmax(0, 1fr) 21.5rem; }
+    .sheet { padding: 1.3rem 1.8rem 7rem 4.2rem; }
   }
   @media (max-width: 1240px) {
     .ws { grid-template-columns: 12.5rem minmax(0, 1fr); }
-    .ws.with-side { grid-template-columns: 12.5rem minmax(0, 1fr) 20rem; }
-    main { padding: 1.6rem 1.3rem 6rem; }
-    .side { padding: 1rem .8rem 1.4rem; }
+    .ws.with-side { grid-template-columns: 12rem minmax(0, 1fr) 19.5rem; }
+    .sheet { padding: 1.2rem 1.3rem 6rem 3.9rem; }
+    .side { padding: .8rem .7rem 1.2rem .6rem; }
   }
   @media (max-width: 1000px) {
-    .ws.with-side { grid-template-columns: 12.5rem minmax(0, 1fr); }
-    .side { grid-column: 2; position: static; height: auto; border-left: none; border-top: 1px solid #000; padding: 1.4rem 1.3rem 3rem; }
+    .ws.with-side { grid-template-columns: 12rem minmax(0, 1fr); }
+    .side { grid-column: 2; position: static; height: auto; padding: 1.4rem 1rem 3rem; }
   }
   @media (max-width: 900px) {
     .ws, .ws.with-side { grid-template-columns: 1fr; }
-    .rail { position: static; height: auto; padding-bottom: 1rem; }
-    .side { grid-column: 1; padding: 1.2rem 1rem 2rem; }
-    main { padding: 1.4rem 1rem 4rem; }
-    .form { grid-template-columns: 1fr; }
-    .empty { grid-template-columns: 1fr; } .empty svg { width: 7rem; }
+    .rail { position: static; height: auto; padding: .7rem .6rem 0; }
+    .card-rail { max-height: 22rem; }
+    .side { grid-column: 1; padding: 1.2rem .7rem 2rem; }
+    .sheet { margin: .9rem .5rem 0 .35rem; padding: 1.1rem 1rem 4rem 3.3rem; }
+    .sheet::after { width: 2.5rem; }
+  }
+  @media (max-width: 520px) {
+    .sheet { padding: 1rem .8rem 3.5rem 2.5rem; }
+    .sheet::after { width: 2rem; background-size: 1.1rem 1.1rem, 1.1rem 1.1rem, 1.1rem 1.1rem, 2px 7px; }
   }
 </style>

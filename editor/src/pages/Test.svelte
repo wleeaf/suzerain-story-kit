@@ -4,6 +4,7 @@
   import { scheduleOf } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
   import DocHead from '../components/DocHead.svelte';
+  import Stamp from '../components/Stamp.svelte';
   import type { Mod } from '../lib/model.ts';
 
   const out = $derived(build.out);
@@ -73,13 +74,17 @@
 </script>
 
 <div class="page">
-  <DocHead no="04" label="Test in game" />
+  <DocHead no="4" label="Dispatch of a mod to the game" />
+  <div class="route-slip" aria-hidden="true">
+    <span class="rs-cap">Route to</span>
+    {#each ['Fix', 'Install', 'Play', 'Report', 'Share'] as r, k}<span class="rs"><i class:x={k === 0 && !errors && !!out}></i>{k + 1} {r}</span>{/each}
+  </div>
   <h1>Test in game</h1>
   <p class="lead">Put your mod in the game and play it. Follow the steps in order.</p>
 
   <div class="steps">
   <section class="step">
-    <div class="n">1</div>
+    <div class="n"><small aria-hidden="true">Part</small>1</div>
     <div class="body">
       <h2>Fix the problems</h2>
       <p>Red items stop the game from using part of your mod. Yellow ones are worth a look but don’t block anything.</p>
@@ -88,13 +93,13 @@
   </section>
 
   <section class="step">
-    <div class="n">2</div>
+    <div class="n"><small aria-hidden="true">Part</small>2</div>
     <div class="body">
       <h2>Put your mod in the StoryMods folder</h2>
       {#if hasFS}
         <p><b>The quick way:</b> let the editor save it straight into the game folder.</p>
         <button class="primary" onclick={saveToGame} disabled={!out}>Save into StoryMods</button>
-        {#if saved}<div class="callout good"><b>{saved}</b> Go on to step 3.</div>{/if}
+        {#if saved}<div class="callout good"><span class="sent"><Stamp text="Dispatched" tone="violet" rot={-6} size={.8} date /></span><b>{saved}</b> Go on to step 3.</div>{/if}
         {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}
         <p class="or"><span>Or by hand:</span></p>
       {/if}
@@ -116,7 +121,7 @@
   </section>
 
   <section class="step">
-    <div class="n">3</div>
+    <div class="n"><small aria-hidden="true">Part</small>3</div>
     <div class="body">
       <h2>Start the game and find your conversations</h2>
       <p>Start Suzerain and begin a <b>new campaign of {story}</b>. A save from before the turn you chose works too, but a later save has already passed it.</p>
@@ -131,7 +136,7 @@
   </section>
 
   <section class="step">
-    <div class="n">4</div>
+    <div class="n"><small aria-hidden="true">Part</small>4</div>
     <div class="body">
       <h2>Didn’t show up? Read the load report</h2>
       <p>Each time the game starts, it writes <code>StoryMods/load-report.json</code>: what it loaded from every mod and what went wrong. Choose that file and this page explains it.</p>
@@ -159,7 +164,7 @@
   </section>
 
   <section class="step">
-    <div class="n">5</div>
+    <div class="n"><small aria-hidden="true">Part</small>5</div>
     <div class="body">
       <h2>Share it</h2>
       <p>Send the zip to anyone. They need MelonLoader and the runtime (steps 1 and 2 of <a href="#/setup">Set up</a>), then they unzip it into <code>StoryMods</code> exactly like you did.</p>
@@ -170,26 +175,43 @@
 </div>
 
 <style>
-  .steps { margin-top: 1.4rem; }
-  .step { position: relative; display: grid; grid-template-columns: 3rem 1fr; gap: 1.2rem; padding: 1.3rem 0 1.8rem; }
-  .step:not(:last-child)::before { content: ""; position: absolute; left: 1.45rem; top: 4.3rem; bottom: -.2rem; width: 2px; background: repeating-linear-gradient(#cdbd9c 0 6px, transparent 6px 11px); }
-  .n { position: relative; z-index: 1; width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--display); font-weight: 600; font-size: 1.3rem;
-       background: radial-gradient(circle at 35% 30%, #b33a2b, var(--red-2)); color: #fff2e2; box-shadow: 0 0 0 4px #9a2a1e18, inset 0 1px 0 #ffffff33; }
+  .route-slip { display: flex; flex-wrap: wrap; align-items: stretch; border: 1px solid var(--rule); margin: -1rem 0 1.8rem; background: #ffffff4d; }
+  .rs-cap { padding: .45rem .7rem; font: 700 .72rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--paper); background: var(--form); display: flex; align-items: center; }
+  .rs { display: flex; align-items: center; gap: .45rem; padding: .4rem .8rem; font: 600 .9rem/1 var(--caps); letter-spacing: .06em; text-transform: uppercase; color: var(--form-2); border-left: 1px solid var(--rule-2); }
+  .rs i { width: .95rem; height: .95rem; border: 1.5px solid var(--form); background: #ffffffb0; display: grid; place-items: center; font: normal 700 .85rem/1 var(--type); color: var(--typed); }
+  .rs i.x::after { content: "X"; }
+  .steps { border-bottom: 1px solid var(--rule); }
+  .step { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; gap: 1.4rem; padding: 1.8rem 0 1.9rem; border-top: 1px solid var(--rule); }
+  .n {
+    align-self: start; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 4.2rem; height: 4.6rem; border: 2px solid var(--form);
+    font: 800 2.8rem/1 var(--stencil); color: var(--form-2); background: #ffffff70;
+  }
+  .n small { font: 700 .62rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); margin-bottom: .1rem; }
   .body { min-width: 0; }
-  .step h2 { margin: .45rem 0 .55rem; font-size: 1.45rem; }
-  ol { padding-left: 1.25rem; }
-  li { margin: .55rem 0; }
-  ol > li::marker { font-family: var(--display); font-weight: 600; color: var(--red); }
-  .or { display: flex; align-items: center; gap: .8rem; margin: 1.4rem 0 .4rem; font-weight: 600; font-size: .9rem; color: var(--muted); }
-  .or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
-  .tree { font-family: var(--mono); font-size: .86rem; color: #3e3424; background: #fffcf5; border: 1px solid var(--line); border-left: 3px solid var(--brass); border-radius: 8px;
-          padding: .85rem 1.1rem; line-height: 1.6; overflow-x: auto; box-shadow: var(--shadow); }
+  .step h2 { margin: .2rem 0 .55rem; font-size: 1.85rem; }
+  ol { padding-left: 0; list-style: none; counter-reset: li; }
+  ol > li { counter-increment: li; position: relative; margin: .75rem 0; padding-left: 2.2rem; }
+  ol > li::before { content: "(" counter(li, lower-alpha) ")"; position: absolute; left: 0; top: .3rem; font: 700 .95rem/1.6 var(--type); color: var(--form); }
+  .or { display: flex; align-items: center; gap: .8rem; margin: 1.5rem 0 .4rem; font: 700 .8rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--form); }
+  .or::after { content: ""; flex: 1; border-top: 1px dashed var(--rule); }
+  .tree { font-family: var(--type); font-size: .95rem; color: var(--typed); background: #fffdf4 var(--grain); border: 1px solid var(--rule-2); padding: .85rem 1.1rem; line-height: 1.5; overflow-x: auto;
+          box-shadow: 0 1px 2px #0002; }
   .tree b { color: var(--red); }
   .hint { color: var(--muted); font-size: .9rem; }
   table { margin: .9rem 0; }
-  td:first-child { font-family: var(--display); font-weight: 600; }
+  td { font-family: var(--type); color: var(--typed); }
+  td:first-child { font-weight: 700; }
   .callout ul { margin: .35rem 0 0; padding-left: 1.1rem; }
+  .callout.good { position: relative; padding-right: 9rem; }
+  .sent { position: absolute; right: .8rem; top: 50%; translate: 0 -50%; }
   .body > ul { padding-left: 1.2rem; }
-  .body > ul li::marker { color: var(--brass-deep); }
-  @media (max-width: 640px) { .step { grid-template-columns: 2.4rem 1fr; gap: .8rem; } .n { width: 2.4rem; height: 2.4rem; font-size: 1.05rem; } .step:not(:last-child)::before { left: 1.15rem; top: 3.6rem; } }
+  .body > ul li { margin: .3rem 0; }
+  .body > ul li::marker { content: "— "; color: var(--form); }
+  @media (max-width: 640px) {
+    .step { grid-template-columns: 1fr; gap: .6rem; }
+    .n { flex-direction: row; gap: .4rem; width: auto; height: auto; padding: .3rem .6rem; font-size: 1.6rem; justify-self: start; }
+    .n small { margin: 0; }
+    .step h2 { font-size: 1.6rem; }
+    .callout.good { padding-right: 1.1rem; } .sent { position: static; display: block; translate: none; margin-bottom: .5rem; }
+  }
 </style>

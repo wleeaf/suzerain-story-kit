@@ -55,17 +55,16 @@
 
 <style>
   .ta { position: relative; }
-  input { width: 100%; padding-right: 2rem; text-overflow: ellipsis; }
-  .chev { position: absolute; right: .75rem; top: 1.12rem; width: .7rem; height: .5rem; translate: 0 -50%; pointer-events: none; background: var(--chev) center / contain no-repeat; transition: transform .2s var(--ease); }
+  input { width: 100%; padding-right: 1.9rem; text-overflow: ellipsis; }
+  .chev { position: absolute; right: .7rem; top: 1.1rem; width: .6rem; height: .45rem; translate: 0 -50%; pointer-events: none; background: var(--tri) center / contain no-repeat; transition: transform .2s var(--ease); }
   .open .chev { transform: rotate(180deg); }
-  .hint { color: var(--muted); font-size: .76rem; margin: .2rem 0 0 .25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  li { border-radius: 7px; }
-  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .45rem .7rem .45rem .8rem; cursor: pointer; border-radius: 7px; transition: background-color .1s; }
-  li.active button { background: #f3e7cc; }
-  li.active button::before { content: ""; position: absolute; left: 0; top: .45rem; bottom: .45rem; width: 3px; border-radius: 3px; background: var(--brass-deep); }
+  .hint { color: var(--muted); font-size: .8rem; margin: .15rem 0 0 .15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .42rem .8rem .42rem 1rem; cursor: pointer; transition: background-color .1s; }
+  li.active button { background: #f6e04f8c; }
+  li.active button::before { content: "▶"; position: absolute; left: .3rem; top: .55rem; font-size: .5rem; color: var(--red); }
   li.sel b::after { content: " ✓"; color: var(--good); font-weight: 700; }
   .l1 { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
-  b { flex: 0 1 auto; min-width: 0; font-weight: 620; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  code { flex: 0 100 auto; min-width: 2.5rem; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); background: transparent; border: none; padding: 0; font-size: .72rem; }
+  b { flex: 0 1 auto; min-width: 0; font: 700 .98rem/1.3 var(--type); color: var(--typed); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  code { flex: 0 100 auto; min-width: 2.5rem; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); background: transparent; border: none; padding: 0; font-size: .74rem; }
   small { display: block; color: var(--muted); font-size: .8rem; line-height: 1.35; margin-top: .05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

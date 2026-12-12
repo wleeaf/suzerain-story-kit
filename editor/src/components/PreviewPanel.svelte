@@ -4,6 +4,8 @@
   import { app, build } from '../lib/state.svelte.ts';
   import { parseDefault, type Value } from '../lib/expr.ts';
   import { friendly } from '../lib/vars.svelte.ts';
+  import { ms } from '../lib/motion.ts';
+  import Typed from './Typed.svelte';
 
   let { convKey }: { convKey: string } = $props();
   let log = $state<Step[]>([]);
@@ -24,19 +26,29 @@
   const defaults = $derived([...(build.out?.files._Variables?.items ?? []), ...(app.index?.variables ?? []).filter(v => reads.includes(v.name))]);
   const typeOf = (n: string) => defaults.find(d => d.name === n)?.type ?? 'String';
 
+  // When each new strip entry starts typing (ms after it was printed), so lines come out one after another.
+  let delays: number[] = $state([]);
+  const CHAR = 9;
+  const typeTime = (t: string) => Math.min(t.length * CHAR, 1100) + 140;
   function start() {
     if (!graph) return;
     const ov: Record<string, Value> = {};
     for (const [k, v] of Object.entries(overrides)) if (v !== '') ov[k] = parseDefault(typeOf(k), v);
     p = new Preview(structuredClone($state.snapshot(graph)) as any, defaults, id => names.get(id) ?? '?', ov);
-    log = [];
+    log = []; delays = [];
     push(p.advance());
   }
   function push(steps: Step[]) {
+    let at = 0;
+    steps.forEach((st, j) => {
+      delays[log.length + j] = ms(at);
+      at += st.k === 'line' ? typeTime(st.text) + (st.speaker !== 'Narrator' ? 60 : 0) : 120;
+    });
+    delays[log.length + steps.length] = ms(at);
     log = [...log, ...steps];
     const last = steps.at(-1);
     waiting = !last || last.k === 'end' || last.k === 'error' ? 'done' : last.k === 'choices' ? 'choice' : 'continue';
-    queueMicrotask(() => box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }));
+    queueMicrotask(() => box?.scrollTo({ top: box.scrollHeight, behavior: ms(1) ? 'smooth' : 'auto' }));
   }
   const next = () => p && push(p.advance());
   function choose(id: string) {
@@ -44,17 +56,49 @@
     log = log.map(s => (s.k === 'choices' && s === log.findLast(x => x.k === 'choices') ? { ...s, options: s.options.filter(o => o.id === id) } : s));
     push(p.choose(id));
   }
-  $effect(() => { void convKey; log = []; waiting = 'idle'; });
+  $effect(() => { void convKey; log = []; delays = []; waiting = 'idle'; });
   const lastChoices = $derived(log.findLast(s => s.k === 'choices'));
 </script>
 
 <div class="pv">
-  <div class="bar">
-    <button class="primary play" onclick={start} disabled={!graph}>{waiting === 'idle' ? '▶ Play' : '↺ Play again'}</button>
-    {#if reads.length}<button class="ghost vbtn" class:on={showVars} aria-pressed={showVars} onclick={() => (showVars = !showVars)}>Starting values</button>{/if}
+  <div class="feed" bind:this={box}>
+    <div class="telex strip" class:idle={waiting === 'idle' || !graph || blocked}>
+      <div class="tx-head" aria-hidden="true"><span>ZCZC {convKey.replace(/^[^_]*_/, "").slice(0, 10).toUpperCase()}</span><span>Try it</span></div>
+      {#if !graph || blocked}
+        <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Fix the red problems below to play this conversation.</p>
+      {:else if waiting === 'idle'}
+        <p class="sys"><span class="glyph" aria-hidden="true">▶</span>Press Play to read the conversation as the player will.</p>
+      {/if}
+      {#each log as s, i}
+        {#if s.k === 'line'}
+          <div class="tx-line">
+            {#if s.speaker !== 'Narrator'}<div class="tx-who"><Typed text={`${s.speaker}:`} delay={delays[i] ?? 0} /></div>{/if}
+            <div class:tx-narr={s.speaker === 'Narrator'} class="tx-text"><Typed text={s.text} delay={(delays[i] ?? 0) + (s.speaker !== 'Narrator' ? ms(60 + s.speaker.length * CHAR) : 0)} /></div>
+          </div>
+        {:else if s.k === 'choices'}
+          {@const live = waiting === 'choice' && s === lastChoices}
+          <ol class="choices tx-ballot" class:decided={!live} style="--d: {delays[i] ?? 0}ms">
+            {#each s.options as o}
+              <li class:picked={!live}><button disabled={waiting !== 'choice' || s !== lastChoices} onclick={() => choose(o.id)}>{o.menu}</button></li>
+            {/each}
+          </ol>
+        {:else if s.k === 'set'}
+          {#each s.changes as c}<p class="mem" style="--d: {delays[i] ?? 0}ms">+++ {friendly(c.split(':')[0])}: {c.split(':').slice(1).join(':').replace(/true/g, 'yes').replace(/false/g, 'no')}</p>{/each}
+        {:else if s.k === 'call'}
+          <p class="mem" style="--d: {delays[i] ?? 0}ms">+++ {s.text}</p>
+        {:else if s.k === 'end'}
+          <p class="end" style="--d: {delays[i] ?? 0}ms">— The conversation ends —<span aria-hidden="true">NNNN</span></p>
+        {:else}
+          <p class="err" style="--d: {delays[i] ?? 0}ms">{s.message}</p>
+        {/if}
+      {/each}
+      {#if waiting === 'continue'}<button class="cont" style="--d: {delays[log.length] ?? 0}ms" onclick={next}>Continue…</button>{/if}
+    </div>
   </div>
+
   {#if showVars}
     <div class="vars">
+      <p class="vh-cap" aria-hidden="true">Schedule of starting values</p>
       <p>Choose what memory holds when you press Play. Empty means the normal starting value.</p>
       {#each reads as r}
         <label><span title={r}>{friendly(r)}</span>
@@ -68,89 +112,89 @@
     </div>
   {/if}
 
-  <div class="frame">
-    <div class="cap" aria-hidden="true"><i class:live={waiting === 'continue' || waiting === 'choice'}></i><span>{waiting === 'idle' ? 'Ready' : waiting === 'done' ? 'Finished' : 'Playing'}</span></div>
-    <div class="screen" bind:this={box}>
-      {#if !graph || blocked}
-        <div class="idle"><span class="glyph warn" aria-hidden="true">!</span><p class="sys">Fix the red problems below to play this conversation.</p></div>
-      {:else if waiting === 'idle'}
-        <div class="idle"><span class="glyph" aria-hidden="true">▶</span><p class="sys">Press Play to read the conversation as the player will.</p></div>
-      {/if}
-      {#each log as s}
-        {#if s.k === 'line'}
-          <div class="line">
-            {#if s.speaker !== 'Narrator'}<div class="who">{s.speaker}:</div>{/if}
-            <div class:narr={s.speaker === 'Narrator'} class="text">{s.text}</div>
-          </div>
-        {:else if s.k === 'choices'}
-          <ol class="choices">
-            {#each s.options as o}
-              <li><button disabled={waiting !== 'choice' || s !== lastChoices} onclick={() => choose(o.id)}>{o.menu}</button></li>
-            {/each}
-          </ol>
-        {:else if s.k === 'set'}
-          {#each s.changes as c}<p class="sys mem">✎ {friendly(c.split(':')[0])}: {c.split(':').slice(1).join(':').replace(/true/g, 'yes').replace(/false/g, 'no')}</p>{/each}
-        {:else if s.k === 'call'}
-          <p class="sys mem">⚙ {s.text}</p>
-        {:else if s.k === 'end'}
-          <p class="sys end">— The conversation ends —</p>
-        {:else}
-          <p class="err">{s.message}</p>
-        {/if}
-      {/each}
-      {#if waiting === 'continue'}<button class="cont" onclick={next}>Continue…</button>{/if}
+  <div class="machine">
+    <div class="platen" aria-hidden="true"><i></i></div>
+    <div class="keys">
+      <button class="key play" onclick={start} disabled={!graph}>{waiting === 'idle' ? '▶ Play' : '↺ Play again'}</button>
+      {#if reads.length}<button class="key vbtn" class:on={showVars} aria-pressed={showVars} onclick={() => (showVars = !showVars)}>Starting values</button>{/if}
+      <span class="lamp" class:live={waiting === 'continue' || waiting === 'choice'} class:done={waiting === 'done'}><i aria-hidden="true"></i>{waiting === 'idle' ? 'Ready' : waiting === 'done' ? 'Finished' : 'Playing'}</span>
     </div>
   </div>
 </div>
 
 <style>
-  .pv { display: flex; flex-direction: column; gap: .6rem; min-height: 0; flex: 1; }
-  .bar { display: flex; gap: .4rem; align-items: center; }
-  .play { padding: .55rem 1.2rem; }
-  .vbtn { color: #d8cfbd; border: 1px solid #ffffff1f; }
-  .vbtn:hover:not(:disabled) { color: #fff; background: #ffffff12; }
-  .vbtn.on { color: var(--brass-2); border-color: #c9a45c77; background: #c9a45c1a; }
+  .pv { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 
-  .frame {
-    position: relative; flex: 1; min-height: 18rem; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;
-    background: radial-gradient(ellipse 120% 70% at 30% 0%, #24272d, #0b0c0f 70%);
-    box-shadow: 0 0 0 1px #000, 0 0 0 4px #2a2620, 0 0 0 5px #c9a45c50, 0 20px 40px -20px #000;
+  /* the paper comes up out of the machine; the newest line is always next to the platen */
+  .feed { flex: 1; min-height: 16rem; overflow: auto; display: flex; flex-direction: column; padding: 0 .4rem; scrollbar-color: #ffffff40 transparent; }
+  .strip {
+    --hole: var(--desk); margin-top: auto; width: 100%; max-width: 21rem; align-self: center; min-height: 12rem; padding-bottom: 1.4rem;
+    box-shadow: 0 0 0 1px #00000014; font-size: .95rem;
+    -webkit-mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 10px 8px repeat-x, linear-gradient(#000, #000) 0 7px / 100% 100% no-repeat;
+    mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 10px 8px repeat-x, linear-gradient(#000, #000) 0 7px / 100% 100% no-repeat;
   }
-  .frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, #ffffff08, transparent 25%), radial-gradient(ellipse at 50% 120%, #00000080, transparent 60%); }
-  .cap { display: flex; align-items: center; gap: .5rem; padding: .45rem .8rem; border-bottom: 1px solid #ffffff12; background: #ffffff06; font-family: var(--mono); font-size: .6rem; letter-spacing: .18em; text-transform: uppercase; color: #8a8273; }
-  .cap i { width: .45rem; height: .45rem; border-radius: 50%; background: #3b3a37; transition: background-color .3s, box-shadow .3s; }
-  .cap i.live { background: #e0574a; box-shadow: 0 0 8px #e0574aaa; }
-  .screen { flex: 1; min-height: 0; overflow: auto; padding: 1.1rem 1.2rem 1.4rem; color: #ebe4d6; font-family: var(--serif); scrollbar-color: #ffffff30 transparent; }
-  .idle { height: 100%; min-height: 13rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8rem; text-align: center; padding: 1rem; }
-  .glyph { display: grid; place-items: center; width: 3.2rem; height: 3.2rem; border-radius: 50%; border: 1px solid #c9a45c66; color: var(--brass-2); font-size: 1.1rem; padding-left: .15rem;
-           background: radial-gradient(circle, #c9a45c1f, transparent 70%); animation: glow 3s ease-in-out infinite; }
-  .glyph.warn { color: #f08b80; border-color: #f08b8066; background: radial-gradient(circle, #f08b801a, transparent 70%); padding-left: 0; font-family: var(--display); font-weight: 700; }
-  @keyframes glow { 50% { box-shadow: 0 0 18px #c9a45c33; } }
-  .idle .sys { max-width: 15rem; margin: 0; font-size: .85rem; }
-  .line { margin: 0 0 1rem; animation: type-in .35s var(--ease) backwards; }
-  @keyframes type-in { from { opacity: 0; transform: translateY(4px); } }
-  .who { color: #dcae62; text-transform: uppercase; font-family: var(--sans); font-weight: 650; font-size: .72rem; letter-spacing: .1em; margin-bottom: .2rem; }
-  .text { font-size: 1.03rem; line-height: 1.55; padding-left: .75rem; }
-  .text.narr { font-style: italic; color: #cbc3b4; padding-left: 0; }
-  .choices { margin: .3rem 0 1rem; padding: 0 0 0 1.2rem; color: #6d8e98; animation: type-in .35s var(--ease) backwards; }
-  .choices li { padding-left: .2rem; }
-  .choices li::marker { font-family: var(--sans); font-size: .85em; }
-  .choices button { all: unset; display: block; cursor: pointer; color: #93bfcb; font-family: var(--serif); line-height: 1.45; padding: .28rem .5rem; margin-left: -.5rem; border-radius: 6px; transition: background-color .15s, color .15s; }
-  .choices button:hover:not(:disabled), .choices button:focus-visible { color: #fff; background: #93bfcb1f; }
-  .choices button:focus-visible { outline: 2px solid var(--brass-2); outline-offset: 1px; }
+  .strip.idle { display: flex; flex-direction: column; }
+  .sys { display: flex; gap: .6rem; align-items: flex-start; margin: .2rem 0 0; font: italic 400 .92rem/1.45 var(--type); color: #55534b; }
+  .glyph { flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1.5px solid currentColor; font: normal 700 .8rem/1 var(--type); color: var(--form); }
+  .sys.warn { color: var(--bad); }
+  .sys.warn .glyph { color: var(--bad); }
+
+  .choices { animation: print .01s var(--d, 0ms) backwards; }
+  .choices li { padding-top: .12rem; padding-bottom: .12rem; }
+  .choices li::before { top: .5rem; }
+  .choices li::after { top: .32rem; }
+  .choices button {
+    all: unset; display: block; cursor: pointer; font: 400 .95rem/1.45 var(--type); color: var(--typed); padding: .18rem .4rem; margin-left: -.4rem;
+    transition: background-color .12s;
+  }
+  .choices button:hover:not(:disabled), .choices button:focus-visible { background: #f6e04f99; }
+  .choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .choices button:disabled { cursor: default; }
-  .sys { color: #8d877c; font-family: var(--sans); font-size: .82rem; margin: 0 0 .6rem; }
-  .mem { display: inline-block; font-family: var(--mono); font-size: .74rem; color: #a9d2b5; background: #6fd3940f; border: 1px solid #6fd39433; border-radius: 5px; padding: .15rem .5rem; margin-right: .3rem; }
-  .end { text-align: center; margin-top: .6rem; font-family: var(--mono); font-size: .7rem; letter-spacing: .16em; text-transform: uppercase; color: #a39a88; }
-  .err { color: #f08b80; font-family: var(--sans); font-size: .88rem; }
-  .cont { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; color: #e6c784; font-family: var(--sans); font-weight: 600; font-size: .9rem; padding: .3rem .6rem; margin-left: -.6rem; border-radius: 6px; transition: background-color .15s; animation: nudge 1.8s ease-in-out infinite; }
-  .cont:hover, .cont:focus-visible { background: #e6c7841a; }
-  .cont:focus-visible { outline: 2px solid var(--brass-2); }
-  @keyframes nudge { 50% { transform: translateX(3px); } }
-  .vars { background: var(--sheet) var(--grain); border: 1px solid var(--line); border-radius: 10px; padding: .75rem .8rem; display: grid; gap: .4rem; font-size: .88rem; color: var(--ink); animation: type-in .25s var(--ease); }
-  .vars p { margin: 0 0 .2rem; color: var(--muted); }
-  .vars label { display: grid; grid-template-columns: 1fr 7rem; gap: .5rem; align-items: center; }
-  .vars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
-  .vars input, .vars select { padding: .3rem .45rem; }
-  .vars select { padding-right: 1.8rem; }
+  .choices.decided li::before { content: "X"; display: grid; place-items: center; font: 700 .95rem/1 var(--type); color: var(--typed); }
+  @keyframes print { from { visibility: hidden; } }
+  .mem { margin: 0 0 .5rem; font: 700 .78rem/1.4 var(--type); letter-spacing: .04em; text-transform: uppercase; color: var(--good); animation: print .01s var(--d, 0ms) backwards; }
+  .end { display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; margin: .9rem 0 0; font: 700 .8rem/1.3 var(--type); letter-spacing: .14em; text-transform: uppercase; color: #55534b; animation: print .01s var(--d, 0ms) backwards; }
+  .end span { letter-spacing: .4em; }
+  .err { color: var(--bad); font: 700 .9rem/1.4 var(--type); animation: print .01s var(--d, 0ms) backwards; }
+  .cont {
+    all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; font: 700 .92rem/1 var(--type); color: var(--form-2);
+    padding: .35rem .55rem; margin: .1rem 0 0 -.55rem; animation: print .01s var(--d, 0ms) backwards;
+    text-decoration: underline; text-underline-offset: .25em; transition: background-color .12s;
+  }
+  .cont::after { content: ""; width: .55em; height: 1em; background: currentColor; opacity: .6; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .cont:hover, .cont:focus-visible { background: #f6e04f99; }
+  .cont:focus-visible { outline: 2px solid var(--focus); }
+
+  /* the teleprinter itself */
+  .machine { position: relative; flex: none; margin: 0 -.1rem; padding: 0 .8rem .8rem; border-radius: 3px 3px 10px 10px;
+    background: linear-gradient(#d9d8cb, #c3c2b3); box-shadow: inset 0 1px 0 #ffffff99, inset 0 -3px 0 #0000001f, 0 10px 18px -8px #0009; }
+  .platen { height: 1.3rem; margin: 0 -.8rem .7rem; border-radius: 3px 3px 0 0; position: relative;
+    background: linear-gradient(#3c3f3d, #111312 45%, #2a2d2b 80%, #4a4d4b); box-shadow: 0 2px 3px #0006; }
+  .platen i { position: absolute; left: 50%; top: -.3rem; width: min(21.6rem, calc(100% - .4rem)); height: .5rem; translate: -50% 0; background: #1b1d1c; border-radius: 2px; box-shadow: inset 0 1px 2px #000; }
+  .keys { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .key {
+    font: 700 1rem/1 var(--caps); letter-spacing: .06em; text-transform: uppercase; padding: .55rem .9rem .5rem; border-radius: 6px;
+    background: linear-gradient(#3a3e3b, #1d201e); color: #f3f1e6; border: 1px solid #0b0c0b; box-shadow: 0 3px 0 #0b0c0b, inset 0 1px 0 #ffffff2e;
+  }
+  .key:hover:not(:disabled) { background: linear-gradient(#454a47, #262a28); color: #fff; box-shadow: 0 3px 0 #0b0c0b, inset 0 1px 0 #ffffff40; text-decoration: none; }
+  .key:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #0b0c0b, inset 0 1px 0 #ffffff2e; background: linear-gradient(#2a2e2b, #1d201e); }
+  .play { background: linear-gradient(#1d7a71, #0d4742); border-color: #062a27; box-shadow: 0 3px 0 #062a27, inset 0 1px 0 #ffffff40; }
+  .play:hover:not(:disabled) { background: linear-gradient(#238a80, #105650); box-shadow: 0 3px 0 #062a27, inset 0 1px 0 #ffffff55; }
+  .play:active:not(:disabled) { box-shadow: 0 1px 0 #062a27; background: linear-gradient(#105650, #0d4742); }
+  .vbtn.on { background: linear-gradient(#f6e04f, #d9be26); color: #2a2400; border-color: #6d5d00; box-shadow: 0 1px 0 #6d5d00; transform: translateY(2px); }
+  .lamp { margin-left: auto; display: inline-flex; align-items: center; gap: .4rem; font: 700 .74rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: #4b4d45; }
+  .lamp i { width: .7rem; height: .7rem; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #8a8c84, #50524c); box-shadow: inset 0 1px 1px #0006, 0 0 0 2px #a9a99b; transition: background .3s, box-shadow .3s; }
+  .lamp.live i { background: radial-gradient(circle at 35% 35%, #ffb3a8, #d9372b); box-shadow: 0 0 8px 1px #e0574aaa, 0 0 0 2px #a9a99b; }
+  .lamp.done i { background: radial-gradient(circle at 35% 35%, #c9f5d4, #2f9a56); box-shadow: 0 0 6px #2f9a5699, 0 0 0 2px #a9a99b; }
+
+  .vars { flex: none; margin: .5rem 0; background: var(--c-yellow) var(--grain); padding: .7rem .8rem .8rem; display: grid; gap: .35rem; font-size: .9rem; color: var(--text);
+          box-shadow: 0 2px 6px #0004; animation: rise .25s var(--ease); max-height: 40vh; overflow: auto; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .vh-cap { margin: 0; font: 700 .68rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); border-bottom: 1px solid var(--rule); padding-bottom: .35rem; }
+  .vars p { margin: 0 0 .2rem; color: var(--text-2); }
+  .vars label { display: grid; grid-template-columns: 1fr 7rem; gap: .5rem; align-items: center; border-bottom: 1px dashed var(--rule-2); padding-bottom: .3rem; }
+  .vars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .vars input, .vars select { padding: .25rem .4rem; font-size: .92rem; }
+  .vars select { padding-right: 1.6rem; }
 </style>

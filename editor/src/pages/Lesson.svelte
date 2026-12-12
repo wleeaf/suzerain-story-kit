@@ -4,6 +4,7 @@
   import { go } from '../lib/router.svelte.ts';
   import Scene from '../components/Scene.svelte';
   import DocHead from '../components/DocHead.svelte';
+  import Stamp from '../components/Stamp.svelte';
   let { id }: { id: string } = $props();
   const i = $derived(LESSONS.findIndex(l => l.id === id));
   const lesson = $derived<Lesson | undefined>(LESSONS[i]);
@@ -29,29 +30,36 @@
 
 {#if lesson}
 <div class="page lesson">
-  <DocHead no={`03.${String(i + 1).padStart(2, '0')}`} label="Lesson" />
+  <DocHead no={`2/${i + 1}`} label={`Training circular no. ${i + 1}`} />
   <div class="top">
     <a class="back" href="#/learn">← All lessons</a>
-    <div class="dots" aria-hidden="true">{#each LESSONS as l, k}<a href="#/learn/{l.id}" tabindex="-1" class:on={k === i} class:read={app.lessonsDone.includes(l.id)} title={l.title}></a>{/each}</div>
+    <div class="dots" aria-hidden="true">{#each LESSONS as l, k}<a href="#/learn/{l.id}" tabindex="-1" class:on={k === i} class:read={app.lessonsDone.includes(l.id)} title={l.title}>{k + 1}</a>{/each}</div>
   </div>
   <p class="meta">Lesson {i + 1} of {LESSONS.length} · {lesson.minutes} min</p>
-  <h1>{lesson.title}</h1>
+  <div class="title">
+    <p class="circ" aria-hidden="true">Circular No. {i + 1} —</p>
+    <h1>{lesson.title}</h1>
+    {#if app.lessonsDone.includes(lesson.id)}<span class="donestamp"><Stamp text="Completed" rot={-8} size={.9} /></span>{/if}
+  </div>
   <p class="lead">{lesson.summary}</p>
 
+  <div class="text">
   {#each lesson.body as b}
     {#if 'p' in b}<p>{@html md(b.p)}</p>
     {:else if 'h' in b}<h2>{b.h}</h2>
     {:else if 'steps' in b}<ol class="steps">{#each b.steps as s}<li>{@html md(s)}</li>{/each}</ol>
     {:else if 'tip' in b}<div class="callout tip">{@html md(b.tip)}</div>
     {:else if 'warn' in b}<div class="callout warn">{@html md(b.warn)}</div>
-    {:else if 'scene' in b}<Scene lines={b.scene} />
+    {:else if 'scene' in b}<div class="pasted"><Scene lines={b.scene} /></div>
     {:else if 'terms' in b}<dl>{#each b.terms as [t, d]}<dt>{@html md(t)}</dt><dd>{@html md(d)}</dd>{/each}</dl>
     {/if}
   {/each}
+  </div>
 
   {#if lesson.tryIt}
     <div class="try">
-      <span class="stamp" aria-hidden="true">Example</span>
+      <span class="stamp-at" aria-hidden="true"><Stamp text="Example" tone="violet" rot={7} size={.85} /></span>
+      <p class="slip" aria-hidden="true">Requisition · one working example</p>
       <h3>Try it</h3>
       <p>Adds this lesson’s example to your mod and opens it. Press <b>Play</b> on the right to read it, then change anything you like.</p>
       <button class="primary" onclick={tryIt} disabled={!app.index}>{lesson.tryIt.label}</button>
@@ -69,40 +77,52 @@
 {/if}
 
 <style>
-  .lesson { max-width: 48rem; font-size: 1.06rem; }
+  .lesson { max-width: 52rem; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-  .back { text-decoration: none; font-size: .9rem; font-weight: 560; display: inline-flex; padding: .2rem .1rem; transition: transform .2s var(--ease); }
-  .back:hover { transform: translateX(-3px); text-decoration: none; }
-  .dots { display: flex; gap: .35rem; }
-  .dots a { width: .55rem; height: .55rem; border-radius: 50%; background: #dccfb4; transition: transform .2s, background-color .2s; }
-  .dots a.read { background: #8fbf9e; }
-  .dots a.on { background: var(--red); transform: scale(1.35); }
-  .dots a:hover { transform: scale(1.4); }
-  .meta { font-family: var(--mono); color: var(--muted); font-size: .72rem; font-weight: 600; margin: 1.6rem 0 .5rem; text-transform: uppercase; letter-spacing: .16em; }
-  h1 { font-size: clamp(2.1rem, 4vw, 2.9rem); }
-  .lesson > :global(p) { line-height: 1.68; }
-  .lesson > :global(h2) { display: flex; align-items: center; gap: .7rem; }
-  .lesson > :global(h2)::before { content: "§"; font-weight: 400; color: var(--brass-deep); font-size: .85em; }
-  .steps { list-style: none; padding: 0; counter-reset: st; margin: 1rem 0 1.2rem; display: flex; flex-direction: column; gap: .5rem; }
-  .steps li { counter-increment: st; position: relative; padding: .65rem .9rem .65rem 3.1rem; background: #fffcf5; border: 1px solid var(--line); border-radius: 9px; line-height: 1.55; }
-  .steps li::before { content: counter(st); position: absolute; left: .75rem; top: .62rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center;
-                      background: var(--ink); color: var(--brass-2); font-family: var(--display); font-weight: 600; font-size: .85rem; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 0; margin: 1.1rem 0 1.4rem; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fffcf5; }
-  dt, dd { padding: .6rem .95rem; border-bottom: 1px solid var(--line); }
-  dt { font-family: var(--display); font-weight: 600; background: var(--sheet-3); border-right: 1px solid var(--line); }
-  dd { margin: 0; color: var(--ink-2); }
+  .back { text-decoration: none; font: 700 1rem/1 var(--caps); letter-spacing: .04em; display: inline-flex; padding: .3rem .1rem; transition: transform .2s var(--ease); }
+  .back:hover { transform: translateX(-3px); text-decoration: underline; }
+  .dots { display: flex; gap: 0; border: 1px solid var(--rule); }
+  .dots a { width: 1.7rem; height: 1.7rem; display: grid; place-items: center; font: 700 .78rem/1 var(--caps); color: var(--form); text-decoration: none; transition: background-color .15s; }
+  .dots a + a { border-left: 1px solid var(--rule-2); }
+  .dots a.read { background: #16625b1f; }
+  .dots a.on { background: var(--form); color: var(--paper); }
+  .dots a:hover:not(.on) { background: #ffffffd0; }
+  .meta { font: 700 .74rem/1 var(--caps); color: var(--form); margin: 1.8rem 0 .5rem; text-transform: uppercase; letter-spacing: .16em; }
+  .title { position: relative; }
+  .circ { font: 700 1.25rem/1 var(--type); color: var(--typed); margin: 0 0 .4rem; }
+  h1 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); padding-right: 7rem; }
+  .donestamp { position: absolute; right: 0; top: .2rem; }
+  .text { font-size: 1.07rem; max-width: 41rem; counter-reset: sec; }
+  .text > :global(p) { line-height: 1.7; }
+  .text > :global(h2) { counter-increment: sec; display: flex; align-items: baseline; gap: .7rem; font-size: 1.7rem; margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .35rem; }
+  .text > :global(h2)::before { content: "§ " counter(sec); font: 700 1.05rem/1 var(--type); color: var(--typed); letter-spacing: 0; white-space: nowrap; }
+  .steps { list-style: none; padding: 0; counter-reset: st; margin: 1rem 0 1.3rem; border: 1px solid var(--rule); background: #ffffff59; }
+  .steps li { counter-increment: st; position: relative; padding: .7rem 1rem .7rem 3.4rem; line-height: 1.6; }
+  .steps li + li { border-top: 1px solid var(--rule-2); }
+  .steps li::before { content: counter(st); position: absolute; left: 0; top: 0; bottom: 0; width: 2.5rem; display: grid; place-items: center; border-right: 1px solid var(--rule-2);
+                      font: 800 1.3rem/1 var(--stencil); color: var(--form); }
+  .pasted { margin: 1.6rem 0 1.8rem; }
+  .pasted :global(.scene) { margin: 0; transform: rotate(-.6deg); }
+  dl { display: grid; grid-template-columns: max-content 1fr; margin: 1.1rem 0 1.4rem; border: 1px solid var(--rule); background: #ffffff59; }
+  dt, dd { padding: .6rem .9rem; border-bottom: 1px solid var(--rule-2); }
+  dt { font-weight: 700; border-right: 1px solid var(--rule-2); }
+  dd { margin: 0; color: var(--text-2); }
   dt:last-of-type, dd:last-of-type { border-bottom: none; }
-  .try { position: relative; margin: 2.4rem 0 1rem; padding: 1.5rem 1.7rem 1.6rem; border-radius: 12px; overflow: hidden;
-         background: linear-gradient(135deg, #1d222a, #12151b); color: var(--desk-text); border: 1px solid #c9a45c55; box-shadow: 0 26px 40px -22px #000b; }
-  .try::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 80% at 100% 0%, #c9a45c22, transparent 60%); pointer-events: none; }
-  .try h3 { margin-top: 0; color: #f6efe0; font-size: 1.5rem; }
-  .try p { color: #cfc6b3; max-width: 34rem; }
-  .try b { color: #fff; }
-  .try .stamp { position: absolute; right: 1.4rem; top: 1.3rem; color: var(--brass-2); font-size: .7rem; }
-  .try .hint { color: #a59d8c; }
-  .try .hint a { color: var(--brass-2); }
+
+  /* the requisition slip */
+  .try { position: relative; margin: 2.8rem -.4rem 1rem; padding: 1.6rem 1.8rem 1.6rem; background: var(--c-white) var(--grain); transform: rotate(.35deg);
+         box-shadow: 0 2px 5px #0002, 0 16px 26px -18px #0007; border-top: 2px dashed #16625b70; }
+  .slip { position: absolute; left: 1.6rem; top: -.72rem; margin: 0; font: 700 .66rem/1 var(--caps); letter-spacing: .18em; text-transform: uppercase; color: var(--form); background: var(--c-white); padding: .2rem .45rem; }
+  .try h3 { margin: .1rem 0 .4rem; font: 800 1.9rem/1 var(--display); text-transform: uppercase; color: var(--form-2); }
+  .try p { max-width: 34rem; }
+  .stamp-at { position: absolute; right: 1.5rem; top: 1.2rem; }
   .hint { color: var(--muted); font-size: .9rem; }
-  .pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 2.8rem; padding-top: 1.4rem; border-top: 1px solid var(--line-2); flex-wrap: wrap; }
-  .prev { color: var(--ink-2); }
-  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-right: none; border-bottom: none; padding-bottom: 0; } .dots { display: none; } }
+  .pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 2.8rem; padding-top: 1.4rem; border-top: 3px double var(--rule); flex-wrap: wrap; }
+  .prev { white-space: normal; text-align: left; }
+  .pager .primary { white-space: normal; }
+  @media (max-width: 640px) {
+    dl { grid-template-columns: 1fr; } dt { border-right: none; border-bottom: none; padding-bottom: 0; } .dots { display: none; }
+    h1 { padding-right: 0; } .donestamp { position: static; display: block; margin: -.2rem 0 .6rem; }
+    .stamp-at { position: static; display: block; margin-bottom: .6rem; }
+  }
 </style>

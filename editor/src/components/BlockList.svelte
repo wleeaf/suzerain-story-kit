@@ -9,7 +9,7 @@
   import { flip } from 'svelte/animate';
   import { ms } from '../lib/motion.ts';
 
-  let { blocks = $bindable(), depth = 0, inherit = '' }: { blocks: Block[]; depth?: number; inherit?: string } = $props();
+  let { blocks = $bindable(), depth = 0, inherit = '', prefix = '' }: { blocks: Block[]; depth?: number; inherit?: string; prefix?: string } = $props();
 
   const speakers = $derived.by(() => {
     const ix = app.index;
@@ -50,7 +50,10 @@
   const NAMES: Record<string, string> = { line: 'Line', choice: 'Choice', if: 'Only if', set: 'Change memory', end: 'End' };
 
   // Presentation only: a coloured initial for each speaker, so lines are easy to tell apart at a glance.
-  const HUES = ['#9a2a1e', '#24425f', '#2c6a43', '#a26f1c', '#5d3a6b', '#2f6670', '#7a4a2a', '#4b5a1e'];
+  const HUES = ['#a3322a', '#2f4f9a', '#1f6b40', '#9a6408', '#5d3a8b', '#16625b', '#7a4a2a', '#4b5a1e'];
+  const LETTER = (k: number) => String.fromCharCode(65 + (k % 26));
+  /** Clause numbers: 1, 2 … at the top; 4A.1 inside option A of clause 4; 5a.1 / 5b.1 inside "then" and "otherwise". */
+  const num = (i: number) => `${prefix}${i + 1}`;
   function initials(n: string) {
     const w = n.replace(/[_.]/g, ' ').split(/\s+/).filter(x => /^[A-Za-z]/.test(x));
     return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?';
@@ -60,25 +63,29 @@
 
 {#snippet icon(kind: string)}
   <svg viewBox="0 0 20 20" aria-hidden="true">
-    {#if kind === 'line'}<path d="M3.5 4.5h13a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H3.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-    {:else if kind === 'choice'}<path d="M4 10h4.5M8.5 10l4-4.5h4M8.5 10l4 4.5h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /><circle cx="3.5" cy="10" r="1.5" fill="currentColor" />
-    {:else if kind === 'if'}<path d="M10 2.5 17.5 10 10 17.5 2.5 10z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M8.3 8.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /><circle cx="10" cy="13.4" r=".9" fill="currentColor" />
-    {:else if kind === 'set'}<path d="M13.5 3.5l3 3-9 9H4.5v-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M11.5 5.5l3 3" stroke="currentColor" stroke-width="1.6" />
-    {:else}<rect x="4.5" y="4.5" width="11" height="11" rx="1.5" fill="currentColor" />{/if}
+    {#if kind === 'line'}<path d="M3.5 4.5h13a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H3.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+    {:else if kind === 'choice'}<rect x="2.5" y="3" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.6" /><rect x="2.5" y="12" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M3.6 13.2l2.8 2.6M6.4 13.2l-2.8 2.6" stroke="currentColor" stroke-width="1.4" /><path d="M10 5.5h7.5M10 14.5h7.5" stroke="currentColor" stroke-width="1.7" />
+    {:else if kind === 'if'}<path d="M10 2.5 17.5 10 10 17.5 2.5 10z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /><path d="M8.3 8.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /><circle cx="10" cy="13.4" r=".95" fill="currentColor" />
+    {:else if kind === 'set'}<path d="M13.5 3.5l3 3-9 9H4.5v-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /><path d="M11.5 5.5l3 3" stroke="currentColor" stroke-width="1.7" />
+    {:else}<rect x="4.5" y="4.5" width="11" height="11" fill="currentColor" />{/if}
   </svg>
 {/snippet}
 
 <div class="list" class:nested={depth > 0}>
   {#if depth === 0 && blocks.length === 0}
     <div class="empty">
-      <span class="quill" aria-hidden="true">{@render icon('line')}</span>
+      <span class="quill" aria-hidden="true">§</span>
       <p>The page is blank. Start with a line or a choice below.</p>
     </div>
   {/if}
   {#each blocks as b, i (b.id)}
     <div class="block k-{b.t}" animate:flip={{ duration: ms(240) }}>
       <div class="head">
-        <span class="tag"><span class="tico">{@render icon(b.t)}</span>{NAMES[b.t]}</span>
+        <span class="band">
+          <span class="sec" aria-hidden="true">§ {num(i)}</span>
+          <span class="tag"><span class="tico">{@render icon(b.t)}</span>{NAMES[b.t]}{#if b.t === 'choice' && b.options.length}<span class="opts" aria-hidden="true">: options {b.options.map((_, k) => LETTER(k)).join(', ')}</span>{/if}</span>
+        </span>
+        <span class="rule" aria-hidden="true"></span>
         <span class="tools">
           <button class="ghost small" title="Move up" aria-label="Move up" onclick={() => move(i, -1)} disabled={i === 0}>↑</button>
           <button class="ghost small" title="Move down" aria-label="Move down" onclick={() => move(i, 1)} disabled={i === blocks.length - 1}>↓</button>
@@ -88,11 +95,15 @@
 
       {#if b.t === 'line'}
         <div class="line">
-          <div class="who">
+          <div class="who box">
+            <span class="cap" aria-hidden="true">a · Speaker</span>
             <span class="ava" class:narr={b.speaker === 'Narrator'} style="--c: {hue(b.speaker || '?')}" aria-hidden="true">{b.speaker ? (b.speaker === 'Narrator' ? '¶' : initials(b.speaker)) : '?'}</span>
             <div class="pick"><Typeahead bind:value={b.speaker} options={speakers} placeholder="Who speaks?" /></div>
           </div>
-          <div class="bubble"><textarea class="say" bind:value={b.text} rows={Math.max(2, Math.ceil(b.text.length / 64))} placeholder="What do they say?"></textarea></div>
+          <div class="said box">
+            <span class="cap" aria-hidden="true">b · Words spoken</span>
+            <textarea class="say" bind:value={b.text} rows={Math.max(2, Math.ceil(b.text.length / 58))} placeholder="What do they say?"></textarea>
+          </div>
         </div>
 
       {:else if b.t === 'choice'}
@@ -101,8 +112,8 @@
           {#each b.options as o, oi (o.id)}
             <div class="option">
               <div class="opt-head">
-                <span class="num">{oi + 1}</span>
-                <input class="menu" bind:value={o.menu} placeholder="What the player can choose" />
+                <span class="num" aria-hidden="true">{LETTER(oi)}</span>
+                <input class="menu" bind:value={o.menu} placeholder="What the player can choose" aria-label="Option {LETTER(oi)}" />
                 {#if o.once}<span class="pill">only once</span>{/if}
                 {#if b.repeat && o.leave}<span class="pill red">leaves</span>{/if}
                 <button class="ghost small x" title="Delete this option" aria-label="Delete this option" onclick={() => b.options.splice(oi, 1)}>✕</button>
@@ -110,7 +121,7 @@
               <details class="more" open={!!(o.text || o.cond || o.effects)}>
                 <summary>More options</summary>
                 <div class="more-body">
-                  <label class="field"><span>Your character says</span>
+                  <label class="box"><span>Your character says</span>
                     <textarea bind:value={o.text} rows="2" placeholder="Leave empty to use the option text"></textarea></label>
                   <div class="field"><span>Show this option only if</span><RuleEditor bind:value={o.cond} empty="Always shown" /></div>
                   <div class="field"><span>When picked, change memory</span><ChangeEditor bind:value={o.effects} /></div>
@@ -118,8 +129,8 @@
                   {#if b.repeat}<label class="check"><input type="checkbox" bind:checked={o.leave} /> Leaves the menu and goes on with the conversation</label>{/if}
                 </div>
               </details>
-              <div class="then picked">If picked:</div>
-              <div class="branch b-opt"><BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} /></div>
+              <div class="then picked"><span class="subno" aria-hidden="true">{num(i)}{LETTER(oi)}</span>If picked:</div>
+              <div class="branch b-opt"><BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}{LETTER(oi)}." /></div>
             </div>
           {/each}
         </div>
@@ -127,11 +138,11 @@
         <p class="note">{b.repeat ? 'After each answer, the player comes back to this menu. An option that leaves goes on to the steps below.' : 'After any option, the conversation goes on with the steps below this choice.'}</p>
 
       {:else if b.t === 'if'}
-        <div class="test"><RuleEditor bind:value={b.cond} empty="Add a test: the steps below play only when it is true" /></div>
-        <div class="then yes">Then:</div>
-        <div class="branch b-yes"><BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} /></div>
-        <div class="then no">Otherwise:</div>
-        <div class="branch b-no"><BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} /></div>
+        <div class="test"><span class="cap" aria-hidden="true">Test</span><RuleEditor bind:value={b.cond} empty="Add a test: the steps below play only when it is true" /></div>
+        <div class="then yes"><span class="subno" aria-hidden="true">{num(i)}(a)</span>Then:</div>
+        <div class="branch b-yes"><BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}a." /></div>
+        <div class="then no"><span class="subno" aria-hidden="true">{num(i)}(b)</span>Otherwise:</div>
+        <div class="branch b-no"><BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}b." /></div>
 
       {:else if b.t === 'set'}
         <ChangeEditor bind:value={b.code} />
@@ -143,6 +154,7 @@
   {/each}
 
   <div class="add" class:inner={depth > 0}>
+    {#if depth === 0}<span class="addcap" aria-hidden="true">Add a clause</span>{/if}
     <button class="small a-line" onclick={() => add('line')}><span class="ai">{@render icon('line')}</span>+ Add a line</button>
     <button class="small a-choice" onclick={() => add('choice')}><span class="ai">{@render icon('choice')}</span>+ Add a choice</button>
     <button class="ghost small a-if" onclick={() => add('if')}><span class="ai">{@render icon('if')}</span>+ Only if…</button>
@@ -152,113 +164,122 @@
 </div>
 
 <style>
-  .list { display: flex; flex-direction: column; gap: .7rem; }
-  .nested { gap: .55rem; }
+  .list { display: flex; flex-direction: column; gap: .9rem; }
+  .nested { gap: .7rem; }
 
-  /* each kind of block has its own ink */
-  .block { --k: #6b6152; --k-soft: #efe8da; --k-line: #d9ccb3; }
-  .k-choice { --k: var(--navy); --k-soft: #e3eaf1; --k-line: #b9c9d9; }
-  .k-if { --k: var(--amber); --k-soft: #f7ecd5; --k-line: #e3cc9c; }
-  .k-set { --k: var(--good); --k-soft: #e2efe4; --k-line: #b5d3bd; }
-  .k-end { --k: var(--red); --k-soft: #f5e0d9; --k-line: #e4b9ad; }
+  /* each clause type is printed in its own ink */
+  .block { --k: var(--k-line); --k-soft: #26292812; }
+  .k-choice { --k: var(--k-choice); --k-soft: #2f4f9a12; }
+  .k-if { --k: var(--k-if); --k-soft: #9a64080f; }
+  .k-set { --k: var(--k-set); --k-soft: #1f6b4010; }
+  .k-end { --k: var(--k-end); --k-soft: #b3261e10; }
 
   .block {
-    position: relative; background: #fffcf5; border: 1px solid var(--line); border-left: 4px solid var(--k); border-radius: 10px;
-    padding: .6rem .95rem .95rem; box-shadow: var(--shadow); transition: box-shadow .2s, border-color .2s;
-    animation: block-in .32s var(--ease) backwards;
+    position: relative; background: #ffffff8c; border: 1px solid var(--rule); border-left: 3px solid var(--k);
+    padding: 0 .85rem .85rem; transition: box-shadow .2s, border-color .2s, background-color .2s;
+    animation: block-in .3s var(--ease) backwards;
   }
   @keyframes block-in { from { opacity: 0; transform: translateY(6px); } }
-  .block:hover { box-shadow: var(--shadow-lift); }
-  .block:focus-within { border-color: var(--k-line); border-left-color: var(--k); }
-  .nested .block { box-shadow: 0 1px 2px #3a2a1414; }
-  .k-end { padding-bottom: .6rem; background: linear-gradient(90deg, #fbeee9, #fffcf5 60%); }
+  .block:hover { background: #ffffffc4; }
+  .block:focus-within { box-shadow: 0 0 0 1px var(--k), 0 10px 22px -16px #0006; background: #fffffff2; }
+  .nested .block { background: #ffffffa8; }
 
-  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; min-height: 1.8rem; }
-  .tag { display: inline-flex; align-items: center; gap: .45rem; font-family: var(--mono); font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--k); }
-  .tico { display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 6px; background: var(--k-soft); border: 1px solid var(--k-line); }
-  .tico svg { width: .9rem; height: .9rem; }
-  .tools { display: flex; gap: .05rem; opacity: .35; transition: opacity .15s; }
+  /* the clause head: a coloured band with the clause number and type */
+  .head { display: flex; align-items: stretch; gap: .6rem; margin: 0 -.85rem .75rem; min-height: 2rem; border-bottom: 1px solid var(--rule-2); }
+  .band { display: inline-flex; align-items: stretch; background: var(--k); color: #fbfaf2; }
+  .sec { display: flex; align-items: center; padding: 0 .55rem 0 .5rem; font: 700 .9rem/1 var(--type); background: #00000026; white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .7rem .05rem .5rem; font: 700 .86rem/1 var(--caps); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+  .opts { letter-spacing: .08em; opacity: .9; margin-left: -.4rem; }
+  .tico { display: grid; place-items: center; }
+  .tico svg { width: .95rem; height: .95rem; }
+  .rule { flex: 1; }
+  .tools { display: flex; align-items: center; gap: 0; opacity: .45; transition: opacity .15s; padding-right: .2rem; }
   .block:hover > .head .tools, .block:focus-within > .head .tools { opacity: 1; }
-  .tools button { padding: .18rem .5rem; font-size: .8rem; }
+  .tools button { padding: .15rem .45rem; font-size: .9rem; }
   .tools .del:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
 
-  /* a line: who, and what they say */
-  .line { display: flex; flex-wrap: wrap; gap: .7rem; align-items: flex-start; }
-  .who { flex: 0 1 13.5rem; min-width: 10rem; display: grid; grid-template-columns: 2.35rem 1fr; gap: .5rem; align-items: start; }
+  /* a line: two boxes, a speaker and the words spoken */
+  .line { display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); }
+  .line > .box { margin: 0 -1px 0 0; }
+  .who { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: .45rem; align-items: start; padding-top: 1.35rem; }
   .pick { min-width: 0; }
+  .pick :global(input) { border-color: transparent; background-color: transparent; padding-left: .1rem; font-weight: 700; }
+  .pick :global(input:focus) { box-shadow: none; border-color: transparent; }
   .ava {
-    width: 2.35rem; height: 2.35rem; border-radius: 50%; display: grid; place-items: center; margin-top: .05rem;
-    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 75%, white), var(--c)); color: #fff8ec;
-    font-family: var(--display); font-weight: 600; font-size: .85rem; letter-spacing: .02em; box-shadow: inset 0 1px 0 #ffffff40, 0 2px 4px -1px #0004;
+    width: 2.1rem; height: 2.1rem; display: grid; place-items: center; margin-top: .05rem; border: 1.5px solid var(--c); color: var(--c); background: #fff;
+    font: 800 .95rem/1 var(--caps); letter-spacing: .03em; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent);
   }
-  .ava.narr { background: var(--sheet-3); color: var(--muted); border: 1.5px dashed #bfae8c; box-shadow: none; font-size: 1.05rem; }
-  .bubble { position: relative; flex: 999 1 15rem; min-width: 0; }
-  .bubble::before {
-    content: ""; position: absolute; left: -6px; top: .95rem; width: 10px; height: 10px; background: #fffdf8; border-left: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2);
-    transform: rotate(45deg); z-index: 1; transition: border-color .15s, background-color .15s;
-  }
-  .bubble:focus-within::before { border-color: var(--focus); background: #fff; }
-  .say { font-family: var(--serif); font-size: 1.07rem; line-height: 1.5; padding: .55rem .8rem; }
+  .ava.narr { border-style: dashed; color: var(--muted); border-color: var(--muted); box-shadow: none; font-family: var(--body); }
+  .said { padding-top: 1.35rem; }
+  .say { font-size: 1.04rem; line-height: 1.55; border-color: transparent; background-color: transparent; padding: .1rem .15rem; }
+  .say:focus { box-shadow: none; border-color: transparent; }
 
-  /* a choice: options like a ballot */
-  .check { display: flex; gap: .55rem; align-items: center; font-size: .9rem; margin: .2rem 0 .55rem; cursor: pointer; color: var(--ink-2); }
-  .check:hover { color: var(--ink); }
-  .repeat { display: inline-flex; padding: .35rem .7rem .35rem .55rem; border-radius: 8px; background: var(--k-soft); border: 1px solid var(--k-line); }
-  .options { display: flex; flex-direction: column; gap: .55rem; margin: .35rem 0 .6rem; }
-  .option { border: 1px solid var(--k-line); background: linear-gradient(180deg, #f6f8fa, #fbfaf6 3rem); border-radius: 9px; padding: .6rem .7rem .7rem; }
+  /* a choice: options as a ballot */
+  .check { display: flex; gap: .6rem; align-items: center; font-size: .94rem; margin: .2rem 0 .6rem; cursor: pointer; color: var(--text-2); }
+  .check:hover { color: var(--text); }
+  .repeat { display: inline-flex; padding: .35rem .7rem .35rem .5rem; border: 1px dashed var(--rule); background: #ffffff80; }
+  .options { display: flex; flex-direction: column; gap: .6rem; margin: .3rem 0 .6rem; }
+  .option { border: 1px solid #2f4f9a59; background: #f4f6fbb0; padding: .55rem .65rem .65rem; }
   .opt-head { display: flex; gap: .5rem; align-items: center; }
-  .num { flex: none; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: 50%; background: var(--navy); color: #eef3f8; font-family: var(--display); font-weight: 600; font-size: .85rem; }
-  .menu { font-family: var(--serif); font-size: 1.04rem; flex: 1; min-width: 0; }
-  .x { padding: .35rem .5rem; color: var(--muted); }
-  .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
-  .more { margin: .4rem 0 0 2.15rem; }
-  .more summary { color: var(--navy); font-size: .84rem; font-weight: 600; padding: .2rem .45rem; margin-left: -.45rem; border-radius: 6px; display: inline-flex; align-items: center; transition: background-color .15s; }
-  .more summary:hover { background: #24425f14; }
-  .more-body { margin-top: .35rem; background: #fffdf8; border: 1px solid var(--line); border-radius: 9px; padding: .8rem .9rem .35rem; animation: open .22s var(--ease); }
+  .num { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border: 1.5px solid var(--k-choice); color: var(--k-choice); background: #fff; font: 800 1.05rem/1 var(--caps); }
+  .menu { flex: 1; min-width: 0; border-width: 0 0 1.5px; border-color: #2f4f9a80; background-color: transparent; font-weight: 700; }
+  .menu:hover:not(:disabled) { background-color: #ffffffa0; }
+  .x { padding: .3rem .5rem; color: var(--muted); }
+  .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
+  .more { margin: .45rem 0 0 2.4rem; }
+  .more summary { display: inline-flex; align-items: center; color: var(--k-choice); font: 700 .92rem/1 var(--caps); letter-spacing: .06em; text-transform: uppercase; padding: .3rem .45rem; margin-left: -.45rem; transition: background-color .15s; }
+  .more summary:hover { background: #2f4f9a14; }
+  .more-body { margin-top: .4rem; background: #ffffffd0; border: 1px solid var(--rule-2); padding: .9rem .9rem .4rem; animation: open .22s var(--ease); display: flex; flex-direction: column; gap: .9rem; }
+  .more-body > .box, .more-body > .field { margin: 0; }
+  .more-body > .check { margin: 0; }
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
-  .addopt { margin-top: .1rem; color: var(--navy); border-style: dashed; border-color: var(--k-line); background: #f6f8fa; }
-  .addopt:hover:not(:disabled) { border-color: var(--navy); color: var(--navy-2); }
+  .addopt { margin-top: .1rem; color: var(--k-choice); border-color: #2f4f9a99; border-style: dashed; }
+  .addopt:hover:not(:disabled) { color: var(--k-choice); border-style: solid; }
 
-  /* branches */
-  .then {
-    display: inline-flex; align-items: center; gap: .4rem; font-family: var(--mono); font-size: .66rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
-    margin: .7rem 0 .35rem; padding: .16rem .55rem; border-radius: 4px; color: var(--muted); background: var(--sheet-3); border: 1px solid var(--line);
-  }
-  .then::before { content: "↳"; font-family: var(--sans); letter-spacing: 0; font-size: .85rem; }
-  .picked { margin-left: 2.15rem; color: var(--navy); background: #e8eef4; border-color: #c9d6e3; }
-  .yes { color: var(--good); background: var(--good-soft); border-color: #bcd8c2; }
-  .no { color: #8c3b2e; background: #f6e5e0; border-color: #e7c3ba; }
-  .branch { position: relative; padding-left: 1.15rem; margin-left: .55rem; border-left: 2px solid var(--rail, var(--line-2)); }
-  .branch::after { content: ""; position: absolute; left: -5px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--rail, var(--line-2)); }
-  .b-opt { --rail: #a9bdd1; margin-left: 2.7rem; }
-  .b-yes { --rail: #9cc5a9; }
-  .b-no { --rail: #ddb0a6; }
-  .test { background: var(--k-soft); border: 1px solid var(--k-line); border-radius: 9px; padding: .65rem .75rem; }
+  /* sub-clauses */
+  .then { display: flex; align-items: center; gap: .5rem; margin: .75rem 0 .4rem; font: 700 .86rem/1 var(--caps); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+  .subno { font: 700 .85rem/1 var(--type); letter-spacing: 0; text-transform: none; padding: .15rem .35rem; border: 1px solid currentColor; }
+  .picked { margin-left: 2.4rem; color: var(--k-choice); }
+  .yes { color: var(--good); }
+  .no { color: var(--bad); }
+  .branch { position: relative; padding-left: 1.1rem; margin-left: .5rem; border-left: 2px solid var(--rail, var(--rule)); }
+  .branch::before { content: ""; position: absolute; left: -2px; top: 0; width: .6rem; border-top: 2px solid var(--rail, var(--rule)); }
+  .branch::after { content: ""; position: absolute; left: -2px; bottom: 0; width: .6rem; border-bottom: 2px solid var(--rail, var(--rule)); }
+  .b-opt { --rail: #2f4f9a73; margin-left: 2.95rem; }
+  .b-yes { --rail: #1f6b4073; }
+  .b-no { --rail: #b3261e66; }
+  .test { position: relative; border: 1px solid #9a640880; background: #fff8e6c0; padding: 1.4rem .7rem .6rem; }
+  .test > .cap { position: absolute; left: .55rem; top: .35rem; font: 700 .7rem/1 var(--caps); letter-spacing: .12em; text-transform: uppercase; color: var(--k-if); }
 
-  .note { color: var(--muted); font-size: .85rem; margin: .5rem 0 0; font-style: italic; }
-  .k-end .note { margin: 0; color: #7a3a2e; }
+  .note { color: var(--muted); font-size: .9rem; margin: .5rem 0 0; font-style: italic; }
+  .k-end .note { margin: 0; color: var(--k-end); font: italic 400 .98rem/1.4 var(--type); }
+  .k-end { padding-bottom: .7rem; background: repeating-linear-gradient(-45deg, #0000 0 9px, #b3261e0a 9px 18px), #ffffff8c; }
 
-  /* the add tray */
+  /* the add strip */
   .add {
-    display: flex; flex-wrap: wrap; gap: .4rem; padding: .7rem; border: 1.5px dashed #cdbd9c; border-radius: 12px; background: #f8f2e5a0;
+    display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .7rem .75rem; border: 1px dashed var(--rule); background: #ffffff66;
     transition: border-color .2s, background-color .2s;
   }
-  .add:hover, .add:focus-within { border-color: #b39a6c; background: #fbf6eb; }
+  .add:hover, .add:focus-within { border-color: var(--form); background: #ffffffb0; }
+  .addcap { font: 700 .72rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); margin-right: .4rem; }
   .add button { gap: .4rem; }
-  .ai { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 5px; color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); transition: transform .2s var(--ease); }
-  .ai svg { width: .8rem; height: .8rem; }
-  .add button:hover .ai { transform: scale(1.12) rotate(-6deg); }
-  .a-line { --c: #4a4336; } .a-choice { --c: var(--navy); } .a-if { --c: var(--amber); } .a-set { --c: var(--good); } .a-end { --c: var(--red); }
-  .a-line, .a-choice { font-weight: 620; }
-  .add.inner { padding: .35rem; border-width: 1px; background: transparent; gap: .2rem; border-color: #dccfb4; }
-  .add.inner button { font-size: .8rem; padding: .25rem .55rem; }
-  .add.inner:not(:hover):not(:focus-within) button:not(.a-line):not(.a-choice) { opacity: .7; }
+  .ai { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; color: #fff; background: var(--c); transition: transform .2s var(--ease); }
+  .ai svg { width: .82rem; height: .82rem; }
+  .add button:hover .ai { transform: rotate(-6deg) scale(1.08); }
+  .a-line { --c: var(--k-line); } .a-choice { --c: var(--k-choice); } .a-if { --c: var(--k-if); } .a-set { --c: var(--k-set); } .a-end { --c: var(--k-end); }
+  .add.inner { padding: .3rem; gap: .2rem; background: transparent; border-color: var(--rule-2); }
+  .add.inner button { font-size: .9rem; padding: .2rem .5rem; }
+  .add.inner:not(:hover):not(:focus-within) button:not(.a-line):not(.a-choice) { opacity: .75; }
 
-  .empty { display: flex; align-items: center; gap: .9rem; padding: 1.1rem 1.2rem; border-radius: 12px; background: #fffcf5; border: 1px solid var(--line); box-shadow: var(--shadow); }
-  .empty p { margin: 0; font-family: var(--serif); font-style: italic; font-size: 1.08rem; color: var(--ink-2); }
-  .quill { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--sheet-3); color: var(--muted); flex: none; }
-  .quill svg { width: 1.3rem; height: 1.3rem; }
+  .empty { display: flex; align-items: center; gap: .9rem; padding: 1rem 1.1rem; border: 1px solid var(--rule); background: #ffffff8c; }
+  .empty p { margin: 0; font: italic 400 1.05rem/1.4 var(--type); color: var(--text-2); }
+  .quill { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border: 1.5px solid var(--form); color: var(--form); flex: none; font: 700 1.3rem/1 var(--type); }
 
   textarea { font-size: 1rem; }
-  @media (max-width: 600px) { .b-opt, .picked, .more { margin-left: 0; } .branch { padding-left: .7rem; margin-left: .2rem; } }
+  @media (max-width: 1240px) { .line { grid-template-columns: 1fr; } .line > .box { margin: 0 0 -1px; } }
+  @media (max-width: 600px) {
+    .b-opt, .picked, .more { margin-left: 0; } .branch { padding-left: .6rem; margin-left: .15rem; }
+    .opts { display: none; }
+    .tools button { padding: .15rem .35rem; }
+  }
 </style>
