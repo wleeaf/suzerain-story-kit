@@ -97,9 +97,27 @@ choices from the fragments behind the next hub (sorted by canvas position, `Menu
 Designers write articy-style expressions (`BaseGame.Economy += 2;`, `==`, `&&`, `||`, `!`); `LuaEngine.ConvertExpression`
 turns them into MoonSharp Lua. Variables are `Set.Name` (17,041 in 4.0). The game exposes 147 functions to Lua through
 `[LuaFunction]` methods on `ILuaFunctionProvider` classes, gathered by `FunctionRegistry`; the full list with signatures
-is in `../lab/cpp2il-4.0/lua_functions.json` (examples: `AddConversant`, `PlayMusic`, `EnableConversation`, `EnableNews`,
+comes from the game itself at run time: `FunctionRegistry.ExportToJson(path)` writes every function with parameter names
+and types, and the runtime copies that into the game index (examples: `AddConversant`, `PlayMusic`, `EnableConversation`, `EnableNews`,
 `AddTokenStatus`, `EnableCodexEntry`, `EnactDecree`, `UpdateCountryRelationship`, `SpawnWarToken`, `QuestStageIs`). That
-list is the editor's autocomplete. `LuaEngine.RegisterFunction` lets the runtime add functions of its own.
+list is the editor's autocomplete and its check on call arity. `LuaEngine.RegisterFunction` lets the runtime add functions of its own.
+
+## The turn schedule
+
+`_GameFlow` has one item per story pack (`id`, `StoryPack`, `Turns[]`); a turn has `TransitionTitle` and `Steps[]`; a
+step has `Fragments[]` (story fragment `NameInDatabase`s) and `OnStepStartInstruction`. A fragment is offered when its
+step comes up and its `StoryFragmentCondition` holds; `EnableConversation`-style functions turn others on later. The
+runtime's `$steps` ops edit this list before the game reads it, and the load report says where each one landed.
+
+## What a new campaign asks for (Rizia, seen by the playtest driver)
+
+Story selection (`StorySelectionPanel.SelectStoryPack`, skip-prologue toggle) → name the campaign
+(`NewGameConfirmationPanel`) → `ArchetypeSelectionPanel` (each slot asks "Are you sure?" through `ConfirmationPanel`)
+→ `SkipProloguePanel` (carousel choices with defaults, `OnConfirmClick`) → the Rizia scene, turn 1 step 1,
+`Turn01_Start_Coronation`, which opens `CharacterCustomizationPanel` (`OnRandomize`, `OnFinish`, confirm) and a
+`PagedDecisionPanel` (`IsFinishButtonInteractable`, `OnFinish`, confirm). `ConversationHandler.OnResponseClick`
+ignores clicks while certain panels are still showing or closing, so a driver has to retry. `OnContinue` restarts a
+coroutine, so calling it every frame stalls the conversation.
 
 ## Entry points found so far
 
