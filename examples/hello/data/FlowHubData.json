@@ -1,0 +1,34 @@
+{
+ "items": [
+  {
+   "Id": "0x4D4B00000000000F",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 15.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "",
+   "Position": {
+    "x": 1200.0,
+    "y": 0.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B000000000010",
+      "0x4D4B000000000011"
+     ]
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "DisplayName": "Choice"
+  }
+ ]
+}

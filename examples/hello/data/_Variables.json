@@ -1,0 +1,12 @@
+{
+ "items": [
+  {
+   "id": "4d4b0000-0000-0000-0000-000000000001",
+   "name": "ModKitTest.Greeted",
+   "type": "Boolean",
+   "enumName": "",
+   "value": "False",
+   "description": "Set after the first Hello conversation."
+  }
+ ]
+}

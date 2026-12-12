@@ -1,0 +1,33 @@
+{
+ "items": [
+  {
+   "Id": "0x4D4B000000000100",
+   "IsWIP": false,
+   "Notes": "",
+   "StoryPacks": [
+    "StoryPack_Rizia"
+   ],
+   "NameInDatabase": "ModKitTest_Hello",
+   "TagsProperties": {
+    "Tags": ""
+   },
+   "ConversationProperties": {
+    "Title": "A Stranger's Conversation",
+    "Dialogue": "Rizia/ModKit Test/Hello",
+    "Subtitle": "Palas Rezna",
+    "IsOnStart": false,
+    "TypeString": "Administration"
+   },
+   "AssignedTokenProperties": {
+    "AssignedToken": "Rizia_City_PorteDrazon"
+   },
+   "StoryFragmentProperties": {
+    "IsDone": false,
+    "StoryFragmentCondition": "",
+    "OnStoryFragmentEndInstruction": "",
+    "OnStoryFragmentBeginInstruction": ""
+   },
+   "Path": "Rizia/Conversations/ModKit"
+  }
+ ]
+}

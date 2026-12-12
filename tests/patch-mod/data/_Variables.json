@@ -1,0 +1,4 @@
+{"items": [
+ {"name": "BaseGame.Accepted_MediaDeal", "id": "74f751f5-ac6d-4205-ad8a-2c012c9c2f46", "type": "Boolean", "enumName": "", "value": "True", "description": "replaced"},
+ {"name": "BaseGame.Economy", "$remove": true}
+]}

@@ -1,0 +1,7 @@
+{
+ "id": "modkit-hello",
+ "name": "ModKit: Hello",
+ "version": "0.1.0",
+ "format": 1,
+ "description": "Smallest test mod: one conversation with Hugo, a condition, an instruction, a choice and a new variable. Not placed in any turn, so it never appears in play."
+}

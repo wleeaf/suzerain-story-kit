@@ -1,0 +1,39 @@
+{
+ "items": [
+  {
+   "Id": "0x4D4B00000000000B",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 11.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "",
+   "Position": {
+    "x": 300.0,
+    "y": 0.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B00000000000C"
+     ]
+    },
+    {
+     "NextNodeIds": [
+      "0x4D4B00000000000D"
+     ]
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "DisplayName": "First meeting?",
+   "Expression": "ModKitTest.Greeted == false"
+  }
+ ]
+}

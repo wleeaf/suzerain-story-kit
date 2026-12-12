@@ -1,0 +1,159 @@
+{
+ "items": [
+  {
+   "Id": "0x4D4B00000000000A",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 10.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "Your Majesty, a stranger's hand wrote this conversation. The game took it as its own.",
+   "Position": {
+    "x": 0.0,
+    "y": 0.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B00000000000B"
+     ]
+    }
+   ],
+   "IsStartNode": true,
+   "IsExitNode": false,
+   "MenuText": "",
+   "StageDirections": "",
+   "Speaker": "0x0100005200000761"
+  },
+  {
+   "Id": "0x4D4B00000000000C",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 12.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "This is the first time we have met like this.",
+   "Position": {
+    "x": 600.0,
+    "y": -150.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B00000000000E"
+     ]
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "MenuText": "",
+   "StageDirections": "",
+   "Speaker": "0x0100005200000761"
+  },
+  {
+   "Id": "0x4D4B00000000000D",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 13.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "We meet again, in a conversation the game never shipped with.",
+   "Position": {
+    "x": 600.0,
+    "y": 150.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B00000000000F"
+     ]
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "MenuText": "",
+   "StageDirections": "",
+   "Speaker": "0x0100005200000761"
+  },
+  {
+   "Id": "0x4D4B000000000010",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 16.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "\"Then welcome, whoever you are.\"",
+   "Position": {
+    "x": 1500.0,
+    "y": -150.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B000000000012"
+     ]
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "MenuText": "Welcome them.",
+   "StageDirections": "",
+   "Speaker": "0x0100000000000593"
+  },
+  {
+   "Id": "0x4D4B000000000011",
+   "Parent": "0x4D4B000000000002",
+   "ZIndex": 17.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "\"Leave me. I have a kingdom to run.\"",
+   "Position": {
+    "x": 1500.0,
+    "y": 150.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": [
+      "0x4D4B000000000012"
+     ]
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "MenuText": "Send them away.",
+   "StageDirections": "",
+   "Speaker": "0x0100000000000593"
+  }
+ ]
+}

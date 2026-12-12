@@ -1,0 +1,31 @@
+{
+ "items": [
+  {
+   "Id": "0x4D4B000000000001",
+   "Parent": "0x010000460000A639",
+   "ZIndex": 1.0,
+   "Color": {
+    "r": 0.78,
+    "g": 0.89,
+    "b": 0.91
+   },
+   "Text": "",
+   "Position": {
+    "x": 0.0,
+    "y": 0.0
+   },
+   "Size": {
+    "w": 225.0,
+    "h": 150.0
+   },
+   "OutputPins": [
+    {
+     "NextNodeIds": []
+    }
+   ],
+   "IsStartNode": false,
+   "IsExitNode": false,
+   "DisplayName": "ModKit Test"
+  }
+ ]
+}

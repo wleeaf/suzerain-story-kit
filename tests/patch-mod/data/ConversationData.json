@@ -1,0 +1,4 @@
+{"items": [
+ {"NameInDatabase": "Turn01_A_TorasPoliticalOverview", "$patch": true, "ConversationProperties": {"Title": "Patched title"}},
+ {"NameInDatabase": "No_Such_Conversation", "$patch": true, "Notes": "x"}
+]}
