@@ -37,12 +37,18 @@ public static class LoadReport
                 }
             }
             var modDialogues = rec.File == "FlowDialogueData"
-                ? rec.Items.Select(i => i.TryGetProperty("DisplayName", out var d) ? d.GetString() : null).Where(d => d != null)
-                    .Select(d => FindDialoguePath(dialogues, d)).ToList()
+                ? rec.Items.Select(i => i.TryGetProperty("Id", out var d) ? d.GetString() : null).Where(d => d != null)
+                    .Select(id => KeysOf(dialogues, id)).ToList()
                 : null;
+            // A conversation finds its dialogue by ConversationProperties.Dialogue; check that key resolves.
+            if (rec.File == "ConversationData")
+                foreach (var item in rec.Items)
+                    if (item.TryGetProperty("ConversationProperties", out var cp) && cp.TryGetProperty("Dialogue", out var dk)
+                        && dk.ValueKind == JsonValueKind.String && !dialogues.ContainsKey(dk.GetString()))
+                        badExpr.Add($"dialogue '{dk.GetString()}' is not a dialogue key");
             var line = $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
             if (lost.Count > 0) line += $"; missing {string.Join(", ", lost.Take(8))}";
-            if (badExpr.Count > 0) line += $"; {badExpr.Count} condition(s) failed: {string.Join(" | ", badExpr.Take(3))}";
+            if (badExpr.Count > 0) line += $"; {badExpr.Count} problem(s): {string.Join(" | ", badExpr.Take(3))}";
             if (modDialogues != null) line += $"; dialogue keys: {string.Join(", ", modDialogues)}";
             if (lost.Count > 0 || badExpr.Count > 0) log.Warning(line); else log.Msg(line);
             report.Add(new { mod = rec.ModId, file = rec.File, items = rec.Items.Count, found, missing = lost, conditionErrors = badExpr,
@@ -54,10 +60,10 @@ public static class LoadReport
         log.Msg("Load report written to " + path);
     }
 
-    static string FindDialoguePath(Il2CppSystem.Collections.Generic.Dictionary<string, FlowDialogueData> dialogues, string displayName)
+    static string KeysOf(Il2CppSystem.Collections.Generic.Dictionary<string, FlowDialogueData> dialogues, string id)
     {
-        foreach (var kv in dialogues)
-            if (kv.Key == displayName || kv.Key.EndsWith("/" + displayName)) return kv.Key;
-        return $"(not indexed: {displayName})";
+        var keys = new List<string>();
+        foreach (var kv in dialogues) if (kv.Value != null && kv.Value.Id == id) keys.Add(kv.Key);
+        return keys.Count > 0 ? string.Join(" = ", keys) : $"(not indexed: {id})";
     }
 }

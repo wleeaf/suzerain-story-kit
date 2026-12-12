@@ -120,7 +120,10 @@ sets (5). Still open:
    rather than JSON. A new war (Zille) likely still needs C# on top of the data, so the kit should allow code plugins.
 9. New story packs (Borrowed Crown): `_StoryPacks` and `StoryPackDetails` are data, but `StoryPackManager.IsStoryPackEnabled`
    and the store decide what shows. Needs care so a fan pack never touches DLC ownership.
-10. Confirm in a real run that a prefix on `ParseFlowNodes` sees the full dictionary (one headless test launch).
+10. ~~Confirm the hook in a real run.~~ Confirmed 2026-12-12 (headless run, runtime 0.1, `examples/hello`): all 8 files
+    merged (2.2 s), every item present in the running game, dialogue indexed as both `Hello` and
+    `Rizia/ModKit Test/Hello`, the conversation's key resolves, the mod condition compiles in the game's Lua.
+    MelonLoader accepted our pre-generated 4.0 assemblies (`Assembly is up to date`), so no regeneration was needed.
 
 ## Tools
 
