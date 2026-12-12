@@ -122,7 +122,7 @@
    "IsExitNode": false,
    "MenuText": "Welcome them.",
    "StageDirections": "",
-   "Speaker": "0x0100000000000593"
+   "Speaker": "0x0100005200000755"
   },
   {
    "Id": "0x4D4B000000000011",
@@ -153,7 +153,7 @@
    "IsExitNode": false,
    "MenuText": "Send them away.",
    "StageDirections": "",
-   "Speaker": "0x0100000000000593"
+   "Speaker": "0x0100005200000755"
   }
  ]
 }

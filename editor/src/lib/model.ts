@@ -11,7 +11,7 @@ export interface Variable {
 
 export type Block =
   | { t: 'line'; id: string; speaker: string; text: string; stage?: string }
-  | { t: 'choice'; id: string; options: ChoiceOption[] }
+  | { t: 'choice'; id: string; options: ChoiceOption[]; repeat?: boolean }
   | { t: 'if'; id: string; cond: string; then: Block[]; else: Block[] }
   | { t: 'set'; id: string; code: string }
   | { t: 'end'; id: string };
@@ -22,6 +22,8 @@ export interface ChoiceOption {
   text: string;          // what the player character then says (optional)
   cond: string;          // shown only when true (optional)
   effects: string;       // run when chosen (optional)
+  once?: boolean;        // hidden after it has been picked once
+  leave?: boolean;       // in a repeating menu: goes on with the story instead of back to the menu
   body: Block[];
 }
 
@@ -50,6 +52,12 @@ export interface Mod {
   idSeed: string;        // 4 hex digits that start every generated node id
   variables: Variable[];
   conversations: Conversation[];
+}
+
+/** The variable set a mod's own variables live in, from its id: "hugo-visits" -> "HugoVisits". */
+export function modSet(mod: { id: string }): string {
+  const s = mod.id.replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ?? '').toUpperCase()).replace(/^./, c => c.toUpperCase());
+  return /^[A-Za-z_]/.test(s) ? s : 'Mod' + s;
 }
 
 let counter = 0;

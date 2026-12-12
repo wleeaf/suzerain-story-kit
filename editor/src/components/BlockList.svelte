@@ -48,25 +48,29 @@
           <textarea class="say" bind:value={b.text} rows={Math.max(2, Math.ceil(b.text.length / 70))} placeholder="What they say"></textarea>
         </div>
       {:else if b.t === 'choice'}
-        <div class="label">The player chooses</div>
+        <div class="label">The player chooses
+          <label class="inline"><input type="checkbox" bind:checked={b.repeat} /> come back to this menu after each answer</label></div>
         {#each b.options as o, oi (o.id)}
           <div class="option">
             <div class="row">
               <input class="menu" bind:value={o.menu} placeholder="Button text" />
               <button title="Delete option" class="del" onclick={() => b.options.splice(oi, 1)}>✕</button>
             </div>
+            {#if b.repeat}<div class="tags">{#if o.leave}<span>leaves</span>{/if}{#if o.once}<span>once</span>{/if}</div>{/if}
             <details open={!!(o.text || o.cond || o.effects)}>
               <summary>Spoken text, condition, effects</summary>
               <label>The player character then says <small>(empty: the button text)</small>
                 <textarea bind:value={o.text} rows="2"></textarea></label>
               <label>Show only if <ExprInput bind:value={o.cond} kind="condition" /></label>
               <label>When chosen <ExprInput bind:value={o.effects} kind="instruction" /></label>
+              <label class="inline"><input type="checkbox" bind:checked={o.once} /> only once (hidden after it is picked)</label>
+              {#if b.repeat}<label class="inline"><input type="checkbox" bind:checked={o.leave} /> leaves the menu</label>{/if}
             </details>
             <BlockList bind:blocks={o.body} depth={depth + 1} />
           </div>
         {/each}
         <button class="small" onclick={() => b.options.push(newOption())}>+ Option</button>
-        <div class="note">After a choice, the story goes on with what follows below.</div>
+        <div class="note">{b.repeat ? 'Answers come back to this menu; an option that leaves goes on with what follows below.' : 'After a choice, the story goes on with what follows below.'}</div>
       {:else if b.t === 'if'}
         <label class="label">If <ExprInput bind:value={b.cond} kind="condition" placeholder="e.g. RiziaDLC.Resources_Budget >= 3" /></label>
         <BlockList bind:blocks={b.then} depth={depth + 1} />
@@ -106,6 +110,9 @@
   .row { display: flex; gap: .4rem; }
   .menu { flex: 1; font-family: var(--serif); font-size: 1rem; }
   details summary { cursor: pointer; color: var(--muted); font-size: .8rem; margin: .3rem 0; }
+  .inline { display: inline-flex; align-items: center; gap: .35rem; text-transform: none; letter-spacing: 0; margin-left: .8rem; font-size: .8rem; color: var(--muted); }
+  label.inline { margin: .2rem .8rem .2rem 0; }
+  .tags span { font-size: .7rem; border: 1px solid var(--line); border-radius: 8px; padding: 0 .4rem; margin-right: .3rem; color: var(--muted); }
   .note { color: var(--muted); font-size: .75rem; margin-top: .3rem; }
   .add { display: flex; flex-wrap: wrap; gap: .3rem; }
   .add button, .small { font-size: .8rem; padding: .2rem .55rem; background: transparent; border: 1px dashed var(--line); color: var(--muted); }

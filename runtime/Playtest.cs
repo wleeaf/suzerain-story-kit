@@ -153,7 +153,9 @@ public static class Playtest
     static void Play(float now)
     {
         _at = now + 1.2f;
-        if (_targets.Count > 0 && GameFlow.DoneStoryFragmentsNames != null && _targets.All(t => GameFlow.DoneStoryFragmentsNames.Contains(t)))
+        // The game marks a fragment done before its last lines play, so also wait for the dialogue to close.
+        if (_targets.Count > 0 && GameFlow.DoneStoryFragmentsNames != null && _targets.All(t => GameFlow.DoneStoryFragmentsNames.Contains(t))
+            && !VeinsRuntimeManager.IsDialogueActive && _choices == null)
         { Stop($"target {string.Join(", ", _targets)} done"); return; }
 
         // 0. Confirmation dialogs ("Are you sure?", notices). Never buys, signs in or rates anything.
@@ -201,10 +203,14 @@ public static class Playtest
                 _chosen = _choices[n];
                 Say($"  -> chose [{n + 1}] {_chosen.MenuText}");
             }
-            else if (now - _chosenAt < 4) return;
-            else if (++_retries > 10) { Say("  (the game does not take the response)"); _choices = null; _chosen = null; return; }
+            else if (now - _chosenAt < 2) return;
+            else if (++_retries > 20) { Say("  (the game does not take the response)"); _choices = null; _chosen = null; return; }
             _chosenAt = now;
-            Respond(_handler, _chosen);
+            // The menu becomes clickable only once the handler shows its pending responses, which can need a continue.
+            var ch = _handler.TryCast<ConversationHandler>();
+            bool shown = ch == null || ch.responsesAreShown;
+            if (_retries > 1) Say($"    (attempt {_retries}: responses shown {shown})");
+            if (shown) Respond(_handler, _chosen); else Continue(_handler);
             _idle = 0; return;
         }
         if (VeinsRuntimeManager.IsDialogueActive && _handler != null)

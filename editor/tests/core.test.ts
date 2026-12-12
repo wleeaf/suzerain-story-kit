@@ -58,6 +58,31 @@ const m = p2.advance(); ok((m[0] as any).text === 'Again?', 'second branch'); s 
 console.log(s);
 ok(s.some(x => x.k === 'line' && (x as any).text === 'I left.') && s.at(-1)!.k === 'end', 'leave ends the conversation');
 
+// A repeating menu: two questions, each once, and a way out.
+const menuMod: Mod = structuredClone(mod);
+menuMod.conversations[0].body = [
+  { t: 'line', id: 'm0', speaker: 'Hugo Toras', text: 'Ask, then.' },
+  { t: 'choice', id: 'm1', repeat: true, options: [
+    { id: 'q1', menu: 'About the army?', text: '', cond: '', effects: '', once: true, body: [{ t: 'line', id: 'a1', speaker: 'Hugo Toras', text: 'Loyal, for now.' }] },
+    { id: 'q2', menu: 'About the church?', text: '', cond: '', effects: '', once: true, body: [{ t: 'line', id: 'a2', speaker: 'Hugo Toras', text: 'Restless.' }] },
+    { id: 'q3', menu: 'That is all.', text: '', cond: '', effects: '', leave: true, body: [] },
+  ] },
+  { t: 'line', id: 'm9', speaker: 'Hugo Toras', text: 'Good night.' },
+];
+const mo = compile(menuMod, ix);
+ok(mo.errors.length === 0, 'repeating menu compiles ' + mo.errors.join('; '));
+ok(mo.files._Variables.items.some((v: any) => v.name.startsWith('TestMod.TestMod_Hello_')), 'once flags become variables');
+const pm = new Preview(mo.graphs.TestMod_Hello, mo.files._Variables.items, id => names.get(id) as string);
+let st = pm.advance();
+const menu = () => (st.at(-1) as any).options.map((o: any) => o.menu);
+ok(menu().length === 3, 'menu has three options');
+st = pm.choose((st.at(-1) as any).options[0].id); if (st.at(-1)!.k !== 'choices') st = [...st, ...pm.advance()];
+ok(menu().join() === 'About the church?,That is all.', 'asked question is gone: ' + menu().join());
+st = pm.choose((st.at(-1) as any).options[1].id); if (st.at(-1)!.k === 'line') st = [...st, ...pm.advance()];
+ok(st.some(x => (x as any).text === 'Good night.'), 'leaving goes on with the story');
+const bad = structuredClone(menuMod); (bad.conversations[0].body[1] as any).options[2].leave = false;
+ok(compile(bad, ix).errors.some(e => e.includes('needs an option that leaves')), 'a menu with no way out is an error');
+
 if (process.argv[3]) {
   mkdirSync(process.argv[3] + '/data', { recursive: true });
   writeFileSync(process.argv[3] + '/mod.json', JSON.stringify(out.manifest, null, 2));

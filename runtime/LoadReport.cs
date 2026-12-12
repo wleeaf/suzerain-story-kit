@@ -15,6 +15,14 @@ public static class LoadReport
         var dialogues = VeinsRuntimeManager.DialoguesByName;
         var entities = VeinsRuntimeManager.Entities;
         var report = new List<object>();
+        // Story packs each mod's conversations belong to, for the response speaker check.
+        var modPacks = new Dictionary<string, HashSet<string>>();
+        foreach (var rec in merges)
+            if (rec.File is "ConversationData" or "NarrationData")
+                foreach (var item in rec.Items)
+                    if (item.TryGetProperty("StoryPacks", out var sp) && sp.ValueKind == JsonValueKind.Array)
+                        foreach (var p in sp.EnumerateArray())
+                            (modPacks.TryGetValue(rec.ModId, out var set) ? set : modPacks[rec.ModId] = new()).Add(p.GetString());
         foreach (var rec in merges)
         {
             int found = 0; var lost = new List<string>(); var badExpr = new List<string>();
@@ -36,6 +44,20 @@ public static class LoadReport
                     catch (Exception e) { badExpr.Add($"{key}: {e.Message.Split('\n')[0]}"); }
                 }
             }
+            // A response must be spoken by a player character of the conversation's story pack: with another pack's
+            // player (Sordland's "Player" in Rizia, say) the game never makes the menu clickable.
+            if (rec.File == "FlowDialogueFragmentData" && modPacks.TryGetValue(rec.ModId, out var packs))
+                foreach (var item in rec.Items)
+                    if (item.TryGetProperty("MenuText", out var mt) && mt.ValueKind == JsonValueKind.String && mt.GetString().Length > 0
+                        && item.TryGetProperty("Speaker", out var spk) && spk.ValueKind == JsonValueKind.String)
+                    {
+                        var ch = entities.GetById(spk.GetString())?.TryCast<CharacterData>();
+                        var chPacks = new List<string>();
+                        if (ch?.StoryPacks != null) foreach (var p in ch.StoryPacks) chPacks.Add(p);
+                        if (ch == null) badExpr.Add($"response '{mt.GetString()}' has no known speaker");
+                        else if (chPacks.Count > 0 && !chPacks.Any(packs.Contains))
+                            badExpr.Add($"response '{mt.GetString()}' is spoken by {ch.NameInDatabase} ({string.Join(", ", chPacks)}), not a character of {string.Join(", ", packs)}");
+                    }
             // Fragments placed in the turn schedule must be in the live schedule and be real story fragments.
             if (rec.File == "_GameFlow")
                 foreach (var item in rec.Items)

@@ -19,7 +19,8 @@
     for (const n of Object.values(graph?.nodes ?? {})) for (const m of (n.Expression ?? '').matchAll(/[A-Za-z_]\w*\.[A-Za-z_]\w*/g)) s.add(m[0]);
     return [...s].sort();
   });
-  const defaults = $derived([...app.mod.variables, ...(app.index?.variables ?? []).filter(v => reads.includes(v.name))]);
+  // The mod's variables as compiled (including flags the editor adds), then the game's that this conversation reads.
+  const defaults = $derived([...(compiled.files._Variables?.items ?? []), ...(app.index?.variables ?? []).filter(v => reads.includes(v.name))]);
 
   function start() {
     if (!graph) return;

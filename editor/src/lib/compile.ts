@@ -1,5 +1,5 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import type { Block, Conversation, Mod } from './model.ts';
+import { type Block, type Mod, modSet } from './model.ts';
 import { type GameIndex, packRoot, playerOf, charactersOf } from './gameindex.ts';
 import { parse } from './expr.ts';
 
@@ -50,6 +50,7 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name)]);
   const fnArity = new Map(ix.luaFunctions.map(f => [f.name, f.params.length]));
   const keys = new Set<string>();
+  const hidden: string[] = [];   // flags the editor makes for "only once" options
   const existing = new Set(Object.values(ix.entities).flat().map(e => e.name));
 
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
@@ -133,18 +134,30 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
         case 'choice': {
           if (b.options.length === 0) errors.push(`${w}: a choice with no options.`);
           if (!player) errors.push(`${w}: no player character found for ${mod.pack}.`);
+          if (b.repeat && !b.options.some(o => o.leave)) errors.push(`${w}: a repeating menu needs an option that leaves it.`);
+          const hub = b.repeat ? id(path + '/menu') : '';
           const entries: string[] = [];
-          b.options.forEach((o, oi) => {
+          b.options.forEach(o => {
             const op = `${path}/${o.id}`;
             if (!o.menu.trim()) errors.push(`${w}: a choice option has no button text.`);
             checkExpr(`${w} option "${o.menu}" condition`, o.cond, 'condition');
             checkExpr(`${w} option "${o.menu}" effects`, o.effects, 'instruction');
-            let after = seq(o.body, next, depth + 2, op);
-            if (o.effects.trim()) after = [mk('FlowInstruction', id(op + '/fx'), [after], { DisplayName: o.effects.slice(0, 40), Expression: o.effects }, depth + 1)];
+            let cond = o.cond.trim(), effects = o.effects.trim();
+            if (o.once) {
+              const flag = `${modSet(mod)}.${c.key}_${hash48(op).slice(0, 6)}`;
+              hidden.push(flag);
+              cond = cond ? `(${cond}) && ${flag} == false` : `${flag} == false`;
+              effects = `${flag} = true;${effects ? '\n' + effects : ''}`;
+            }
+            const back = b.repeat && !o.leave ? [hub] : next;
+            let after = seq(o.body, back, depth + 2, op);
+            if (effects) after = [mk('FlowInstruction', id(op + '/fx'), [after], { DisplayName: effects.slice(0, 40), Expression: effects }, depth + 1)];
             const frag = mk('FlowDialogueFragment', id(op), [after], { Text: o.text.trim() || o.menu, MenuText: o.menu, StageDirections: '', Speaker: player?.id ?? '' }, depth);
-            entries.push(o.cond.trim() ? mk('FlowCondition', id(op + '/if'), [[frag], []], { DisplayName: o.cond.slice(0, 40), Expression: o.cond }, depth) : frag);
+            entries.push(cond ? mk('FlowCondition', id(op + '/if'), [[frag], []], { DisplayName: cond.slice(0, 40), Expression: cond }, depth) : frag);
           });
-          return entries;
+          if (!b.repeat) return entries;
+          mk('FlowHub', hub, [entries], { DisplayName: 'Menu' }, depth);
+          return [hub];
         }
       }
     };
@@ -177,9 +190,12 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
     } else warnings.push(`${where}: not placed in any turn, so it will not come up in play.`);
   });
 
+  for (const h of hidden) add('_Variables', { id: id('var/' + h).slice(2).toLowerCase(), name: h, type: 'Boolean', enumName: '', value: 'False', description: 'Made by the editor: an option was picked.' });
+  if (hidden.length) sets.push(modSet(mod));
+
   // New variable sets must be saved with the story pack.
   const def = ix.storypacks.find(p => p.NameInDatabase === mod.pack);
-  const newSets = sets.filter(s => !def?.VariableSets.includes(s) && !ix.variables.some(v => v.name.startsWith(s + '.')));
+  const newSets = [...new Set(sets)].filter(s => !def?.VariableSets.includes(s) && !ix.variables.some(v => v.name.startsWith(s + '.')));
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 
   const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor' };
