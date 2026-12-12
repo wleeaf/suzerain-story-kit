@@ -6,7 +6,7 @@
   import { type Block, newLine, newChoice, newIf, newSet, newEnd, newOption } from '../lib/model.ts';
   import { app } from '../lib/state.svelte.ts';
 
-  let { blocks = $bindable(), depth = 0 }: { blocks: Block[]; depth?: number } = $props();
+  let { blocks = $bindable(), depth = 0, inherit = '' }: { blocks: Block[]; depth?: number; inherit?: string } = $props();
 
   const speakers = $derived.by(() => {
     const ix = app.index;
@@ -17,10 +17,13 @@
     return [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
       .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? `${c.title}` : c.name, detail: [c.characterTitle !== '-' ? c.characterTitle : '', c.packs?.join(', ')].filter(Boolean).join(' · ') }));
   });
-  const lastSpeaker = $derived.by(() => {
-    for (let i = blocks.length - 1; i >= 0; i--) { const b = blocks[i]; if (b.t === 'line' && b.speaker) return b.speaker; }
-    return '';
-  });
+  /** The speaker of the last line before position i in this list, else the one above it (new lines start with it). */
+  function speakerBefore(i: number): string {
+    for (let j = i - 1; j >= 0; j--) { const b = blocks[j]; if (b.t === 'line' && b.speaker && b.speaker !== playerName) return b.speaker; }
+    return inherit;
+  }
+  const playerName = $derived(app.index ? (app.index.entities.CharacterData ?? []).find(c => c.player && c.packs?.includes(app.mod.pack) && !/italic/i.test(c.name))?.name : undefined);
+  const lastSpeaker = $derived(speakerBefore(blocks.length));
 
   function add(kind: string, at = blocks.length) {
     const b = kind === 'line' ? newLine(lastSpeaker) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf() : kind === 'set' ? newSet() : newEnd();
@@ -66,16 +69,16 @@
               <label class="inline"><input type="checkbox" bind:checked={o.once} /> only once (hidden after it is picked)</label>
               {#if b.repeat}<label class="inline"><input type="checkbox" bind:checked={o.leave} /> leaves the menu</label>{/if}
             </details>
-            <BlockList bind:blocks={o.body} depth={depth + 1} />
+            <BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} />
           </div>
         {/each}
         <button class="small" onclick={() => b.options.push(newOption())}>+ Option</button>
         <div class="note">{b.repeat ? 'Answers come back to this menu; an option that leaves goes on with what follows below.' : 'After a choice, the story goes on with what follows below.'}</div>
       {:else if b.t === 'if'}
         <label class="label">If <ExprInput bind:value={b.cond} kind="condition" placeholder="e.g. RiziaDLC.Resources_Budget >= 3" /></label>
-        <BlockList bind:blocks={b.then} depth={depth + 1} />
+        <BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} />
         <div class="label">Otherwise</div>
-        <BlockList bind:blocks={b.else} depth={depth + 1} />
+        <BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} />
       {:else if b.t === 'set'}
         <label class="label">Change <ExprInput bind:value={b.code} kind="instruction" placeholder="e.g. MyMod.MetHugo = true;" /></label>
       {:else}
