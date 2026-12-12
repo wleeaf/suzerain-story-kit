@@ -48,15 +48,15 @@
   }
 </script>
 
-<div class="ex">
+<div class="ex" class:bad={!!error}>
   <textarea bind:this={el} bind:value rows={Math.min(6, Math.max(1, value.split('\n').length))} spellcheck="false"
     placeholder={placeholder || (kind === 'condition' ? 'Always' : 'Nothing')}
     oninput={update} onkeydown={key} onclick={update} onblur={() => setTimeout(() => (open = false), 150)}></textarea>
   {#if error}<div class="err">{error}</div>{/if}
   {#if open && shown.length}
-    <ul>
+    <ul class="dropdown">
       {#each shown as s, i (s.name)}
-        <li class:active={i === active}><button type="button" onmousedown={() => insert(s.name, s.fn)}><code>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
+        <li class:active={i === active}><button type="button" tabindex="-1" onmousedown={() => insert(s.name, s.fn)} onmouseenter={() => (active = i)}><code class:fn={s.fn}>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
       {/each}
     </ul>
   {/if}
@@ -64,11 +64,17 @@
 
 <style>
   .ex { position: relative; }
-  textarea { width: 100%; font-family: var(--mono); font-size: .85rem; resize: vertical; }
-  .err { color: var(--bad); font-size: .8rem; margin-top: .15rem; }
-  ul { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 0; list-style: none; max-height: 16rem; overflow: auto;
-       background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
-  li button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: .3rem .6rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  li.active button, li button:hover { background: var(--hover); }
+  textarea {
+    width: 100%; font-family: var(--mono); font-size: .84rem; resize: vertical; line-height: 1.6; color: #2c2416;
+    background: #fffdf8 repeating-linear-gradient(transparent 0 calc(1.6em - 1px), #efe5d1 calc(1.6em - 1px) 1.6em); background-position: 0 .52rem;
+  }
+  .bad textarea { border-color: #d99a8f; }
+  .err { display: flex; gap: .35rem; align-items: baseline; color: var(--bad); font-size: .8rem; margin-top: .25rem; font-family: var(--mono); }
+  .err::before { content: "●"; font-size: .6rem; }
+  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .38rem .7rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 7px; }
+  li.active button { background: #f3e7cc; }
+  li.active button::before { content: ""; position: absolute; left: 0; top: .4rem; bottom: .4rem; width: 3px; border-radius: 3px; background: var(--brass-deep); }
+  code { background: transparent; border: none; padding: 0; color: var(--ink); font-weight: 500; }
+  code.fn { color: var(--navy); }
   small { color: var(--muted); }
 </style>

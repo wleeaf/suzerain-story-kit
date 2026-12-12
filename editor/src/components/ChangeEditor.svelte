@@ -64,10 +64,13 @@
 </div>
 
 <style>
-  .changes { display: flex; flex-direction: column; gap: .4rem; }
-  .none { margin: 0; color: var(--muted); font-style: italic; }
-  .ch { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; }
+  .changes { display: flex; flex-direction: column; gap: .45rem; container-type: inline-size; position: relative; }
+  .changes:focus-within { z-index: 6; }
+  .none { margin: 0; color: var(--muted); font-style: italic; font-family: var(--serif); }
+  .ch { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; padding: .4rem; margin: 0 -.4rem; border-radius: 8px; transition: background-color .15s; }
+  .ch:hover, .ch:focus-within { background: #3a2a140a; }
   .op { width: auto; }
-  .x { padding: .45rem .5rem; }
-  @media (max-width: 760px) { .ch { grid-template-columns: 1fr 1fr; } .v { grid-column: 1 / -1; } }
+  .x { padding: .5rem .55rem; color: var(--muted); }
+  .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
+  @container (max-width: 31rem) { .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; } }
 </style>

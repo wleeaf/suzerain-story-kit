@@ -3,6 +3,7 @@
   import { downloadZip, writeToFolder } from '../lib/exporter.ts';
   import { scheduleOf } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
+  import DocHead from '../components/DocHead.svelte';
   import type { Mod } from '../lib/model.ts';
 
   const out = $derived(build.out);
@@ -72,12 +73,14 @@
 </script>
 
 <div class="page">
+  <DocHead no="04" label="Test in game" />
   <h1>Test in game</h1>
   <p class="lead">Put your mod in the game and play it. Follow the steps in order.</p>
 
+  <div class="steps">
   <section class="step">
     <div class="n">1</div>
-    <div>
+    <div class="body">
       <h2>Fix the problems</h2>
       <p>Red items stop the game from using part of your mod. Yellow ones are worth a look but don’t block anything.</p>
       <Problems />
@@ -86,14 +89,14 @@
 
   <section class="step">
     <div class="n">2</div>
-    <div>
+    <div class="body">
       <h2>Put your mod in the StoryMods folder</h2>
       {#if hasFS}
         <p><b>The quick way:</b> let the editor save it straight into the game folder.</p>
         <button class="primary" onclick={saveToGame} disabled={!out}>Save into StoryMods</button>
         {#if saved}<div class="callout good"><b>{saved}</b> Go on to step 3.</div>{/if}
         {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}
-        <p class="or">Or by hand:</p>
+        <p class="or"><span>Or by hand:</span></p>
       {/if}
       <ol>
         <li><button class:primary={!hasFS} onclick={download} disabled={!out}>Download {app.mod.id}.zip</button></li>
@@ -114,7 +117,7 @@
 
   <section class="step">
     <div class="n">3</div>
-    <div>
+    <div class="body">
       <h2>Start the game and find your conversations</h2>
       <p>Start Suzerain and begin a <b>new campaign of {story}</b>. A save from before the turn you chose works too, but a later save has already passed it.</p>
       {#if where.length}
@@ -129,10 +132,10 @@
 
   <section class="step">
     <div class="n">4</div>
-    <div>
+    <div class="body">
       <h2>Didn’t show up? Read the load report</h2>
       <p>Each time the game starts, it writes <code>StoryMods/load-report.json</code>: what it loaded from every mod and what went wrong. Choose that file and this page explains it.</p>
-      <label class="btn">Choose load-report.json…<input type="file" accept=".json" hidden onchange={readReport} /></label>
+      <label class="btn">Choose load-report.json…<input type="file" accept=".json" class="vh" onchange={readReport} /></label>
       {#if reportErr}<div class="callout bad">{reportErr}</div>{/if}
       {#if report}
         <p class="hint">Written {new Date(report.time).toLocaleString()}.</p>
@@ -157,26 +160,36 @@
 
   <section class="step">
     <div class="n">5</div>
-    <div>
+    <div class="body">
       <h2>Share it</h2>
       <p>Send the zip to anyone. They need MelonLoader and the runtime (steps 1 and 2 of <a href="#/setup">Set up</a>), then they unzip it into <code>StoryMods</code> exactly like you did.</p>
       <p>To remove a mod, delete its folder from <code>StoryMods</code>.</p>
     </div>
   </section>
+  </div>
 </div>
 
 <style>
-  .step { display: grid; grid-template-columns: 2.6rem 1fr; gap: 1rem; padding: 1.2rem 0; border-top: 1px solid var(--line); }
-  .n { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--serif); font-weight: 700; font-size: 1.15rem; background: var(--red-soft); color: var(--red); }
-  .step h2 { margin: .2rem 0 .5rem; font-size: 1.35rem; }
-  ol { padding-left: 1.2rem; }
-  li { margin: .5rem 0; }
-  .or { margin-top: 1.2rem; font-weight: 600; }
-  .tree { font-family: var(--mono); font-size: .88rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: .7rem 1rem; line-height: 1.5; }
+  .steps { margin-top: 1.4rem; }
+  .step { position: relative; display: grid; grid-template-columns: 3rem 1fr; gap: 1.2rem; padding: 1.3rem 0 1.8rem; }
+  .step:not(:last-child)::before { content: ""; position: absolute; left: 1.45rem; top: 4.3rem; bottom: -.2rem; width: 2px; background: repeating-linear-gradient(#cdbd9c 0 6px, transparent 6px 11px); }
+  .n { position: relative; z-index: 1; width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--display); font-weight: 600; font-size: 1.3rem;
+       background: radial-gradient(circle at 35% 30%, #b33a2b, var(--red-2)); color: #fff2e2; box-shadow: 0 0 0 4px #9a2a1e18, inset 0 1px 0 #ffffff33; }
+  .body { min-width: 0; }
+  .step h2 { margin: .45rem 0 .55rem; font-size: 1.45rem; }
+  ol { padding-left: 1.25rem; }
+  li { margin: .55rem 0; }
+  ol > li::marker { font-family: var(--display); font-weight: 600; color: var(--red); }
+  .or { display: flex; align-items: center; gap: .8rem; margin: 1.4rem 0 .4rem; font-weight: 600; font-size: .9rem; color: var(--muted); }
+  .or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
+  .tree { font-family: var(--mono); font-size: .86rem; color: #3e3424; background: #fffcf5; border: 1px solid var(--line); border-left: 3px solid var(--brass); border-radius: 8px;
+          padding: .85rem 1.1rem; line-height: 1.6; overflow-x: auto; box-shadow: var(--shadow); }
   .tree b { color: var(--red); }
   .hint { color: var(--muted); font-size: .9rem; }
-  table { width: 100%; border-collapse: collapse; margin: .6rem 0; font-size: .95rem; }
-  th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line-2); padding: .35rem; }
-  td { border-bottom: 1px solid var(--line); padding: .45rem .35rem; }
-  .callout ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+  table { margin: .9rem 0; }
+  td:first-child { font-family: var(--display); font-weight: 600; }
+  .callout ul { margin: .35rem 0 0; padding-left: 1.1rem; }
+  .body > ul { padding-left: 1.2rem; }
+  .body > ul li::marker { color: var(--brass-deep); }
+  @media (max-width: 640px) { .step { grid-template-columns: 2.4rem 1fr; gap: .8rem; } .n { width: 2.4rem; height: 2.4rem; font-size: 1.05rem; } .step:not(:last-child)::before { left: 1.15rem; top: 3.6rem; } }
 </style>

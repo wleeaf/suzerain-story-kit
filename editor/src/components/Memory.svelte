@@ -19,6 +19,7 @@
 </script>
 
 <section class="mem">
+  <p class="eyebrow">Your mod</p>
   <h1>Story memory</h1>
   <p class="lead">Things your mod remembers during a campaign. Use them in rules (“only if…”) and change them when the player chooses.</p>
 
@@ -27,7 +28,8 @@
   {:else}
     <div class="items">
       {#each app.mod.variables as v, i}
-        <div class="item card">
+        <div class="item card" class:bool={v.type === 'Boolean'}>
+          <span class="kind" aria-hidden="true">{v.type === 'Boolean' ? 'Y/N' : v.type === 'Integer' ? '#' : 'Aa'}</span>
           <label class="field name"><span>Name</span>
             <input value={short(v.name)} oninput={e => setShort(i, (e.target as HTMLInputElement).value)} spellcheck="false" />
             <small>Shown as “{friendly(v.name)}”. Letters and digits, no spaces.</small></label>
@@ -50,7 +52,7 @@
 
   <h2>The game’s own values</h2>
   <p>Your rules and changes can also use the game’s values, like Authority or Budget. Search to see what exists.</p>
-  <input placeholder="Search, e.g. Budget, Hugo, Decision" bind:value={search} />
+  <div class="search"><input placeholder="Search, e.g. Budget, Hugo, Decision" bind:value={search} /></div>
   {#if found.length}
     <table>
       <thead><tr><th>Value</th><th>Kind</th><th>Starts as</th></tr></thead>
@@ -61,13 +63,23 @@
 </section>
 
 <style>
-  .mem { max-width: 54rem; }
-  .items { display: flex; flex-direction: column; gap: .7rem; margin: 1rem 0; }
-  .item { display: grid; grid-template-columns: 1.4fr .9fr .8fr; gap: 0 .8rem; position: relative; padding-top: 1rem; }
-  .note { grid-column: 1 / -1; margin-bottom: 0; }
-  .del { position: absolute; right: .5rem; top: .4rem; }
-  table { width: 100%; border-collapse: collapse; margin-top: .8rem; font-size: .9rem; }
-  th { text-align: left; color: var(--muted); font-weight: 500; padding: .3rem; border-bottom: 1px solid var(--line-2); }
-  td { padding: .45rem .3rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td code { font-size: .75rem; }
+  .mem { max-width: 54rem; margin: 0 auto; }
+  .eyebrow { font-family: var(--mono); font-size: .7rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--red); margin: .4rem 0 .3rem; }
+  .items { display: flex; flex-direction: column; gap: .75rem; margin: 1.3rem 0 1rem; }
+  .item { display: grid; grid-template-columns: 1.4fr .9fr .8fr; gap: 0 .9rem; position: relative; padding: 1.1rem 1.3rem .3rem 4.2rem; border-left: 4px solid var(--good); animation: rise .3s var(--ease) backwards; }
+  .item.bool { border-left-color: var(--navy); }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .kind { position: absolute; left: 1rem; top: 1.15rem; width: 2.2rem; height: 2.2rem; border-radius: 8px; display: grid; place-items: center;
+          font-family: var(--mono); font-size: .72rem; font-weight: 600; background: var(--good-soft); color: var(--good); border: 1px solid #bcd8c2; }
+  .bool .kind { background: var(--navy-soft); color: var(--navy); border-color: #c3d2e0; }
+  .note { grid-column: 1 / -1; margin-bottom: .9rem; }
+  .del { position: absolute; right: .6rem; top: .5rem; }
+  .del:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
+  .search { position: relative; margin-top: .4rem; }
+  .search::before { content: ""; position: absolute; left: .85rem; top: 50%; translate: 0 -50%; width: 1rem; height: 1rem; pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5' fill='none' stroke='%237c7262' stroke-width='1.8'/%3E%3Cpath d='m13 13 4 4' stroke='%237c7262' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .search input { padding-left: 2.4rem; font-size: 1rem; }
+  table { margin-top: .9rem; font-size: .9rem; }
+  td code { font-size: .74rem; }
+  @media (max-width: 700px) { .item { grid-template-columns: 1fr; padding-left: 1.2rem; padding-top: 3.6rem; } }
 </style>

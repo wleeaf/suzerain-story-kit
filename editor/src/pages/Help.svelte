@@ -1,4 +1,9 @@
+<script lang="ts">
+  import DocHead from '../components/DocHead.svelte';
+</script>
+
 <div class="page">
+  <DocHead no="05" label="Help" />
   <h1>Help</h1>
   <p class="lead">Words used in the editor, and answers to common questions.</p>
 
@@ -23,25 +28,34 @@
   </dl>
 
   <h2>Questions</h2>
-  <h3>Where is the game folder?</h3>
-  <p>In Steam, right-click Suzerain → Manage → Browse local files.</p>
-  <h3>Where is my work saved?</h3>
-  <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2). The zip includes <code>project.modkit.json</code>, which you can open again from the Write page.</p>
-  <h3>Can I work on two mods?</h3>
-  <p>One at a time. Download the current one, then start a new mod from the Write page. Open the old one again with its project file.</p>
-  <h3>The game updated and my lists look wrong.</h3>
-  <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 4.</p>
-  <h3>My conversation doesn’t appear.</h3>
-  <p>Follow step 4 on <a href="#/test">Test in game</a>. The usual causes are a doubled folder, an old save, or a rule that was false.</p>
-  <h3>Can I break my saves?</h3>
-  <p>A campaign saved with your mod may refer to your conversations and memory. If you remove the mod, that campaign continues without them. Keep the mod installed for campaigns you started with it.</p>
-  <h3>Is this made by Torpor Games?</h3>
-  <p>No. Suzerain is made by Torpor Games. This is an unofficial fan tool, not endorsed by them. It includes no game files: everything it knows about the game comes from your own copy.</p>
+  <div class="qa">
+    <section><h3>Where is the game folder?</h3>
+      <p>In Steam, right-click Suzerain → Manage → Browse local files.</p></section>
+    <section><h3>Where is my work saved?</h3>
+      <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2). The zip includes <code>project.modkit.json</code>, which you can open again from the Write page.</p></section>
+    <section><h3>Can I work on two mods?</h3>
+      <p>One at a time. Download the current one, then start a new mod from the Write page. Open the old one again with its project file.</p></section>
+    <section><h3>The game updated and my lists look wrong.</h3>
+      <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 4.</p></section>
+    <section><h3>My conversation doesn’t appear.</h3>
+      <p>Follow step 4 on <a href="#/test">Test in game</a>. The usual causes are a doubled folder, an old save, or a rule that was false.</p></section>
+    <section><h3>Can I break my saves?</h3>
+      <p>A campaign saved with your mod may refer to your conversations and memory. If you remove the mod, that campaign continues without them. Keep the mod installed for campaigns you started with it.</p></section>
+    <section><h3>Is this made by Torpor Games?</h3>
+      <p>No. Suzerain is made by Torpor Games. This is an unofficial fan tool, not endorsed by them. It includes no game files: everything it knows about the game comes from your own copy.</p></section>
+  </div>
 </div>
 <style>
-  dl { display: grid; grid-template-columns: 11rem 1fr; gap: .55rem 1.2rem; }
-  dt { font-weight: 600; }
+  dl { display: grid; grid-template-columns: 11.5rem 1fr; gap: 0; margin: 1rem 0 0; border-top: 1px solid var(--line-2); }
+  dt, dd { padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  dt { font-family: var(--display); font-weight: 600; font-size: 1.05rem; padding-right: 1rem; }
   dd { margin: 0; color: var(--ink-2); }
-  h3 { margin-top: 1.4rem; }
-  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } }
+  .qa { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; margin-top: 1rem; }
+  .qa section { background: #fffcf5; border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.15rem 1.05rem; box-shadow: var(--shadow); transition: border-color .2s, box-shadow .2s; }
+  .qa section:hover { border-color: var(--line-2); box-shadow: var(--shadow-lift); }
+  .qa h3 { margin: 0 0 .35rem; font-size: 1.08rem; display: flex; gap: .5rem; }
+  .qa h3::before { content: "Q."; font-family: var(--mono); font-size: .72rem; font-weight: 600; color: var(--red); padding-top: .32rem; letter-spacing: .05em; }
+  .qa p { margin: 0; color: var(--ink-2); font-size: .97rem; }
+  @media (max-width: 760px) { .qa { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-bottom: none; padding-bottom: 0; } }
 </style>

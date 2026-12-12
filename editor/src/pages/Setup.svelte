@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, saveSetup, setIndex, saveHandle } from '../lib/state.svelte.ts';
+  import DocHead from '../components/DocHead.svelte';
 
   const MELON = 'https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.x64.zip';
   const os = $derived(app.setup.os);
@@ -32,17 +33,27 @@
 </script>
 
 <div class="page">
+  <DocHead no="02" label="Set up" />
   <h1>Set up</h1>
   <p class="lead">Four steps, about ten minutes, once. After that you only need this website.</p>
 
-  <div class="progress"><div style="width: {done * 25}%"></div></div>
-  <p class="muted">{done === 4 ? 'All done. You’re ready to write.' : `${done} of 4 done`}</p>
-
-  <div class="os row">
-    <span>My computer runs:</span>
-    <button class:sel={os === 'windows'} onclick={() => { app.setup.os = 'windows'; saveSetup(); }}>Windows</button>
-    <button class:sel={os === 'linux'} onclick={() => { app.setup.os = 'linux'; saveSetup(); }}>Linux or Steam Deck</button>
+  <div class="status-row">
+    <div class="meter">
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="4" aria-valuenow={done}>
+        {#each [0, 1, 2, 3] as k}<i class:full={steps[k]}></i>{/each}
+      </div>
+      <p class="muted" class:all={done === 4}>{done === 4 ? 'All done. You’re ready to write.' : `${done} of 4 done`}</p>
+    </div>
+    <div class="os">
+      <span>My computer runs:</span>
+      <div class="seg" role="group" aria-label="My computer runs">
+        <button class:sel={os === 'windows'} aria-pressed={os === 'windows'} onclick={() => { app.setup.os = 'windows'; saveSetup(); }}>Windows</button>
+        <button class:sel={os === 'linux'} aria-pressed={os === 'linux'} onclick={() => { app.setup.os = 'linux'; saveSetup(); }}>Linux or Steam Deck</button>
+      </div>
+    </div>
   </div>
+
+  <div class="steps">
 
   <section class="step" class:done={steps[0]} class:now={current === 0}>
     <div class="n">{steps[0] ? '✓' : 1}</div>
@@ -102,13 +113,15 @@
       {/if}
       <div class="row">
         {#if hasFS}<button class="primary" onclick={pickFolder}>Choose the StoryMods folder</button>{/if}
-        <label class="btn" class:primary={!hasFS && !app.index}>Choose game-index.json…<input type="file" accept=".json,application/json" hidden onchange={pickFile} /></label>
+        <label class="btn" class:primary={!hasFS && !app.index}>Choose game-index.json…<input type="file" accept=".json,application/json" class="vh" onchange={pickFile} /></label>
       </div>
       {#if hasFS}<p class="hint">With the folder, the editor can also save your mod straight into the game later.</p>{/if}
       {#if os === 'linux'}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>{/if}
       {#if err}<div class="callout bad">{err}</div>{/if}
     </div>
   </section>
+
+  </div>
 
   {#if app.index}
     <div class="next card">
@@ -120,22 +133,52 @@
 </div>
 
 <style>
-  .progress { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 1.2rem; }
-  .progress div { height: 100%; background: var(--good); transition: width .3s; }
-  .os { margin: 1.2rem 0 1.6rem; }
-  .os button.sel { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .step { display: grid; grid-template-columns: 2.6rem 1fr; gap: 1rem; padding: 1.2rem 0 1.4rem; border-top: 1px solid var(--line); }
-  .n { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--serif); font-weight: 700; font-size: 1.15rem;
-       background: var(--sheet); border: 2px solid var(--line-2); color: var(--muted); }
-  .now .n { border-color: var(--red); color: var(--red); }
-  .done .n { background: var(--good); border-color: var(--good); color: #fff; }
-  .step h2 { margin: .2rem 0 .4rem; font-size: 1.35rem; }
+  .status-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 1.2rem 2rem; flex-wrap: wrap; margin: 1.6rem 0 1.4rem; padding: 1rem 1.2rem;
+                background: var(--sheet-3); border: 1px solid var(--line); border-radius: 12px; }
+  .meter { flex: 1; min-width: 14rem; }
+  .progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; }
+  .progress i { height: 7px; border-radius: 99px; background: #ddd0b6; box-shadow: inset 0 1px 1px #3a2a1420; position: relative; overflow: hidden; }
+  .progress i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #3d8a5a, var(--good)); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--ease); }
+  .progress i.full::after { transform: scaleX(1); }
+  .meter p { margin: .45rem 0 0; font-family: var(--mono); font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; }
+  .meter p.all { color: var(--good); font-weight: 600; }
+  .os { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+  .os > span { font-size: .9rem; font-weight: 600; color: var(--ink-2); }
+  .seg { display: inline-flex; padding: 3px; gap: 3px; background: #e2d6be; border-radius: 10px; box-shadow: inset 0 1px 2px #3a2a1426; }
+  .seg button { border: none; background: transparent; box-shadow: none; padding: .42rem .9rem; font-size: .88rem; color: var(--ink-2); border-radius: 7px; }
+  .seg button:hover:not(.sel) { background: #ffffff70; transform: none; box-shadow: none; }
+  .seg button.sel { background: linear-gradient(#2a3039, #171b21); color: var(--brass-2); box-shadow: 0 2px 6px -2px #0008; }
+
+  .steps { position: relative; }
+  .step { position: relative; display: grid; grid-template-columns: 3rem 1fr; gap: 1.2rem; padding: 1.4rem 0 1.8rem; }
+  .step:not(:last-child)::before { content: ""; position: absolute; left: 1.45rem; top: 4.4rem; bottom: -.2rem; width: 2px; background: repeating-linear-gradient(#cdbd9c 0 6px, transparent 6px 11px); }
+  .step.done:not(:last-child)::before { background: linear-gradient(var(--good), #7fae8d); }
+  .n { position: relative; z-index: 1; width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--display); font-weight: 600; font-size: 1.3rem;
+       background: var(--sheet); border: 2px solid var(--line-2); color: var(--muted); transition: background-color .3s, border-color .3s, color .3s, transform .3s var(--ease); }
+  .now .n { border-color: var(--red); color: var(--red); box-shadow: 0 0 0 5px #9a2a1e1c; animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 9px #9a2a1e0a; } }
+  .done .n { background: radial-gradient(circle at 35% 30%, #46875c, var(--good)); border-color: #1f4f31; color: #fff; transform: rotate(-6deg); }
+  .body { min-width: 0; }
+  .step h2 { margin: .45rem 0 .5rem; font-size: 1.45rem; transition: color .3s; }
   .done h2 { color: var(--muted); }
-  ol { padding-left: 1.2rem; }
-  li { margin: .55rem 0; }
-  li .path { margin-top: .35rem; }
-  .check { display: inline-flex; gap: .55rem; align-items: center; font-weight: 500; margin-top: .4rem; cursor: pointer; padding: .45rem .7rem; border-radius: 8px; background: var(--sheet); border: 1px solid var(--line); }
+  .done .body > p, .done ol { opacity: .78; }
+  ol { padding-left: 1.25rem; }
+  li { margin: .6rem 0; padding-left: .2rem; }
+  li::marker { font-family: var(--display); font-weight: 600; color: var(--red); }
+  .check {
+    display: inline-flex; gap: .6rem; align-items: center; font-weight: 560; margin-top: .6rem; cursor: pointer; padding: .55rem .95rem .55rem .8rem; border-radius: 10px;
+    background: #fffcf5; border: 1px dashed #bfae8c; transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s;
+  }
+  .check:hover { border-color: var(--good); border-style: solid; box-shadow: 0 4px 12px -6px #2c6a4355; }
+  .check:has(input:checked) { background: var(--good-soft); border: 1px solid #a9cfb4; color: var(--good); }
+  .check:has(input:checked) input { background: var(--good); border-color: #1f4f31; }
+  .check:has(input:focus-visible) { outline: 2.5px solid var(--focus); outline-offset: 2px; }
+  .row { margin-top: .9rem; }
   .hint { color: var(--muted); font-size: .9rem; }
-  .next { margin-top: 2rem; }
-  .next h2 { margin-top: 0; }
+  .next { margin-top: 1.6rem; padding: 1.8rem 2rem; background: linear-gradient(135deg, #1c2129, #12151b); border: 1px solid #c9a45c55; color: var(--desk-text); box-shadow: 0 24px 40px -20px #000a; }
+  .next h2 { margin-top: 0; color: #f6efe0; }
+  .next p { color: #cfc6b3; }
+  .next :global(.btn:not(.primary)) { background: #ffffff0a; color: var(--desk-text); border-color: #c9a45c66; box-shadow: none; }
+  .next :global(.btn:not(.primary):hover) { background: #c9a45c1f; color: #fff; }
+  @media (max-width: 640px) { .step { grid-template-columns: 2.4rem 1fr; gap: .8rem; } .n { width: 2.4rem; height: 2.4rem; font-size: 1.05rem; } .step:not(:last-child)::before { left: 1.15rem; top: 3.6rem; } }
 </style>

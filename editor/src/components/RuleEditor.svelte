@@ -72,13 +72,17 @@
 </div>
 
 <style>
-  .rule { display: flex; flex-direction: column; gap: .4rem; }
-  .none { margin: 0; color: var(--muted); font-style: italic; }
-  .join { font-size: .9rem; display: flex; align-items: center; gap: .5rem; }
-  .join select { width: auto; }
-  .test { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; }
+  /* a size container, so the rows fold up in narrow places such as nested options */
+  .rule { display: flex; flex-direction: column; gap: .45rem; container-type: inline-size; position: relative; }
+  .rule:focus-within { z-index: 6; }
+  .none { margin: 0; color: var(--muted); font-style: italic; font-family: var(--serif); }
+  .join { font-size: .88rem; font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: .5rem; }
+  .join select { width: auto; font-weight: 500; }
+  .test { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; padding: .4rem; margin: 0 -.4rem; border-radius: 8px; transition: background-color .15s; }
+  .test:hover, .test:focus-within { background: #3a2a140a; }
   .op { width: auto; }
   .foot { gap: .3rem; }
-  .x { padding: .45rem .5rem; }
-  @media (max-width: 760px) { .test { grid-template-columns: 1fr 1fr; } .v { grid-column: 1 / -1; } }
+  .x { padding: .5rem .55rem; color: var(--muted); }
+  .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
+  @container (max-width: 31rem) { .test { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; } }
 </style>
