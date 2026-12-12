@@ -11,6 +11,15 @@
     return options.filter(hit).slice(0, 40);
   });
   const current = $derived(options.find(o => o.value === value));
+  /** Typed without picking: take an exact match, or the only match; otherwise keep the old value. */
+  function settle() {
+    const q = query.trim().toLowerCase();
+    const exact = options.find(o => o.value.toLowerCase() === q || (o.label ?? '').toLowerCase() === q);
+    const only = shown.length === 1 ? shown[0] : undefined;
+    const o = exact ?? only;
+    if (o) pick(o);
+    query = '';
+  }
   function pick(o: Option) { value = o.value; query = ''; open = false; onpick?.(o); }
   function key(e: KeyboardEvent) {
     if (!open && (e.key === 'ArrowDown')) { open = true; return; }
@@ -22,12 +31,12 @@
 </script>
 
 <div class="ta">
-  <input {placeholder} value={open ? query : value}
+  <input {placeholder} value={open ? query : (current?.label ?? value)} title={value}
     onfocus={() => { open = true; query = ''; active = 0; }}
-    onblur={() => setTimeout(() => { if (open && query.trim()) value = query.trim(); open = false; }, 150)}
+    onblur={() => setTimeout(() => { if (open && query.trim()) settle(); open = false; }, 150)}
     oninput={e => { query = (e.target as HTMLInputElement).value; active = 0; open = true; }}
     onkeydown={key} />
-  {#if !open && current?.label && current.label !== value}<div class="hint">{current.label}</div>{/if}
+  {#if !open && current?.detail}<div class="hint">{current.detail}</div>{/if}
   {#if open && shown.length}
     <ul>
       {#each shown as o, i (o.value)}
@@ -44,7 +53,7 @@
   input { width: 100%; }
   .hint { color: var(--muted); font-size: .78rem; margin: .15rem 0 0 .2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   ul { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 0; list-style: none; max-height: 18rem; overflow: auto;
-       background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px #0006; }
+       background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
   li button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: .35rem .6rem; cursor: pointer; }
   li.active button, li button:hover { background: var(--hover); }
   code { color: var(--muted); font-size: .75rem; margin-left: .4rem; }

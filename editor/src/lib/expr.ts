@@ -36,7 +36,7 @@ export interface Env {
   call(fn: string, args: Value[]): Value;
 }
 
-type Node =
+export type Node =
   | { n: 'lit'; v: Value } | { n: 'var'; name: string } | { n: 'un'; op: string; a: Node }
   | { n: 'bin'; op: string; a: Node; b: Node } | { n: 'call'; fn: string; args: Node[] }
   | { n: 'assign'; op: string; name: string; v: Node };

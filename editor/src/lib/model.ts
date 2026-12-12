@@ -31,6 +31,7 @@ export type Anchor = { mode: 'with' | 'before' | 'after'; fragment: string };
 
 export interface Conversation {
   key: string;           // NameInDatabase, unique in the game
+  autoKey?: boolean;     // false once the writer edits the internal name; until then it follows the title
   title: string;
   subtitle: string;
   type: string;          // TypeString: Administration, Personal, ...
@@ -74,9 +75,16 @@ export function newMod(pack = 'StoryPack_Rizia'): Mod {
   };
 }
 
+/** An internal name from a title: "An Evening Visit" in mod "hugo-visits" -> "HugoVisits_AnEveningVisit". */
+export function keyFor(mod: { id: string }, title: string): string {
+  const words = title.normalize('NFKD').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const body = words.map(w => w[0].toUpperCase() + w.slice(1)).join('') || 'Conversation';
+  return `${modSet(mod)}_${body}`.slice(0, 80);
+}
+
 export function newConversation(key: string): Conversation {
   return {
-    key, title: 'New conversation', subtitle: '', type: 'Administration', token: '', placement: null,
+    key, autoKey: true, title: 'New conversation', subtitle: '', type: 'Administration', token: '', placement: null,
     condition: '', onBegin: '', onEnd: '',
     body: [{ t: 'line', id: uid(), speaker: '', text: '' }],
   };

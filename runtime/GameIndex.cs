@@ -6,7 +6,7 @@ using MelonLoader;
 namespace ModKit.Runtime;
 
 /// <summary>
-/// Writes StoryMods/.kit/game-index.json: what a mod editor needs to know about the player's own copy of the game
+/// Writes StoryMods/game-index.json: what a mod editor needs to know about the player's own copy of the game
 /// (story packs, characters, variables, enums, the turn schedule, every entity's name and title, the Lua functions).
 /// Built from the vanilla database just before mods are merged, so it never contains mod content. Rewritten when the
 /// game version or the runtime changes. Nothing here leaves the player's computer.
@@ -14,7 +14,7 @@ namespace ModKit.Runtime;
 public static class GameIndex
 {
     static JsonObject _pending;
-    static string IndexPath => Path.Combine(Plugin.ModsDir, ".kit", "game-index.json");
+    static string IndexPath => Path.Combine(Plugin.ModsDir, "game-index.json");
     const int IndexFormat = 3;
     static string Stamp => $"{UnityEngine.Application.version}|runtime {Plugin.Version}|index {IndexFormat}";
 

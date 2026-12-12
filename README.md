@@ -40,7 +40,7 @@ After loading, the runtime writes `StoryMods/load-report.json`: per file, what w
 removed, whether everything arrived in the running game, whether mod conditions compile, whether conversations point at
 real dialogues, and where schedule changes landed.
 
-It also writes `StoryMods/.kit/game-index.json` from the game as the player has it, before any mod is merged:
+It also writes `StoryMods/game-index.json` from the game as the player has it, before any mod is merged:
 characters, map tokens, every entity's name and title, variables, enums, story packs, the turn schedule and the Lua
 functions with their parameters. The editor reads this file, so the kit never has to ship game data. It is rewritten
 when the game or the runtime changes.

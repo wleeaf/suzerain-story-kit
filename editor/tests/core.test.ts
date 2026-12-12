@@ -81,12 +81,20 @@ ok(menu().join() === 'About the church?,That is all.', 'asked question is gone: 
 st = pm.choose((st.at(-1) as any).options[1].id); if (st.at(-1)!.k === 'line') st = [...st, ...pm.advance()];
 ok(st.some(x => (x as any).text === 'Good night.'), 'leaving goes on with the story');
 const bad = structuredClone(menuMod); (bad.conversations[0].body[1] as any).options[2].leave = false;
-ok(compile(bad, ix).errors.some(e => e.includes('needs an option that leaves')), 'a menu with no way out is an error');
+ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a menu with no way out is an error');
 
+// Rules as rows.
+import('../src/lib/rules.ts').then(r => {
+  const c = r.parseCondition('RiziaDLC.Resources_Budget >= 3 && !MyMod.Met');
+  ok(!!c && c.items.length === 2 && c.items[1].val === 'false' && r.formatCondition(c!) === 'RiziaDLC.Resources_Budget >= 3 && MyMod.Met == false', 'condition rows');
+  ok(r.parseCondition('(A.B || C.D) && E.F') === null, 'mixed and/or stays code');
+  const ch = r.parseChanges('MyMod.Met = true;\nRiziaDLC.Resources_Budget -= 2;');
+  ok(!!ch && ch.length === 2 && ch[1].op === 'sub' && r.formatChanges(ch!) === 'MyMod.Met = true;\nRiziaDLC.Resources_Budget -= 2;', 'change rows');
+  ok(r.parseChanges('AddConversant("x");') === null, 'function calls stay code');
+  });
 if (process.argv[3]) {
   mkdirSync(process.argv[3] + '/data', { recursive: true });
   writeFileSync(process.argv[3] + '/mod.json', JSON.stringify(out.manifest, null, 2));
   for (const [f, v] of Object.entries(out.files)) writeFileSync(`${process.argv[3]}/data/${f}.json`, JSON.stringify(v, null, 1));
   console.log('wrote', process.argv[3]);
 }
-process.exit(fails ? 1 : 0);

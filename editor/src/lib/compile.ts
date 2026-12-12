@@ -1,11 +1,14 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
 import { type Block, type Mod, modSet } from './model.ts';
-import { type GameIndex, packRoot, playerOf, charactersOf } from './gameindex.ts';
+import { type GameIndex, packRoot, playerOf } from './gameindex.ts';
 import { parse } from './expr.ts';
 
+export interface Problem { level: 'error' | 'warning'; text: string; conv?: number }
 export interface Compiled {
   files: Record<string, { items: any[] }>;
   manifest: any;
+  /** Plain-language problems; errors stop the game from using part of the mod, warnings are worth a look. */
+  problems: Problem[];
   errors: string[];
   warnings: string[];
   /** Flow graph per conversation key, for the preview. */
@@ -36,16 +39,25 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
 };
 
 export function compile(mod: Mod, ix: GameIndex): Compiled {
-  const errors: string[] = [], warnings: string[] = [];
+  const problems: Problem[] = [];
+  let at: number | undefined;   // the conversation being checked
+  const err = (text: string) => problems.push({ level: 'error', text, conv: at });
+  const warn = (text: string) => problems.push({ level: 'warning', text, conv: at });
+  const finish = (manifest: any): Compiled => {
+    const seen = new Set<string>();
+    const uniq = problems.filter(p => { const k = p.level + p.text + p.conv; if (seen.has(k)) return false; seen.add(k); return true; });
+    return { files, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
+      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs };
+  };
   const files: Record<string, { items: any[] }> = {};
   const add = (file: string, item: any) => (files[file] ??= { items: [] }).items.push(item);
   const graphs: Record<string, FlowGraph> = {};
   const id = (path: string) => '0x' + mod.idSeed + hash48(mod.id + '/' + path);
 
   const root = packRoot(ix, mod.pack);
-  if (!root) { errors.push(`The game index has no flow folder for ${mod.pack}.`); return { files, manifest: null, errors, warnings, graphs }; }
-  const chars = charactersOf(ix, mod.pack);
-  const charByName = new Map(chars.map(c => [c.name, c]));
+  if (!root) { err(`Your game data has no story called ${mod.pack}. Pick another story on the Overview page.`); return finish(null); }
+  // Any character may speak (the Narrator belongs to Sordland but speaks in every story).
+  const charByName = new Map((ix.entities.CharacterData ?? []).map(c => [c.name, c]));
   const player = playerOf(ix, mod.pack);
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name)]);
   const fnArity = new Map(ix.luaFunctions.map(f => [f.name, f.params.length]));
@@ -57,22 +69,21 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
     if (!src.trim()) return;
     try {
       const stmts = parse(src);
-      if (kind === 'condition' && stmts.length > 1) warnings.push(`${where}: a condition should be one expression.`);
+      if (kind === 'condition' && stmts.length > 1) warn(`${where}: a rule should be a single test.`);
       const walk = (n: any) => {
         if (!n || typeof n !== 'object') return;
-        if (n.n === 'var' && !knownVars.has(n.name)) warnings.push(`${where}: unknown variable ${n.name}.`);
-        if (n.n === 'assign' && !knownVars.has(n.name)) warnings.push(`${where}: unknown variable ${n.name}.`);
-        if (n.n === 'call' && !fnArity.has(n.fn)) warnings.push(`${where}: unknown function ${n.fn}().`);
-        else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warnings.push(`${where}: ${n.fn}() takes ${fnArity.get(n.fn)} value(s), not ${n.args.length}.`);
+        if ((n.n === 'var' || n.n === 'assign') && !knownVars.has(n.name)) warn(`${where} uses “${n.name}”, which is neither in the game nor in your story memory.`);
+        if (n.n === 'call' && !fnArity.has(n.fn)) warn(`${where} uses ${n.fn}(), which the game doesn't have.`);
+        else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warn(`${where}: ${n.fn}() needs ${fnArity.get(n.fn)} value(s), but gets ${n.args.length}.`);
         Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(walk) : walk(v));
       };
       stmts.forEach(walk);
-    } catch (e: any) { errors.push(`${where}: ${e.message}`); }
+    } catch (e: any) { err(`${where} can't be read: ${e.message}.`); }
   };
 
   // Variables
   for (const v of mod.variables) {
-    if (!/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(v.name)) errors.push(`Variable "${v.name}" must look like Set.Name.`);
+    if (!/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(v.name)) err(`The memory item “${v.name}” has an invalid name. Use letters, digits and _ only, without spaces.`);
     add('_Variables', { id: id('var/' + v.name).slice(2).toLowerCase(), name: v.name, type: v.type, enumName: '', value: v.value, description: v.description });
   }
   const sets = [...new Set(mod.variables.map(v => v.name.split('.')[0]))];
@@ -82,19 +93,19 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   add('FlowFragmentData', node('FlowFragment', folderId, root.id, 0, 0, [[]], { DisplayName: mod.name, Text: '' }));
 
   mod.conversations.forEach((c, ci) => {
-    const where = `Conversation ${c.key || '(no key)'}`;
-    if (!/^[A-Za-z0-9_]+$/.test(c.key)) errors.push(`${where}: the key may only use letters, digits and _.`);
-    if (keys.has(c.key)) errors.push(`${where}: two conversations share this key.`);
-    if (existing.has(c.key)) errors.push(`${where}: the game already has something named ${c.key}.`);
+    at = ci;
+    const where = 'This conversation';
+    if (!/^[A-Za-z0-9_]+$/.test(c.key)) err('The internal name (under Advanced) may only use letters, digits and _.');
+    if (keys.has(c.key)) err(`Two conversations have the same internal name “${c.key}”. Change one of them under Advanced.`);
+    if (existing.has(c.key)) err(`The game already has something called “${c.key}”. Change the internal name under Advanced.`);
     keys.add(c.key);
-    if (!c.token) warnings.push(`${where}: no map token; it will not appear on the map.`);
-    checkExpr(`${where} condition`, c.condition, 'condition');
-    checkExpr(`${where} on begin`, c.onBegin, 'instruction');
-    checkExpr(`${where} on end`, c.onEnd, 'instruction');
+    if (!c.token) warn('It has no place on the map, so players can’t open it. Choose one under “When and where”.');
+    checkExpr('The “only available if” rule', c.condition, 'condition');
+    checkExpr('The “when it starts” change', c.onBegin, 'instruction');
+    checkExpr('The “when it ends” change', c.onEnd, 'instruction');
 
     const dlgId = id(`conv/${c.key}`);
     const nodes: Record<string, FlowNode> = {};
-    let col = 0;
     const lanes = new Map<number, number>();
     const place = (depth: number) => { const lane = lanes.get(depth) ?? 0; lanes.set(depth, lane + 1); return { x: depth * 320, y: lane * 220 }; };
     const mk = (type: string, nid: string, pins: string[][], extra: any, depth: number): string => {
@@ -113,35 +124,35 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
       return cur;
     };
     const one = (b: Block, next: string[], depth: number, path: string): string[] => {
-      const w = `${where}`;
+      const w = where;
       switch (b.t) {
         case 'line': {
           const ch = charByName.get(b.speaker);
-          if (!ch) errors.push(`${w}: a line has no speaker${b.speaker ? ` (unknown "${b.speaker}")` : ''}.`);
-          if (!b.text.trim()) warnings.push(`${w}: an empty line.`);
+          if (!ch) err(b.speaker ? `A line is spoken by “${b.speaker}”, who isn't a character in the game. Pick a speaker from the list.` : 'A line has no speaker. Pick who says it.');
+          if (!b.text.trim()) warn('A line is empty.');
           return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
         }
         case 'set':
-          checkExpr(`${w} instruction`, b.code, 'instruction');
+          checkExpr('A “change memory” step', b.code, 'instruction');
           return [mk('FlowInstruction', id(path), [next], { DisplayName: b.code.slice(0, 40), Expression: b.code }, depth)];
         case 'end':
           return [endId];
         case 'if': {
-          checkExpr(`${w} if`, b.cond, 'condition');
+          checkExpr('An “only if” rule', b.cond, 'condition');
           const yes = seq(b.then, next, depth + 1, path + '/then'), no = seq(b.else, next, depth + 1, path + '/else');
           return [mk('FlowCondition', id(path), [yes, no], { DisplayName: b.cond.slice(0, 40), Expression: b.cond }, depth)];
         }
         case 'choice': {
-          if (b.options.length === 0) errors.push(`${w}: a choice with no options.`);
-          if (!player) errors.push(`${w}: no player character found for ${mod.pack}.`);
-          if (b.repeat && !b.options.some(o => o.leave)) errors.push(`${w}: a repeating menu needs an option that leaves it.`);
+          if (b.options.length === 0) err('A choice has no options.');
+          if (!player) err(`The game data has no player character for this story, so choices can't be shown.`);
+          if (b.repeat && !b.options.some(o => o.leave)) err('A question menu needs at least one option that leaves it, or the player gets stuck in it.');
           const hub = b.repeat ? id(path + '/menu') : '';
           const entries: string[] = [];
           b.options.forEach(o => {
             const op = `${path}/${o.id}`;
-            if (!o.menu.trim()) errors.push(`${w}: a choice option has no button text.`);
-            checkExpr(`${w} option "${o.menu}" condition`, o.cond, 'condition');
-            checkExpr(`${w} option "${o.menu}" effects`, o.effects, 'instruction');
+            if (!o.menu.trim()) err('A choice option has no text.');
+            checkExpr(`The rule on the option “${o.menu}”`, o.cond, 'condition');
+            checkExpr(`The change on the option “${o.menu}”`, o.effects, 'instruction');
             let cond = o.cond.trim(), effects = o.effects.trim();
             if (o.once) {
               const flag = `${modSet(mod)}.${c.key}_${hash48(op).slice(0, 6)}`;
@@ -162,7 +173,7 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
       }
     };
 
-    if (c.body.length === 0) errors.push(`${where}: the conversation is empty.`);
+    if (c.body.length === 0) err('The conversation is empty. Add a line.');
     let start = seq(c.body, [endId], 1, `conv/${c.key}`);
     let startId = start[0];
     if (start.length !== 1) startId = mk('FlowHub', id(`conv/${c.key}/start`), [start], { DisplayName: 'Start' }, 0);
@@ -187,19 +198,20 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
       let flow = files['_GameFlow'].items.find(i => i.StoryPack === mod.pack);
       if (!flow) { flow = { StoryPack: mod.pack, $patch: true, $steps: [] }; files['_GameFlow'].items.push(flow); }
       flow.$steps.push({ add: [c.key], [c.placement.mode]: c.placement.fragment });
-    } else warnings.push(`${where}: not placed in any turn, so it will not come up in play.`);
+    } else warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
   });
 
   for (const h of hidden) add('_Variables', { id: id('var/' + h).slice(2).toLowerCase(), name: h, type: 'Boolean', enumName: '', value: 'False', description: 'Made by the editor: an option was picked.' });
   if (hidden.length) sets.push(modSet(mod));
 
+  at = undefined;
   // New variable sets must be saved with the story pack.
   const def = ix.storypacks.find(p => p.NameInDatabase === mod.pack);
   const newSets = [...new Set(sets)].filter(s => !def?.VariableSets.includes(s) && !ix.variables.some(v => v.name.startsWith(s + '.')));
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 
   const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor' };
-  return { files, manifest, errors: [...new Set(errors)], warnings: [...new Set(warnings)], graphs };
+  return finish(manifest);
 
   function node(type: string, nid: string, parent: string, x: number, y: number, pins: string[][], extra: any) {
     return { Id: nid, Parent: parent, ZIndex: 0, Color: COLORS[type], Text: '', Position: { x, y }, Size: { w: 225, h: 150 },

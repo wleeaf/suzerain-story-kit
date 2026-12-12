@@ -9,9 +9,22 @@ function loadMod(): Mod {
   return newMod();
 }
 
-export const app = $state<{ mod: Mod; index: GameIndex | null; view: 'mod' | 'variables' | 'conversation' | 'help'; status: string }>({
-  mod: loadMod(), index: null, view: 'mod', status: '',
+export interface SetupProgress { os: 'windows' | 'linux'; melon: boolean; runtime: boolean; started: boolean }
+const SETUP_KEY = 'modkit.setup';
+function loadSetup(): SetupProgress {
+  try { const s = localStorage.getItem(SETUP_KEY); if (s) return JSON.parse(s); } catch { /* fresh */ }
+  return { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', melon: false, runtime: false, started: false };
+}
+export function saveSetup() { localStorage.setItem(SETUP_KEY, JSON.stringify(app.setup)); }
+
+export const app = $state<{ mod: Mod; index: GameIndex | null; setup: SetupProgress; status: string; lessonsDone: string[] }>({
+  mod: loadMod(), index: null, setup: loadSetup(), status: '',
+  lessonsDone: JSON.parse(localStorage.getItem('modkit.lessons') ?? '[]'),
 });
+export function markLesson(id: string) {
+  if (!app.lessonsDone.includes(id)) app.lessonsDone.push(id);
+  localStorage.setItem('modkit.lessons', JSON.stringify(app.lessonsDone));
+}
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 export function scheduleSave() {
@@ -42,7 +55,11 @@ export const saveHandle = (h: FileSystemDirectoryHandle) => kv('readwrite', s =>
 export const loadHandle = () => kv<FileSystemDirectoryHandle | undefined>('readonly', s => s.get('storymods'));
 
 export function setIndex(ix: GameIndex) {
-  if (!ix || !ix.entities || !ix.variables || !ix.storypacks) throw new Error('This is not a game index file.');
+  if (!ix || !ix.entities || !ix.variables || !ix.storypacks) throw new Error('That file isn’t the game index. Pick the file called game-index.json in the StoryMods folder.');
   app.index = ix;
   saveIndex($state.snapshot(ix) as GameIndex).catch(() => {});
 }
+
+// The mod compiled for the game, kept current by App (problems, preview and export read it).
+import type { Compiled } from './compile.ts';
+export const build = $state<{ out: Compiled | null }>({ out: null });

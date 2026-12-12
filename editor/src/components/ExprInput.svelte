@@ -67,7 +67,7 @@
   textarea { width: 100%; font-family: var(--mono); font-size: .85rem; resize: vertical; }
   .err { color: var(--bad); font-size: .8rem; margin-top: .15rem; }
   ul { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 0; list-style: none; max-height: 16rem; overflow: auto;
-       background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px #0006; }
+       background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
   li button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: .3rem .6rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   li.active button, li button:hover { background: var(--hover); }
   small { color: var(--muted); }
