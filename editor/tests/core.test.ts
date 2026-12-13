@@ -9,7 +9,7 @@ import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex } from '../src/lib/gameindex.ts';
 import { sampleMod } from './sample-mod.ts';
-import { TYPES, newItem } from '../src/lib/types/index.ts';
+import { TYPES, newItem, typeById } from '../src/lib/types/index.ts';
 import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
@@ -688,6 +688,32 @@ if (process.env.MODKIT_DX) {
   ok(has(probs(m => { wop(m).events[0].on = 'turn'; wop(m).events[0].phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'an event in a phase that doesn’t exist');
   ok(has(probs(m => { m.items.push({ ...structuredClone(wop(m)), id: 'w2', key: 'BridgeMod_IronGate_Phase1', title: 'Clash' }); }), 'same internal name “BridgeMod_IronGate_Phase1”'), 'a phase’s name can clash with another item');
   const obj = (m: Mod) => m.items.find(i => i.type === 'objective')!;
+  {
+    // Unit types: a copy of a game unit, placed on the board like the game's own.
+    const unitMod = (f?: (m: Mod) => void) => warMod(m => {
+      m.items.push({ id: 'u1', type: 'unittype', key: 'BridgeMod_RoyalGuard', title: 'Royal Guard', ...typeById('unittype')!.defaults(), base: 'LandUnit_Infantry', side: 'HouseToras',
+        description: 'Picked men.', attack: 4, defence: 3, skipMountainPenalty: 'yes', trainable: 'yes', cost_manpower: 2, count: 3, image: 'mod:bridge-mod/guard' });
+      wop(m).board.layouts[1].units.push({ tile: '5', unit: 'BridgeMod_RoyalGuard', side: 'Enemy' });
+      f?.(m);
+    });
+    const uo = compile(unitMod(), ix, null, wf);
+    ok(uo.problems.length === 0, 'a mod unit type on the board compiles with no problems: ' + uo.problems.map(p => p.text).join(' / '));
+    const ku = uo.kit.UnitType?.items[0];
+    ok(ku && ku.name === 'BridgeMod_RoyalGuard' && ku.base === 'LandUnit_Infantry' && ku.class === 'LandUnit' && ku.side === 'HouseToras' && JSON.stringify(ku.stats) === '{"attack":4,"defence":3}'
+      && JSON.stringify(ku.flags) === '{"skipMountainPenalty":true}' && ku.trainable === true && ku.deployable === true && JSON.stringify(ku.costs) === '{"manpower":2}' && ku.image === 'mod:bridge-mod/guard'
+      && ku.variables.total === 'BridgeMod.Unit_RoyalGuard_Total' && Object.keys(ku.variables).length === 5, 'kit/UnitType.json: only what is set, with its count memory: ' + JSON.stringify(ku));
+    ok(uo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.Unit_RoyalGuard_Total' && v.value === '3' && v.type === 'Integer'), 'the player starts with the number given');
+    ok(uo.kit.WarOperation.items[0].enemyUnits[1].units.some((u: any) => u.unit === 'BridgeMod_RoyalGuard'), 'the board places it like a game unit');
+    const up = (f: (m: Mod) => void) => compile(unitMod(f), ix, null, wf).problems.map(p => p.text);
+    const uu = (m: Mod) => m.items.find(i => i.type === 'unittype')!;
+    ok(has(up(m => { uu(m).class = 'NavalUnit'; }), 'pick a game unit of the same kind'), 'a ship copied from a land unit is an error');
+    ok(has(up(m => { uu(m).base = 'LandUnit_Dragon'; }), 'isn’t one of the game’s units'), 'an unknown base is an error');
+    ok(has(up(m => { wop(m).board.layouts[1].units.push({ tile: 'S1', unit: 'BridgeMod_RoyalGuard', side: 'Enemy' }); }), 'stands on sea tile S1'), 'a mod land unit at sea is an error');
+    ok(has(up(m => { uu(m).count = 0; uu(m).trainable = 'no'; }), 'starts with none and can’t train it'), 'a unit the player can never have is a warning');
+    const city = compile(unitMod(m => { Object.assign(uu(m), { class: 'City', base: 'City_Alpha' }); wop(m).board.layouts[1].units.pop(); }), ix, null, wf);
+    ok(city.kit.UnitType.items[0].deployable === false && city.kit.UnitType.items[0].trainable === false && JSON.stringify(Object.keys(city.kit.UnitType.items[0].variables)) === '["captured"]',
+      'a city is never deployed or trained, and keeps a captured flag: ' + JSON.stringify(city.kit.UnitType.items[0]));
+  }
   ok(has(probs(m => { wop(m).objectives[0].objective = 'BridgeMod_Nope'; }), 'which isn’t one of your war objectives'), 'an operation naming a missing objective is an error');
   ok(has(probs(m => { obj(m).tile = '12'; }), 'asks for tile 12, which doesn’t take part'), 'an objective whose tile is off the board is an error');
   ok(has(probs(m => { obj(m).tile = '1'; }), 'which the player already holds'), 'an objective on a tile the player holds is a warning');

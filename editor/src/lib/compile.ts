@@ -7,6 +7,7 @@ import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
 import { ACTIONS } from './rules.ts';
+import { withModUnits } from './types/unittype.ts';
 
 /** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
 export interface Problem { level: 'error' | 'warning'; text: string; conv?: number; item?: string }
@@ -314,7 +315,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       return null;
     },
     graph: (key, g) => { graphs[key] = g; },
-    war: war && typeof war === 'object' && war.map ? war : null,
+    war: war && typeof war === 'object' && war.map ? withModUnits(war, mod) : null,
     kit: (type, item) => { (kit[type] ??= { format: 1, items: [] }).items.push(item); },
     claim: name => {
       if (!/^[A-Za-z0-9_]+$/.test(name)) err(`The internal name “${name}” may only use letters, digits and _.`);

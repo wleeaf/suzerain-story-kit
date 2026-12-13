@@ -16,7 +16,7 @@ namespace ModKit.Runtime;
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "endturn 2" | "war 1 2", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
+/// "enact": "Decree", "capture": ["19"], "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
 /// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "save": true, "stop": true}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
@@ -49,6 +49,10 @@ public static class Playtest
         public string At, Lua, Enact, Probe, Shot, Show, Talk;
         public List<string> Prefer = new();
         public List<string> Capture = new();
+        /// <summary>War orders "A>B": the player's token on tile A does what it can to tile B (move, attack, ...).</summary>
+        public List<string> Order = new();
+        /// <summary>War: every player token of these unit types attacks or advances (an adjacent enemy first).</summary>
+        public List<string> Fight = new();
         public bool Save, Stop, Done;
     }
 
@@ -97,7 +101,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Order = StrList(a, "order"), Fight = StrList(a, "fight") });
                     }
             }
             File.Delete(flag);
@@ -524,6 +528,10 @@ public static class Playtest
         }
         foreach (var t in a.Capture)
             try { Say("  capture " + PlaytestWar.Capture(t)); } catch (Exception e) { Say($"  capture {t} failed: {e.Message}"); }
+        foreach (var o in a.Order)
+            try { Say("  order " + PlaytestWar.Order(o)); } catch (Exception e) { Say($"  order {o} failed: {e.Message}"); }
+        foreach (var u in a.Fight)
+            try { foreach (var line in PlaytestWar.Fight(u)) Say("  fight " + line); } catch (Exception e) { Say($"  fight {u} failed: {e.Message}"); }
         if (!string.IsNullOrEmpty(a.Probe)) Probe(a.Probe);
         if (!string.IsNullOrEmpty(a.Shot)) Shot(a.Shot);
         if (!string.IsNullOrEmpty(a.Show))
@@ -541,7 +549,7 @@ public static class Playtest
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
         if (a.Stop) { Stop($"action at \"{a.At}\""); return true; }
-        _at = now + (a.Capture.Count > 0 ? 4 : 1.5f); _idle = 0;
+        _at = now + (a.Capture.Count + a.Order.Count + a.Fight.Count > 0 ? 5 : 1.5f); _idle = 0;
         return true;
     }
 

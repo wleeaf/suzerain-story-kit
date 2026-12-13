@@ -111,7 +111,8 @@ static class PlaytestWar
         var units = dp.availableDeploymentUnits;
         if (tiles == null || units == null) return 0;
         int placed = 0;
-        foreach (var u in units.ToArray())
+        // The mods' own unit types first, so a test sees them on the board.
+        foreach (var u in units.ToArray().OrderBy(x => x != null && Kit.UnitTypes.ContainsKey(x.name) ? 0 : 1))
         {
             if (u == null) continue;
             string totalVar = u.unitTotalCountVariableName;
@@ -138,6 +139,61 @@ static class PlaytestWar
     static int Count(string v)
     {
         try { return string.IsNullOrEmpty(v) ? 0 : VeinsLuaHelper.GetVariable(v).AsInt; } catch { return 0; }
+    }
+
+    static WarTile TileNamed(string name) => Mgr?.WarTileManager?.allTiles?.ToArray().FirstOrDefault(t => t?.currentWarTileData?.tileName == name);
+    static string Describe(WarToken t) => t == null ? "nothing" : $"{(t.allegiance == WarToken.WarAllegiance.Player ? "our" : "enemy")} {t.warUnitTypeData?.name} (organization {t.GetRemainingOrganization()})";
+
+    /// <summary>A war order as the player gives it: the player's token on one tile does what it can to another tile
+    /// (the game's own action for that tile: move, start a battle, support, overrun, ...). "A>B".</summary>
+    public static string Order(string order)
+    {
+        var parts = order.Split('>', StringSplitOptions.TrimEntries);
+        if (parts.Length != 2) return $"{order}: write it as \"from>to\"";
+        var a = TileNamed(parts[0]); var b = TileNamed(parts[1]);
+        if (a == null || b == null) return $"{order}: no tile {(a == null ? parts[0] : parts[1])} on the board";
+        var tok = a.GetCurrentToken();
+        if (tok == null || tok.allegiance != WarToken.WarAllegiance.Player) return $"{order}: no player unit on tile {parts[0]} ({Describe(tok)})";
+        return Act(tok, b);
+    }
+
+    static string Act(WarToken tok, WarTile b)
+    {
+        Mgr.WarTokenManager.SelectToken(tok);
+        tok.SetAvailableActions();
+        var act = tok.GetAvailableActionToTile(b);
+        var from = tok.currentWarTile?.currentWarTileData?.tileName;
+        var to = b.currentWarTileData?.tileName;
+        if (act == null || act.actionType == WarToken.TokenActionType.None)
+        { Mgr.WarTokenManager.DeselectAllTokens(); return $"{from}>{to}: {Describe(tok)} can't act on tile {to} now (holds {Describe(b.GetCurrentToken())})"; }
+        var target = Describe(b.GetCurrentToken());
+        tok.ExecuteAction(act);
+        Mgr.WarTokenManager.DeselectAllTokens();
+        return $"{from}>{to}: {Describe(tok)} → {act.actionType} on tile {to} ({b.GetTileAllegiance()}, {target})";
+    }
+
+    /// <summary>Every player token of a unit type acts once: it attacks an adjacent enemy if it can, else moves into an
+    /// adjacent enemy tile, else into any free adjacent tile.</summary>
+    public static List<string> Fight(string unitType)
+    {
+        var lines = new List<string>();
+        var toks = Mgr?.WarTokenManager?.GetWarTokens()?.ToArray().Where(t => t != null && t.allegiance == WarToken.WarAllegiance.Player && t.warUnitTypeData?.name == unitType).ToList() ?? new();
+        if (toks.Count == 0) { lines.Add($"{unitType}: no player unit of that type on the board"); return lines; }
+        foreach (var tok in toks)
+        {
+            tok.SetAvailableActions();
+            var acts = tok.currentAvailableActions?.ToArray().Where(a => a?.tile != null && a.actionType != WarToken.TokenActionType.None).ToList() ?? new();
+            int Rank(WarToken.TokenAction a) => a.actionType switch
+            {
+                WarToken.TokenActionType.StartBattle => 0, WarToken.TokenActionType.Overrun => 1,
+                WarToken.TokenActionType.Move when a.tile.GetTileAllegiance() == WarToken.WarAllegiance.Enemy => 2,
+                WarToken.TokenActionType.Move => 3, _ => 9,
+            };
+            var best = acts.OrderBy(Rank).FirstOrDefault();
+            if (best == null || Rank(best) == 9) { lines.Add($"{Describe(tok)} on {tok.currentWarTile?.currentWarTileData?.tileName}: nothing to do ({acts.Count} action(s))"); continue; }
+            lines.Add(Act(tok, best.tile));
+        }
+        return lines;
     }
 
     /// <summary>Takes a tile for the player without a battle (see the class summary).</summary>

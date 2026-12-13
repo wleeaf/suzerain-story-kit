@@ -76,3 +76,108 @@ public static class ObjectiveKit
             return (x.Name, x);
         });
 }
+
+/// <summary>A mod unit type: a copy of one of the game's unit types (<see cref="Base"/>: its model, sounds and
+/// everything the kit does not set) with its own name, texts, stats, training costs, pictures and count variables.
+/// Null keeps the base's value.</summary>
+public sealed class UnitTypeSpec
+{
+    public string Name, Mod, Base, Class, Side, Title, Description, Image, Icon;
+    public int? Organization, Attack, Defence, LandSupport, NavalSupport;
+    public bool? Trainable, FastMoveOnSupplyLine, SkipMountainPenalty, MountainCrossingPenalty, CanBlockade;
+    /// <summary>Training costs by kind (manpower, equipment, tanks, trucks, ships, submarines, bombers, fighters).</summary>
+    public Dictionary<string, int> Costs = new(StringComparer.Ordinal);
+    /// <summary>The count variables by kind (total, dead, deployed, inTraining, onMission, captured).</summary>
+    public Dictionary<string, string> Variables = new(StringComparer.Ordinal);
+    /// <summary>The player can deploy it at the start of a war (on the deployment panel).</summary>
+    public bool Deployable = true;
+    public double? Scale;
+}
+
+/// <summary>kit/UnitType.json: new unit types, each a copy of a game unit type with its own values.</summary>
+public static class UnitTypeKit
+{
+    public const int Format = 1;
+    public const string FileType = "UnitType";
+    public static readonly string[] Classes = { "LandUnit", "NavalUnit", "City", "AirUnit" },
+        Sides = { "RizianArmy", "HouseToras", "HouseAzaro", "HouseSazon" },
+        CostKinds = { "manpower", "equipment", "tanks", "trucks", "ships", "submarines", "bombers", "fighters" },
+        VariableKinds = { "total", "dead", "deployed", "inTraining", "onMission", "captured" },
+        StatKinds = { "organization", "attack", "defence", "landSupport", "navalSupport" },
+        FlagKinds = { "fastMoveOnSupplyLine", "skipMountainPenalty", "mountainCrossingPenalty", "canBlockade" };
+    static readonly System.Text.RegularExpressions.Regex VarRx = new(@"^[A-Za-z_]\w*\.[A-Za-z_]\w*$");
+
+    public static List<UnitTypeSpec> Parse(JsonElement root, string modId, List<string> problems) =>
+        KitDoc.Each(KitDoc.Items(root, FileType, Format), "unit type", modId, problems, (o, p) =>
+        {
+            var x = new UnitTypeSpec
+            {
+                Name = WarKit.Str(o, "name"), Mod = modId, Base = WarKit.Str(o, "base"), Class = WarKit.Str(o, "class"), Side = WarKit.Str(o, "side"),
+                Title = WarKit.Str(o, "title"), Description = WarKit.Str(o, "description"), Image = WarKit.Str(o, "image"), Icon = WarKit.Str(o, "icon"),
+                Deployable = KitDoc.Bool(o, "deployable", true), Scale = KitDoc.Num(o, "scale", 0.1, 5, p),
+            };
+            if (o.TryGetProperty("trainable", out var tr) && (tr.ValueKind == JsonValueKind.True || tr.ValueKind == JsonValueKind.False)) x.Trainable = tr.ValueKind == JsonValueKind.True;
+            if (x.Base == null) p.Add("has no \"base\" (the game unit type it is copied from, e.g. LandUnit_Infantry)");
+            else if (!WarKit.NameRx.IsMatch(x.Base)) p.Add("\"base\" may only use letters, digits and _");
+            if (x.Class != null && !Classes.Contains(x.Class)) p.Add($"\"class\" is {x.Class}; use one of {string.Join(", ", Classes)}");
+            if (x.Side != null && !Sides.Contains(x.Side)) p.Add($"\"side\" is {x.Side}; use one of {string.Join(", ", Sides)}");
+            if (o.TryGetProperty("stats", out var st))
+            {
+                if (st.ValueKind != JsonValueKind.Object) p.Add("\"stats\" must be an object");
+                else
+                {
+                    foreach (var k in st.EnumerateObject()) if (!StatKinds.Contains(k.Name)) p.Add($"unknown stat \"{k.Name}\" (use {string.Join(", ", StatKinds)})");
+                    x.Organization = WarKit.Int(st, "organization", 0, 99, p); x.Attack = WarKit.Int(st, "attack", 0, 99, p); x.Defence = WarKit.Int(st, "defence", 0, 99, p);
+                    x.LandSupport = WarKit.Int(st, "landSupport", 0, 99, p); x.NavalSupport = WarKit.Int(st, "navalSupport", 0, 99, p);
+                }
+            }
+            if (o.TryGetProperty("flags", out var fl))
+            {
+                if (fl.ValueKind != JsonValueKind.Object) p.Add("\"flags\" must be an object of yes/no values");
+                else foreach (var k in fl.EnumerateObject())
+                {
+                    if (!FlagKinds.Contains(k.Name)) { p.Add($"unknown flag \"{k.Name}\" (use {string.Join(", ", FlagKinds)})"); continue; }
+                    if (k.Value.ValueKind != JsonValueKind.True && k.Value.ValueKind != JsonValueKind.False) { p.Add($"flag \"{k.Name}\" must be true or false"); continue; }
+                    bool v = k.Value.ValueKind == JsonValueKind.True;
+                    switch (k.Name)
+                    {
+                        case "fastMoveOnSupplyLine": x.FastMoveOnSupplyLine = v; break;
+                        case "skipMountainPenalty": x.SkipMountainPenalty = v; break;
+                        case "mountainCrossingPenalty": x.MountainCrossingPenalty = v; break;
+                        case "canBlockade": x.CanBlockade = v; break;
+                    }
+                }
+            }
+            if (o.TryGetProperty("costs", out var co))
+            {
+                if (co.ValueKind != JsonValueKind.Object) p.Add("\"costs\" must be an object");
+                else foreach (var k in co.EnumerateObject())
+                {
+                    if (!CostKinds.Contains(k.Name)) { p.Add($"unknown training cost \"{k.Name}\" (use {string.Join(", ", CostKinds)})"); continue; }
+                    if (WarKit.Int(co, k.Name, 0, 999, p) is int c) x.Costs[k.Name] = c;
+                }
+            }
+            if (o.TryGetProperty("variables", out var vs))
+            {
+                if (vs.ValueKind != JsonValueKind.Object) p.Add("\"variables\" must be an object");
+                else foreach (var k in vs.EnumerateObject())
+                {
+                    if (!VariableKinds.Contains(k.Name)) { p.Add($"unknown count variable \"{k.Name}\" (use {string.Join(", ", VariableKinds)})"); continue; }
+                    var v = k.Value.ValueKind == JsonValueKind.String ? k.Value.GetString() : null;
+                    if (v == null || !VarRx.IsMatch(v)) { p.Add($"count variable \"{k.Name}\" must be a variable name like Set.Name"); continue; }
+                    x.Variables[k.Name] = v;
+                }
+            }
+            if (x.Class == "City") x.Deployable = false;
+            return (x.Name, x);
+        });
+
+    /// <summary>The problems of a unit type against its base's class (a copy keeps its base's model, so a ship can't be
+    /// made from a tank).</summary>
+    public static string CheckBase(UnitTypeSpec u, string baseClass)
+    {
+        if (baseClass == null) return $"its base {u.Base} is not one of the game's unit types";
+        if (u.Class != null && u.Class != baseClass) return $"it is a {u.Class} but its base {u.Base} is a {baseClass}; pick a base of the same class";
+        return null;
+    }
+}

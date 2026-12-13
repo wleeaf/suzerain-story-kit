@@ -4,7 +4,7 @@ import { newMod, type Mod } from '../src/lib/model.ts';
 import type { GameIndex } from '../src/lib/gameindex.ts';
 import { makeWar } from '../src/lib/warwizard.ts';
 import { newItem, typeById } from '../src/lib/types/index.ts';
-import { boardTiles, effectiveTile, type WarIndex } from '../src/lib/warindex.ts';
+import { boardLayouts, boardTiles, effectiveTile, type WarIndex } from '../src/lib/warindex.ts';
 import { newEvent, newObjective } from '../src/lib/types/warop.ts';
 
 export function sampleWar(ix: GameIndex, war: WarIndex): Mod {
@@ -30,6 +30,21 @@ export function sampleWar(ix: GameIndex, war: WarIndex): Mod {
   mod.items.push(pass);
   mod.variables.push({ name: 'IronGate.PassTaken', type: 'Boolean', value: 'False', description: 'The pass objective was completed.' });
   op.objectives.push({ ...newObjective(), objective: pass.key });
+  // Two unit types of the mod: the player's Royal Guard (deployed at the start, trainable), and the enemy's pass
+  // defenders, who hold the pass the objective asks for.
+  const guard = Object.assign(newItem(mod, typeById('unittype')!, 'Royal Guard'), {
+    class: 'LandUnit', base: 'LandUnit_Infantry', side: 'HouseToras', description: 'Volunteers from the palace guard, steady under fire.',
+    organization: 4, attack: 4, defence: 3, skipMountainPenalty: 'yes', count: 2, deployable: true, trainable: 'yes', cost_manpower: 2, cost_equipment: 1,
+  });
+  const defenders = Object.assign(newItem(mod, typeById('unittype')!, 'Pass Defenders'), {
+    class: 'LandUnit', base: 'LandUnit_Militia', side: 'RizianArmy', description: 'Hill folk who know every goat track.',
+    organization: 2, attack: 1, defence: 3, count: 0, deployable: false, trainable: 'no',
+  });
+  mod.items.push(guard, defenders);
+  op.board.layouts = boardLayouts(war, op.board).map(g => ({ when: g.when, units: g.units.filter(u => u.tile !== enemy[1]).map(u => ({ ...u })) }));
+  for (const g of op.board.layouts) g.units.push({ tile: enemy[1], unit: defenders.key, side: 'Enemy' });
+  // The game picks a layout by the deployment chosen in its own briefing; this war has none, so the last is the fallback.
+  op.board.layouts.at(-1)!.when = '';
   op.turnLimit = 8;
   return mod;
 }

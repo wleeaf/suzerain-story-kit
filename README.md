@@ -133,7 +133,7 @@ when the game or the runtime changes.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`.
 
 ### WarOperation (format 1)
 
@@ -205,6 +205,38 @@ Every objective whose tile is on the war map being set up is added to the game's
 it in any war); an operation's `objectives` start theirs when a phase opens. An objective on a tile the player already
 holds never completes (the tile never changes hands): the editor warns about it. The first mod to define a name keeps
 it.
+
+### UnitType (format 1)
+
+A new unit type: a copy of one of the game's unit types (its model, sounds and every value left out) with its own
+values. War operations place it by name like a game unit (`enemyUnits`, `playerCities`, `enemyCities`).
+
+```
+{"format": 1, "items": [{
+  "name": "MyWar_RoyalGuard",              the asset name the board and saves use
+  "base": "LandUnit_Infantry",             the game unit type it is copied from (the war index lists them)
+  "class": "LandUnit",                     LandUnit, NavalUnit, City (must be the base's)
+  "side": "HouseToras",                    RizianArmy, HouseToras, HouseAzaro, HouseSazon
+  "title": "Royal Guard", "description": "Picked men.",
+  "stats": {"organization": 4, "attack": 4, "defence": 3, "landSupport": 2, "navalSupport": 0},
+  "flags": {"fastMoveOnSupplyLine": false, "skipMountainPenalty": true, "mountainCrossingPenalty": false, "canBlockade": false},
+  "trainable": true, "deployable": true,     on the production panel; on the deployment panel (never for cities)
+  "costs": {"manpower": 2, "equipment": 1, "tanks": 0, "trucks": 0, "ships": 0, "submarines": 0, "bombers": 0, "fighters": 0},
+  "variables": {"total": "MyWar.Guard_Total", "dead": "...", "deployed": "...", "inTraining": "...", "onMission": "...",
+                "captured": "MyWar.Fort_Taken"},   the count variables (Integer; captured: Boolean, for cities)
+  "image": "mod:my-war/guard", "icon": "mod:my-war/guard_icon",   pictures (see Images); omitted: the base's
+  "scale": 1.2                             the model's size; omitted: the base's
+}]}
+```
+
+Anything left out is the base's: a unit type without its own `variables` counts with the base's (the player's
+infantry), which is rarely wanted; the editor makes a set for each unit type. **How it runs.** A unit type is made the
+first time something asks for it (`Object.Instantiate` of the base's `WarUnitTypeData`, then the kit's values) and kept
+for the session. The board of a mod operation is built with it; the deployment panel (`WarDeploymentPanel.Setup`) lists
+the deployable ones, the production panel (`WarProductionPanel.Setup`, and its end-of-turn training step) the trainable
+ones, and the war configuration's list of all unit types includes them. A saved war names its units, and the game
+loads each by name through `AssetLoader.LoadAsset<WarUnitTypeData>`; the runtime hooks that loader natively (it is a
+generic method IL2CPP shares between types, which Harmony can't patch) and answers with the mod's unit type.
 
 ### War index
 

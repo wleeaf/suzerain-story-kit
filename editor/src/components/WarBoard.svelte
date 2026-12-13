@@ -10,9 +10,10 @@
     DEFENCES, FLAGS, boardCities, boardLayouts, boardLines, boardProblems, boardTiles, compareTiles, copyTemplate, effectiveTile,
     newBoard, tileOf, unitLabel, unitOf, type Board, type KitUnit, type TileEdit,
   } from '../lib/warindex.ts';
+  import { withModUnits } from '../lib/types/unittype.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
-  const w = $derived(warNow());
+  const w = $derived(withModUnits(warNow(), app.mod));
   const b = $derived(item.board as Board);
 
   type Mode = 'select' | 'take' | 'owner' | 'fort' | 'units' | 'lines';

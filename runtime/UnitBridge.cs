@@ -1,0 +1,172 @@
+using HarmonyLib;
+using Il2Cpp;
+using UnityEngine;
+using IlList = Il2CppSystem.Collections.Generic;
+
+namespace ModKit.Runtime;
+
+/// <summary>
+/// Mod unit types (kit/UnitType.json). Each is a copy of a game unit type (<c>Object.Instantiate</c> of its
+/// <c>WarUnitTypeData</c>, so the model, sounds and everything else the kit doesn't set stay the base's) with the mod's
+/// name, texts, stats, flags, training costs, pictures and count variables. They are made the first time something
+/// asks for them and kept for the session. The game finds them in four ways: a war operation's units and cities name
+/// them (WarBridge builds the board with them), a saved war loads them by name (the asset hook answers
+/// <c>AssetLoader.LoadAsset&lt;WarUnitTypeData&gt;("&lt;unit types folder&gt;/&lt;name&gt;")</c>), the deployment panel
+/// lists the ones the player can deploy, and the production panel the trainable ones.
+/// </summary>
+static class UnitBridge
+{
+    static readonly Dictionary<string, WarUnitTypeData> _made = new(StringComparer.Ordinal);
+    static readonly HashSet<string> _failed = new(StringComparer.Ordinal);
+    static string _dir;
+
+    static void Log(string s) => Plugin.Log.Msg("Units: " + s);
+    static void Warn(string s) => Plugin.Log.Warning("Units: " + s);
+
+    public static void Install()
+    {
+        AssetHook.Handlers.Add((path, method) =>
+        {
+            if (Kit.UnitTypes.Count == 0 || method == AssetHook.SpriteMethod || (method == AssetHook.TextureMethod && method != IntPtr.Zero)) return IntPtr.Zero;
+            int slash = path.LastIndexOf('/');
+            var name = slash >= 0 ? path.Substring(slash + 1) : path;
+            if (!Kit.UnitTypes.ContainsKey(name)) return IntPtr.Zero;
+            var u = Get(name);
+            return u != null ? u.Pointer : IntPtr.Zero;
+        });
+    }
+
+    /// <summary>The game's unit types folder (WarTokenManager.unitTypesDirectory), once a war manager was seen.</summary>
+    static string Dir()
+    {
+        if (!string.IsNullOrEmpty(_dir)) return _dir;
+        try { foreach (var m in Resources.FindObjectsOfTypeAll<WarTokenManager>()) if (!string.IsNullOrEmpty(m.unitTypesDirectory)) { _dir = m.unitTypesDirectory; break; } } catch { }
+        return _dir;
+    }
+
+    /// <summary>A game unit type by asset name: loaded ones first, then by the game's own loader.</summary>
+    internal static WarUnitTypeData GameUnit(string name)
+    {
+        if (Kit.UnitTypes.ContainsKey(name)) return null;
+        try { foreach (var u in Resources.FindObjectsOfTypeAll<WarUnitTypeData>()) if (u != null && u.name == name && !_made.ContainsKey(u.name)) return u; } catch { }
+        var dir = Dir();
+        if (string.IsNullOrEmpty(dir)) return null;
+        try { return AssetLoader.LoadAsset<WarUnitTypeData>(dir + "/" + name, FileExtension.ScriptableObject); } catch { return null; }
+    }
+
+    /// <summary>A mod unit type, made on first use; null when its base can't be found.</summary>
+    public static WarUnitTypeData Get(string name)
+    {
+        if (_made.TryGetValue(name, out var have) && have != null) return have;
+        if (!Kit.UnitTypes.TryGetValue(name, out var spec) || _failed.Contains(name)) return null;
+        var b = GameUnit(spec.Base);
+        if (b == null) { _failed.Add(name); Warn($"{spec.Mod}: unit type {name}: its base {spec.Base} is not one of the game's unit types (or not loaded yet); left out."); return null; }
+        var bad = UnitTypeKit.CheckBase(spec, b.unitType.ToString());
+        if (bad != null) { _failed.Add(name); Warn($"{spec.Mod}: unit type {name}: {bad}; left out."); return null; }
+        var u = UnityEngine.Object.Instantiate(b);
+        u.name = spec.Name;
+        u.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        if (spec.Side != null) u.unitAlignment = Enum.Parse<WarUnitTypeData.UnitAlignment>(spec.Side);
+        if (spec.Title != null) { u.unitName = spec.Title; u.unitNameLocaId = ""; }
+        if (spec.Description != null) { u.unitDescription = spec.Description; u.unitDescriptionLocaId = ""; }
+        if (spec.Organization is int og) u.organization = og;
+        if (spec.Attack is int at) u.attack = at;
+        if (spec.Defence is int df) u.defence = df;
+        if (spec.LandSupport is int ls) u.landSupport = ls;
+        if (spec.NavalSupport is int ns) u.navalSupport = ns;
+        if (spec.Trainable is bool tr) u.isTrainable = tr;
+        if (spec.FastMoveOnSupplyLine is bool f1) u.fastMoveOnSupplyLine = f1;
+        if (spec.SkipMountainPenalty is bool f2) u.skipMountainPenalty = f2;
+        if (spec.MountainCrossingPenalty is bool f3) u.mountainBattleCrossingAttackPenalty = f3;
+        if (spec.CanBlockade is bool f4) u.canBlockade = f4;
+        foreach (var (k, v) in spec.Costs)
+            switch (k)
+            {
+                case "manpower": u.trainingManpowerCost = v; break;
+                case "equipment": u.trainingEquipmentCost = v; break;
+                case "tanks": u.trainingTanksCost = v; break;
+                case "trucks": u.trainingTrucksCost = v; break;
+                case "ships": u.trainingShipsCost = v; break;
+                case "submarines": u.trainingSubmarinesCost = v; break;
+                case "bombers": u.trainingBomberPlanesCost = v; break;
+                case "fighters": u.trainingFighterPlanesCost = v; break;
+            }
+        foreach (var (k, v) in spec.Variables)
+            switch (k)
+            {
+                case "total": u.unitTotalCountVariableName = v; break;
+                case "dead": u.unitDeadCountVariableName = v; break;
+                case "deployed": u.unitDeployedCountVariableName = v; break;
+                case "inTraining": u.unitInTrainingCountVariableName = v; break;
+                case "onMission": u.unitOnMissionCountVariableName = v; break;
+                case "captured": u.isCityCapturedVariableName = v; break;
+            }
+        if (spec.Image != null) u.unitImage = spec.Image;
+        if (spec.Icon != null) u.deploymentIcon = spec.Icon;
+        if (spec.Scale is double sc) u.modelScale = (float)sc;
+        _made[name] = u;
+        Log($"{spec.Mod}: made {name} from {spec.Base} ({u.unitType}, {u.unitAlignment}): organization {u.organization}, attack {u.attack}, defence {u.defence}, " +
+            $"trainable {u.isTrainable}, total in {u.unitTotalCountVariableName}.");
+        return u;
+    }
+
+    /// <summary>Every mod unit type that can be made now.</summary>
+    public static List<WarUnitTypeData> All()
+    {
+        var l = new List<WarUnitTypeData>();
+        foreach (var n in Kit.UnitTypes.Keys) { var u = Get(n); if (u != null) l.Add(u); }
+        return l;
+    }
+
+    /// <summary>A mod unit type's class, for the board checks (null for the game's own).</summary>
+    public static string ClassOf(string name)
+    {
+        if (!Kit.UnitTypes.TryGetValue(name, out var spec)) return null;
+        if (spec.Class != null) return spec.Class;
+        return Get(name)?.unitType.ToString();
+    }
+
+    static void AddTo(IlList.List<WarUnitTypeData> list, Func<UnitTypeSpec, WarUnitTypeData, bool> want, string where)
+    {
+        if (list == null || Kit.UnitTypes.Count == 0) return;
+        var have = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var x in list) if (x != null) have.Add(x.name);
+        var added = new List<string>();
+        foreach (var (n, spec) in Kit.UnitTypes)
+        {
+            if (have.Contains(n)) continue;
+            var u = Get(n);
+            if (u == null || !want(spec, u)) continue;
+            list.Add(u);
+            added.Add(n);
+        }
+        if (added.Count > 0) Log($"{where}: added {string.Join(", ", added)}.");
+    }
+
+    public static void OnDeploymentSetup(WarDeploymentPanel p) =>
+        AddTo(p?.availableDeploymentUnits, (s, u) => s.Deployable && u.unitType != WarUnitTypeData.UnitType.City && u.unitType != WarUnitTypeData.UnitType.AirUnit, "deployment panel");
+
+    public static void OnProduction(WarProductionPanel p) =>
+        AddTo(p?.availableUnits, (s, u) => u.isTrainable && (u.unitType == WarUnitTypeData.UnitType.LandUnit || u.unitType == WarUnitTypeData.UnitType.NavalUnit), "production panel");
+
+    /// <summary>When a war is set up: the war configuration's list of every unit type includes the mod's.</summary>
+    public static void OnWarSetup(WarConfiguration cfg) => AddTo(cfg?.allWarUnitTypeDatas, (_, _) => true, "war configuration");
+}
+
+[HarmonyPatch(typeof(WarDeploymentPanel), nameof(WarDeploymentPanel.Setup))]
+static class UnitsOnDeployment
+{
+    static void Prefix(WarDeploymentPanel __instance) { try { UnitBridge.OnDeploymentSetup(__instance); } catch (Exception e) { Plugin.Log.Error("Units: deployment panel: " + e.Message); } }
+}
+
+[HarmonyPatch(typeof(WarProductionPanel), nameof(WarProductionPanel.Setup), new[] { typeof(WarProductionPanelData) })]
+static class UnitsOnProduction
+{
+    static void Prefix(WarProductionPanel __instance) { try { UnitBridge.OnProduction(__instance); } catch (Exception e) { Plugin.Log.Error("Units: production panel: " + e.Message); } }
+}
+
+[HarmonyPatch(typeof(WarProductionPanel), nameof(WarProductionPanel.AddInTrainingUnitToTotalUnitOnTurnEnd))]
+static class UnitsOnTrainingDone
+{
+    static void Prefix(WarProductionPanel __instance) { try { UnitBridge.OnProduction(__instance); } catch (Exception e) { Plugin.Log.Error("Units: training: " + e.Message); } }
+}

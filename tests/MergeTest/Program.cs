@@ -43,11 +43,21 @@ if (args.Length == 3 && args[0] == "--war-check")
     // The objectives next to it (kit/Objective.json), which operations name.
     var objPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "Objective.json");
     var objs = File.Exists(objPath) ? ObjectiveKit.Parse(JsonDocument.Parse(File.ReadAllText(objPath)).RootElement, "mod", kprob).ToDictionary(o => o.Name) : new();
+    // And the mod's unit types (kit/UnitType.json), with their bases checked against the game's.
+    var unitPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "UnitType.json");
+    var modUnits = File.Exists(unitPath) ? UnitTypeKit.Parse(JsonDocument.Parse(File.ReadAllText(unitPath)).RootElement, "mod", kprob).ToDictionary(u => u.Name) : new();
+    var gameClass = wix.RootElement.GetProperty("unitTypes").EnumerateArray().ToDictionary(u => u.GetProperty("name").GetString()!, u => u.GetProperty("class").GetString());
+    foreach (var u in modUnits.Values)
+    {
+        var why = UnitTypeKit.CheckBase(u, gameClass.GetValueOrDefault(u.Base));
+        if (why != null) kprob.Add($"unit type {u.Name}: {why}");
+        else { unitNames.Add(u.Name); Console.WriteLine($"unit type {u.Name}: copy of {u.Base} ({u.Class ?? gameClass[u.Base]}), {u.Variables.Count} count variable(s)"); }
+    }
     foreach (var op in WarKit.Parse(kdoc.RootElement, "mod", kprob))
     {
         var p = new List<string>();
         templates.TryGetValue(op.Template, out var tpl);
-        var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p, n => objs.GetValueOrDefault(n));
+        var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p, n => objs.GetValueOrDefault(n), n => modUnits.TryGetValue(n, out var mu) ? mu.Class ?? gameClass.GetValueOrDefault(mu.Base) : null);
         p.AddRange(r.Tiles.Where(t => !onMap.Contains(t)).Select(t => $"tile {t} is not on the map"));
         Console.WriteLine($"{op.Operation} on {op.Template}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
             $"{r.TileSetups.Count} tile setup group(s) of {r.TileSetups.FirstOrDefault()?.Tiles.Count ?? 0}, {r.EnemyUnits.Count} enemy layout(s) ({r.EnemyUnits.Sum(g => g.Units.Count)} units), " +
@@ -958,6 +968,41 @@ static class SelfTest
             var probs2 = new List<string>();
             var small = WarKit.Resolve(One("""{"items": [{"operation": "Mod_Op", "tiles": ["1", "2"], "objectives": ["Mod_TakePort"]}]}"""), Template(), _ => true, Units, probs2, n => Kit.Objectives.GetValueOrDefault(n));
             Ok(small.Objectives.Count == 0 && probs2.Any(p => p.Contains("tile 3, which is not in the operation")), "an objective off the board is left out");
+        }
+
+        Case("unit types: kit/UnitType.json loads; war boards accept them by their own class");
+        {
+            var sm = NewStoryMods("kit-units");
+            KitMod(sm, "01_m1", M("m1"), new[] {
+                ("UnitType.json", """
+{"format": 1, "items": [
+  {"name": "Mod_Guard", "base": "LandUnit_Infantry", "class": "LandUnit", "side": "HouseToras", "title": "Royal Guard", "description": "Picked men.",
+   "stats": {"organization": 5, "attack": 4, "defence": 6}, "flags": {"skipMountainPenalty": true}, "trainable": true,
+   "costs": {"manpower": 3, "equipment": 2}, "variables": {"total": "Mod.Guard_Total", "dead": "Mod.Guard_Dead"}, "icon": "mod:m1/guard", "scale": 1.2},
+  {"name": "Mod_Fort", "base": "City_Arces", "class": "City", "variables": {"captured": "Mod.Fort_Taken"}},
+  {"name": "Mod_Bad", "base": "LandUnit_Infantry", "class": "Dragon", "side": "Martians", "stats": {"attack": 500, "luck": 3}, "costs": {"gold": 1}, "variables": {"total": "not a var"}},
+  {"name": "Mod_NoBase"}]}
+"""),
+                ("WarOperation.json", """{"items": [{"operation": "Mod_Op", "enemyUnits": [{"units": [{"tile": "3", "unit": "Mod_Guard"}, {"tile": "S1", "unit": "Mod_Guard"}]}], "enemyCities": [{"units": [{"tile": "4", "unit": "Mod_Fort"}]}]}]}""") },
+                ("OperationData.json", OpData));
+            var (_, recs, _) = Load(sm, WarGame());
+            var r = recs.First(x => x.File == "kit/UnitType");
+            Ok(r.Error == null && r.Added.SequenceEqual(new[] { "Mod_Guard", "Mod_Fort" }), "two good unit types: " + r);
+            var g = Kit.UnitTypes["Mod_Guard"];
+            Ok(g.Base == "LandUnit_Infantry" && g.Side == "HouseToras" && g.Organization == 5 && g.Defence == 6 && g.LandSupport == null && g.SkipMountainPenalty == true && g.CanBlockade == null
+                && g.Trainable == true && g.Costs["manpower"] == 3 && g.Variables["total"] == "Mod.Guard_Total" && g.Icon == "mod:m1/guard" && g.Scale == 1.2 && g.Deployable, "values read, the rest left to the base");
+            Ok(!Kit.UnitTypes["Mod_Fort"].Deployable, "a city is never deployed by the player");
+            var bad = string.Join(" | ", r.Problems);
+            Ok(r.Problems.Any(x => x.Contains("Mod_Bad") && x.Contains("Dragon") && x.Contains("Martians") && x.Contains("500") && x.Contains("luck") && x.Contains("gold") && x.Contains("Set.Name"))
+                && r.Problems.Any(x => x.Contains("Mod_NoBase") && x.Contains("no \"base\"")), "bad ones skipped, every problem said: " + bad);
+            Ok(UnitTypeKit.CheckBase(g, "LandUnit") == null && UnitTypeKit.CheckBase(g, "NavalUnit")!.Contains("same class") && UnitTypeKit.CheckBase(g, null)!.Contains("not one of the game's"), "the base must be of the same class");
+            var units = new HashSet<string>(Units) { "Mod_Guard", "Mod_Fort" };
+            var probs = new List<string>();
+            var res = WarKit.Resolve(Kit.Operations["Mod_Op"], Template(), _ => true, units, probs, null, n => Kit.UnitTypes.TryGetValue(n, out var u) ? u.Class : null);
+            Ok(res.EnemyUnits[0].Units.Select(u => u.Unit + "@" + u.Tile).SequenceEqual(new[] { "Mod_Guard@3" }) && probs.Any(p => p.Contains("Mod_Guard can't stand on sea tile S1")),
+                "a mod land unit stays off the sea: " + string.Join(" | ", probs));
+            Ok(res.EnemyCities[0].Units.Single().Unit == "Mod_Fort" && !probs.Any(p => p.Contains("Mod_Fort")), "a mod city counts as a city by its class");
+            Ok(WarKit.ClassOf("NavalUnit_X") == "NavalUnit" && WarKit.ClassOf("Mod_Guard", n => n == "Mod_Guard" ? "AirUnit" : null) == "AirUnit", "class from the name or the mod's own");
         }
 
         Case("war index: tile outlines trace like tools/war-index.py");

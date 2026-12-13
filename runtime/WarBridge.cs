@@ -48,11 +48,12 @@ static class WarBridge
         WarOperation template = null;
         foreach (var o in ops) if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == spec.Template) { template = o; break; }
         if (template == null) Warn($"{opName}: the template operation {spec.Template} is not in the game; building from the mod's data alone.");
+        try { UnitBridge.OnWarSetup(Config(mgr)); } catch (Exception e) { Warn("mod unit types: " + e.Message); }
         var units = UnitTypes(mgr);
         var problems = new List<string>();
         var plan = WarKit.Resolve(spec, template != null ? FromGame(template.warOperationData) : null,
             cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
-            name => Kit.Objectives.TryGetValue(name, out var o) ? o : null);
+            name => Kit.Objectives.TryGetValue(name, out var o) ? o : null, UnitBridge.ClassOf);
         foreach (var p in problems) Warn($"{spec.Mod}: {opName}: {p}");
 
         var data = Build(plan, template?.warOperationData, units);
@@ -108,6 +109,8 @@ static class WarBridge
                 AddTokens(w.enemyTokens); AddTokens(w.enemyTokenOverrides); AddTokens(w.playerCityTokens); AddTokens(w.enemyCityTokens);
                 AddTokens(w.playerCityTokenOverrides); AddTokens(w.enemyCityTokenOverrides);
             }
+        // The mods' own unit types (kit/UnitType.json).
+        try { foreach (var u in UnitBridge.All()) d[u.name] = u; } catch (Exception e) { Warn("mod unit types: " + e.Message); }
         // Unit types a mod names that no operation uses yet: load them as the game does (directory/name).
         try
         {
@@ -118,7 +121,7 @@ static class WarBridge
                     foreach (var g in new[] { op.EnemyUnits, op.EnemyUnitOverrides, op.PlayerCities, op.EnemyCities })
                         foreach (var grp in g ?? new())
                             foreach (var u in grp.Units)
-                                if (!d.ContainsKey(u.Unit))
+                                if (!d.ContainsKey(u.Unit) && !Kit.UnitTypes.ContainsKey(u.Unit))
                                     try { Add(AssetLoader.LoadAsset<WarUnitTypeData>(dir + "/" + u.Unit, FileExtension.ScriptableObject)); } catch { }
         }
         catch (Exception e) { Warn("loading unit types by name failed: " + e.Message); }
@@ -456,7 +459,7 @@ static class WarBridge
                 ["bounds"] = bounds ?? new JsonArray(0, 0, 0, 0), ["tiles"] = new JsonArray(tileArr.Select(t => (JsonNode)t.o).ToArray()) }
             : (old?["map"] != null ? JsonNode.Parse(old["map"].ToJsonString()) : null) ?? new JsonObject { ["name"] = "", ["pack"] = "StoryPack_Rizia", ["bounds"] = new JsonArray(0, 0, 0, 0), ["tiles"] = new JsonArray() };
 
-        var units = UnitTypes(mgr).Values.OrderBy(u => u.name, StringComparer.Ordinal).Select(u => (JsonNode)new JsonObject
+        var units = UnitTypes(mgr).Values.Where(u => !Kit.UnitTypes.ContainsKey(u.name)).OrderBy(u => u.name, StringComparer.Ordinal).Select(u => (JsonNode)new JsonObject
         {
             ["name"] = u.name, ["title"] = u.unitName, ["class"] = u.unitType.ToString(), ["side"] = u.unitAlignment.ToString(),
             ["organization"] = u.organization, ["attack"] = u.attack, ["defence"] = u.defence, ["landSupport"] = u.landSupport, ["navalSupport"] = u.navalSupport,

@@ -42,6 +42,7 @@ public class Plugin : MelonMod
         Patch(typeof(MergeBeforeParse), typeof(ReportAfterLoad));
         Patch(typeof(ForcedStart), typeof(ForcedFinish));
         Patch(typeof(WarPhaseSetup), typeof(WarObjectivesFresh), typeof(WarObjectivesSaved), typeof(WarIndexFresh), typeof(WarIndexSaved), typeof(WarSettingsRestore));
+        Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone));
         try { Playtest.Arm(ModsDir); } catch (Exception e) { Log.Error("Playtest: " + e.Message); }
         if (Playtest.Armed) Patch(typeof(PtLine1), typeof(PtLine2), typeof(PtLine3), typeof(PtChoice1), typeof(PtChoice2), typeof(PtChoice3), typeof(PtWarEndButton));
     }
@@ -63,6 +64,17 @@ public class Plugin : MelonMod
                 Log.Error($"Cannot hook the game ({t.Name}): {e.Message}");
                 Problems.Add(new("ModKit Runtime", "", $"cannot hook the game ({t.Name}); this game version may need a newer runtime: {e.Message}"));
             }
+        }
+    }
+
+    public override void OnLateInitializeMelon()
+    {
+        // The asset hook (mod images, mod unit types loaded by name). Without it the rest of the kit still works.
+        try { AssetHook.Install(); UnitBridge.Install(); }
+        catch (Exception e)
+        {
+            Log.Error("Cannot hook the game's asset loader; mod images and saved wars with mod unit types won't load. " + e.Message);
+            Problems.Add(new("ModKit Runtime", "", $"cannot hook the game's asset loader (mod images, mod unit types in saved wars): {e.Message}"));
         }
     }
 
