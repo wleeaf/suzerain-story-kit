@@ -88,7 +88,7 @@ export function planNarrativeWar(mod: Mod, ix: GameIndex, a: NarrativeWarAnswers
     ],
     placement: anchorAt(ix, mod.pack, t), token: home, condition: `${atWar} == true && ${over} == false`, onEnd: '',
   }));
-  make('decision', `The End of ${name}`, {
+  make('decision', `The End of ${name.replace(/^The /, 'the ')}`, {
     description: `${enemy[0].toUpperCase() + enemy.slice(1)} has sent envoys. How the war ends depends on how it went at the front.`,
     hubTitle: '', hubDescription: 'The envoys are waiting.',
     options: [

@@ -414,6 +414,7 @@ export const MORE_LESSONS: Lesson[] = [
         'Under **Endings**, click **+ New ending**. Write its rule, such as “your memory item **Bridge built** is yes”.',
         'Optional: pick one of your conversations as its last scene. Leave that conversation’s **When and where** empty.',
         'Add epilogue lines. Upload a picture for the first one (1920×1080, the size of the screen).',
+        'Give each line an answer the player clicks to go on, such as “You smiled at the thought.” The epilogue has no **Continue** button, so without one the editor uses “Continue.”',
         'Add a summary line or two.',
       ] },
       { warn: 'Epilogue lines need the **dialogue index** of the story (Set up, step 4), because they are added to the game’s own epilogue.' },
@@ -426,7 +427,7 @@ export const MORE_LESSONS: Lesson[] = [
         const flag = memory(mod, 'FairForever', 'Boolean', 'The Havas fair became a royal fair.');
         return { items: [made(mod, 'ending', 'The Fair King', {
           rule: `${flag} == true`, scene: '', epilogueMode: 'before',
-          slides: [{ picture: '', text: 'Long after your reign, Havas still held its spring fair in your name.' }],
+          slides: [{ picture: '', text: 'Long after your reign, Havas still held its spring fair in your name.', answer: 'You would have liked that.' }],
           summary: [{ text: 'You made the Havas fair a royal fair, held every spring.', rule: '' }],
         })] };
       },

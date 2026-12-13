@@ -50,8 +50,8 @@ export function sampleStory(ix: GameIndex): Mod {
         pages: [
           { kind: 'one', title: 'Cost of the bridge', subtitle: 'Who pays for the new bridge?', min: 0, max: null, picture: '',
             options: [
-              { title: 'Wehlen pays half', description: '', cond: '', effects: `${S}.Concessions += 1;`, bar: 1, counter: 1 },
-              { title: 'Rizia pays it all', description: '', cond: '', effects: 'RiziaDLC.Resources_Budget -= 1;', bar: 2, counter: 0 },
+              { title: 'Wehlen pays half', description: '', cond: '', effects: `${S}.Concessions += 1;\n${S}.Signed = true;\nEnableCodexEntry("${S}_TheHavasTreaty");`, bar: 1, counter: 1 },
+              { title: 'Rizia pays it all', description: '', cond: '', effects: `RiziaDLC.Resources_Budget -= 1;\n${S}.Signed = true;\nEnableCodexEntry("${S}_TheHavasTreaty");`, bar: 2, counter: 0 },
             ] },
           { kind: 'many', title: 'Promises', subtitle: 'What else does Rizia promise?', min: 1, max: 2, picture: '',
             options: [
@@ -67,7 +67,7 @@ export function sampleStory(ix: GameIndex): Mod {
         ],
         barText: 'Goodwill of Wehlen', barVar: `${S}.Goodwill`, barMin: -5, barMax: 5,
         counterText: 'Concessions', counterVar: `${S}.Concessions`,
-        onFinish: `${S}.Signed = true;\nEnableCodexEntry("${S}_TheHavasTreaty");`, then: '', mustChange: false,
+        next: '', then: '', mustChange: false,
       },
       {
         id: 'b1', type: 'bill', key: `${S}_TheHavasTreatyAct`, autoKey: false, title: 'The Havas Treaty Act',
@@ -104,8 +104,8 @@ export function sampleStory(ix: GameIndex): Mod {
         id: 'en1', type: 'ending', key: `${S}_TheBridgeBuilder`, autoKey: false, title: 'The Bridge Builder',
         rule: `${S}.Signed == true`, scene: `${S}_LastWord`, epilogueMode: 'before',
         slides: [
-          { picture: 'havas_dusk', text: 'Years later, the lamps of the Havas bridge still burned every evening.' },
-          { picture: '', text: 'Carts from Wehlen and Rizia crossed it side by side, and the town grew around it.' },
+          { picture: 'havas_dusk', text: 'Years later, the lamps of the Havas bridge still burned every evening.', answer: 'You remembered the day it opened.' },
+          { picture: '', text: 'Carts from Wehlen and Rizia crossed it side by side, and the town grew around it.', answer: '' },
         ],
         summary: [
           { text: 'You signed the Havas Treaty with Wehlen and built a bridge over the river.', rule: '' },

@@ -910,7 +910,16 @@ if (process.env.MODKIT_DX) {
   // Choice panel
   const pp = r5('PagedDecisionPanelData', 'HavasTreaty_TermsOfTheTreaty').PagedDecisionPanelProperties;
   ok(pp.Pages.join() === 'HavasTreaty_TermsOfTheTreaty_Page1,HavasTreaty_TermsOfTheTreaty_Page2,HavasTreaty_TermsOfTheTreaty_Page3' && pp.PanelBarVariable === 'HavasTreaty.Goodwill' && pp.PanelCounterVariable === 'HavasTreaty.Concessions'
-    && pp.PagedDecisionPanelOnFinish.includes('EnableCodexEntry("HavasTreaty_TheHavasTreaty")'), 'choice panel: pages, bar, counter, changes on finish');
+    && pp.PagedDecisionPanelOnFinish === '', 'choice panel: pages, bar, counter, no next panel');
+  {
+    const nx = structuredClone(story), panel = nx.items.find(i => i.type === 'choicepanel')!;
+    panel.next = 'Panel_Budget';
+    const out = compile(nx, ix);
+    ok(out.files.PagedDecisionPanelData?.items.find((i: any) => i.NameInDatabase === panel.key)?.PagedDecisionPanelProperties.PagedDecisionPanelOnFinish === 'Panel_Budget'
+      && !out.problems.some(p => p.text.includes('Panel_Budget')), 'choice panel: “then open” names the next panel (the game reads that field as a panel, not as changes)');
+    panel.next = 'NoSuchPanel';
+    ok(compile(nx, ix).problems.some(p => p.level === 'error' && p.text.includes('NoSuchPanel')), 'choice panel: an unknown next panel is an error');
+  }
   const p1 = r5('MultipleChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page1').MultipleChoicePageProperties, p2 = r5('MultipleChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page2').MultipleChoicePageProperties;
   const p3 = r5('CarouselChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page3').CarouselChoicePageProperties;
   ok(p1.MinimumChoiceCount === 1 && p1.MaximumChoiceCount === 1 && p2.MinimumChoiceCount === 1 && p2.MaximumChoiceCount === 2 && p3.ImagePath === 'mod:havas-treaty/havas_dusk' && p3.Options.length === 2,
@@ -949,8 +958,10 @@ if (process.env.MODKIT_DX) {
   ok(seg.SegmentConditions[0].Condition === 'HavasTreaty.Signed == true && HavasTreaty.BridgeOpen == true' && sum?.NameInDatabase === 'Rizia_Summary'
     && sum.SummaryProperties.$append.Segments.join() === 'HavasTreaty_TheBridgeBuilder_Summary1,HavasTreaty_TheBridgeBuilder_Summary2', 'ending: summary lines, added to the story\'s summary');
   const ep = so.files._ConversationEdits.items.find((o: any) => o.conversation === '$epilogue:StoryPack_Rizia');
-  const epLines = ep?.nodes.filter((n: any) => n.$type === 'FlowDialogueFragment');
-  ok(ep?.op === 'insertAfter' && ep.anchor === 'E1' && epLines.length === 2 && epLines.every((n: any) => n.Speaker === narrator.id)
+  const epLines = ep?.nodes.filter((n: any) => n.$type === 'FlowDialogueFragment' && n.Speaker === narrator.id);
+  const epAnswers = ep?.nodes.filter((n: any) => n.$type === 'FlowDialogueFragment' && n.Speaker !== narrator.id);
+  ok(epAnswers?.length === 2 && epAnswers.every((n: any) => n.MenuText), 'ending: each epilogue line has an answer to click (the epilogue has no Continue button): ' + JSON.stringify(epAnswers?.map((n: any) => n.MenuText)));
+  ok(ep?.op === 'insertAfter' && ep.anchor === 'E1' && epLines.length === 2
     && ep.nodes.some((n: any) => n.$type === 'FlowInstruction' && n.Expression.includes('PrologueImage("mod:havas-treaty/havas_dusk");')), 'ending: epilogue lines by the narrator, with a picture, after the epilogue\'s start');
   const g = dxGraph(edx, edx.conversations[0]);
   ok(applyEdits(g, [ep], { player: '', check: () => null })[0].applied && g.nodes[ep.entry].type === 'FlowCondition', 'ending: the epilogue edit applies');

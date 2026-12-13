@@ -9,7 +9,9 @@ import type { Block } from '../model.ts';
 import { allOf, ofStory, type ContentType, type Ctx } from './schema.ts';
 
 export const EPILOGUE_MODES: [string, string][] = [['before', 'Before the game’s own epilogue'], ['instead', 'Instead of the game’s own epilogue']];
-export const newSlide = () => ({ picture: '', text: '' });
+export const newSlide = () => ({ picture: '', text: '', answer: '' });
+/** The epilogue has no Continue button: a line with no answer to click flashes past at once. */
+export const DEFAULT_ANSWER = 'Continue.';
 export const newSummaryLine = () => ({ text: '', rule: '' });
 /** The epilogue's slides fill the screen. */
 const SLIDE_FIT = { w: 1920, h: 1080, what: 'the screen' };
@@ -34,6 +36,7 @@ export const ending: ContentType = {
         fields: [
           { key: 'picture', kind: 'image', fit: SLIDE_FIT, label: 'Picture', hint: 'Fills the screen behind the line (16:9). Leave it empty to keep the picture shown before.' },
           { key: 'text', kind: 'longtext', rows: 3, label: 'Text', hint: 'What the narrator says.', placeholder: 'e.g. The bridge at Havas still stands.' },
+          { key: 'answer', kind: 'text', label: 'The player goes on with', hint: `The epilogue has no Continue button: the player clicks an answer, as in the game’s own epilogue. Leave it empty for “${DEFAULT_ANSWER}”`, placeholder: 'e.g. You smiled at the thought.' },
         ] },
     ] },
     { title: 'Summary', fields: [
@@ -106,6 +109,7 @@ function epilogueEdit(it: any, ctx: Ctx) {
   const blocks: Block[] = it.slides.flatMap((s: any, i: number) => [
     ...(s.picture ? [{ t: 'set', id: `pic${i}`, code: `PrologueImage("${ctx.image(s.picture, `The picture of epilogue line ${i + 1}`)}");` } as Block] : []),
     { t: 'line', id: `line${i}`, speaker: 'Narrator', text: s.text } as Block,
+    { t: 'choice', id: `go${i}`, options: [{ id: `go${i}a`, menu: (s.answer ?? '').trim() || DEFAULT_ANSWER, text: '', cond: '', effects: '', body: [] }] } as Block,
   ]);
   const seq = ctx.blocks(it.key, mk, () => '$next');
   const lines = seq(blocks, [instead ? '$to' : '$next'], 1, P);

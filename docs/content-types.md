@@ -132,8 +132,8 @@ features, the same for every mod:
   evaluate "bucket" conditional instructions that add its causes: the three house opinions after every fragment
   (`Calculation_Relations_Houses`: Azaro −3, Sazon −6, Toras 0, then 24 buckets), power projection after every fragment,
   and the economy, global perception, living standards and sectarian opinions every step. A plain `+=` to such a value
-  is gone at the next recount; in game, House Azaro +7 set by hand was back to its recounted value after the next
-  scene, while Wehlen's negotiating power (+3, never recounted) kept it. The game index (format 6) records each
+  is gone at the next recount. In a headless playtest (turn 1), House Azaro went 4 → 11 with a hand-made `+= 7`, and
+  was back to 4 after the next fragment; Wehlen's negotiating power (never recounted) went 4 → 7 and stayed 7. The game index (format 6) records each
   conditional instruction's `every`, `resets` and `calls`, so a Lasting change of a recounted value compiles to one more
   row of the recount's last bucket, counted at every recount while its rule holds; any other value is changed once
   when the rule becomes true and changed back when it stops.

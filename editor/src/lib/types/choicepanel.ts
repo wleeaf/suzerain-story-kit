@@ -50,12 +50,15 @@ export const choicepanel: ContentType = {
         make: (mod, it) => ({ name: `${modSet(mod)}.${keyBody(mod, it.key)}_Counter`, description: `The counter of the choice panel “${it.title}”.` }) },
     ] },
     { title: 'When the player finishes', fields: [
-      { key: 'onFinish', kind: 'changes', label: 'Then change', hint: 'After the chosen options’ own changes.', empty: 'Nothing more' },
+      { key: 'next', kind: 'pick', source: (ix, mod) => [
+          ...mod.items.filter(i => i.type === 'choicepanel').map(i => ({ value: i.key, label: i.title || i.key, detail: 'Your choice panel' })),
+          ...(ix?.entities.PagedDecisionPanelData ?? []).map(e => ({ value: e.name, label: e.name, detail: 'A panel of the game' })),
+        ], label: 'Then open', hint: 'Another choice panel, right after this one closes. Leave it empty for none. (The game runs only the options’ own changes when a panel closes; to change more, put it on the options.)', placeholder: 'Optional' },
       { key: 'then', kind: 'pick', source: (_ix, mod) => mod.conversations.map(c => ({ value: c.key, label: c.title || c.key, detail: 'Your conversation' })), label: 'Then play', hint: 'One of your conversations, right after the panel closes. Leave it empty to go back to the map.', placeholder: 'Optional' },
       { key: 'mustChange', kind: 'yesno', label: 'Must choose something', hint: 'Yes: the player can’t finish without changing at least one choice.' },
     ] },
   ],
-  defaults: () => ({ description: '', pages: [newPage()], barText: '', barVar: '', barMin: -10, barMax: 10, counterText: '', counterVar: '', onFinish: '', then: '', mustChange: false }),
+  defaults: () => ({ description: '', pages: [newPage()], barText: '', barVar: '', barMin: -10, barMax: 10, counterText: '', counterVar: '', next: '', then: '', mustChange: false }),
   summary: it => `${it.pages.length} page${it.pages.length === 1 ? '' : 's'} · ${it.pages.reduce((n: number, p: any) => n + p.options.length, 0)} options`,
 
   check(it, ctx) {
@@ -91,7 +94,9 @@ export const choicepanel: ContentType = {
       if (!it.counterVar) ctx.err('The counter needs a number memory item to show. Pick one under “Bar and counter”, or click “Make a new one”.');
       else numberItem(it.counterVar, 'counter');
     }
-    ctx.checkExpr('The “then change” change', it.onFinish, 'instruction');
+    if (it.next === it.key) ctx.err('It opens itself again when it closes. Pick another panel under “Then open”.');
+    else if (it.next && !ctx.mod.items.some(i => i.type === 'choicepanel' && i.key === it.next) && !(ctx.ix.entities.PagedDecisionPanelData ?? []).some(e => e.name === it.next))
+      ctx.err(`It opens “${it.next}” afterwards, which is neither a panel of the game nor one of yours. Pick again.`);
     if (it.then && !ctx.mod.conversations.some(c => c.key === it.then)) ctx.err(`It plays “${it.then}” afterwards, which isn’t one of your conversations. Pick again.`);
     if (!ctx.opened.has(it.key)) ctx.warn('No change in your mod opens it, so it never appears. Use “Open choice panel” in a change (in a conversation or a decision option).');
   },
@@ -104,7 +109,7 @@ export const choicepanel: ContentType = {
         PanelBarMax: Number(it.barMax) || 0, PanelBarMin: Number(it.barMin) || 0, PanelBarText: it.barText.trim() ? it.barText : '',
         PanelBarVariable: it.barText.trim() ? it.barVar : '', PanelCounterText: it.counterText.trim() ? it.counterText : '',
         ConversationOnFinish: it.then || '', PanelCounterVariable: it.counterText.trim() ? it.counterVar : '',
-        PreventFinishOnNoChange: !!it.mustChange, PagedDecisionPanelOnFinish: it.onFinish.trim(),
+        PreventFinishOnNoChange: !!it.mustChange, PagedDecisionPanelOnFinish: it.next || '',
       },
     }, `${ctx.prefix}/Paged Decisions Panel/${ctx.mod.name}`));
   },

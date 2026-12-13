@@ -6,6 +6,7 @@
   import { gameRecord, GAME_FILES } from '../lib/types/schema.ts';
   import { fieldLabel } from '../lib/types/textedit.ts';
   import { gameReactions } from '../lib/types/decreeedit.ts';
+  import { DEFAULT_ANSWER } from '../lib/types/ending.ts';
   import { ACTIONS, describeCondition, parseChanges, type ActionId } from '../lib/rules.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { friendly } from '../lib/vars.svelte.ts';
@@ -243,7 +244,7 @@
       <p class="txt"><small>{item.rule.trim() ? `If ${rule(item.rule)}` : 'In every playthrough'}</small></p>
       {#if item.scene}<p class="txt"><b>Last scene:</b> {app.mod.conversations.find(c => c.key === item.scene)?.title ?? item.scene}</p>{/if}
       {#each item.slides as sl}
-        <figure class="slide">{#if pic(sl.picture)}<img src={pic(sl.picture)} alt="" />{/if}<figcaption>{sl.text || '(no text)'}</figcaption></figure>
+        <figure class="slide">{#if pic(sl.picture)}<img src={pic(sl.picture)} alt="" />{/if}<figcaption>{sl.text || '(no text)'}<span class="go">1. {(sl.answer ?? '').trim() || DEFAULT_ANSWER}</span></figcaption></figure>
       {/each}
       {#if item.summary.length}<ul class="txt rows">{#each item.summary as l}<li>{l.text || '(no text)'}{#if l.rule.trim()}<br /><small class="cond">only if {rule(l.rule)}</small>{/if}</li>{/each}</ul>{/if}
       <p class="foot">{item.slides.length ? (item.epilogueMode === 'instead' ? 'Instead of the game’s epilogue' : 'Before the game’s epilogue') : 'The game’s own epilogue'}</p>
@@ -328,5 +329,6 @@
   .slide { margin: 0 0 .6rem; background: #1d1c19; color: #f1ead6; }
   .slide img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
   .slide figcaption { padding: .45rem .6rem; font: 400 .85rem/1.45 var(--type); }
+  .slide .go { display: block; margin-top: .3rem; color: #5fae8c; font-weight: 700; }
   .council .mine { font-weight: 700; text-decoration: underline; text-decoration-color: var(--red); }
 </style>
