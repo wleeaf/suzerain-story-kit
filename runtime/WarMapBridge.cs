@@ -7,9 +7,10 @@ namespace ModKit.Runtime;
 
 /// <summary>
 /// Mod war maps (kit/WarMap.json) on the game's war table. The game has one war map, the Pales prefab: six picture
-/// panels, a reference picture and a "Tile Map" of tile objects, which the tile manager collects (active ones only)
-/// when a phase is set up. Just before it does, for an operation on a mod map this hides the panels and the Pales
-/// tiles, lays the mod's picture over the same table, makes a tile object for each mod tile from one of the game's
+/// panels, a reference picture and a "Tile Map" of tile objects, which the tile manager collects when a phase is set
+/// up (inactive ones too), switching on each tile whose name ("Tile_" and the tile's name) the operation includes.
+/// Just before it does, for an operation on a mod map this hides the panels and the Pales tiles (and renames them, so
+/// a Pales tile that shares a name with a mod tile isn't switched back on and counted twice), lays the mod's picture over the same table, makes a tile object for each mod tile from one of the game's
 /// (shader, collider, token anchor) with a mask drawn from its outline, links neighbours, widens the camera bounds to
 /// the picture and moves the operation's object (where the camera opens) over the tiles. A Pales war on the same
 /// loaded table puts everything back.
@@ -24,6 +25,8 @@ static class WarMapBridge
     const string Mark = " [ModKit map]";
     static GameObject _root, _panel, _tiles, _tileMap;
     static readonly List<GameObject> _hidden = new();
+    /// <summary>The Pales tiles renamed while a mod map is on the table, with their names.</summary>
+    static readonly List<(GameObject go, string name)> _renamed = new();
     static MapConfiguration _config;
     static Bounds? _bounds;
     static readonly Dictionary<string, Texture2D> _masks = new(StringComparer.Ordinal);
@@ -174,6 +177,17 @@ static class WarMapBridge
             foreach (var nb in spec.Neighbours)
                 if (made.TryGetValue(nb, out var other)) made[spec.Name].adjacentWarTiles.Add(other);
         _tileMap.SetActive(false);
+        // The tile manager collects inactive tiles too and switches on every tile the operation names, so a Pales
+        // tile named like a mod tile ("Tile_12") would come back as a second, invisible tile 12: an empty front tile
+        // that keeps the deployment from starting, a second tile for lookups by name. Renamed, no operation names it.
+        _renamed.Clear();
+        for (int i = 0; i < tileMap.childCount; i++)
+        {
+            var c = tileMap.GetChild(i);
+            if (c.GetComponent<WarTile>() == null) continue;
+            _renamed.Add((c.gameObject, c.name));
+            c.name = "ModKit hidden " + c.name.Replace("Tile_", "", StringComparison.Ordinal);
+        }
         var first = made.Values.FirstOrDefault();
         if (first != null) Log($"{map.Name}: tile {first.name} lies at {R(RootRect(t, first.GetComponent<Renderer>()))}; the picture at {R(RootRect(t, _panel.GetComponent<Renderer>()))}.");
 
@@ -196,7 +210,7 @@ static class WarMapBridge
         root.name = root.name + Mark + " " + map.Name;
         Aim();
         Log($"{map.Mod}: {map.Name} laid on the war table: picture {(tex != null ? $"{tex.width}x{tex.height}" : "missing")} over {w:0.##}x{h:0.##} table units ({swapped} texture slot(s)), " +
-            $"{made.Count} tiles, {map.Tiles.Sum(x => x.Neighbours.Count) / 2} borders; {_hidden.Count} Pales panel(s) and the Pales tiles hidden; " +
+            $"{made.Count} tiles, {map.Tiles.Sum(x => x.Neighbours.Count) / 2} borders; {_hidden.Count} Pales panel(s) and the {_renamed.Count} Pales tiles hidden; " +
             $"operation at {(Operation != null ? V(Operation.transform.position) : "?")}, camera at {(Camera.main != null ? V(Camera.main.transform.position) : "?")}.");
     }
 
@@ -232,6 +246,8 @@ static class WarMapBridge
     {
         foreach (var g in _hidden) if (g != null) g.SetActive(true);
         _hidden.Clear();
+        foreach (var (go, name) in _renamed) if (go != null) go.name = name;
+        _renamed.Clear();
         if (_tileMap != null) _tileMap.SetActive(true);
         if (_panel != null) UnityEngine.Object.Destroy(_panel);
         if (_tiles != null) UnityEngine.Object.DestroyImmediate(_tiles);
@@ -256,6 +272,7 @@ static class WarMapBridge
         if (_config != null && _bounds != null) _config.bounds = _bounds.Value;
         _root = _panel = _tiles = _tileMap = null;
         _hidden.Clear();
+        _renamed.Clear();
     }
 }
 

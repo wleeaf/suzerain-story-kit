@@ -485,12 +485,23 @@ public static class Playtest
         bool onWar = PlaytestWar.OnWarMap();
         if (onWar)
         {
-            if (PlaytestWar.Step(Say, l => Probe(l), Shot, out var wait)) { _at = now + wait; _idle = 0; return; }
-            if (!PlaytestWar.PlayerTurn()) { _at = now + 1.5f; return; }
+            if (PlaytestWar.Step(Say, l => Probe(l), Shot, out var wait)) { _at = now + wait; _idle = 0; _warWaitSince = now; return; }
+            if (!PlaytestWar.PlayerTurn())
+            {
+                // The enemy's moves take a while; a minute with no player turn means something waits for input.
+                if (now - _warWaitSince > 60 && now - _warWaitSaid > 60)
+                {
+                    _warWaitSaid = now; Shot("war_wait");
+                    Say($"War: no player turn for {now - _warWaitSince:0} s: {PlaytestWar.Why()}");
+                }
+                _at = now + 1.5f; return;
+            }
+            _warWaitSince = now;
             if (RunActions(now)) return;
             if (PlaytestWar.EndTurn(Say)) { _at = now + 5; _idle = 0; return; }
             _at = now + 1.5f; return;
         }
+        _warWaitSince = now;
 
         // Actions due now (the game is quiet: no dialogue, panel or war turn waiting).
         if (RunActions(now)) return;
@@ -850,7 +861,7 @@ public static class Playtest
     }
 
     static int _idleRounds;
-    static float _lastLineAt, _stallShotAt;
+    static float _lastLineAt, _stallShotAt, _warWaitSince, _warWaitSaid;
     static int _pagedTurns, _retries, _summaryStage;
     static readonly HashSet<string> _pagedTicked = new(), _pagedShot = new();
     static string _billShot;

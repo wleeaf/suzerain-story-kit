@@ -13,6 +13,7 @@ static class PlaytestWar
 {
     static int _deployedFor = -1, _endedTurn = -1, _endedPhase = -1;
     static string _deployedFragment;
+    static int _beginClicks;
 
     /// <summary>Set when the game puts up the button that ends the phase (PtWarEndButton). The same continue panel is
     /// the main map's end-turn button, so "the continue panel is showing" alone does not mean the phase is over.</summary>
@@ -49,6 +50,23 @@ static class PlaytestWar
         return hud == null || hud.IsInteractable();
     }
 
+    /// <summary>Why it isn't the player's turn, for a playtest that waits too long: the flow's state and what the HUD
+    /// and the deployment panel show.</summary>
+    public static string Why()
+    {
+        var wf = Mgr?.WarFlowManager;
+        if (wf == null) return "no war flow";
+        var hud = UnityEngine.Object.FindObjectOfType<WarHUDPanel>();
+        var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
+        var tiles = Mgr.WarTileManager?.GetEnabledTiles()?.ToArray() ?? Array.Empty<WarTile>();
+        var hidden = tiles.Count(t => t != null && !t.gameObject.activeInHierarchy);
+        var emptyFront = tiles.Where(t => t != null && t.IsBorderTile() && t.GetCurrentToken() == null).Select(t => t.currentWarTileData?.tileName ?? t.name).ToList();
+        return $"{Where()}, state {wf.GetWarState()}, setup finished {wf.IsSetupFinished()}, operation phase {wf.IsInOperationPhase()}, " +
+            $"enemy moves {wf.IsDisplayingEnemyMoves()}, paused {wf.IsWarFlowPaused()}, HUD {(hud == null ? "none" : hud.IsInteractable() ? "takes input" : "takes no input")}, " +
+            $"deployment panel {(dp != null && dp.IsShowing() ? "showing" : "closed")}; {tiles.Length} enabled tile(s){(hidden > 0 ? $", {hidden} of them not on the table" : "")}" +
+            $"{(emptyFront.Count > 0 ? $"; front tiles with no unit: {string.Join(", ", emptyFront.Take(12))}" : "")}";
+    }
+
     /// <summary>One step of war play. Returns false when there is nothing to do on the war map now.</summary>
     public static bool Step(Action<string> say, Action<string> probe, Action<string> shot, out float wait)
     {
@@ -62,7 +80,7 @@ static class PlaytestWar
             var frag = wf.currentWarFragmentData?.NameInDatabase;
             if (_deployedFragment != frag || _deployedFor != Phase)
             {
-                _deployedFragment = frag; _deployedFor = Phase;
+                _deployedFragment = frag; _deployedFor = Phase; _beginClicks = 0;
                 int n = Deploy(dp, say);
                 shot("deployed");
                 probe("deployed");
@@ -70,6 +88,7 @@ static class PlaytestWar
                 wait = 3;
                 return true;
             }
+            if (++_beginClicks > 1) say($"War: the deployment panel is still up after begin ({Why()})");
             dp.OnBeginOperationClick();
             wait = 5;
             return true;
@@ -141,7 +160,9 @@ static class PlaytestWar
         try { return string.IsNullOrEmpty(v) ? 0 : VeinsLuaHelper.GetVariable(v).AsInt; } catch { return 0; }
     }
 
-    static WarTile TileNamed(string name) => Mgr?.WarTileManager?.allTiles?.ToArray().FirstOrDefault(t => t?.currentWarTileData?.tileName == name);
+    /// <summary>The tile of that name on the board now (the tile manager also keeps the tiles of other operations,
+    /// switched off).</summary>
+    static WarTile TileNamed(string name) => Mgr?.WarTileManager?.allTiles?.ToArray().FirstOrDefault(t => t != null && t.gameObject.activeInHierarchy && t.currentWarTileData?.tileName == name);
     static string Describe(WarToken t) => t == null ? "nothing" : $"{(t.allegiance == WarToken.WarAllegiance.Player ? "our" : "enemy")} {t.warUnitTypeData?.name} (organization {t.GetRemainingOrganization()})";
 
     /// <summary>A war order as the player gives it: the player's token on one tile does what it can to another tile
@@ -200,7 +221,7 @@ static class PlaytestWar
     public static string Capture(string tileName)
     {
         var m = Mgr;
-        var tile = m?.WarTileManager?.allTiles?.ToArray().FirstOrDefault(t => t?.currentWarTileData?.tileName == tileName);
+        var tile = TileNamed(tileName);
         if (tile == null) return $"{tileName}: no such tile on the board";
         var before = tile.GetTileAllegiance();
         var tok = tile.GetCurrentToken();
