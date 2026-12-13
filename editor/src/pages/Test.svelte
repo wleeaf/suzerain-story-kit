@@ -5,7 +5,7 @@
   import Problems from '../components/Problems.svelte';
   import DocHead from '../components/DocHead.svelte';
   import Stamp from '../components/Stamp.svelte';
-  import type { Mod } from '../lib/model.ts';
+  import type { Anchor, Mod } from '../lib/model.ts';
 
   const out = $derived(build.out);
   const errors = $derived((out?.problems ?? []).filter(p => p.level === 'error').length);
@@ -24,11 +24,20 @@
       s?.Turns.forEach((t, ti) => t.Steps.forEach((st, si) => { if (st.Fragments.includes(frag)) r = `turn ${ti + 1}, step ${si + 1}`; }));
       return r;
     };
-    return app.mod.conversations.map(c => {
-      const at = c.placement?.fragment ? findStep(c.placement.fragment) : '';
-      const mode = c.placement?.mode === 'before' ? 'just before' : c.placement?.mode === 'after' ? 'just after' : 'in';
-      return { title: c.title, when: at ? `${mode} ${at}` : '', place: (ix.entities.MapTokenData ?? []).find(t => t.name === c.token)?.title ?? '' };
-    });
+    // A conversation placed next to another part of the mod is told by that part: "just after “X” (just after turn 4, step 6)".
+    const mine = new Map<string, { title: string; placement: Anchor | null }>([
+      ...app.mod.items.filter(i => i.placement !== undefined).map(i => [i.key, { title: i.title, placement: i.placement ?? null }] as const),
+      ...app.mod.conversations.map(c => [c.key, { title: c.title, placement: c.placement }] as const),
+    ]);
+    const when = (a: Anchor | null, seen: Set<string>): string => {
+      if (!a?.fragment) return '';
+      const mode = a.mode === 'before' ? 'just before' : a.mode === 'after' ? 'just after' : 'in';
+      const own = mine.get(a.fragment);
+      if (own && !seen.has(a.fragment)) { const there = when(own.placement, new Set([...seen, a.fragment])); return there ? `${mode} “${own.title}” (${there})` : ''; }
+      const at = findStep(a.fragment);
+      return at ? `${mode} ${at}` : '';
+    };
+    return app.mod.conversations.map(c => ({ title: c.title, when: when(c.placement, new Set([c.key])), place: (ix.entities.MapTokenData ?? []).find(t => t.name === c.token)?.title ?? '' }));
   });
 
   const stillBad = (what: string) => !!errors && !confirm(`Your mod still has ${errors} problem${errors === 1 ? '' : 's'} marked red. The game may skip those parts. ${what} anyway?`);

@@ -260,7 +260,8 @@
   .edits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
   .edit { border-left: 4px solid var(--red); padding-left: .55rem; }
   .ehead { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-  .etitle { text-align: left; padding: .2rem .3rem; font-weight: 600; }
+  /* a long line of the game wraps (two lines at most) instead of running under the tools */
+  .etitle { flex: 1; min-width: 0; white-space: normal; text-align: left; padding: .2rem .3rem; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
   .en { font: 800 .95rem/1 var(--stencil); letter-spacing: .06em; text-transform: uppercase; color: var(--red); margin-right: .3rem; }
   .at { color: var(--muted); font: 400 .9rem/1.3 var(--type); }
   .tools { display: flex; gap: .1rem; flex: none; }

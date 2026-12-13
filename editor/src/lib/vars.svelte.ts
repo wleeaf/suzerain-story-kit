@@ -1,6 +1,7 @@
 // Everything a rule or change can refer to: the mod's memory and the game's values, with friendly labels.
 import { app, warNow } from './state.svelte.ts';
 import { CAPTURED_CITIES, modWarFacts } from './types/warop.ts';
+import { typeById } from './types/index.ts';
 
 export interface VarInfo { name: string; type: string; value: string; description: string; mine: boolean }
 
@@ -73,18 +74,32 @@ function factsNow() {
 }
 export const warFacts = (): WarFact[] => factsNow().list;
 
+/** The memory items the mod's own items make (a city's "taken" flag, a report's "shown" flag, ...): rules can read them. */
+let madeCache: { key: string; list: VarInfo[]; byName: Map<string, VarInfo> } | null = null;
+function madeNow() {
+  const items = app.mod.items;
+  const key = app.mod.id + '|' + items.map(i => `${i.type}\0${i.key}\0${i.title}\0${i.class ?? ''}\0${i.count ?? ''}`).join('|');
+  if (madeCache && madeCache.key === key) return madeCache;
+  const list: VarInfo[] = items.flatMap(it => typeById(it.type)?.memory?.(it, app.mod) ?? []).map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: true }));
+  madeCache = { key, list, byName: new Map(list.map(v => [v.name, v])) };
+  return madeCache;
+}
+
 export const vars = {
   get all(): VarInfo[] {
     const mine = app.mod.variables.map(v => ({ ...v, mine: true }));
     const facts = warFacts().filter(f => !f.game).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description, mine: true }));
     const game = storyVariables().map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: false }));
-    return [...mine, ...facts, ...game];
+    const made = madeNow().list.filter(v => !mine.some(m => m.name === v.name));
+    return [...mine, ...facts, ...made, ...game];
   },
   find(name: string): VarInfo | undefined {
     if (app.mod.variables.some(v => v.name === name)) return { ...app.mod.variables.find(v => v.name === name)!, mine: true };
     const f = factsNow().byName.get(name);
     if (f?.game) return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
     if (f) return { name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description, mine: true };
+    const made = madeNow().byName.get(name);
+    if (made) return made;
     return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
   },
 };
