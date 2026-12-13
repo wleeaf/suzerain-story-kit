@@ -119,6 +119,7 @@ export const warmap: ContentType = {
       names.add(t.name);
       if (t.shape.length < 3) ctx.err(`Tile ${t.name} has no outline. Draw it on the picture.`);
       else if (Math.abs(area(t.shape)) < 1e-6) ctx.err(`Tile ${t.name}’s outline has no area. Draw it again.`);
+      else if (t.shape.some(([x, y]) => !(x >= 0 && x <= 1 && y >= 0 && y <= 1))) ctx.err(`Tile ${t.name}’s outline goes past the edge of the picture, so the game leaves the tile out. Move its points onto the picture.`);
       if (!DEFENCES.some(([v]) => v === t.defence)) ctx.err(`Tile ${t.name}: “${t.defence}” isn’t a kind of defence.`);
       for (const n of t.neighbours) if (!tiles.some(x => x.name === n)) ctx.err(`Tile ${t.name} lists ${n} as a neighbour, but the map has no tile ${n}.`);
       if (!t.neighbours.length && tiles.length > 1) ctx.warn(`Tile ${t.name} has no neighbours, so no unit can move onto or off it. Use “Work out neighbours” or set them by hand.`);

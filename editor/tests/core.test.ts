@@ -873,8 +873,9 @@ if (process.env.MODKIT_DX) {
   const broken = structuredClone(v);
   const bm = broken.items.find(i => i.type === 'warmap')!;
   bm.tiles[1].name = bm.tiles[0].name; bm.tiles[2].shape = [[0, 0], [0.1, 0]]; bm.tiles[3].neighbours.push('Nowhere'); bm.picture = '';
+  bm.tiles[4].shape = bm.tiles[4].shape.map(([x, y]: [number, number], k: number) => [x, k === 0 ? 1.0002 : y]);
   const bt = compile(broken, ix, null, wf).problems.map(p => p.text).join(' / ');
-  ok(bt.includes('Two tiles are called') && bt.includes('has no outline') && bt.includes('no tile Nowhere') && bt.includes('It has no picture'), 'war map problems: ' + bt);
+  ok(bt.includes('Two tiles are called') && bt.includes('has no outline') && bt.includes('no tile Nowhere') && bt.includes('It has no picture') && bt.includes('past the edge of the picture'), 'war map problems: ' + bt);
   const gone = structuredClone(v); gone.items = gone.items.filter(i => i.type !== 'warmap');
   ok(compile(gone, ix, null, wf).problems.some(p => p.text.includes('isn’t in your mod any more')), 'an operation on a deleted map is an error');
   const pick = (typeById('objective')!.parts.flatMap(p => p.fields).find(f => f.key === 'tile') as any).source(ix, v);

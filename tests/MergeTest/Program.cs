@@ -46,6 +46,9 @@ if (args.Length == 3 && args[0] == "--war-check")
     // And the mod's unit types (kit/UnitType.json), with their bases checked against the game's.
     var unitPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "UnitType.json");
     var modUnits = File.Exists(unitPath) ? UnitTypeKit.Parse(JsonDocument.Parse(File.ReadAllText(unitPath)).RootElement, "mod", kprob).ToDictionary(u => u.Name) : new();
+    // And the mod's war maps (kit/WarMap.json): an operation fought on one takes its tiles from it, not from the Pales map.
+    var mapPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "WarMap.json");
+    var modMaps = File.Exists(mapPath) ? WarMapKit.Parse(JsonDocument.Parse(File.ReadAllText(mapPath)).RootElement, "mod", kprob).ToDictionary(m => m.Name) : new();
     var gameClass = wix.RootElement.GetProperty("unitTypes").EnumerateArray().ToDictionary(u => u.GetProperty("name").GetString()!, u => u.GetProperty("class").GetString());
     foreach (var u in modUnits.Values)
     {
@@ -56,10 +59,14 @@ if (args.Length == 3 && args[0] == "--war-check")
     foreach (var op in WarKit.Parse(kdoc.RootElement, "mod", kprob))
     {
         var p = new List<string>();
-        templates.TryGetValue(op.Template, out var tpl);
+        WarOpSpec tpl = null;
+        var map = op.Map != null ? modMaps.GetValueOrDefault(op.Map) : null;
+        if (op.Map != null && map == null) p.Add($"the war map {op.Map} is not in WarMap.json");
+        if (map != null) tpl = WarMapKit.AsTemplate(map); else templates.TryGetValue(op.Template ?? "", out tpl);
+        var tiles = map != null ? map.Tiles.Select(t => t.Name).ToHashSet(StringComparer.Ordinal) : onMap;
         var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p, n => objs.GetValueOrDefault(n), n => modUnits.TryGetValue(n, out var mu) ? mu.Class ?? gameClass.GetValueOrDefault(mu.Base) : null);
-        p.AddRange(r.Tiles.Where(t => !onMap.Contains(t)).Select(t => $"tile {t} is not on the map"));
-        Console.WriteLine($"{op.Operation} on {op.Template}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
+        p.AddRange(r.Tiles.Where(t => !tiles.Contains(t)).Select(t => $"tile {t} is not on the map"));
+        Console.WriteLine($"{op.Operation} on {(map != null ? "the mod's war map " + map.Name : op.Template)}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
             $"{r.TileSetups.Count} tile setup group(s) of {r.TileSetups.FirstOrDefault()?.Tiles.Count ?? 0}, {r.EnemyUnits.Count} enemy layout(s) ({r.EnemyUnits.Sum(g => g.Units.Count)} units), " +
             $"{r.PlayerCities.Sum(g => g.Units.Count)}+{r.EnemyCities.Sum(g => g.Units.Count)} cities, {r.Events.Count} event(s), {r.Objectives.Count} objective(s), settings: {(r.Settings?.Any == true ? "own" : "game's")}");
         foreach (var x in p) Console.WriteLine("  PROBLEM " + x);
