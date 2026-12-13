@@ -181,3 +181,86 @@ public static class UnitTypeKit
         return null;
     }
 }
+
+/// <summary>A mod's pictures: StoryMods/&lt;mod&gt;/images/&lt;name&gt;.png, used in any image field of the game's data or
+/// the kit as "mod:&lt;mod id&gt;/&lt;name&gt;". Checked when the mod loads (a PNG, not too large); the runtime makes a
+/// sprite of each the first time the game asks for it.</summary>
+public static class ImageKit
+{
+    public const string Folder = "images";
+    public const string Prefix = "mod:";
+    public const int MaxSide = 4096;
+    public const long MaxBytes = 16 << 20;
+    static readonly System.Text.RegularExpressions.Regex NameRx = new("^[A-Za-z0-9_-]+$");
+    public static bool NameOk(string name) => NameRx.IsMatch(name ?? "");
+    /// <summary>The key a mod's picture is used by: "mod:&lt;mod id&gt;/&lt;name&gt;".</summary>
+    public static string Key(string modId, string name) => $"{Prefix}{modId}/{name}";
+
+    /// <summary>The size of a PNG file from its header, or why it can't be used.</summary>
+    public static (int w, int h, string problem) Check(string path)
+    {
+        try
+        {
+            var len = new FileInfo(path).Length;
+            if (len > MaxBytes) return (0, 0, $"is {len >> 20} MB; a picture may be at most {MaxBytes >> 20} MB");
+            using var f = File.OpenRead(path);
+            var head = new byte[24];
+            if (f.Read(head, 0, 24) < 24) return (0, 0, "is not a PNG file (too short)");
+            byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+            for (int i = 0; i < 8; i++) if (head[i] != sig[i]) return (0, 0, "is not a PNG file");
+            if (head[12] != (byte)'I' || head[13] != (byte)'H' || head[14] != (byte)'D' || head[15] != (byte)'R') return (0, 0, "is a damaged PNG file (no IHDR)");
+            int w = (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19], h = (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23];
+            if (w <= 0 || h <= 0) return (0, 0, "is a PNG file with no size");
+            if (w > MaxSide || h > MaxSide) return (w, h, $"is {w}x{h}; a picture may be at most {MaxSide}x{MaxSide}");
+            return (w, h, null);
+        }
+        catch (Exception e) { return (0, 0, "can't be read: " + e.Message); }
+    }
+}
+
+/// <summary>A picture shown at the top of a news article (kit/NewsPicture.json). The game's articles have no picture of
+/// their own; the runtime adds one above the article's text when the news panel shows it. Works for the mod's articles
+/// and the game's.</summary>
+public sealed class NewsPictureSpec { public string Name, Mod, Image; }
+
+public static class NewsPictureKit
+{
+    public const int Format = 1;
+    public const string FileType = "NewsPicture";
+
+    public static List<NewsPictureSpec> Parse(JsonElement root, string modId, List<string> problems) =>
+        KitDoc.Each(KitDoc.Items(root, FileType, Format), "news picture", modId, problems, (o, p) =>
+        {
+            var x = new NewsPictureSpec { Name = WarKit.Str(o, "name"), Image = WarKit.Str(o, "image"), Mod = modId };
+            if (string.IsNullOrWhiteSpace(x.Image)) p.Add("has no \"image\" (a picture key, \"mod:<mod>/<name>\" for a picture of a mod)");
+            return (x.Name, x);
+        });
+}
+
+/// <summary>A new place on the national map (kit/MapPlace.json): a copy of one of the game's map places (its model
+/// and the map it is on), moved by <see cref="East"/>/<see cref="North"/> map units and showing the mod's MapTokenData
+/// record <see cref="Name"/> (title, picture, description, whether it is shown). Decisions and reports placed at it
+/// open from it like from any place.</summary>
+public sealed class MapPlaceSpec
+{
+    public string Name, Mod, Base;
+    public double East, North;
+}
+
+public static class MapPlaceKit
+{
+    public const int Format = 1;
+    public const string FileType = "MapPlace";
+    /// <summary>How far a place may be moved from the one it copies, in map units (the national map is about 60 wide).</summary>
+    public const double MaxOffset = 5;
+
+    public static List<MapPlaceSpec> Parse(JsonElement root, string modId, List<string> problems) =>
+        KitDoc.Each(KitDoc.Items(root, FileType, Format), "map place", modId, problems, (o, p) =>
+        {
+            var x = new MapPlaceSpec { Name = WarKit.Str(o, "name"), Base = WarKit.Str(o, "base"), Mod = modId };
+            if (string.IsNullOrWhiteSpace(x.Base)) p.Add("has no \"base\" (the game's map place it copies)");
+            x.East = KitDoc.Num(o, "east", -MaxOffset, MaxOffset, p) ?? 0;
+            x.North = KitDoc.Num(o, "north", -MaxOffset, MaxOffset, p) ?? 0;
+            return (x.Name, x);
+        });
+}

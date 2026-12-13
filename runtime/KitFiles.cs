@@ -9,6 +9,9 @@ public sealed class KitBatch
     public List<WarOpSpec> Ops = new();
     public List<ObjectiveSpec> Objectives = new();
     public List<UnitTypeSpec> Units = new();
+    public List<NewsPictureSpec> NewsPictures = new();
+    public List<MapPlaceSpec> Places = new();
+    public List<WarMapSpec> Maps = new();
 }
 
 /// <summary>
@@ -22,7 +25,7 @@ public sealed class KitBatch
 public static class Kit
 {
     /// <summary>The kit types this runtime reads.</summary>
-    public static readonly string[] Types = { WarKit.FileType, ObjectiveKit.FileType, UnitTypeKit.FileType };
+    public static readonly string[] Types = { WarKit.FileType, ObjectiveKit.FileType, UnitTypeKit.FileType, NewsPictureKit.FileType, MapPlaceKit.FileType, WarMapKit.FileType };
 
     /// <summary>War operations of the loaded mods, by operation (OperationData) name. A later mod's operation of the
     /// same name is refused.</summary>
@@ -31,10 +34,18 @@ public static class Kit
     public static readonly Dictionary<string, ObjectiveSpec> Objectives = new(StringComparer.Ordinal);
     /// <summary>Unit types (kit/UnitType.json) by asset name.</summary>
     public static readonly Dictionary<string, UnitTypeSpec> UnitTypes = new(StringComparer.Ordinal);
+    /// <summary>Pictures on news articles (kit/NewsPicture.json) by article name.</summary>
+    public static readonly Dictionary<string, NewsPictureSpec> NewsPictures = new(StringComparer.Ordinal);
+    /// <summary>War maps (kit/WarMap.json) by name.</summary>
+    public static readonly Dictionary<string, WarMapSpec> WarMaps = new(StringComparer.Ordinal);
+    /// <summary>New map places (kit/MapPlace.json) by MapTokenData name.</summary>
+    public static readonly Dictionary<string, MapPlaceSpec> Places = new(StringComparer.Ordinal);
+    /// <summary>Pictures of the loaded mods: "mod:&lt;mod&gt;/&lt;name&gt;" → the PNG file (see <see cref="ImageKit"/>).</summary>
+    public static readonly Dictionary<string, string> Images = new(StringComparer.Ordinal);
 
     public static void Clear()
     {
-        Operations.Clear(); Objectives.Clear(); UnitTypes.Clear();
+        Operations.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear();
     }
 
     /// <summary>Reads one kit file of a mod. Returns what it holds, to be committed with <see cref="Commit"/> once the
@@ -64,6 +75,18 @@ public static class Kit
                 b.Units = UnitTypeKit.Parse(root, modId, rec.Problems);
                 foreach (var u in b.Units) Key("unitType", u.Name, new { name = u.Name, @base = u.Base });
                 break;
+            case NewsPictureKit.FileType:
+                b.NewsPictures = NewsPictureKit.Parse(root, modId, rec.Problems);
+                foreach (var n in b.NewsPictures) Key("newsPicture", n.Name, new { name = n.Name, image = n.Image });
+                break;
+            case WarMapKit.FileType:
+                b.Maps = WarMapKit.Parse(root, modId, rec.Problems);
+                foreach (var m in b.Maps) Key("warMap", m.Name, new { name = m.Name, image = m.Image, tiles = m.Tiles.Count });
+                break;
+            case MapPlaceKit.FileType:
+                b.Places = MapPlaceKit.Parse(root, modId, rec.Problems);
+                foreach (var m in b.Places) Key("mapPlace", m.Name, new { name = m.Name, @base = m.Base, east = m.East, north = m.North });
+                break;
         }
         return b;
     }
@@ -74,10 +97,19 @@ public static class Kit
     /// ("OperationData", "Mod_Op").</summary>
     public static void Commit(KitBatch b, MergeRecord rec, Func<string, bool> isGameOperation, Func<string, string, bool> hasRecord)
     {
+        // Maps first: the mod's operations may be fought on them.
+        foreach (var m in b.Maps)
+        {
+            if (WarMaps.TryGetValue(m.Name, out var other)) { rec.Problems.Add($"war map '{m.Name}' is already defined by {other.Mod}; skipped"); continue; }
+            if (m.Image.StartsWith(ImageKit.Prefix, StringComparison.Ordinal) && !Images.ContainsKey(m.Image)) rec.Problems.Add($"war map '{m.Name}': no loaded mod has the picture {m.Image}, so the table stays bare");
+            WarMaps[m.Name] = m;
+            rec.Added.Add(m.Name);
+        }
         foreach (var op in b.Ops)
         {
             if (isGameOperation(op.Operation)) { rec.Problems.Add($"operation '{op.Operation}' is one of the game's; a mod can't rebuild its board. Skipped"); continue; }
             if (Operations.TryGetValue(op.Operation, out var other)) { rec.Problems.Add($"operation '{op.Operation}' is already built by {other.Mod}; skipped"); continue; }
+            if (op.Map != null && !WarMaps.ContainsKey(op.Map)) { rec.Problems.Add($"operation '{op.Operation}' is fought on the war map '{op.Map}', which no loaded mod defines (kit/WarMap.json); skipped"); continue; }
             if (!hasRecord("OperationData", op.Operation)) rec.Problems.Add($"operation '{op.Operation}' has no OperationData in the database, so the game never starts it (add it under data/OperationData.json)");
             Operations[op.Operation] = op;
             rec.Added.Add(op.Operation);
@@ -94,11 +126,43 @@ public static class Kit
             UnitTypes[u.Name] = u;
             rec.Added.Add(u.Name);
         }
+        foreach (var n in b.NewsPictures)
+        {
+            if (!hasRecord("NewsData", n.Name)) { rec.Problems.Add($"news picture '{n.Name}': there is no news article of that name; skipped"); continue; }
+            if (NewsPictures.TryGetValue(n.Name, out var other)) rec.Problems.Add($"news picture '{n.Name}' replaces the one from {other.Mod}");
+            if (n.Image.StartsWith(ImageKit.Prefix, StringComparison.Ordinal) && !Images.ContainsKey(n.Image)) rec.Problems.Add($"news picture '{n.Name}': no loaded mod has the picture {n.Image}");
+            NewsPictures[n.Name] = n;
+            rec.Added.Add(n.Name);
+        }
+        foreach (var m in b.Places)
+        {
+            if (Places.TryGetValue(m.Name, out var other)) { rec.Problems.Add($"map place '{m.Name}' is already placed by {other.Mod}; skipped"); continue; }
+            if (!hasRecord("MapTokenData", m.Name)) { rec.Problems.Add($"map place '{m.Name}' has no MapTokenData record (add it under data/MapTokenData.json); skipped"); continue; }
+            if (!hasRecord("MapTokenData", m.Base)) { rec.Problems.Add($"map place '{m.Name}': the place it copies, '{m.Base}', is not in the database; skipped"); continue; }
+            Places[m.Name] = m;
+            rec.Added.Add(m.Name);
+        }
+    }
+
+    /// <summary>Checks a mod's pictures and keeps the good ones under their keys; a bad picture is reported and left
+    /// out (it never leaves the mod out).</summary>
+    public static void AddImages(StoryMod mod, MergeRecord rec)
+    {
+        foreach (var (name, path) in mod.Images.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            var key = ImageKit.Key(mod.Id, name);
+            var (w, h, problem) = ImageKit.Check(path);
+            rec.ItemKeys.Add(("image", key));
+            rec.Items.Add(JsonDocument.Parse(JsonSerializer.Serialize(new { key, w, h })).RootElement.Clone());
+            if (problem != null) { rec.Problems.Add($"images/{name}.png {problem}; left out"); continue; }
+            Images[key] = path;
+            rec.Added.Add(key);
+        }
     }
 
     /// <summary>What the load report counts a kit file's items as.</summary>
     public static string Word(string type) => type switch
     {
-        WarKit.FileType => "operation(s)", ObjectiveKit.FileType => "objective(s)", UnitTypeKit.FileType => "unit type(s)", _ => "item(s)",
+        WarKit.FileType => "operation(s)", ObjectiveKit.FileType => "objective(s)", UnitTypeKit.FileType => "unit type(s)", NewsPictureKit.FileType => "news picture(s)", MapPlaceKit.FileType => "map place(s)", WarMapKit.FileType => "war map(s)", "images" => "picture(s)", _ => "item(s)",
     };
 }

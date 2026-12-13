@@ -1005,6 +1005,123 @@ static class SelfTest
             Ok(WarKit.ClassOf("NavalUnit_X") == "NavalUnit" && WarKit.ClassOf("Mod_Guard", n => n == "Mod_Guard" ? "AirUnit" : null) == "AirUnit", "class from the name or the mod's own");
         }
 
+        Case("pictures: images/*.png load as mod:<id>/<name>; bad ones are reported, not loaded");
+        {
+            var sm = NewStoryMods("kit-images");
+            var dir = Mod(sm, "01_m1", M("m1"), ("NewsData.json", """{"items": [{"NameInDatabase": "News_M1", "NewsProperties": {"Title": "t"}}]}"""));
+            Directory.CreateDirectory(Path.Combine(dir, "images"));
+            static byte[] Png(int w, int h)
+            {
+                var b = new byte[33];
+                new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R' }.CopyTo(b, 0);
+                b[16] = (byte)(w >> 24); b[17] = (byte)(w >> 16); b[18] = (byte)(w >> 8); b[19] = (byte)w;
+                b[20] = (byte)(h >> 24); b[21] = (byte)(h >> 16); b[22] = (byte)(h >> 8); b[23] = (byte)h;
+                return b;
+            }
+            File.WriteAllBytes(Path.Combine(dir, "images", "logo.png"), Png(1600, 285));
+            File.WriteAllBytes(Path.Combine(dir, "images", "huge.png"), Png(9000, 10));
+            File.WriteAllText(Path.Combine(dir, "images", "fake.png"), "not a picture");
+            File.WriteAllText(Path.Combine(dir, "images", "notes.txt"), "x");
+            File.WriteAllBytes(Path.Combine(dir, "images", "bad name.png"), Png(4, 4));
+            var info = new List<string>();
+            var mods = StoryMod.Discover(sm, new List<ModProblem>(), info.Add);
+            Ok(mods[0].Images.Keys.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(new[] { "fake", "huge", "logo" }), "PNG files with good names are found: " + string.Join(",", mods[0].Images.Keys));
+            Ok(info.Any(i => i.Contains("notes.txt")) && info.Any(i => i.Contains("bad name.png")), "other files are named and ignored: " + string.Join(" | ", info));
+            var (_, recs, _) = Load(sm);
+            var r = recs.First(x => x.File == "kit/images");
+            Ok(r.Added.SequenceEqual(new[] { "mod:m1/logo" }) && Kit.Images.ContainsKey("mod:m1/logo") && !Kit.Images.ContainsKey("mod:m1/huge"), "the good picture loads under its key: " + r);
+            Ok(r.Problems.Any(p => p.Contains("huge.png") && p.Contains("9000x10")) && r.Problems.Any(p => p.Contains("fake.png") && p.Contains("not a PNG")) && !r.ModLeftOut,
+                "bad pictures are reported, the mod still loads: " + string.Join(" | ", r.Problems));
+            Ok(ImageKit.Check(Path.Combine(dir, "images", "logo.png")) is (1600, 285, null), "the size is read from the header");
+        }
+
+        Case("news pictures and map places: kit files checked against the merged database");
+        {
+            var sm = NewStoryMods("kit-places");
+            var dir = KitMod(sm, "01_m1", M("m1"), new[] {
+                ("NewsPicture.json", """{"format": 1, "items": [{"name": "News_M1", "image": "mod:m1/pic"}, {"name": "News_Game", "image": "Codex Entries/c_x"}, {"name": "News_None", "image": "mod:m1/pic"}, {"name": "News_NoImage"}]}"""),
+                ("MapPlace.json", """{"format": 1, "items": [{"name": "M1_Bridge", "base": "City_A", "east": 2.5, "north": -1}, {"name": "M1_NoRecord", "base": "City_A"}, {"name": "M1_FarAway", "base": "City_A", "east": 900}, {"name": "M1_NoBase", "base": "City_Gone"}]}""") },
+                ("NewsData.json", """{"items": [{"NameInDatabase": "News_M1", "NewsProperties": {"Title": "t"}}]}"""),
+                ("MapTokenData.json", """{"items": [{"NameInDatabase": "M1_Bridge", "MapTokenProperties": {"Title": "Bridge", "ImagePath": "mod:m1/pic"}}, {"NameInDatabase": "M1_FarAway", "MapTokenProperties": {"Title": "x"}}, {"NameInDatabase": "M1_NoBase", "MapTokenProperties": {"Title": "x"}}]}"""));
+            Directory.CreateDirectory(Path.Combine(dir, "images"));
+            File.WriteAllBytes(Path.Combine(dir, "images", "pic.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 1, 0, 0, 0, 1, 0, 8, 6, 0, 0, 0 });
+            var db = Game();
+            db.T["NewsData"] = """{"items": [{"Id": "0x71", "NameInDatabase": "News_Game", "NewsProperties": {"Title": "g"}}]}""";
+            db.T["MapTokenData"] = """{"items": [{"Id": "0x72", "NameInDatabase": "City_A", "MapTokenProperties": {"Title": "A"}}]}""";
+            var (_, recs, _) = Load(sm, db);
+            var n = recs.First(x => x.File == "kit/NewsPicture");
+            Ok(n.Added.SequenceEqual(new[] { "News_M1", "News_Game" }) && Kit.NewsPictures["News_M1"].Image == "mod:m1/pic", "pictures on the mod's article and a game article: " + n);
+            Ok(n.Problems.Any(p => p.Contains("News_None") && p.Contains("no news article")) && n.Problems.Any(p => p.Contains("News_NoImage") && p.Contains("no \"image\"")), "the rest are said: " + string.Join(" | ", n.Problems));
+            var m = recs.First(x => x.File == "kit/MapPlace");
+            Ok(m.Added.SequenceEqual(new[] { "M1_Bridge" }) && Kit.Places["M1_Bridge"].East == 2.5 && Kit.Places["M1_Bridge"].North == -1, "places with a record and a base: " + m);
+            Ok(m.Problems.Any(p => p.Contains("M1_NoRecord") && p.Contains("no MapTokenData")) && m.Problems.Any(p => p.Contains("M1_NoBase") && p.Contains("City_Gone"))
+                && m.Problems.Any(p => p.Contains("M1_FarAway") && p.Contains("900")), "and the problems: " + string.Join(" | ", m.Problems));
+        }
+
+        Case("war maps: kit/WarMap.json loads; operations fight on it; masks follow the outline");
+        {
+            var sm = NewStoryMods("kit-warmap");
+            KitMod(sm, "01_m1", M("m1"), new[] {
+                ("WarMap.json", """
+{"format": 1, "items": [
+  {"name": "M1_Valley", "image": "mod:m1/valley", "camera": [0.1, 0.1, 0.9, 0.9], "tiles": [
+    {"name": "V1", "shape": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5], [0.1, 0.5]], "neighbours": ["V2", "Nope"], "fort": 2, "defence": "City"},
+    {"name": "V2", "shape": [[0.5, 0.1], [0.9, 0.1], [0.9, 0.5], [0.5, 0.5]], "ground": "Mountain", "centre": [0.7, 0.3]},
+    {"name": "S1", "type": "Sea", "shore": true, "shape": [[0.1, 0.5], [0.9, 0.5], [0.9, 0.9], [0.1, 0.9]], "neighbours": ["V1", "V2"]},
+    {"name": "Bad", "type": "Lava", "shape": [[0.1, 0.1], [2, 0.1], [0.5, 0.5]]}]},
+  {"name": "M1_Empty", "image": "mod:m1/valley", "tiles": []},
+  {"name": "M1_BadCamera", "image": "mod:m1/valley", "camera": [0.9, 0, 0.1, 1], "tiles": [{"name": "A", "shape": [[0, 0], [1, 0], [1, 1]]}]}]}
+"""),
+                ("WarOperation.json", """
+{"items": [{"operation": "Mod_Op", "map": "M1_Valley", "tiles": ["V1", "V2", "S1", "7"],
+   "tileSetups": [{"tiles": [{"tile": "V1", "owner": "Player", "flags": ["deployment"]}, {"tile": "V2", "owner": "Enemy"}]}],
+   "enemyUnits": [{"units": [{"tile": "V2", "unit": "LandUnit_Infantry"}, {"tile": "S1", "unit": "LandUnit_Infantry"}]}]},
+  {"operation": "Mod_Op2", "map": "M1_Nowhere"}]}
+""") },
+                ("OperationData.json", """{"items": [{"Id": "0x91", "NameInDatabase": "Mod_Op", "OperationProperties": {"Phases": ["F"]}}, {"Id": "0x92", "NameInDatabase": "Mod_Op2", "OperationProperties": {"Phases": ["F"]}}]}"""));
+            var (_, recs, _) = Load(sm, WarGame());
+            var r = recs.First(x => x.File == "kit/WarMap");
+            Ok(r.Added.SequenceEqual(new[] { "M1_Valley" }), "the good map loads: " + r);
+            var bad = string.Join(" | ", r.Problems);
+            Ok(r.Problems.Any(x => x.Contains("Bad") && x.Contains("Lava")) && r.Problems.Any(x => x.Contains("Nope")) && r.Problems.Any(x => x.Contains("M1_Empty") && x.Contains("no \"tiles\""))
+                && r.Problems.Any(x => x.Contains("M1_BadCamera") && x.Contains("camera")), "and each problem is said: " + bad);
+            var m = Kit.WarMaps["M1_Valley"];
+            Ok(m.Tiles.Select(t => t.Name).SequenceEqual(new[] { "V1", "V2", "S1" }) && m.Tiles[0].Neighbours.OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "S1", "V2" })
+                && m.Tiles[1].Neighbours.Contains("V1") && m.Tiles[1].Neighbours.Contains("S1"), "neighbours go both ways, unknown ones dropped");
+            var o = recs.First(x => x.File == "kit/WarOperation");
+            Ok(o.Added.SequenceEqual(new[] { "Mod_Op" }) && o.Problems.Any(x => x.Contains("Mod_Op2") && x.Contains("M1_Nowhere")), "an operation on a missing map is skipped: " + o);
+            var probs = new List<string>();
+            var res = WarKit.Resolve(Kit.Operations["Mod_Op"], WarMapKit.AsTemplate(m), _ => true, new HashSet<string>(Units), probs);
+            Ok(res.Map == "M1_Valley" && res.Tiles.SequenceEqual(new[] { "V1", "V2", "S1" }) && probs.Any(x => x.Contains("tile 7")), "the map is the template: its tiles only: " + string.Join(" | ", probs));
+            var su = res.TileSetups[0].Tiles.ToDictionary(t => t.Tile);
+            Ok(su["V1"].Owner == "Player" && su["V1"].Fort == 2 && su["V1"].Defence == "City" && su["V1"].Flags.Contains("deployment") && su["V2"].Ground == "Mountain"
+                && su["S1"].Type == "Sea" && su["S1"].Owner == "EmptySea" && su["S1"].Flags.Contains("shore"), "tile setups start from the map's");
+            Ok(res.EnemyUnits[0].Units.Select(u => u.Tile).SequenceEqual(new[] { "V2" }) && probs.Any(x => x.Contains("S1")), "a land unit stays off the map's sea");
+
+            var q = WarMapKit.Quad(m.Tiles[1], 2.0);
+            Ok(Math.Abs(q.cx - 1.4) < 1e-9 && Math.Abs(q.cy - 0.3) < 1e-9 && Math.Abs(q.side - 2 * 0.4 * WarMapKit.QuadMargin) < 1e-9, $"a given centre places the quad ({q.cx}, {q.cy}, {q.side})");
+            var q1 = WarMapKit.Quad(m.Tiles[0], 1.0);
+            Ok(Math.Abs(q1.cx - 0.3) < 0.02 && Math.Abs(q1.cy - 0.3) < 0.02, $"else the deepest inside point ({q1.cx:0.###}, {q1.cy:0.###})");
+            var px = WarMapKit.Mask(m.Tiles[0], 1.0, q1, 64);
+            int At(int x, int y, int ch) => px[(y * 64 + x) * 4 + ch];
+            Ok(At(32, 32, 3) == 255 && At(1, 1, 3) == 0 && At(32, 32, 2) == 0 && At(1, 1, 2) == 255, "alpha is the tile; blue is 0 around it, 255 far away");
+            Ok(At(32, 32, 1) < 40 && At(32, 12, 1) > 150, $"green is low deep inside, high at the edge ({At(32, 32, 1)}, {At(32, 12, 1)})");
+            int inside = 0; for (int k = 0; k < 64 * 64; k++) if (px[k * 4 + 3] > 127) inside++;
+            double want = 64.0 * 64 / (WarMapKit.QuadMargin * WarMapKit.QuadMargin);
+            Ok(Math.Abs(inside - want) / want < 0.08, $"the mask's area matches the outline ({inside} px, about {want:0})");
+            // On the table: a 4 by 3 grid of tiles on a 3:2 picture is drawn small (tiles about the game's size); a map of
+            // many small tiles is never taller than the Pales sheet.
+            var grid = new WarMapSpec { Name = "G", Tiles = new() };
+            for (int gy = 0; gy < 3; gy++) for (int gx = 0; gx < 4; gx++)
+                grid.Tiles.Add(new WarMapTile { Name = $"G{gy}{gx}", Type = "Land", Shape = new() { (gx / 4.0, gy / 3.0), ((gx + 1) / 4.0, gy / 3.0), ((gx + 1) / 4.0, (gy + 1) / 3.0), (gx / 4.0, (gy + 1) / 3.0) } });
+            var th = WarMapKit.TableHeight(grid, 1.5, 1.33, 2.0);
+            Ok(Math.Abs(WarMapKit.TileSize(grid, 1.5) - Math.Sqrt(0.125)) < 1e-9 && Math.Abs(th - WarMapKit.PalesTileSize * WarMapKit.TileScale / Math.Sqrt(0.125)) < 1e-9, $"a 12-tile map is laid at {th:0.###} table units");
+            var fine = new WarMapSpec { Name = "F", Tiles = new() { new WarMapTile { Name = "F1", Type = "Land", Shape = new() { (0, 0), (0.01, 0), (0.01, 0.01), (0, 0.01) } } } };
+            Ok(Math.Abs(WarMapKit.TableHeight(fine, 1.5, 1.33, 2.0) - 1.33) < 1e-9 && Math.Abs(WarMapKit.TableHeight(fine, 3.0, 1.33, 2.0) - 2.0 / 3) < 1e-9, "a map of tiny tiles fills the sheet, no wider than it");
+            var d = WarMapKit.Edt(new[] { true, false, false, false, false }, 5, 1, outside: true);
+            Ok(d.Select(x => (int)Math.Round(x)).SequenceEqual(new[] { 0, 1, 2, 3, 4 }), "the distance transform is exact on a line");
+        }
+
         Case("war index: tile outlines trace like tools/war-index.py");
         {
             static int A(int gx, int gy)

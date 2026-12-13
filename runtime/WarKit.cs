@@ -58,6 +58,8 @@ public sealed class WarSettings
 public sealed class WarOpSpec
 {
     public string Operation, Template = WarKit.DefaultTemplate, Mod;
+    /// <summary>The mod war map (kit/WarMap.json) the operation is fought on, or null for the game's Pales map.</summary>
+    public string Map;
     public List<string> Tiles;
     public List<List<string>> SupplyLines;
     public List<TileGroup> TileSetups, TileOverrides;
@@ -117,6 +119,8 @@ public static class WarKit
         if (op.Operation == null) p.Add("has no \"operation\" (the OperationData name it builds the board for)");
         else if (!NameRx.IsMatch(op.Operation)) p.Add("\"operation\" may only use letters, digits and _");
         if (!NameRx.IsMatch(op.Template)) p.Add("\"template\" may only use letters, digits and _");
+        op.Map = Str(it, "map");
+        if (op.Map != null && !NameRx.IsMatch(op.Map)) p.Add("\"map\" may only use letters, digits and _");
         if (it.TryGetProperty("tiles", out var t)) op.Tiles = StrList(t, "tiles", p);
         if (it.TryGetProperty("supplyLines", out var sl))
         {
@@ -317,7 +321,7 @@ public static class WarKit
         var known = new HashSet<string>(baseOf.Keys, StringComparer.Ordinal);
         foreach (var t in template.Tiles ?? new()) known.Add(t);
 
-        var r = new WarOpSpec { Operation = mod.Operation, Template = mod.Template, Mod = mod.Mod };
+        var r = new WarOpSpec { Operation = mod.Operation, Template = mod.Template, Mod = mod.Mod, Map = mod.Map };
         r.Tiles = (mod.Tiles ?? template.Tiles ?? new()).Distinct(StringComparer.Ordinal).ToList();
         if (known.Count > 0)
             foreach (var t in r.Tiles.Where(t => !known.Contains(t)).ToList()) { problems.Add($"tile {t} is not on the template's map; left out"); r.Tiles.Remove(t); }

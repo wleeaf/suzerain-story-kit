@@ -22,6 +22,8 @@ public class StoryMod
     public Dictionary<string, string> DataFiles = new(StringComparer.Ordinal);
     /// <summary>Kit type name (without .json) → path of the mod's kit/&lt;Type&gt;.json (see <see cref="Kit"/>).</summary>
     public Dictionary<string, string> KitFiles = new(StringComparer.Ordinal);
+    /// <summary>Picture name (file name without .png) → path of the mod's images/&lt;name&gt;.png (see <see cref="ImageKit"/>).</summary>
+    public Dictionary<string, string> Images = new(StringComparer.Ordinal);
 
     public const int SupportedFormat = 1;
 
@@ -108,7 +110,18 @@ public class StoryMod
                         if (!Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase)) { info?.Invoke($"{m.Id}: kit/{name} is not a .json file; ignored."); continue; }
                         m.KitFiles[Path.GetFileNameWithoutExtension(file)] = file;
                     }
-                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0)
+                var images = Path.Combine(dir, ImageKit.Folder);
+                if (Directory.Exists(images))
+                    foreach (var file in Directory.GetFiles(images).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        if (!Path.GetExtension(file).Equals(".png", StringComparison.OrdinalIgnoreCase)) { info?.Invoke($"{m.Id}: images/{name} is not a .png file; ignored."); continue; }
+                        var key = Path.GetFileNameWithoutExtension(file);
+                        if (!ImageKit.NameOk(key)) { info?.Invoke($"{m.Id}: images/{name}: a picture's name may only use letters, digits, _ and -; ignored."); continue; }
+                        m.Images[key] = file;
+                    }
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0)
                     problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json or kit/*.json files, so the mod changes nothing."));
                 mods.Add(m);
             }

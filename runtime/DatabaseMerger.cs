@@ -112,12 +112,21 @@ public static class DatabaseMerger
                 warn($"{mod.Id}: not loaded, because {failed} could not be {(failed.StartsWith("kit/", StringComparison.Ordinal) ? "read" : "merged")}.");
             }
             else
+            {
+                if (mod.Images.Count > 0)
+                {
+                    var irec = new MergeRecord { ModId = mod.Id, File = "kit/images" };
+                    records.Add(irec);
+                    Kit.AddImages(mod, irec);
+                    if (irec.Problems.Count > 0) warn(irec.ToString()); else info(irec.ToString());
+                }
                 foreach (var (rec, ops) in kitOps)
                 {
                     Kit.Commit(ops, rec, op => vanilla.Item("OperationData", "NameInDatabase\0" + op) != null,
                         (file, name) => db.Has(file) && vanilla.Current(file, "NameInDatabase\0" + name) != null);
                     if (rec.Problems.Count > 0) warn(rec.ToString()); else info(rec.ToString());
                 }
+            }
         }
         // The step markers GameFlowOps uses while merging are ours, not the game's.
         foreach (var file in touchedFlow)

@@ -40,18 +40,27 @@ static class WarBridge
         RestoreSettings();
         _current = null; _plan = null;
         var opName = fragment?.WarFragmentProperties?.Operation;
-        if (string.IsNullOrEmpty(opName) || !Kit.Operations.TryGetValue(opName, out var spec)) return;
+        if (string.IsNullOrEmpty(opName) || !Kit.Operations.TryGetValue(opName, out var spec)) { WarMapBridge.Prepare(null); return; }
         var mgr = Managers.Instance;
         var ops = mgr?.operations;
         if (ops == null) { Warn($"{opName}: the war managers are not there; the operation can't be built."); return; }
 
         WarOperation template = null;
-        foreach (var o in ops) if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == spec.Template) { template = o; break; }
-        if (template == null) Warn($"{opName}: the template operation {spec.Template} is not in the game; building from the mod's data alone.");
+        WarMapSpec map = null;
+        if (spec.Map != null)
+        {
+            if (!Kit.WarMaps.TryGetValue(spec.Map, out map)) { Warn($"{opName}: the war map {spec.Map} is not loaded; the operation can't be built."); WarMapBridge.Prepare(null); return; }
+        }
+        else
+        {
+            foreach (var o in ops) if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == spec.Template) { template = o; break; }
+            if (template == null) Warn($"{opName}: the template operation {spec.Template} is not in the game; building from the mod's data alone.");
+        }
+        WarMapBridge.Prepare(map);
         try { UnitBridge.OnWarSetup(Config(mgr)); } catch (Exception e) { Warn("mod unit types: " + e.Message); }
         var units = UnitTypes(mgr);
         var problems = new List<string>();
-        var plan = WarKit.Resolve(spec, template != null ? FromGame(template.warOperationData) : null,
+        var plan = WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template.warOperationData) : null,
             cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
             name => Kit.Objectives.TryGetValue(name, out var o) ? o : null, UnitBridge.ClassOf);
         foreach (var p in problems) Warn($"{spec.Mod}: {opName}: {p}");
@@ -68,12 +77,18 @@ static class WarBridge
         }
         var go = new GameObject("ModKit " + opName);
         go.transform.SetParent(Holder().transform, false);
+        // The camera opens the phase over the operation's own object: the template's place on the table (a mod map
+        // moves it over its tiles when it is built).
+        if (template != null) go.transform.position = template.transform.position;
+        // The game's naval blockades name Pales sea tiles: on a mod map there are none unless the operation sets some.
+        if (map != null && plan.Settings?.Blockades == null) { plan.Settings ??= new WarSettings(); plan.Settings.Blockades = new(); }
         var wop = go.AddComponent<WarOperation>();
         wop.warOperationData = data;
         ops.Add(wop);
         _current = opName; _plan = plan;
+        WarMapBridge.Operation = wop;
         ApplySettings(plan.Settings, mgr);
-        Log($"{spec.Mod}: built {opName} on {spec.Template}: {plan.Tiles.Count} tiles, {plan.SupplyLines.Count} supply lines, " +
+        Log($"{spec.Mod}: built {opName} on {(map != null ? "the mod war map " + map.Name : spec.Template)}: {plan.Tiles.Count} tiles, {plan.SupplyLines.Count} supply lines, " +
             $"{plan.EnemyUnits.Sum(g => g.Units.Count)} enemy units in {plan.EnemyUnits.Count} layout(s), {plan.Events.Count} event(s), " +
             $"{plan.Objectives.Count} objective(s){(plan.Settings?.Any == true ? ", own settings" : "")}.");
     }
@@ -377,7 +392,8 @@ static class WarBridge
     // --- the war index ---
     public static void WriteIndex()
     {
-        if (_indexWritten) return;
+        // On a mod war map the table holds the mod's tiles, not the game's: the index is written from a Pales war.
+        if (_indexWritten || WarMapBridge.Active != null) return;
         _indexWritten = true;
         try
         {
@@ -558,6 +574,8 @@ static class WarPhaseSetup
     {
         try { if (__instance.__1__state == 0) WarBridge.OnPhaseSetup(__instance.warFragmentData); }
         catch (Exception e) { Plugin.Log.Error("War: building the operation failed; the game goes on with what it has. " + e); }
+        try { WarMapBridge.BeforeTiles(); }
+        catch (Exception e) { Plugin.Log.Error("War map: building the map failed; the game goes on with the Pales map. " + e); }
     }
 }
 
@@ -586,7 +604,7 @@ static class WarSettingsRestore
 {
     static void Postfix(MapManager __instance)
     {
-        try { if (__instance.GetCurrentMapType() != MapConfiguration.MapType.War) WarBridge.RestoreSettings(); }
+        try { if (__instance.GetCurrentMapType() != MapConfiguration.MapType.War) WarBridge.RestoreSettings(); WarMapBridge.OnMapLoad(__instance.GetCurrentMapType()); }
         catch (Exception e) { Plugin.Log.Error("War: restoring settings: " + e.Message); }
     }
 }

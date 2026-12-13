@@ -15,7 +15,7 @@ namespace ModKit.Runtime;
 /// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
-/// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "endturn 2" | "war 1 2", "lua": "...",
+/// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2", "lua": "...",
 /// "enact": "Decree", "capture": ["19"], "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
 /// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "save": true, "stop": true}], run in order
@@ -46,7 +46,7 @@ public static class Playtest
 
     sealed class PtAction
     {
-        public string At, Lua, Enact, Probe, Shot, Show, Talk;
+        public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click;
         public List<string> Prefer = new();
         public List<string> Capture = new();
         /// <summary>War orders "A>B": the player's token on tile A does what it can to tile B (move, attack, ...).</summary>
@@ -101,7 +101,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Order = StrList(a, "order"), Fight = StrList(a, "fight") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click") });
                     }
             }
             File.Delete(flag);
@@ -135,7 +135,24 @@ public static class Playtest
     public static void Shot(string name)
     {
         if (_dir == null) return;
-        try { ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png")); }
+        try
+        {
+            ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png"));
+            // Where the camera is, for shots of the maps.
+            var cam = Camera.main;
+            if (cam != null && (PlaytestWar.OnWarMap() || name.Contains("place") || name.Contains("valley")))
+            {
+                string extra = "";
+                try
+                {
+                    var sc = Managers.Instance.cameraManager.mapScroller;
+                    var tgt = sc?.currentTargetTransform;
+                    extra = $"; scroller target {(tgt != null ? $"{tgt.name} at ({tgt.position.x:0.###}, {tgt.position.z:0.###})" : "none")}, bounds {sc?.bounds.center}/{sc?.bounds.size}";
+                }
+                catch (Exception e) { extra = "; scroller: " + e.Message; }
+                Say($"  shot {_shot:D3}_{name}: camera at ({cam.transform.position.x:0.###}, {cam.transform.position.y:0.###}, {cam.transform.position.z:0.###}) looking {cam.transform.forward.x:0.##}, {cam.transform.forward.y:0.##}, {cam.transform.forward.z:0.##}{extra}");
+            }
+        }
         catch (Exception e) { Plugin.Log.Warning("[Playtest] screenshot failed: " + e.Message); }
     }
 
@@ -256,8 +273,10 @@ public static class Playtest
         if (_saveStage != 0) { SaveReload(now); return; }
         if (_shown != null)
         {
-            if (now < _shownAt) return;
+            if (_then != null) { var t = _then; _then = null; try { t(); } catch (Exception e) { Say($"  show {_shownName}: {e.Message}"); } return; }
+            if (now < _shownAt) { try { _scroll?.Invoke(); } catch { } return; }
             Shot("show_" + _shownName);
+            _scroll = null;
             try { _shown(); } catch (Exception e) { Say($"closing {_shownName}: {e.Message}"); }
             _shown = null; _at = now + 2; return;
         }
@@ -492,6 +511,8 @@ public static class Playtest
                 if (w.Length >= 4 && w[2] == "step") return turn > I(1) || (turn == I(1) && step >= I(3));
                 return turn >= I(1);
             case "after": return w.Length > 1 && Finished(w[1]);
+            // "enabled Fragment": the fragment can be opened now (before the driver opens or skips it).
+            case "enabled": return w.Length > 1 && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(w[1]) == true;
             case "endturn": return endingTurn && turn >= I(1);
             case "war": return PlaytestWar.OnWarMap() && PlaytestWar.PlayerTurn() && PlaytestWar.Phase == I(1) && PlaytestWar.Turn >= I(2);
             case "start": return true;
@@ -532,6 +553,10 @@ public static class Playtest
             try { Say("  order " + PlaytestWar.Order(o)); } catch (Exception e) { Say($"  order {o} failed: {e.Message}"); }
         foreach (var u in a.Fight)
             try { foreach (var line in PlaytestWar.Fight(u)) Say("  fight " + line); } catch (Exception e) { Say($"  fight {u} failed: {e.Message}"); }
+        bool moved = false;
+        if (!string.IsNullOrEmpty(a.Focus)) try { Say("  focus " + FocusOn(a.Focus, false)); moved = true; } catch (Exception e) { Say($"  focus {a.Focus} failed: {e.Message}"); }
+        if (!string.IsNullOrEmpty(a.Select)) try { Say("  select " + FocusOn(a.Select, true)); moved = true; } catch (Exception e) { Say($"  select {a.Select} failed: {e.Message}"); }
+        if (!string.IsNullOrEmpty(a.Click)) try { Say("  click " + ClickButton(a.Click)); moved = true; } catch (Exception e) { Say($"  click {a.Click} failed: {e.Message}"); }
         if (!string.IsNullOrEmpty(a.Probe)) Probe(a.Probe);
         if (!string.IsNullOrEmpty(a.Shot)) Shot(a.Shot);
         if (!string.IsNullOrEmpty(a.Show))
@@ -549,12 +574,49 @@ public static class Playtest
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
         if (a.Stop) { Stop($"action at \"{a.At}\""); return true; }
-        _at = now + (a.Capture.Count + a.Order.Count + a.Fight.Count > 0 ? 5 : 1.5f); _idle = 0;
+        _at = now + (a.Capture.Count + a.Order.Count + a.Fight.Count > 0 || moved ? 4 : 1.5f); _idle = 0;
         return true;
     }
 
+    /// <summary>Moves the camera to a war tile (on the war map) or a map place, and with <paramref name="select"/>
+    /// selects the place, as a click on it would (its interaction panel opens).</summary>
+    static string FocusOn(string name, bool select)
+    {
+        var cam = Managers.Instance.cameraManager;
+        if (PlaytestWar.OnWarMap())
+        {
+            var tile = UnityEngine.Object.FindObjectsOfType<WarTile>().FirstOrDefault(t => t.name == "Tile_" + name || t.name == name);
+            if (tile == null) return $"no war tile {name}";
+            cam.GoToWarTileCentered(tile);
+            var tp = tile.transform.position;
+            return $"camera on war tile {name} at ({tp.x:0.###}, {tp.z:0.###})";
+        }
+        var tm = Managers.Instance.tokenManager;
+        var tok = tm.GetTokenByTokenDataNameInDatabase(name);
+        if (tok == null) return $"no map place {name} on the map";
+        cam.GoToTokenCentered(tok);
+        var p = tok.transform.position;
+        var what = $"camera on {name} at ({p.x:0.##}, {p.z:0.##}), shown {tok.gameObject.activeInHierarchy}";
+        if (select) { tm.SelectToken(tok); what += ", selected"; }
+        return what;
+    }
+
+    /// <summary>Clicks the first active button on screen whose text contains <paramref name="text"/>.</summary>
+    static string ClickButton(string text)
+    {
+        foreach (var b in UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.Button>())
+        {
+            if (!b.isActiveAndEnabled || !b.interactable) continue;
+            var label = string.Join(" ", b.GetComponentsInChildren<Il2CppTMPro.TMP_Text>().Select(t => t.text)).Replace("\n", " ");
+            if (label.IndexOf(text, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            b.onClick.Invoke();
+            return $"\"{label.Trim()}\" ({b.name})";
+        }
+        return $"no button with \"{text}\" on screen";
+    }
+
     // --- panels opened for a screenshot, closed after it ---
-    static Action _shown;
+    static Action _shown, _then, _scroll;
     static float _shownAt;
     static string _shownName;
 
@@ -564,11 +626,18 @@ public static class Playtest
         string kind = i < 0 ? what : what[..i], name = i < 0 ? "" : what[(i + 1)..];
         _shownName = (kind + "_" + name).Trim('_');
         _shownAt = now + 3;
+        // A tutorial the game opened on its own would cover the panel.
+        var tut = Find<TutorialPanel>();
+        if (tut != null && tut.IsShowing()) { Say("  closing a tutorial panel first"); tut.OnCloseButtonClick(); }
         switch (kind)
         {
             case "news":
             {
-                var p = Find<NewsPanel>(); p.Setup(); p.Show(); _shown = () => p.OnCloseButtonClick(); break;
+                // "news" shows the panel as it opens; "news:Name" opens the newspaper that holds the article and
+                // scrolls to it, expanded.
+                var p = Find<NewsPanel>(); p.Setup(); p.Show(); _shown = () => p.OnCloseButtonClick();
+                if (name.Length > 0) _then = () => Say("  " + ShowArticle(p, name));
+                break;
             }
             case "overview":
             {
@@ -586,13 +655,78 @@ public static class Playtest
                 var d = EntityDataManager.DecreesData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
                 var p = Find<ReusableDecreesPanel>(); p.Setup(); p.Show(); p.ShowDecreeDetails(d); _shown = () => p.OnCloseButtonClick(); break;
             }
+            case "place":
+            {
+                // A map place's information panel: its title, picture and description.
+                var d = Managers.Instance.tokenManager.GetTokenDataByTokenDataNameInDatabase(name);
+                var p = Find<TokenInformationPanel>(); p.Setup(d); p.Show(); _shown = () => p.OnCloseButtonClick();
+                break;
+            }
             case "codex":
             {
-                var p = Find<CodexPanel>(); p.Setup(); p.Show(); p.GoToCodexEntryByNameInDatabase(name); _shown = () => p.OnCloseButtonClick(); break;
+                // The panel opens on its menu page; the entry page is set up and shown once it is open.
+                var p = Find<CodexPanel>(); p.Setup(); p.Show(); _shown = () => p.OnCloseButtonClick();
+                _then = () => Say("  " + ShowCodexEntry(p, name));
+                break;
             }
             default: Say($"  show: unknown panel {what}"); return;
         }
         Say($"  show {what}");
+    }
+
+    static string ShowArticle(NewsPanel p, string name)
+    {
+        var news = EntityDataManager.NewsData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+        if (news == null) return $"news: no article {name}";
+        var paper = news.NewsProperties?.Newspaper;
+        var toggles = p.instantitatedTemplateNewsCategoryToggles;
+        int index = -1;
+        for (int i = 0; toggles != null && i < toggles.Count; i++)
+            if (toggles[i]?.GetNewsCategoryData()?.NameInDatabase == paper) { index = i; toggles[i].SetToggleState(true); }
+        if (index < 0) return $"news: {name} is in {paper}, which the news panel doesn't list now (enabled {news.IsEnabled})";
+        p.OnNewsCategoryChanged(index);
+        var arts = p.instantitatedTemplateNewsArticles;
+        TemplateNewsArticle art = null;
+        for (int i = 0; arts != null && i < arts.Count; i++) if (arts[i]?.GetNewsData()?.NameInDatabase == name) art = arts[i];
+        if (art == null) return $"news: {paper} is open, but {name} isn't on its page (enabled {news.IsEnabled}, turn {news.TurnNo})";
+        try { art.OnNewsDescriptionExpandedValueChanged(true); } catch { }
+        // The panel lays itself out over the next frames (and resets its scroll as it opens), so the scroll is set
+        // again on each tick until the screenshot.
+        _scroll = () => ScrollTo(p, art);
+        return $"news: {paper} open at {name} ({ScrollTo(p, art)})";
+    }
+
+    static string ScrollTo(NewsPanel p, TemplateNewsArticle art)
+    {
+        try
+        {
+            // Scroll so the article is at the top of the view.
+            Canvas.ForceUpdateCanvases();
+            var sr = p.scrollRect; var content = sr.content; var view = sr.viewport != null ? sr.viewport : sr.transform.Cast<RectTransform>();
+            // The article's top edge in the content's space, measured down from the content's top.
+            var corners = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4);
+            art.transform.Cast<RectTransform>().GetWorldCorners(corners);
+            // A little room above the headline, so it isn't cut by the top of the view.
+            var at = content.rect.yMax - content.InverseTransformPoint(corners[1]).y - 40;
+            var room = content.rect.height - view.rect.height;
+            if (room > 0) sr.verticalNormalizedPosition = Mathf.Clamp01(1 - (float)at / room);
+            return $"scrolled {at:0} of {room:0} px";
+        }
+        catch (Exception e) { return $"no scroll: {e.Message}"; }
+    }
+
+    static string ShowCodexEntry(CodexPanel p, string name)
+    {
+        var e = EntityDataManager.CodexEntriesData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+        if (e == null) return $"codex: no entry {name}";
+        p.GoToCodexEntry(e);
+        if (p.currentCodexPanelPage != CodexPanel.CodexPanelPage.Entry)
+        {
+            // Not reachable through the menu (not unlocked in this campaign): open its page directly.
+            p.codexEntryPage.Setup(e, true);
+            p.OnCodexPanelPageChange((int)CodexPanel.CodexPanelPage.Entry);
+        }
+        return $"codex: {name} open ({p.currentCodexPanelPage}, entry {p.codexEntryPage.GetCodexEntryData()?.NameInDatabase})";
     }
 
     // --- save, load that save, probe again ---
