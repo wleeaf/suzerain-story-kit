@@ -65,7 +65,12 @@ static class SceneOrderBridge
 [HarmonyPatch(typeof(GameFlow), nameof(GameFlow.EvaluateCurrentStep))]
 static class SceneOrderOnEvaluate
 {
-    static void Prefix() { try { SceneOrderBridge.Reset(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
+    static void Prefix()
+    {
+        // A playtest remembers what was done before the step moves on (the game's done list is per step).
+        if (Playtest.Armed) try { Playtest.NoteDone(); } catch { }
+        try { SceneOrderBridge.Reset(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); }
+    }
     static void Postfix() { try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
 }
 

@@ -223,7 +223,7 @@ public static class Playtest
 
     static void Step(float now)
     {
-        if (_stage >= 2 && GameFlow.DoneStoryFragmentsNames != null) foreach (var d in GameFlow.DoneStoryFragmentsNames) _everDone.Add(d);
+        if (_stage >= 2) NoteDone();
         switch (_stage)
         {
             case 0:   // main menu up and settled
@@ -535,12 +535,18 @@ public static class Playtest
     }
 
     /// <summary>Done in the game's list, or seen to end by the driver and no longer waiting to be opened.</summary>
-    static bool Finished(string name)
+    /// <summary>Remembers the fragments done so far. The game's done list only holds the current step's fragments, so
+    /// this runs before every step evaluation (SceneOrderOnEvaluate) and on every check: "after X" still holds once
+    /// the step has moved on.</summary>
+    public static void NoteFinished(StoryFragmentData f) { var n = NameOf(f); if (n != "?") _everDone.Add(n); }
+    public static void NoteDone()
     {
-        // The game's done list only holds the current step's fragments, so what was done is also remembered here:
-        // "after X" still holds once the step has moved on.
         var done = GameFlow.DoneStoryFragmentsNames;
         if (done != null) foreach (var d in done) _everDone.Add(d);
+    }
+    static bool Finished(string name)
+    {
+        NoteDone();
         return _everDone.Contains(name) || _ended.Contains(name) && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(name) != true;
     }
     static readonly HashSet<string> _everDone = new();
@@ -951,3 +957,9 @@ static class PtChoice1 { static void Postfix(ConversationHandler __instance, Il2
 static class PtChoice2 { static void Postfix(PrologueEpilogueConversationHandler __instance, Il2CppSystem.Collections.Generic.List<Choice> responses) => Playtest.OnChoices(__instance, responses); }
 [HarmonyPatch(typeof(NarrationConversationHandler), nameof(NarrationConversationHandler.OnConversationResponseMenu))]
 static class PtChoice3 { static void Postfix(NarrationConversationHandler __instance, Il2CppSystem.Collections.Generic.List<Choice> responses) => Playtest.OnChoices(__instance, responses); }
+
+/// <summary>A fragment the game finishes is remembered at once (the step may move on before the driver looks).</summary>
+[HarmonyPatch(typeof(GameFlowManager), nameof(GameFlowManager.FinishStoryFragment))]
+static class PtFinish { static void Prefix(StoryFragmentData __0) { try { Playtest.NoteFinished(__0); } catch { } } }
+[HarmonyPatch(typeof(GameFlowManager), nameof(GameFlowManager.FinishStoryFragmentDuringWar))]
+static class PtFinishWar { static void Prefix(StoryFragmentData __0) { try { Playtest.NoteFinished(__0); } catch { } } }
