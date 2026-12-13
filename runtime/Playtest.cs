@@ -223,6 +223,7 @@ public static class Playtest
 
     static void Step(float now)
     {
+        if (_stage >= 2 && GameFlow.DoneStoryFragmentsNames != null) foreach (var d in GameFlow.DoneStoryFragmentsNames) _everDone.Add(d);
         switch (_stage)
         {
             case 0:   // main menu up and settled
@@ -534,8 +535,15 @@ public static class Playtest
     }
 
     /// <summary>Done in the game's list, or seen to end by the driver and no longer waiting to be opened.</summary>
-    static bool Finished(string name) => GameFlow.DoneStoryFragmentsNames?.Contains(name) == true
-        || _ended.Contains(name) && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(name) != true;
+    static bool Finished(string name)
+    {
+        // The game's done list only holds the current step's fragments, so what was done is also remembered here:
+        // "after X" still holds once the step has moved on.
+        var done = GameFlow.DoneStoryFragmentsNames;
+        if (done != null) foreach (var d in done) _everDone.Add(d);
+        return _everDone.Contains(name) || _ended.Contains(name) && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(name) != true;
+    }
+    static readonly HashSet<string> _everDone = new();
 
     /// <summary>Whether an action's moment has come. "endturn N" actions run from Idle, just before the turn ends.</summary>
     static bool Due(PtAction a, bool endingTurn)

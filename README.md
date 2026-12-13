@@ -119,6 +119,12 @@ the title and text fields of the records above, so the editor can show the game'
 shipping them. The files are stamped like the game index and written atomically. `tools/dialogue-index.py <game json
 dir> <out dir> [stamp]` and `MergeTest --dialogue-index` build the same files from extracted game data.
 
+**The epilogue.** A story's epilogue (`StoryPackConfigurationProperties.EpilogueConversation` of its story pack
+details) is not a story fragment, so it has no conversation record of its own. The dialogue index lists it as a
+conversation named `$epilogue:<pack>` (kind `epilogue`), and `_ConversationEdits` ops may name it as their
+`conversation`. The editor's endings add their epilogue lines this way: an `insertAfter` on the epilogue's start node
+with a condition in front (the ending's rule), or a `redirect` to its `End()` node to replace the game's epilogue.
+
 After loading, the runtime writes `StoryMods/load-report.json`: per file, what was added, replaced, patched and
 removed, whether everything arrived in the running game, whether mod conditions compile, whether conversations point at
 real dialogues, and where schedule changes landed (`placed`, `notPlaced`, `problems`). It and the game index are
@@ -127,14 +133,18 @@ written to a temporary file first and then moved, so a reader never sees half a 
 It also writes `StoryMods/game-index.json` from the game as the player has it, before any mod is merged:
 characters, map tokens, every entity's name and title, variables, enums, story packs, the turn schedule and the Lua
 functions with their parameters. The editor reads this file, so the kit never has to ship game data. It is rewritten
-when the game or the runtime changes.
+when the game or the runtime changes. Format 6 adds a map place's `kind`, a status's `image` and `color`, a codex
+entry's `topic` and `category`, a story pack's `epilogue`, a summary's `segments`, and for every conditional
+instruction how it recounts: `every` (`once`, `fragment`, `step`, `turn`), `resets` (values it sets to a fixed number)
+and `calls` (the conditional instructions it evaluates), so the editor can tell which numbers the game works out again
+and again (the house opinions, the economy, ...). `tools/upgrade-index.py` adds these fields to an older index offline.
 
 ## Kit files
 
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`; pictures go in `images/`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `SceneOrder`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -283,6 +293,26 @@ Information"). Without it the copy keeps its base's kind, so a copy of a city sa
 (`EnableToken`/`DisableToken`), fragments assigned to it (`AssignedToken`) are listed when it is clicked, and its status
 effects work like any place's.
 
+### SceneOrder (format 1)
+
+The order of scenes within a step. A step opens all its story fragments at once and the player picks the order;
+a scene order holds some of them back:
+
+```
+{"format": 1, "items": [
+  {"name": "MyMod_FirstCall", "before": ["Turn01_A_TorasPoliticalOverview"], "blocksTurnEnd": true},
+  {"name": "MyMod_SecondCall", "after": ["MyMod_FirstCall"]},
+  {"name": "MyMod_Briefing", "blocksWar": true}]}
+```
+
+`name` is a story fragment (conversation, decision, bill, narration or war fragment) of any mod or of the game.
+While it is enabled and not done: every fragment in its `before` list waits; it waits itself while any fragment of
+its `after` list is enabled and not done; with `blocksWar` the war fragments of the step wait; with `blocksTurnEnd` the
+end-turn button stays hidden and ending the turn is refused. A waiting fragment is taken out of the game's list of
+enabled fragments (`GameFlow.EnabledNotDoneStoryFragments`) each time the step is evaluated, so it is not on the map and
+does not count as open; it comes back as soon as nothing holds it. When every enabled fragment would wait (orders in
+a circle), the first one is let through. Orders naming fragments that don't exist are dropped and reported.
+
 ### WarMap (format 1)
 
 A war map of the mod: a picture with tiles drawn on it, fought on instead of the Pales map by any `WarOperation` that
@@ -348,7 +378,11 @@ older than one hour is ignored and deleted, and the playtest hooks are only inst
 
 It answers setup screens with defaults, opens story fragments (targets first), picks responses by seed, and stops when
 every target is done. The transcript and screenshots go to `StoryMods/playtest/`. With `tools/run-headless.sh` this
-runs with no window.
+runs with no window. `picks` choose decision options (`"Decision": "regex"` or a number), bills (`"Bill": "sign"` or
+`"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`); every page of a panel and every
+bill is photographed. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
+photographed) and the summary (both pages photographed), and the run stops there. The full list of options is at the
+top of `runtime/Playtest.cs`.
 
 ## Build
 

@@ -35,7 +35,7 @@ export const choicepanel: ContentType = {
           { key: 'subtitle', kind: 'text', label: 'Question', hint: 'One line under the title (not on carousel pages).', placeholder: 'e.g. Where should the new border run?' },
           { key: 'min', kind: 'number', min: 0, max: 20, label: 'At least', hint: 'How many options the player must tick before going on.', show: (p: any) => p.kind === 'many' },
           { key: 'max', kind: 'number', min: 1, max: 20, blank: true, label: 'At most', hint: 'Leave it empty for no limit.', show: (p: any) => p.kind === 'many' },
-          { key: 'picture', kind: 'image', label: 'Picture', hint: 'Shown on a carousel page.', show: (p: any) => p.kind === 'carousel' },
+          { key: 'picture', kind: 'image', fit: { w: 1280, h: 720, what: 'the carousel picture' }, label: 'Picture', hint: 'Shown across the panel above the options of a carousel page. A wide picture leaves room for the options.', show: (p: any) => p.kind === 'carousel' },
           { key: 'options', kind: 'list', label: 'Options', hint: 'An option with a rule only shows while its rule is true.', addLabel: '+ Add an option', itemLabel: 'Option', make: newPanelOption, min: 1, fields: optionFields as any },
         ] },
     ] },

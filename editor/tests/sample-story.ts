@@ -18,7 +18,7 @@ const call = (key: string, title: string, with_: string, order: Conversation['or
 export function sampleStory(ix: GameIndex): Mod {
   const mod: Mod = {
     format: 1, id: 'havas-treaty', name: 'Havas Treaty', version: '0.1.0', description: 'Wehlen offers a treaty over the Havas bridge.', pack: 'StoryPack_Rizia', idSeed: 'A7E5',
-    images: ['havas_dusk', 'treaty_seal', 'havas_bridge'].map(artImage),
+    images: ['havas_dusk', 'treaty_seal'].map(artImage),
     variables: [
       { name: `${S}.Signed`, type: 'Boolean', value: 'False', description: 'Rizia signed the Havas treaty.' },
       { name: `${S}.Ratified`, type: 'Boolean', value: 'False', description: 'The bill ratifying the treaty was signed.' },
@@ -59,7 +59,7 @@ export function sampleStory(ix: GameIndex): Mod {
               { title: 'Wehlen engineers on the works', description: '', cond: '', effects: '', bar: 1, counter: 1 },
               { title: 'A Wehlen consulate in Havas', description: '', cond: '', effects: '', bar: 1, counter: 2 },
             ] },
-          { kind: 'carousel', title: 'The bridge', subtitle: '', min: 0, max: null, picture: 'havas_bridge',
+          { kind: 'carousel', title: 'The bridge', subtitle: '', min: 0, max: null, picture: 'havas_dusk',
             options: [
               { title: 'Three stone arches', description: 'The old design, mended and widened.', cond: '', effects: '', bar: 0, counter: 0 },
               { title: 'One steel span', description: 'Faster to build, and Wehlen sends the steel.', cond: '', effects: '', bar: 1, counter: 1 },

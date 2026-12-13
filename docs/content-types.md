@@ -33,7 +33,7 @@ These exist once in the editor and the compiler and every form reuses them:
 |---|---|---|
 | Rule | rows "Budget is at least 2", or code | a condition string |
 | Changes | rows "Budget goes down by 2", or code | an instruction string |
-| Lasting change | "Every turn: Budget −1 while *rule*", or "Authority shows +1 while *rule*" | `HUDPeriodicStatModifierData` appended to the stat, or a recompute entry (to verify, see 7) |
+| Lasting change | "Every turn: Budget −1 while *rule*" (a resource line), or "House Azaro +2 while *rule*" | `HUDPeriodicStatModifierData` appended to the stat; for a number the game recounts, a row `$append`ed to the recount's last bucket; otherwise an apply/reverse `ConditionalInstructionData` (see 7) |
 | Text | plain text with `{placeholders}` and optional variants "if *rule* say …" | conditional text resolved when shown (to verify, see 7) |
 | When and where | turn and step, or next to a game event, or "opened by" another item; map place | `$steps`, `AssignedToken` |
 | Memory | yes/no, number and text items of the mod | `_Variables` + the pack's `VariableSets` |
@@ -60,12 +60,12 @@ Each type lists: the form (what a writer fills in), what it compiles to, and whe
 | News article | title, text, newspaper, published when (rule or "by a change") | `NewsData` (+ a variable to enable it) | F22 |
 | Newspaper | name, logo (game image or mod image) | `NewsCategoryData` | |
 | Report / Letter | title, text, kind, map place, shown when | `ReportData` | F10, F23 |
-| Codex entry | title, text, shown when, amendments to game entries | codex records (to map, see 7) | F25 |
+| Codex entry | title, topic (decides the category), picture, text, keywords, unlocked from the start / by a change / by a rule | `CodexEntryData` with its own `IsEnabledVariable`; game entries are changed by game text edits | F25 |
 | Map place status | title, subtitle, icon, colour, from/to turn, progress, on add/remove | `TokenStatusEffectData` | F26 badges |
 | Resource and HUD line | stat, per-turn amount, active while, description | `HUDPeriodicStatModifierData` + `$append` | F19 |
 | Foreign relation | country, rule → relation level, lasting floor/ceiling while a rule holds | per-fragment `ConditionalInstructionData` | F15 |
 | Ending | title, conversation, condition, epilogue lines and slides, summary rows | ending fragment, epilogue patch, `SummarySegmentData` | F21 |
-| Narrative war | enemy, war variable, declaration scene, outcome scenes with rules, situations | a bundle of the types above | Sordland-style wars |
+| Narrative war | name, enemy, declaration turn, front turns, end turn, score to win (a wizard) | a bundle of the types above: declaring decision, front decisions moving a score, a situation, an ending decision, victory and peace news, the enemy country's relation | Sordland-style wars |
 | Game conversation edit | pick a game conversation, then: add lines after a line, add an option to a menu, show a line only if, replace text, add changes after a line | graph rewrite ops in `data/`, applied by the runtime (to build, see 5) | F16, F24, F27 (about 1,000 edits) |
 | Game text edit | pick a news item, report, decision, situation or codex entry and rewrite or append, optionally only if a rule holds | `$patch` or text variants | F24 |
 
@@ -127,10 +127,21 @@ features, the same for every mod:
 
 ## 7. To verify in the game before building on it
 
-- Whether 4.0 recomputes stats each fragment like 3.1 did (decides how Lasting change compiles).
+- Whether 4.0 recomputes stats each fragment like 3.1 did (decides how Lasting change compiles). **Answered: yes, for
+  some numbers.** Rizia has eight `Calculation_*` conditional instructions that set a value to a fixed base and then
+  evaluate "bucket" conditional instructions that add its causes: the three house opinions after every fragment
+  (`Calculation_Relations_Houses`: Azaro −3, Sazon −6, Toras 0, then 24 buckets), power projection after every fragment,
+  and the economy, global perception, living standards and sectarian opinions every step. A plain `+=` to such a value
+  is gone at the next recount; in game, House Azaro +7 set by hand was back to its recounted value after the next
+  scene, while Wehlen's negotiating power (+3, never recounted) kept it. The game index (format 6) records each
+  conditional instruction's `every`, `resets` and `calls`, so a Lasting change of a recounted value compiles to one more
+  row of the recount's last bucket, counted at every recount while its rule holds; any other value is changed once
+  when the rule becomes true and changed back when it stops.
 - Whether report and news text is evaluated when shown (decides how text variants compile). Read from the code: yes,
   `ToVariableFormatted` in each template; game text edits rely on it (see the README). Still to see on screen.
-- Codex records in 4.0 (`CodexEntryData`; game text edits cover them).
+- Codex records in 4.0 (`CodexEntryData`; game text edits cover them). **Answered:** `CodexEntryData` with a `Topic`
+  (`CodexTopicData`, shared by every story) and a `Category` (`CodexCategoryData`, the topic's prefix), listed while
+  its `IsEnabledVariable` is true; `EnableCodexEntry(name)` unlocks one.
 - An extra phase on a game operation resuming the board.
 - Where `WarObjectiveManager` keeps loaded objectives. Read from the code: a private `allObjectives` list filled in
   `Awake` from the "war" label; the runtime adds kit objectives to it before `Setup` and `SetupFromSaveData`.

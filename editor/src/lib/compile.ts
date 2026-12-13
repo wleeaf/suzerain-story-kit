@@ -390,12 +390,18 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     try { ty.check(it, ctx); ty.compile(it, ctx); }
     catch (e: any) { err(`It couldn’t be read (${e?.message ?? e}). Was it made with a newer editor?`); }
     // Picture fields: of about the shape the game shows them at (ctx.image reports one that isn't uploaded).
-    for (const p of ty.parts) for (const f of p.fields) {
-      if (f.kind !== 'image' || !it[f.key] || (f.show && !f.show(it))) continue;
-      const img = mod.images.find(i => i.name === it[f.key]);
-      const bad = img && fitProblem(img, f.fit);
-      if (bad) warn(bad);
-    }
+    // Lists (an ending's epilogue lines, a choice panel's pages) are checked row by row.
+    const fits = (fields: import('./types/schema.ts').Field[], o: any) => {
+      for (const f of fields) {
+        if (f.show && !f.show(o)) continue;
+        if (f.kind === 'list' && Array.isArray(o[f.key])) { for (const row of o[f.key]) if (row && typeof row === 'object') fits(f.fields, row); continue; }
+        if (f.kind !== 'image' || !o[f.key]) continue;
+        const img = mod.images.find(i => i.name === o[f.key]);
+        const bad = img && fitProblem(img, f.fit);
+        if (bad) warn(bad);
+      }
+    };
+    for (const p of ty.parts) fits(p.fields, it);
   }
   at = {};
   for (const a of appends.values()) {

@@ -913,7 +913,7 @@ if (process.env.MODKIT_DX) {
     && pp.PagedDecisionPanelOnFinish.includes('EnableCodexEntry("HavasTreaty_TheHavasTreaty")'), 'choice panel: pages, bar, counter, changes on finish');
   const p1 = r5('MultipleChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page1').MultipleChoicePageProperties, p2 = r5('MultipleChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page2').MultipleChoicePageProperties;
   const p3 = r5('CarouselChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page3').CarouselChoicePageProperties;
-  ok(p1.MinimumChoiceCount === 1 && p1.MaximumChoiceCount === 1 && p2.MinimumChoiceCount === 1 && p2.MaximumChoiceCount === 2 && p3.ImagePath === 'mod:havas-treaty/havas_bridge' && p3.Options.length === 2,
+  ok(p1.MinimumChoiceCount === 1 && p1.MaximumChoiceCount === 1 && p2.MinimumChoiceCount === 1 && p2.MaximumChoiceCount === 2 && p3.ImagePath === 'mod:havas-treaty/havas_dusk' && p3.Options.length === 2,
     'choice panel pages: pick one, tick 1 to 2, a carousel with a picture');
   ok(r5('MultipleChoiceOptionData', 'HavasTreaty_TermsOfTheTreaty_Page1_Option1').MultipleChoiceOptionProperties.PanelBarIncrement === 1 && r5('CarouselChoiceOptionData', 'HavasTreaty_TermsOfTheTreaty_Page3_Option2').CarouselChoiceOptionProperties.Description.startsWith('Faster'), 'choice panel options');
 
@@ -958,6 +958,8 @@ if (process.env.MODKIT_DX) {
   const ei = compile(inst, ix, edx).files._ConversationEdits.items.find((o: any) => o.conversation === '$epilogue:StoryPack_Rizia');
   ok(ei.op === 'redirect' && ei.to.id === 'E3', 'ending: “instead” goes from the lines to the epilogue\'s end');
   ok(compile(story, ix).problems.some(p => p.text.includes('Connect the dialogue index')), 'ending: epilogue lines need the dialogue index');
+  const sq = structuredClone(story); sq.items.find(i => i.type === 'ending')!.slides[0].picture = 'treaty_seal';
+  ok(compile(sq, ix, edx).problems.some(p => p.level === 'warning' && p.text.includes('treaty_seal')), 'a picture in a list row of the wrong shape is reported');
 
   // Scene order (the call scheduler)
   const ord = so.kit.SceneOrder?.items ?? [];
