@@ -37,13 +37,14 @@ export const news: ContentType = {
   },
 
   compile(it, ctx) {
+    const flag = flagName(ctx.set, 'News', keyBody(ctx.mod, it.key));
     ctx.add('NewsData', ctx.entity(it.key, {
       NewsProperties: {
         Index: -1, Title: it.title, IsRead: false, TurnNo: -1, Newspaper: it.newspaper, Description: it.text,
-        IsEnabledVariable: flagName(ctx.set, 'News', keyBody(ctx.mod, it.key)), IsNotificationActive: false,
+        IsEnabledVariable: flag, IsNotificationActive: false,
       },
       TagsProperties: { Tags: '' },
     }, `${ctx.prefix}/News/${ctx.mod.name}`));
-    if (it.publish === 'rule' && it.rule.trim()) ctx.autoRun(`${it.key}_Publish`, it.rule.trim(), `EnableNews("${it.key}");`);
+    if (it.publish === 'rule' && it.rule.trim()) ctx.autoRun(`${it.key}_Publish`, it.rule.trim(), `EnableNews("${it.key}");`, flag);
   },
 };

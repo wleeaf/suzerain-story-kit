@@ -3,6 +3,18 @@
 import { decreeFlag } from '../model.ts';
 import { APPROVALS, DECREE_CATEGORIES, allOf, councillors, sources, type ContentType } from './schema.ts';
 
+/** The game lists a decree once the turn is past HiddenUntilTurnNo, or is that turn and its step is past
+ *  HiddenUntilStepNo; either one at 0 or below lists it always (DecreeData.IsEnabledInFlow). So "hidden until turn T,
+ *  step S" (listed from step S of turn T) is (T, S - 1), and "until turn T" (from its first step) is (T - 1, 999):
+ *  every step of the turn before is still too early. */
+export function hiddenUntil(fromTurn: number | null | undefined, fromStep: number | null | undefined) {
+  const never = { HiddenUntilTurnNo: -1, HiddenUntilStepNo: -1 };
+  if (fromTurn == null) return never;
+  const t = Number(fromTurn), s = fromStep != null ? Number(fromStep) : 1;
+  if (s > 1) return { HiddenUntilTurnNo: t, HiddenUntilStepNo: s - 1 };
+  return t > 1 ? { HiddenUntilTurnNo: t - 1, HiddenUntilStepNo: 999 } : never;
+}
+
 export const newBlock = () => ({ rule: '', message: '' });
 export interface Reaction { councillor: string; approval: number; rule: string; otherwise: number }
 
@@ -92,8 +104,7 @@ export const decree: ContentType = {
       DecreeProperties: {
         Title: it.title, CostText: it.cost, IsEnabled: allOf(unlock, it.availableIf), IsEnacted: false, Description: it.description,
         OnDecreeEnact: it.onEnact.trim(), DecreeApprovals: names,
-        HiddenUntilStepNo: it.fromTurn != null && it.fromStep != null ? Number(it.fromStep) : -1,
-        HiddenUntilTurnNo: it.fromTurn != null ? Number(it.fromTurn) : -1,
+        ...hiddenUntil(it.fromTurn, it.fromStep),
         AssignedDecreePanel: panel, DecreeCategoryString: it.category,
         ErrorValidationDatas: it.blocked.filter((b: any) => b.rule.trim()).map((b: any) => ({ ErrorMessage: b.message, ErrorCondition: b.rule.trim() })),
         IsNotificationActive: false, DecreeCounselCondition: '', DecreeCounselConversation: '', DecreeCounselConfirmationText: '',

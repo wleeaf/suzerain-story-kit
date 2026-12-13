@@ -4,7 +4,7 @@
 // enacted" changes ("$appendText"), more reasons it can be blocked ("$append"), and councillors' reactions.
 import { fpText, fpValue } from '../fingerprint.ts';
 import type { DxFile } from '../dialogue.ts';
-import { decree, type Reaction } from './decree.ts';
+import { decree, hiddenUntil, type Reaction } from './decree.ts';
 import { DECREE_CATEGORIES, councillors, gameRecord, type ContentType, type Ctx, type Field } from './schema.ts';
 
 const P = 'DecreeProperties';
@@ -110,7 +110,7 @@ export const decreeedit: ContentType = {
     if (it.newDescription.trim()) set('Description', it.newDescription);
     if (it.newCost.trim()) set('CostText', it.newCost);
     if (it.category) set('DecreeCategoryString', it.category);
-    if (it.fromTurn != null) { set('HiddenUntilTurnNo', Number(it.fromTurn)); set('HiddenUntilStepNo', it.fromStep != null ? Number(it.fromStep) : -1); }
+    if (it.fromTurn != null) { const h = hiddenUntil(it.fromTurn, it.fromStep); set('HiddenUntilTurnNo', h.HiddenUntilTurnNo); set('HiddenUntilStepNo', h.HiddenUntilStepNo); }
     const patch: any = { NameInDatabase: name, $patch: true };
     const rule = it.alsoIf.trim();
     if (rule) {

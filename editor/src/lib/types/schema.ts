@@ -101,7 +101,9 @@ export interface Ctx {
   /** Places a story fragment in the turn schedule (like a conversation). */
   place: (key: string, anchor: Anchor | null) => void;
   /** Runs an instruction once, at the start of the first step where the rule holds (a ConditionalInstructionData). */
-  autoRun: (name: string, rule: string, instruction: string) => void;
+  /** Runs `instruction` once, at the end of the first step in which `rule` holds; `done` is a memory item the
+   *  instruction itself sets (a news or report flag), which keeps it from running again. */
+  autoRun: (name: string, rule: string, instruction: string, done: string) => void;
   /** Internal names that some change in the mod opens, publishes or makes available. */
   opened: Set<string>;
   /** The dialogue index of the mod's story (lib/dialogue.ts), or null when it isn't connected. */

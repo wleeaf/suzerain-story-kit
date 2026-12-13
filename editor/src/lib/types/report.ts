@@ -37,14 +37,15 @@ export const report: ContentType = {
   },
 
   compile(it, ctx) {
+    const flag = flagName(ctx.set, 'Report', keyBody(ctx.mod, it.key));
     ctx.add('ReportData', ctx.entity(it.key, {
       TagsProperties: { Tags: '' },
       ReportProperties: {
         Title: it.title, IsDone: false, TurnNo: -1, TypeString: it.kind, Description: it.text,
-        IsEnabledVariable: flagName(ctx.set, 'Report', keyBody(ctx.mod, it.key)), IsNotificationActive: false,
+        IsEnabledVariable: flag, IsNotificationActive: false,
       },
       AssignedTokenProperties: { AssignedToken: it.token },
     }, `${ctx.prefix}/Reports/${ctx.mod.name}`));
-    if (it.show === 'rule' && it.rule.trim()) ctx.autoRun(`${it.key}_Show`, it.rule.trim(), `EnableReport("${it.key}");`);
+    if (it.show === 'rule' && it.rule.trim()) ctx.autoRun(`${it.key}_Show`, it.rule.trim(), `EnableReport("${it.key}");`, flag);
   },
 };

@@ -163,10 +163,19 @@ cooldowns, enemy resistance chance, tutorial starting decision). All of these po
    battles (`WarBattleManager`), reinforcements, enemy paratroopers and airstrikes. Each turn `EvaluateWarFlowEvents`
    fires due `WarFlowEvent`s; tile captures fire `TileAllegianceChangeEvent`s and objective completion
    (`WarObjectiveManager.OnTileAllegianceChange`).
-6. The phase ends with the "end phase" button (after `phaseWarTurnLimit` turns). The fragment is marked done and its
+6. The phase ends with the "end phase" button: `EndWarTurnCoroutine` shows it once the war turn passes
+   `phaseWarTurnLimit`, and a listener set up with the phase shows it at the end of a turn with no enemy token left
+   (checked in the 4.0 code). The button is `Panels.continueButtonPanel`, the same panel as the main map's end-turn
+   button (`IsShowingEndWarFragmentButton` only reads that panel's `isShowing`). The fragment is marked done and its
    `OnStoryFragmentEndInstruction` runs. After the last phase (or when finished early), `FinishOperationCoroutine`
    evaluates `ResultConditionalInstruction`, reads `ResultVariable` and shows the win or lose report.
    `GameFlow.onOperationFinished` fires.
+
+Captured cities: the per-fragment `War_CapturedCityCount` instruction resets `RiziaDLC.War_CapturedCityCount` to 0 and
+adds one for each true `War_Objective_Captured_<City>` flag. The flags of Rizia's own border cities (Fort Ales,
+Terador) start true, so the count is 2 before any war, and it is only worked out when a story fragment ends (it is 0
+in the first scene of a new game; seen in game). "Took N of the enemy's cities" is a rule on the enemy cities' own
+flags, not on this count.
 
 Saves: `SaveData.warSaveData` (`WarSaveData`) keeps the fragment name, each token (guid, **unit type name**, **tile
 name**, allegiance, organization, rotation, status effects), battles, objective states (by asset name), tile stat
@@ -325,7 +334,9 @@ are marked with `[LookupField("<Type>")]` in `Data` classes, which gives the edi
   `OnDecreeEnact` (Lua: the real cost and effect), `ErrorValidationDatas[]` (`ErrorCondition`, `ErrorMessage`: blocks
   enacting), `DecreeApprovals` (list of `DecreeApprovalData`), `AssignedDecreePanel`, `DecreeCategoryString` (None,
   Order, Economy, Welfare, Trade, Construction, Religion), `HiddenUntilTurnNo/StepNo`, counsel fields (condition,
-  conversation, confirmation text), `IsNotificationActive`.
+  conversation, confirmation text), `IsNotificationActive`. `HiddenUntil` (`DecreeData.IsEnabledInFlow`, checked in
+  game): listed once the turn is past `HiddenUntilTurnNo`, or is that turn and the step is past `HiddenUntilStepNo`;
+  either one at 0 or below means no wait. So `(2, -1)` does not hide anything; "from turn 2" is `(1, 999)`.
 - `DecreeApprovalData` (1665): `DecreeApprovalCharacter` + `DecreeApprovalConditions[]` (`Approval` number, `Condition`):
   how each councillor reacts to one decree. `DecreeApprovalCharacterData` (13): `Character`, `Condition` (is this
   person on the council), `CharacterTitleOverride`.
@@ -391,6 +402,11 @@ are marked with `[LookupField("<Type>")]` in `Data` classes, which gives the edi
 - `HUDPeriodicStatModifierData` (134): `Variable` (the per-turn amount), `Condition` (active when true), `Description`
   (with a `{0}` slot for the amount). `Hud.AddStatModifiersToStatsOnTurnEnd` sums the active ones into the stat. This is the
   "income and upkeep" mechanic (a decree's "per turn" cost is a modifier switched on by its enact instruction).
+- `ConditionalInstructionData`: rows of (`Condition`, `Instruction`), run at each step end (`CheckPerStep`, from
+  `GameFlow.EndStep`), at turn end (`CheckPerTurn`), at a set turn and step, per story fragment, or by
+  `EvaluateConditionalInstruction(name)`. `IsOneTime` marks the item done the first time it is checked, whether or not
+  a row's condition held (`ConditionalInstructionHelper.Evaluate`, checked in game), so "once, when X comes true" needs
+  `IsOneTime: false` and a guard variable in the condition (the kit uses the news or report flag the row sets).
 - `HUDTextStatData` (2): a value mapped to five words, computed by a `ConditionalInstructionData`. `GraphPanelData` (2):
   a history graph of one variable with a danger threshold. `HUDPortraitStatData` (1): a tiered portrait stat.
 - Data only: yes. A new modifier on an existing stat is a new item plus `$append` to that stat's `Modifiers`.

@@ -23,7 +23,7 @@ export function warFacts(mod: { id: string }, it: { key: string; title: string }
     won: { name: f('Won'), type: 'Boolean' as const, label: `${t}: won`, description: `Made by the editor: “${t}” was won (set when it ends).` },
     over: { name: f('Over'), type: 'Boolean' as const, label: `${t}: over`, description: `Made by the editor: “${t}” has ended, won or lost.` },
     phases: { name: f('PhasesPlayed'), type: 'Integer' as const, label: `${t}: phases played`, description: `Made by the editor: how many phases of “${t}” have been played.` },
-    cities: { name: f('CitiesTaken'), type: 'Integer' as const, label: `${t}: cities taken in the last phase`, description: `Made by the editor: the cities taken, as the game counts them, when the last phase of “${t}” ended.` },
+    cities: { name: f('CitiesTaken'), type: 'Integer' as const, label: `${t}: cities held after the last phase`, description: `Made by the editor: the game’s count of the war map’s cities Rizia held (its own border cities included) when the last phase of “${t}” ended.` },
     enemyLosses: { name: f('EnemyLosses'), type: 'Integer' as const, label: `${t}: enemy losses`, description: `Made by the editor: enemy units lost in “${t}” (the game counts them).` },
     playerLosses: { name: f('PlayerLosses'), type: 'Integer' as const, label: `${t}: our losses`, description: `Made by the editor: our units lost in “${t}” (the game counts them).` },
   };

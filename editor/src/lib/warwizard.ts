@@ -4,8 +4,8 @@ import { type Anchor, type Item, type Mod, modSet, keyBody } from './model.ts';
 import { type GameIndex, scheduleOf } from './gameindex.ts';
 import { typeById, newItem } from './types/index.ts';
 import { ofStory, sources } from './types/schema.ts';
-import { CAPTURED_CITIES, roman, warFacts, newPhase } from './types/warop.ts';
-import { unitOf, unitLabel, type WarIndex } from './warindex.ts';
+import { roman, warFacts, newPhase } from './types/warop.ts';
+import { boardCities, unitOf, unitLabel, type WarIndex } from './warindex.ts';
 
 export type WinKind = 'cities' | 'city' | 'losses';
 export interface WarAnswers {
@@ -58,12 +58,18 @@ export function planWar(mod: Mod, ix: GameIndex, war: WarIndex | null, a: WarAns
   const op = make('warop', name, {});
   const facts = warFacts(mod, op);
   const declared = `${modSet(mod)}.War_${keyBody(mod, op.key)}_Declared`;
-  const variables = [{ name: declared, type: 'Boolean' as const, value: 'False', description: `Yes once war is declared for “${name}”.` }];
+  const variables: Mod['variables'] = [{ name: declared, type: 'Boolean', value: 'False', description: `Yes once war is declared for “${name}”.` }];
 
   let rule = '';
   if (a.win === 'cities') {
-    if (!ix.variables.some(v => v.name === CAPTURED_CITIES)) problems.push('Your game data has no count of captured cities; pick another way to win.');
-    rule = `${CAPTURED_CITIES} >= ${Math.max(1, Math.round(a.cities ?? 2))}`;
+    // Counted from the enemy's cities on the board, each by the game's "captured" flag. The game's own count
+    // (War_CapturedCityCount) also counts Rizia's border cities and is only worked out after each scene, so it
+    // can't tell how many cities this war took.
+    const n = Math.max(1, Math.round(a.cities ?? 2));
+    const flags = war ? [...new Set(boardCities(war, op.board).filter(c => c.side === 'Enemy').map(c => unitOf(war, c.unit)?.capturedVariable ?? '').filter(v => v))] : [];
+    if (!war) problems.push('Connect the war index to count the enemy’s cities.');
+    else if (flags.length < n) problems.push(`The board has ${flags.length} enemy ${flags.length === 1 ? 'city' : 'cities'} the game keeps track of; the war can’t ask for ${n}.`);
+    else rule = combinations(flags, n).map(c => c.map(v => `${v} == true`).join(' && ')).map(t => n > 1 && flags.length > n ? `(${t})` : t).join(' || ');
   } else if (a.win === 'city') {
     const u = war && a.city ? unitOf(war, a.city) : undefined;
     if (!u?.capturedVariable) problems.push(war ? 'Pick the city that must be taken.' : 'Connect the war index to pick a city.');
@@ -83,7 +89,9 @@ export function planWar(mod: Mod, ix: GameIndex, war: WarIndex | null, a: WarAns
   make('decision', `War with ${enemy}`, {
     description: `The General Staff is ready to move against ${enemy}. Once war is declared, ${name} begins.`,
     hubTitle: '', hubDescription: `The generals await your word on ${enemy}.`,
-    options: [{ text: 'Declare war.', cond: '', effects: `${declared} = true;` }, { text: 'Not yet.', cond: '', effects: '' }],
+    // The phases sit on the war's map place, which the story may keep hidden until its own war (the Rizia invasion
+    // token starts disabled): declaring the war shows it, or the phases could never be opened.
+    options: [{ text: 'Declare war.', cond: '', effects: `${declared} = true;${place ? `\nEnableToken("${place}");` : ''}` }, { text: 'Not yet.', cond: '', effects: '' }],
     placement: anchorAt(ix, mod.pack, Math.max(1, firstTurn - 1)), token: capital(ix, mod), condition: '', onEnd: '',
   });
   Object.assign(op, {
@@ -111,4 +119,10 @@ export function makeWar(mod: Mod, ix: GameIndex, war: WarIndex | null, a: WarAns
   for (const v of plan.variables) if (!mod.variables.some(x => x.name === v.name)) mod.variables.push(v);
   mod.items.push(...plan.items);
   return plan.items.find(i => i.type === 'warop')!;
+}
+
+/** Every way to pick k of the list, in order. */
+function combinations<T>(list: T[], k: number): T[][] {
+  if (k === 0) return [[]];
+  return list.flatMap((x, i) => combinations(list.slice(i + 1), k - 1).map(c => [x, ...c]));
 }

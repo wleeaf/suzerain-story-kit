@@ -328,12 +328,14 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     },
     entity: (key, groups, path) => ({ Id: id(`entity/${key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: key, ...groups, Path: path }),
     place: (key: string, anchor: Anchor | null) => { if (anchor?.fragment) placements.push({ at, key, mode: anchor.mode, anchor: anchor.fragment }); },
-    autoRun: (name, rule, instruction) => {
+    autoRun: (name, rule, instruction, done) => {
       if (existing.has(name)) err(`The game already has something called “${name}”. Change the internal name under Advanced.`);
+      // Not IsOneTime: the game marks a one-time instruction done the first time it is checked, whether or not its
+      // rule held then (ConditionalInstructionHelper.Evaluate), so a rule that comes true later would never fire.
       add('ConditionalInstructionData', ctx.entity(name, {
         ConditionalInstructionProperties: {
-          IsDone: false, Priority: 0, IsOneTime: true, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
-          CheckPerStoryFragment: false, ConditionalInstructions: [{ Condition: rule, Instruction: instruction }],
+          IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
+          CheckPerStoryFragment: false, ConditionalInstructions: [{ Condition: `${done} == false && (${rule})`, Instruction: instruction }],
         },
       }, `${ctx.prefix}/Conditional Instructions/${mod.name}`));
     },

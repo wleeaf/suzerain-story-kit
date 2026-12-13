@@ -10,6 +10,7 @@ import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex } from '../src/lib/gameindex.ts';
 import { sampleMod } from './sample-mod.ts';
 import { TYPES, newItem } from '../src/lib/types/index.ts';
+import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
 import { dxGraph, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
@@ -310,7 +311,9 @@ ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData
   const d = rec('DecreeData', 'BridgeMod_TollTheHavasBridge').DecreeProperties;
   const council = (ix.entities.DecreeApprovalCharacterData ?? []).filter((c: any) => c.packs?.includes('StoryPack_Rizia'));
   ok(d.IsEnabled === 'BridgeMod.DecreeAvailable_TollTheHavasBridge == true && BridgeMod.BridgeBuilt == true', 'decree: available after a change and while its rule holds: ' + d.IsEnabled);
-  ok(d.AssignedDecreePanel === 'Royal Decrees Panel' && d.DecreeCategoryString === 'Economy' && d.HiddenUntilTurnNo === 2 && d.HiddenUntilStepNo === -1, 'decree: the story\'s only panel, category, hidden until turn 2');
+  ok(d.AssignedDecreePanel === 'Royal Decrees Panel' && d.DecreeCategoryString === 'Economy' && d.HiddenUntilTurnNo === 1 && d.HiddenUntilStepNo === 999, 'decree: the story\'s only panel, category, hidden until turn 2 (listed once turn 1 is past)');
+  ok(JSON.stringify([hiddenUntil(null, null), hiddenUntil(1, null), hiddenUntil(3, null), hiddenUntil(3, 1), hiddenUntil(3, 4)].map(h => [h.HiddenUntilTurnNo, h.HiddenUntilStepNo])) === '[[-1,-1],[-1,-1],[2,999],[2,999],[3,3]]',
+    'hidden until: the game lists a decree once past (turn, step), so the kit stores the moment just before');
   ok(d.ErrorValidationDatas.length === 1 && d.ErrorValidationDatas[0].ErrorCondition === 'RiziaDLC.Resources_Authority <= 1' && d.ErrorValidationDatas[0].ErrorMessage.startsWith('Not enough'), 'decree: blocked-if rows');
   ok(council.length === 13 && d.DecreeApprovals.length === council.length && council.every((c: any) => d.DecreeApprovals.includes(`${c.name}_BridgeMod_TollTheHavasBridge`)),
     'decree: one approval per councillor of the story, named like the game\'s');
@@ -329,8 +332,8 @@ ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData
   const n = rec('NewsData', 'BridgeMod_HavasBridgeOpens').NewsProperties;
   ok(n.Newspaper === 'Newspaper_RoyalHerald' && n.IsEnabledVariable === 'BridgeMod.News_HavasBridgeOpens' && n.TurnNo === -1 && n.Index === -1 && v(n.IsEnabledVariable)?.type === 'Boolean', 'news: newspaper, its own flag, unstamped turn');
   const ci = rec('ConditionalInstructionData', 'BridgeMod_TollsAngerMerchants_Publish').ConditionalInstructionProperties;
-  ok(ci.IsOneTime && ci.CheckPerStep && !ci.CheckPerTurn && !ci.CheckPerStoryFragment && JSON.stringify(ci.ConditionalInstructions) === JSON.stringify([{ Condition: 'BridgeMod.Tolls == true', Instruction: 'EnableNews("BridgeMod_TollsAngerMerchants");' }]),
-    'news by a rule: a one-time check-per-step instruction that publishes it');
+  ok(!ci.IsOneTime && ci.CheckPerStep && !ci.CheckPerTurn && !ci.CheckPerStoryFragment && JSON.stringify(ci.ConditionalInstructions) === JSON.stringify([{ Condition: 'BridgeMod.News_TollsAngerMerchants == false && (BridgeMod.Tolls == true)', Instruction: 'EnableNews("BridgeMod_TollsAngerMerchants");' }]),
+    'news by a rule: checked every step until its rule holds, then published once (its own flag stops it; the game\'s one-time mark would end it at the first check)');
   ok(!rec('ConditionalInstructionData', 'BridgeMod_HavasBridgeOpens_Publish'), 'news published by a change has no automatic trigger');
 }
 // Report, situation, policy
@@ -683,6 +686,7 @@ if (process.env.MODKIT_DX) {
   ok(wop2.phases.length === 2 && wop2.phases.every((p: any) => p.token === 'Rizia_Event_InvasionOfPales' && p.placement?.fragment && p.condition.endsWith('_Declared == true')) &&
     wop2.winReport === made[1].key && wop2.loseReport === made[2].key && wop2.resultRule === 'RiziaDLC.War_Objective_Captured_Pales == true', 'the operation: phases placed in their turns, gated by the declaration, reports and result wired');
   ok(made[3].options[0].effects.includes('_Declared = true;') && wm.variables.some(v => v.name.endsWith('_Declared')), 'the declaration sets the memory item the phases wait for');
+  ok(made[3].options[0].effects.includes('EnableToken("Rizia_Event_InvasionOfPales");'), 'and shows the map place the phases are opened from (it starts hidden)');
   ok(made[4].rule === `${warFacts(wm, wop2).won.name} == true`, 'the news of victory waits for the war fact');
   const wc = compile(wm, ix, null, wf);
   ok(wc.problems.filter(p => p.level === 'error').length === 0, 'the wizard’s war compiles without errors: ' + wc.problems.map(p => p.text).join(' / '));
@@ -690,6 +694,21 @@ if (process.env.MODKIT_DX) {
   const lossPlan = planWar(sampleMod(), ix, wf, { name: 'X', enemy: 'Y', turns: [2], win: 'losses' });
   ok(lossPlan.items[0].resultRule.includes('_EnemyLosses >') && planWar(sampleMod(), ix, wf, { name: 'X', enemy: 'Y', turns: [], win: 'cities', cities: 3 }).problems.length > 0,
     'other ways to win; a war needs a phase');
+  // The game's count of cities also counts Rizia's own border cities, so "take N cities" asks for the enemy's cities
+  // on the board by their captured flags.
+  const cityPlan = planWar(sampleMod(), ix, wf, { name: 'X', enemy: 'Y', turns: [2], win: 'cities', cities: 1 });
+  ok(cityPlan.problems.length === 0 && cityPlan.items[0].resultRule === 'RiziaDLC.War_Objective_Captured_Pales == true',
+    'taking cities asks for the enemy’s cities on the board: ' + cityPlan.items[0].resultRule);
+  ok(planWar(sampleMod(), ix, wf, { name: 'X', enemy: 'Y', turns: [2], win: 'cities', cities: 2 }).problems.some(p => p.includes('1 enemy city')),
+    'and can’t ask for more cities than the board has');
+  const flags3 = { ...wf, unitTypes: [...wf.unitTypes, { name: 'City_Gamma', title: 'Gamma', class: 'City', side: 'RizianArmy', capturedVariable: 'RiziaDLC.G' }, { name: 'City_Delta', title: 'Delta', class: 'City', side: 'RizianArmy', capturedVariable: 'RiziaDLC.D' }] };
+  const cm = sampleMod();
+  const cop = makeWar(cm, ix, flags3, { name: 'X', enemy: 'Y', turns: [2], win: 'cities', cities: 1 });
+  cop.board.cities = [{ tile: '3', unit: 'City_Alpha', side: 'Enemy' }, { tile: '5', unit: 'City_Gamma', side: 'Enemy' }, { tile: '6', unit: 'City_Delta', side: 'Enemy' }];
+  ok(planWar(sampleMod(), ix, { ...flags3, operations: flags3.operations.map((o: any, i: number) => i ? o : { ...o, enemyCities: [{ when: '', units: cop.board.cities }] }) }, { name: 'X', enemy: 'Y', turns: [2], win: 'cities', cities: 2 }).items[0].resultRule ===
+    '(RiziaDLC.War_Objective_Captured_Pales == true && RiziaDLC.G == true) || (RiziaDLC.War_Objective_Captured_Pales == true && RiziaDLC.D == true) || (RiziaDLC.G == true && RiziaDLC.D == true)',
+    'two of three cities: any pair of them');
+  ok(compile(cm, ix, null, flags3).problems.filter(p => p.level === 'error').length === 0, 'and that war compiles without errors');
   ok(migrateMod(JSON.parse(JSON.stringify({ ...wm, items: [{ ...wop2, board: undefined, events: undefined }] }))).items[0].board.template === 'Operation_1', 'migrateMod fills a war operation saved without a board');
   warStore.current = null;
 }

@@ -63,7 +63,7 @@ function factsNow() {
   if (app.mod.pack === 'StoryPack_Rizia' && app.index) {
     const known = new Set(app.index.variables.map(v => v.name));
     if (known.has(CAPTURED_CITIES))
-      list.push({ name: CAPTURED_CITIES, type: 'Integer', label: 'War: cities captured', description: 'The game’s count of cities taken in the current war.', game: true });
+      list.push({ name: CAPTURED_CITIES, type: 'Integer', label: 'War: cities held', description: 'The game’s count of the war map’s cities that Rizia holds, its own border cities included (2 before any war). Compare it with its value when your war began.', game: true });
     for (const u of w?.unitTypes ?? [])
       if (u.class === 'City' && u.capturedVariable && known.has(u.capturedVariable))
         list.push({ name: u.capturedVariable, type: 'Boolean', label: `War: ${u.title || u.name.replace(/^City_/, '')} taken`, description: 'Yes once the player’s army has taken this city on the war map.', game: true });
