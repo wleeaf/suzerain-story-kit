@@ -1,15 +1,11 @@
-// Editor state, kept in the browser (IndexedDB for the game index, localStorage for the mod being edited).
+// Editor state, kept in the browser: the project, its pictures and the game index in IndexedDB; small settings in
+// localStorage.
 import { type Mod, migrateMod, newMod } from './model.ts';
 import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
 
+/** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
-
-function loadMod(): Mod {
-  // A project saved by an older editor lacks newer fields; migrate it rather than crash on it.
-  try { const s = localStorage.getItem(MOD_KEY); if (s) return migrateMod(JSON.parse(s)); } catch { /* fresh start */ }
-  return newMod();
-}
 
 export interface SetupProgress { os: 'windows' | 'linux'; melon: boolean; runtime: boolean; started: boolean }
 const SETUP_KEY = 'modkit.setup';
@@ -30,7 +26,7 @@ function loadLessons(): string[] {
 }
 
 export const app = $state<{ mod: Mod; index: GameIndex | null; setup: SetupProgress; status: string; lessonsDone: string[] }>({
-  mod: loadMod(), index: null, setup: loadSetup(), status: '', lessonsDone: loadLessons(),
+  mod: newMod(), index: null, setup: loadSetup(), status: '', lessonsDone: loadLessons(),
 });
 export function markLesson(id: string) {
   if (!app.lessonsDone.includes(id)) app.lessonsDone.push(id);
@@ -38,13 +34,22 @@ export function markLesson(id: string) {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-// Pictures are too large for localStorage: the mod is kept there without them, and their files in IndexedDB.
+// The project is saved without its pictures' files (under "project"); the files are saved apart (under "pictures"),
+// and only when they change.
 let savedPictures = '';
+/** Nothing is saved until the saved project is loaded: an early save would write the empty start-up project over it. */
+let loaded = false;
+/** IndexedDB could not be opened (some private windows): the project goes to localStorage, as before. */
+let local = false;
 function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = undefined;
+  if (!loaded) return;
   const images = app.mod.images ?? [];
-  store(MOD_KEY, JSON.stringify({ ...app.mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) }));
+  const text = JSON.stringify({ ...app.mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) });
+  if (local) store(MOD_KEY, text);
+  else kv('readwrite', st => st.put(text, 'project'))
+    .catch(e => { app.status = 'Your work could not be saved in this browser: ' + (e?.message ?? e); console.error(app.status); });
   const sig = images.map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
   if (sig !== savedPictures && images.every(i => i.data)) {
     savedPictures = sig;
@@ -52,12 +57,47 @@ function saveNow() {
       .catch(e => { savedPictures = ''; app.status = 'Your pictures could not be saved in this browser: ' + (e?.message ?? e); });
   }
 }
-/** Puts the saved pictures' files back into the mod (once, at start). */
-export async function loadPictures() {
+/** Puts the saved pictures' files back into the mod. */
+async function loadPictures() {
   const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
   if (!files) return;
   for (const i of app.mod.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
   savedPictures = (app.mod.images ?? []).map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
+}
+const readMod = (text: string): Mod | null => {
+  // A project saved by an older editor lacks newer fields; migrate it rather than crash on it.
+  try { return migrateMod(JSON.parse(text)); } catch { return null; }
+};
+/**
+ * Loads the saved project (once, before the editor starts). A project an older editor left in localStorage moves to
+ * IndexedDB: it is written there, read back, and only then taken out of localStorage.
+ */
+export async function loadProject() {
+  let saved: string | undefined;
+  try { saved = await kv<string | undefined>('readonly', st => st.get('project')); }
+  catch (e: any) {
+    local = true;
+    app.status = 'This browser can’t keep your project in IndexedDB, so it is kept in localStorage, which holds only a few megabytes. ' + (e?.message ?? '');
+  }
+  const legacy = (() => { try { return localStorage.getItem(MOD_KEY); } catch { return null; } })();
+  const text = local ? legacy : typeof saved === 'string' ? saved : legacy;
+  if (text) {
+    const m = readMod(text);
+    if (m) app.mod = m;
+    else {
+      // Unreadable: keep a copy aside rather than write over it.
+      if (!local) await kv('readwrite', st => st.put(text, 'project-unreadable')).catch(() => {});
+      app.status = 'Your saved project could not be read, so the editor starts a new one. A copy of the old one is kept in this browser.';
+    }
+    if (m && !local && typeof saved !== 'string' && legacy) {
+      try {
+        await kv('readwrite', st => st.put(legacy, 'project'));
+        if (await kv<string>('readonly', st => st.get('project')) === legacy) localStorage.removeItem(MOD_KEY);
+      } catch (e: any) { local = true; app.status = 'Your project could not be moved into IndexedDB, so it stays in localStorage. ' + (e?.message ?? ''); }
+    }
+  }
+  await loadPictures().catch(() => {});
+  loaded = true;
 }
 export function scheduleSave() {
   clearTimeout(saveTimer);
@@ -67,14 +107,24 @@ export function scheduleSave() {
 addEventListener('pagehide', () => { if (saveTimer !== undefined) saveNow(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer !== undefined) saveNow(); });
 
-// --- IndexedDB for the (large) game index ---
+// --- IndexedDB: the project, its pictures, the game index and the StoryMods folder ---
+// One connection, kept open: read-write transactions on it run in the order they were made, so saves land in order.
+let conn: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
-  return new Promise((res, rej) => {
+  conn ??= new Promise<IDBDatabase>((res, rej) => {
     const r = indexedDB.open('modkit', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => {
+      // Another tab upgrading the database: let it, and open again next time.
+      r.result.onversionchange = () => { r.result.close(); conn = null; };
+      r.result.onclose = () => { conn = null; };
+      res(r.result);
+    };
     r.onerror = () => rej(r.error);
+    r.onblocked = () => rej(new Error('the editor is open in another tab with an older version'));
   });
+  conn.catch(() => { conn = null; });
+  return conn;
 }
 async function kv<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
   const d = await db();
@@ -84,7 +134,7 @@ async function kv<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequ
     const req = f(tx.objectStore('kv'));
     tx.oncomplete = () => res(req.result as T);
     tx.onabort = tx.onerror = () => rej(tx.error ?? req.error);
-  }).finally(() => d.close());
+  });
 }
 export const saveIndex = (ix: GameIndex) => kv('readwrite', s => s.put(ix, 'index'));
 export const loadIndex = () => kv<GameIndex | undefined>('readonly', s => s.get('index')).then(ix => ix && ix.entities && ix.variables && ix.storypacks ? normalizeIndex(ix) : undefined);
