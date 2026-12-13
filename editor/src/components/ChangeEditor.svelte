@@ -1,9 +1,14 @@
 <script lang="ts">
-  // Changes as rows: [value] [set to / add / subtract] [amount]. Anything else (game functions) stays as code.
+  // Changes as rows: [value] [set to / add / subtract] [amount], and action rows that trigger something
+  // ("Publish news article ▸ …"). Anything else (other game functions) stays as code.
   import VarPicker from './VarPicker.svelte';
   import ExprInput from './ExprInput.svelte';
-  import { parseChanges, formatChanges, type Change, type ChangeOp } from '../lib/rules.ts';
+  import Typeahead from './Typeahead.svelte';
+  import { parseChanges, formatChanges, ACTIONS, DECREE_ACTION, type ActionId, type Change, type ChangeOp } from '../lib/rules.ts';
   import { vars } from '../lib/vars.svelte.ts';
+  import { app } from '../lib/state.svelte.ts';
+  import { decreeFlag } from '../lib/model.ts';
+  import { ofStory } from '../lib/types/schema.ts';
 
   let { value = $bindable(''), empty = 'No changes' }: { value?: string; empty?: string } = $props();
   let rows = $state<Change[]>(parseChanges(value) ?? []);
@@ -28,6 +33,21 @@
     commit();
   }
   const canRows = $derived(parseChanges(value) !== null);
+
+  // --- action rows ---
+  const ACT_LABEL: Record<ActionId, string> = Object.fromEntries([...ACTIONS.map(a => [a.id, a.label]), [DECREE_ACTION.id, DECREE_ACTION.label]]) as any;
+  /** What an action can name: the mod's own items of that kind first, then the game's of this story. */
+  function targets(act: ActionId) {
+    if (act === 'decree') return app.mod.items.filter(i => i.type === 'decree').map(i => ({
+      value: decreeFlag(app.mod, i.key), label: i.title || i.key, detail: i.unlock === 'change' ? 'Your decree' : 'Your decree · set “Available” to “once a change makes it available”' }));
+    const a = ACTIONS.find(x => x.id === act)!;
+    return [
+      ...app.mod.items.filter(i => i.type === a.type).map(i => ({ value: i.key, label: i.title || i.key, detail: `Your ${a.type === 'news' ? 'news article' : a.type}` })),
+      ...ofStory(app.index, a.file, app.mod.pack).map(e => ({ value: e.name, label: e.title ?? e.name, detail: `Game · ${e.path ?? ''}` })),
+    ];
+  }
+  function addAction(act: ActionId) { rows.push(act === 'decree' ? { act, v: '', op: 'set', val: 'true' } : { act, v: '', op: 'set', val: '' }); }
+  let adding = $state('');
 </script>
 
 <div class="changes">
@@ -41,6 +61,16 @@
     {#if rows.length === 0}<p class="none">{empty}.</p>{/if}
     {#each rows as r, i}
       {@const t = typeOf(r.v)}
+      {#if r.act}
+        <div class="ch act">
+          {#if r.act === 'decision' || r.act === 'forcedecision'}
+            <select class="actlab" aria-label="What to do with the decision" bind:value={r.act} onchange={commit}>
+              <option value="decision">Offer decision ▸</option><option value="forcedecision">Start decision at once ▸</option></select>
+          {:else}<span class="actlab">{ACT_LABEL[r.act]} ▸</span>{/if}
+          <div class="v"><Typeahead bind:value={() => r.v, v => { r.v = v; commit(); }} options={targets(r.act)} placeholder="Pick which one" /></div>
+          <button class="ghost small x" title="Remove this action" onclick={() => { rows.splice(i, 1); commit(); }}>✕</button>
+        </div>
+      {:else}
       <div class="ch">
         <div class="v"><VarPicker bind:value={() => r.v, v => setVar(i, v)} /></div>
         <select class="op" aria-label="How it changes" bind:value={r.op} onchange={commit}>
@@ -56,9 +86,15 @@
         {/if}
         <button class="ghost small x" title="Remove this change" onclick={() => { rows.splice(i, 1); commit(); }}>✕</button>
       </div>
+      {/if}
     {/each}
     <div class="row">
       <button class="small" onclick={() => rows.push({ v: '', op: 'set', val: 'true' })}>+ Add a change</button>
+      <select class="small addact" aria-label="Add an action" bind:value={adding} onchange={() => { if (adding) addAction(adding as ActionId); adding = ''; }}>
+        <option value="">+ Add an action…</option>
+        {#each ACTIONS.filter(a => a.id !== 'forcedecision') as a}<option value={a.id}>{a.label}</option>{/each}
+        <option value="decree">{DECREE_ACTION.label}</option>
+      </select>
       <button class="ghost small" onclick={() => (code = true)}>Write as code</button>
     </div>
   {/if}
@@ -71,7 +107,11 @@
   .ch { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; padding: .4rem; margin: 0 -.4rem; border-bottom: 1px dashed var(--rule-2); transition: background-color .15s; }
   .ch:hover, .ch:focus-within { background: #ffffffa8; }
   .op { width: auto; }
+  .act { grid-template-columns: auto minmax(12rem, 1fr) auto; align-items: center; }
+  .actlab { font: 700 .8rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--k-set); white-space: nowrap; }
+  select.actlab { width: auto; }
+  .addact { width: auto; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
   .x { padding: .5rem .55rem; color: var(--muted); }
   .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
-  @container (max-width: 31rem) { .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; } }
+  @container (max-width: 31rem) { .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; } .act .v { grid-column: auto; } }
 </style>

@@ -1,0 +1,123 @@
+<script lang="ts">
+  // One field of a content form, drawn from its schema: a numbered sentence row (caption left, entry right, one-line
+  // hint under it), or a full-width clause band for lists, "when and where" and the councillors' reactions.
+  import Self from './FormField.svelte';
+  import RuleEditor from './RuleEditor.svelte';
+  import ChangeEditor from './ChangeEditor.svelte';
+  import Typeahead from './Typeahead.svelte';
+  import VarPicker from './VarPicker.svelte';
+  import WhenWhere from './WhenWhere.svelte';
+  import Reactions from './Reactions.svelte';
+  import { app } from '../lib/state.svelte.ts';
+  import type { Item } from '../lib/model.ts';
+  import type { Field } from '../lib/types/schema.ts';
+  import { typeById } from '../lib/types/index.ts';
+
+  let { field: f, item = $bindable(), n = '' }: { field: Field; item: Item; n?: string | number } = $props();
+  const uid = $props.id();
+  const options = $derived(f.kind === 'pick' ? f.source(app.index, app.mod, item) : []);
+  const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select'].includes(f.kind));
+  const unknownPick = $derived(f.kind === 'pick' && !!item[f.key] && !options.some(o => o.value === item[f.key]));
+
+  function makeMemory() {
+    if (f.kind !== 'memory') return;
+    const { name, description } = f.make(app.mod, item);
+    if (!app.mod.variables.some(v => v.name === name))
+      app.mod.variables.push({ name, type: f.varType, value: f.varType === 'Boolean' ? 'False' : f.varType === 'Integer' ? '0' : '', description });
+    item[f.key] = name;
+  }
+  function move(list: any[], i: number, d: number) {
+    const j = i + d;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+</script>
+
+{#if f.kind === 'placement'}
+  <WhenWhere bind:placement={item.placement} bind:token={item.token} bind:condition={item.condition} self={item.key} n={Number(n) || 1}
+    word={typeById(item.type)?.label ?? 'item'} openedBy={f.openedBy} />
+{:else if f.kind === 'list'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    {#if item[f.key].length === 0}<p class="none">None yet.</p>{/if}
+    <ol class="rows">
+      {#each item[f.key] as _, i (i)}
+        <li class="sub">
+          <div class="subhead">
+            <span class="subno">{f.itemLabel} {String.fromCharCode(65 + (i % 26))}</span>
+            <span class="tools">
+              <button class="ghost small" title="Move up" aria-label="Move {f.itemLabel} {i + 1} up" disabled={i === 0} onclick={() => move(item[f.key], i, -1)}>↑</button>
+              <button class="ghost small" title="Move down" aria-label="Move {f.itemLabel} {i + 1} down" disabled={i === item[f.key].length - 1} onclick={() => move(item[f.key], i, 1)}>↓</button>
+              <button class="ghost small x" title="Remove" aria-label="Remove {f.itemLabel} {i + 1}" disabled={item[f.key].length <= (f.min ?? 0)} onclick={() => item[f.key].splice(i, 1)}>✕</button>
+            </span>
+          </div>
+          <div class="srows">
+            {#each f.fields as sf}
+              {#if !sf.show || sf.show(item[f.key][i])}<Self field={sf} bind:item={item[f.key][i]} />{/if}
+            {/each}
+          </div>
+        </li>
+      {/each}
+    </ol>
+    <button class="small add" onclick={() => item[f.key].push(f.make())}>{f.addLabel}</button>
+  </div>
+{:else if f.kind === 'reactions'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <Reactions bind:reactions={item[f.key]} />
+  </div>
+{:else}
+  <div class="srow" class:tall={f.kind === 'rule' || f.kind === 'changes' || f.kind === 'longtext'}>
+    {#if typed}<label class="slab" for="{uid}-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</label>
+    {:else}<span class="slab"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span>{/if}
+    <div class="sctl">
+      {#if f.kind === 'text'}
+        <input id="{uid}-in" bind:value={item[f.key]} placeholder={f.placeholder} />
+      {:else if f.kind === 'longtext'}
+        <textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>
+      {:else if f.kind === 'number'}
+        <input id="{uid}-in" class="num" type="number" min={f.min} max={f.max} placeholder={f.placeholder}
+          bind:value={() => item[f.key] ?? null, v => (item[f.key] = v == null || (v as any) === '' ? (f.blank ? null : 0) : Number(v))} />
+      {:else if f.kind === 'yesno'}
+        <select id="{uid}-in" bind:value={() => item[f.key] ? 'yes' : 'no', v => (item[f.key] = v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>
+      {:else if f.kind === 'select'}
+        <select id="{uid}-in" bind:value={item[f.key]}>{#each f.options as [v, l]}<option value={v}>{l}</option>{/each}</select>
+      {:else if f.kind === 'pick'}
+        <div class="grow"><Typeahead bind:value={item[f.key]} {options} placeholder={f.placeholder} /></div>
+      {:else if f.kind === 'rule'}
+        <div class="grow"><RuleEditor bind:value={item[f.key]} empty={f.empty} /></div>
+      {:else if f.kind === 'changes'}
+        <div class="grow"><ChangeEditor bind:value={item[f.key]} empty={f.empty} /></div>
+      {:else if f.kind === 'memory'}
+        <div class="grow"><VarPicker bind:value={item[f.key]} type={f.varType} placeholder="Pick a yes/no memory item" /></div>
+        <button class="small" onclick={makeMemory} title="Adds a new item to your story memory and picks it">Make a new one</button>
+      {/if}
+      <small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : f.hint}</small>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .tall .slab { padding-top: .8rem; }
+  .num { flex: 0 0 8rem !important; min-width: 0 !important; }
+  textarea { min-height: 5rem; }
+  .shint.bad { color: var(--bad); font-weight: 600; }
+  /* a clause band: a full-width section of the form with its own sub-rows */
+  .band { border: 1px solid var(--rule); border-top: none; background: #ffffff40; padding: .6rem .7rem .8rem; }
+  :global(.srows) > .band:first-child { border-top: none; }
+  .bandhead { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .55rem; }
+  .slab-in { font: 700 .8rem/1.2 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--form); }
+  .slab-in i { font-style: normal; margin-right: .35rem; }
+  .bandhead small { color: var(--muted); font-size: .84rem; }
+  .none { margin: 0 0 .5rem; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
+  .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
+  .sub { position: relative; border-left: 4px solid var(--k-choice); padding-left: .55rem; animation: rise .25s var(--ease) backwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  .subhead { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
+  .subno { font: 800 1rem/1 var(--stencil); letter-spacing: .06em; text-transform: uppercase; color: var(--k-choice); }
+  .tools { display: flex; gap: .1rem; }
+  .tools button { padding: .2rem .45rem; color: var(--muted); }
+  .tools .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
+  .add { margin-top: .7rem; border-style: dashed; }
+  .add:hover:not(:disabled) { border-style: solid; }
+</style>

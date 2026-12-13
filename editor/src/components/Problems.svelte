@@ -3,8 +3,10 @@
   import { app, build } from '../lib/state.svelte.ts';
   import { go } from '../lib/router.svelte.ts';
   import Stamp from './Stamp.svelte';
-  let { only, compact = false }: { only?: number; compact?: boolean } = $props();
-  const list = $derived((build.out?.problems ?? []).filter(p => only === undefined || p.conv === only)
+  // `only`: a conversation's number; `item`: an item's id. Without either, every problem of the mod.
+  let { only, item, compact = false }: { only?: number; item?: string; compact?: boolean } = $props();
+  const whole = $derived(only === undefined && item === undefined);
+  const list = $derived((build.out?.problems ?? []).filter(p => whole || (only !== undefined && p.conv === only) || (item !== undefined && p.item === item))
     .sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1)));
   const errors = $derived(list.filter(p => p.level === 'error').length);
 </script>
@@ -30,8 +32,10 @@
           <li class={p.level}>
             <span class="icon">{p.level === 'error' ? '●' : '▲'}</span>
             <span>
-              {#if only === undefined && p.conv !== undefined}
+              {#if whole && p.conv !== undefined}
                 <a href="#/write/{p.conv}" onclick={() => go(`/write/${p.conv}`)}>{app.mod.conversations[p.conv]?.title || 'A conversation'}</a>:
+              {:else if whole && p.item !== undefined}
+                <a href="#/write/item/{p.item}" onclick={() => go(`/write/item/${p.item}`)}>{app.mod.items.find(i => i.id === p.item)?.title || 'An item'}</a>:
               {/if}
               {p.text}
             </span>

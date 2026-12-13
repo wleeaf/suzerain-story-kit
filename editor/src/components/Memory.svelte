@@ -23,8 +23,8 @@
   }
   function removeItem(i: number) {
     const name = app.mod.variables[i].name;
-    const used = JSON.stringify(app.mod.conversations).includes(name);
-    if (!confirm(used ? `“${friendly(name)}” is used in your conversations. Delete it anyway? Those rules and changes will show as problems.` : `Delete “${friendly(name)}”?`)) return;
+    const used = JSON.stringify([app.mod.conversations, app.mod.items]).includes(name);
+    if (!confirm(used ? `“${friendly(name)}” is used in your mod. Delete it anyway? Those rules and changes will show as problems.` : `Delete “${friendly(name)}”?`)) return;
     app.mod.variables.splice(i, 1);
   }
   let search = $state('');

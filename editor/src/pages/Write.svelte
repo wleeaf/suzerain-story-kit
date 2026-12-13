@@ -1,22 +1,54 @@
 <script lang="ts">
   import { app, build } from '../lib/state.svelte.ts';
   import { route, go } from '../lib/router.svelte.ts';
-  import { newConversation, keyFor, newMod, migrateMod } from '../lib/model.ts';
+  import { newConversation, keyFor, newMod, migrateMod, usedKeys } from '../lib/model.ts';
+  import { TYPES, typeById, newItem, searchText, type ContentType } from '../lib/types/index.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
+  import ItemForm from '../components/ItemForm.svelte';
+  import ItemPreview from '../components/ItemPreview.svelte';
   import PreviewPanel from '../components/PreviewPanel.svelte';
   import Problems from '../components/Problems.svelte';
   import Memory from '../components/Memory.svelte';
   import DocHead from '../components/DocHead.svelte';
 
+  // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
+  const itemId = $derived(sub === 'item' ? route.path.split('/').filter(Boolean)[2] ?? '' : '');
   const index = $derived(/^\d+$/.test(sub) ? Number(sub) : -1);
   const conv = $derived(index >= 0 ? app.mod.conversations[index] : undefined);
+  const itemIndex = $derived(itemId ? app.mod.items.findIndex(i => i.id === itemId) : -1);
+  const item = $derived(itemIndex >= 0 ? app.mod.items[itemIndex] : undefined);
   const problemCount = (i?: number) => (build.out?.problems ?? []).filter(p => (i === undefined || p.conv === i) && p.level === 'error').length;
+  const itemProblems = (id: string) => (build.out?.problems ?? []).filter(p => p.item === id && p.level === 'error').length;
+  const ofType = (ty: ContentType) => app.mod.items.filter(i => i.type === ty.id);
+  const total = $derived(app.mod.conversations.length + app.mod.items.length);
+
+  function addItem(ty: ContentType) {
+    const it = newItem(app.mod, ty);
+    app.mod.items.push(it);
+    go(`/write/item/${it.id}`);
+  }
+  function removeItem(id: string) {
+    const it = app.mod.items.find(i => i.id === id);
+    if (!it || !confirm(`Delete “${it.title || 'Untitled'}”? This can’t be undone.`)) return;
+    app.mod.items.splice(app.mod.items.indexOf(it), 1);
+    if (itemId === id) goNow('/write');
+  }
+
+  // Find: titles and every text of conversations and items.
+  let query = $state('');
+  const found = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const convs = app.mod.conversations.map((c, i) => ({ href: `#/write/${i}`, title: c.title, mark: 'C', on: index === i, text: JSON.stringify(c).toLowerCase() }));
+    const items = app.mod.items.map(i => ({ href: `#/write/item/${i.id}`, title: i.title, mark: typeById(i.type)?.icon ?? '?', on: itemId === i.id, text: searchText(i) }));
+    return [...convs, ...items].filter(x => x.text.includes(q));
+  });
 
   function addConversation() {
     const c = newConversation(keyFor(app.mod, 'New conversation'));
     let n = 2;
-    while (app.mod.conversations.some(o => o.key === c.key)) { c.title = `New conversation ${n}`; c.key = keyFor(app.mod, c.title); n++; }
+    while (app.mod.conversations.some(o => o.title === c.title) || usedKeys(app.mod).has(c.key)) { c.title = `New conversation ${n}`; c.key = keyFor(app.mod, c.title); n++; }
     app.mod.conversations.push(c);
     go(`/write/${app.mod.conversations.length - 1}`);
   }
@@ -34,8 +66,8 @@
     else if (open > i) goNow(`/write/${open - 1}`, true);
   }
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
-  $effect(() => { if (sub && sub !== 'memory' && !conv) goNow('/write', true); });
-  const isProject = (m: any) => m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? [])
+  $effect(() => { if (sub && sub !== 'memory' && !conv && !item) goNow('/write', true); });
+  const isProject = (m: any) => m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? []) && Array.isArray(m.items ?? [])
     && ['id', 'name', 'version', 'description', 'pack', 'idSeed'].every(k => m[k] === undefined || typeof m[k] === 'string')
     && m.conversations.every((c: any) => c && typeof c.key === 'string' && Array.isArray(c.body))
     && (m.variables ?? []).every((v: any) => v && typeof v.name === 'string');
@@ -46,7 +78,7 @@
     try {
       const m = JSON.parse(await f.text());
       if (!isProject(m)) throw new Error();
-      if (app.mod.conversations.length && !confirm('Open this project? It replaces the mod you are editing now.')) return;
+      if ((app.mod.conversations.length || app.mod.items.length) && !confirm('Open this project? It replaces the mod you are editing now.')) return;
       app.mod = migrateMod({ ...newMod(typeof m.pack === 'string' ? m.pack : undefined), ...m, variables: m.variables ?? [] }); goNow('/write');
     } catch { alert('That file isn’t a Story Kit project. Pick the file called project.modkit.json from inside a mod folder.'); }
   }
@@ -59,13 +91,20 @@
   const packs = $derived(app.index?.storypacks ?? []);
 </script>
 
-<div class="ws" class:with-side={!!conv}>
+<div class="ws" class:with-side={!!conv || !!item}>
   <aside class="rail">
     <div class="card-rail">
-      <p class="cardhead" aria-hidden="true"><span>Register</span><span>No. {String(app.mod.conversations.length).padStart(3, '0')}</span></p>
+      <p class="cardhead" aria-hidden="true"><span>Register</span><span>No. {String(total).padStart(3, '0')}</span></p>
       <a class="modcard" class:on={sub === ''} href="#/write">
         <span class="mc"><small>File</small><b>{app.mod.name || 'My mod'}</b><small class="ov">Overview</small></span>
       </a>
+      <label class="find"><span class="vh">Find in your mod</span><input type="search" bind:value={query} placeholder="Find in your mod…" /></label>
+      {#if query.trim()}
+        <div class="label">Found</div>
+        {#each found as f}
+          <a class="nav" class:on={f.on} href={f.href} title={f.title || 'Untitled'}><span class="no" aria-hidden="true">{f.mark}</span><span class="t">{f.title || 'Untitled'}</span></a>
+        {:else}<p class="nores">Nothing in your mod matches “{query.trim()}”.</p>{/each}
+      {:else}
       <div class="label">Conversations</div>
       <div class="convlist">
         {#each app.mod.conversations as c, i}
@@ -80,6 +119,23 @@
         {/each}
       </div>
       <button class="small new" onclick={addConversation}>+ New conversation</button>
+      {#each TYPES as ty (ty.id)}
+        <div class="label">{ty.plural}</div>
+        <div class="convlist">
+          {#each ofType(ty) as it, k (it.id)}
+            <div class="item" class:on={itemId === it.id}>
+              <a class="nav" href="#/write/item/{it.id}" title={it.title || 'Untitled'}>
+                <span class="no" aria-hidden="true">{ty.icon}{k + 1}</span>
+                <span class="t">{it.title || 'Untitled'}</span>
+                {#if itemProblems(it.id)}<span class="bad" title="Has problems">●</span>{/if}
+              </a>
+              <button class="ghost small x" title="Delete" aria-label="Delete {it.title || 'Untitled'}" onclick={() => removeItem(it.id)}>✕</button>
+            </div>
+          {/each}
+        </div>
+        <button class="small new" onclick={() => addItem(ty)}>+ New {ty.label}</button>
+      {/each}
+      {/if}
       <div class="label">Your mod</div>
       <a class="nav" class:on={sub === 'memory'} href="#/write/memory">
         <span class="no" aria-hidden="true">M</span><span class="t">Story memory</span><small class="cnt">{app.mod.variables.length}</small></a>
@@ -89,18 +145,20 @@
   </aside>
 
   <main class="sheet">
-    {#key sub}
+    {#key sub + itemId}
     <div class="pane">
     {#if sub === 'memory'}
       <Memory />
     {:else if conv}
       <ConversationEditor bind:conv={app.mod.conversations[index]} />
+    {:else if item}
+      <ItemForm bind:item={app.mod.items[itemIndex]} />
     {:else}
       <section class="overview">
         <DocHead no="3" label="Register of the mod" />
         <p class="eyebrow">Overview</p>
         <h1>Your mod</h1>
-        <p class="lead">Name your mod and choose which story it adds to. Then write conversations.</p>
+        <p class="lead">Name your mod and choose which story it adds to. Then write conversations, decisions, decrees, news and more.</p>
         {#if !app.index}
           <div class="callout warn"><b>Your game isn’t connected yet.</b> The editor needs it to know the characters, places and turns. <a href="#/setup">Finish setting up</a>.</div>
         {/if}
@@ -117,15 +175,28 @@
           <label class="box wide"><span>5. Description</span><textarea bind:value={app.mod.description} rows="3" placeholder="What your mod adds, in a sentence or two"></textarea></label>
         </div>
 
-        <h2 class="part"><span class="pn">Part B</span>Conversations</h2>
-        {#if app.mod.conversations.length === 0}
-          <div class="callout tip"><b>No conversations yet.</b> Click <b>New conversation</b> on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes one with you.</div>
+        <h2 class="part"><span class="pn">Part B</span>Contents</h2>
+        {#if total === 0}
+          <div class="callout tip"><b>Nothing written yet.</b> Click <b>New conversation</b> (or a new decision, decree, …) on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
         {:else}
-          <ul class="convs">
-            {#each app.mod.conversations as c, i}
-              <li><a href="#/write/{i}"><span class="num">{String(i + 1).padStart(2, '0')}</span><span class="ct">{c.title || 'Untitled'}</span> <span class="muted">· {c.body.length} step{c.body.length === 1 ? '' : 's'}{c.placement?.fragment ? '' : ' · not placed yet'}</span><span class="go" aria-hidden="true">→</span></a></li>
-            {/each}
-          </ul>
+          {#if app.mod.conversations.length}
+            <h3 class="group">Conversations</h3>
+            <ul class="convs">
+              {#each app.mod.conversations as c, i}
+                <li><a href="#/write/{i}"><span class="num">{String(i + 1).padStart(2, '0')}</span><span class="ct">{c.title || 'Untitled'}</span> <span class="muted">· {c.body.length} step{c.body.length === 1 ? '' : 's'}{c.placement?.fragment ? '' : ' · not placed yet'}</span><span class="go" aria-hidden="true">→</span></a></li>
+              {/each}
+            </ul>
+          {/if}
+          {#each TYPES as ty (ty.id)}
+            {#if ofType(ty).length}
+              <h3 class="group">{ty.plural}</h3>
+              <ul class="convs">
+                {#each ofType(ty) as it, k (it.id)}
+                  <li><a href="#/write/item/{it.id}"><span class="num">{ty.icon}{k + 1}</span><span class="ct">{it.title || 'Untitled'}</span> <span class="muted">· {ty.summary?.(it, app.index, app.mod) ?? ty.label}</span><span class="go" aria-hidden="true">→</span></a></li>
+                {/each}
+              </ul>
+            {/if}
+          {/each}
         {/if}
 
         <h2 class="part"><span class="pn">Part C</span>Problems</h2>
@@ -143,7 +214,14 @@
     {/key}
   </main>
 
-  {#if conv}
+  {#if item}
+    <aside class="side">
+      <h4><span>Preview</span><small aria-hidden="true">As the game shows it, roughly</small></h4>
+      <ItemPreview {item} />
+      <h4><span>Problems in this {typeById(item.type)?.label ?? 'item'}</span></h4>
+      <div class="probs"><Problems item={item.id} compact /></div>
+    </aside>
+  {:else if conv}
     <aside class="side">
       <h4><span>Try it</span><small aria-hidden="true">Teleprinter · plays as the game does</small></h4>
       <PreviewPanel convKey={conv.key} />
@@ -197,7 +275,11 @@
   .item:hover .x, .item .x:focus-visible { opacity: .8; }
   .item .x:hover:not(:disabled) { opacity: 1; color: var(--bad); background: var(--bad-soft); text-decoration: none; }
   .bad { color: var(--bad); font-size: .7rem; }
-  .new { margin: .5rem 0 0; justify-content: center; border-style: dashed; }
+  .new { margin: .35rem 0 0; justify-content: center; border-style: dashed; font-size: .86rem; padding: .2rem .5rem; }
+  .find { display: block; margin: .9rem 0 0; }
+  .find input { font-size: .9rem; padding: .35rem .5rem; background: #ffffffc0; }
+  .nores { margin: .3rem .4rem; color: var(--muted); font: italic 400 .88rem/1.35 var(--type); }
+  h3.group { margin: 1.3rem 0 .5rem; font: 700 .8rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
   .new:hover:not(:disabled) { border-style: solid; }
 
   /* the white original in the middle */

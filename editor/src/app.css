@@ -335,3 +335,24 @@ details > summary:focus-visible { outline-offset: 2px; }
 .telex .tx-ballot li.picked::before { content: "X"; display: grid; place-items: center; font: 700 .95rem/1 var(--type); color: var(--typed); }
 .telex .tx-ballot li.faded { opacity: .42; }
 .telex .tx-note { font: 700 .72rem/1.4 var(--type); letter-spacing: .1em; text-transform: uppercase; color: #6d6a5e; border-top: 1px dashed #8d8a7c; padding-top: .45rem; margin: .2rem 0 .7rem; }
+
+/* ---------- the record forms: parts, sentence rows and clause bands (shared by every content form) ---------- */
+h3.part { display: flex; align-items: baseline; gap: .8rem; margin: 0 0 .9rem; padding-bottom: .35rem; border-bottom: 2px solid var(--form);
+          font: 800 1.6rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; color: var(--form-2); }
+.pn { font: 700 .78rem/1 var(--caps); letter-spacing: .16em; color: var(--c-white); background: var(--form); padding: .28rem .45rem .22rem; translate: 0 -.2rem; text-transform: uppercase; }
+/* a grid of sentence rows: a printed caption on the left, what was typed in on the right */
+.srows { border: 1px solid var(--rule); background: #ffffff59; }
+.srow { display: grid; grid-template-columns: 10rem minmax(0, 1fr); border-bottom: 1px solid var(--rule-2); }
+.srow:last-child { border-bottom: none; }
+.slab { padding: .7rem .7rem; font: 700 .8rem/1.2 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--form); border-right: 1px solid var(--rule-2); background: #16625b08; }
+.slab i { font-style: normal; margin-right: .35rem; }
+.sctl { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .5rem .6rem; padding: .45rem .6rem; min-width: 0; }
+.sctl > select { width: auto; max-width: 100%; }
+.sctl > .grow { flex: 1; min-width: 14rem; }
+.sctl > small, .sctl > .shint { flex-basis: 100%; margin: -.1rem 0 0; color: var(--muted); font-size: .84rem; line-height: 1.4; }
+.sctl > input, .sctl > textarea { flex: 1; min-width: 12rem; }
+@media (max-width: 760px) {
+  .srow { grid-template-columns: 1fr; }
+  .slab { border-right: none; border-bottom: 1px dashed var(--rule-2); padding: .45rem .6rem; }
+  .sctl > .grow { min-width: 0; flex-basis: 100%; }
+}

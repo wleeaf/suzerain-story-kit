@@ -73,6 +73,9 @@
     ConversationData: 'conversations', FlowDialogueData: 'dialogues', FlowDialogueFragmentData: 'lines and options',
     FlowConditionData: 'rules', FlowInstructionData: 'changes', FlowHubData: 'menus', FlowFragmentData: 'folders',
     _Variables: 'memory items', _GameFlow: 'placement in turns', _StoryPacks: 'story settings',
+    DecisionData: 'decisions', DecreeData: 'decrees', DecreeApprovalData: 'councillor reactions', NewsData: 'news articles',
+    ReportData: 'reports', SituationData: 'situations', PolicyData: 'policies', HUDPeriodicStatModifierData: 'resource lines',
+    HUDStatData: 'resources', ConditionalInstructionData: 'automatic triggers',
   };
   const reportMods = $derived(report ? report.mods.map(m => {
     const files = report!.files.filter(f => f.mod === m.Id);
