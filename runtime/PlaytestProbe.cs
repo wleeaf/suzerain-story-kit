@@ -1,0 +1,394 @@
+using System.Text.Json.Nodes;
+using Il2Cpp;
+using UnityEngine;
+
+namespace ModKit.Runtime;
+
+/// <summary>
+/// The playtest's probes: at points the flag file names, a JSON snapshot of what the player would see goes to
+/// StoryMods/playtest/probe-NNN-label.json: this turn's news by newspaper, the decrees on the decree panels (with
+/// councillor approvals, blocked messages and availability for the watched ones), situations and policies, the HUD
+/// stats with their modifiers, named variables, the watched texts as shown, and the war: operation, phase, war turn,
+/// tiles with owners and tokens, objectives and the war settings in force. Only used by the playtest.
+/// </summary>
+static class PlaytestProbe
+{
+    /// <summary>Names (or name prefixes) of items the probes describe in full, whether shown or not.</summary>
+    public static List<string> Watch = new();
+    /// <summary>Variable names, or prefixes ending with a dot, whose values every probe records.</summary>
+    public static List<string> Vars = new();
+    static int _n;
+
+    static bool Watched(string name) => !string.IsNullOrEmpty(name) && Watch.Any(w => name.StartsWith(w, StringComparison.Ordinal));
+    static JsonArray Arr(IEnumerable<JsonNode> xs) => new(xs.ToArray());
+    static JsonArray Strs(IEnumerable<string> xs) => new(xs.Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+
+    /// <summary>The text as the game shows it, {Set.Var} placeholders filled in.</summary>
+    public static string Shown(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        try { return StringExtensions.ToVariableFormatted(s); }
+        catch (Exception e) { return "(formatting failed: " + e.Message + ") " + s; }
+    }
+
+    static bool Holds(string cond)
+    {
+        if (string.IsNullOrWhiteSpace(cond)) return true;
+        try { return VeinsLuaHelper.IsTrue(cond); } catch { return false; }
+    }
+
+    public static JsonNode Var(string name)
+    {
+        try
+        {
+            var vars = VeinsRuntimeManager.Variables;
+            if (vars == null || !vars.ContainsKey(name)) return JsonValue.Create("(no such variable)");
+            // The type from the declared variables, the value from the running Lua state (the declared entry can
+            // hold an older value).
+            var v = vars[name];
+            var r = VeinsLuaHelper.GetVariable(name);
+            if (r.IsNil) return JsonValue.Create("(nil)");
+            return v.Type switch
+            {
+                VariableValue.VarType.Boolean => JsonValue.Create(r.AsBool),
+                VariableValue.VarType.Integer => JsonValue.Create(r.AsInt),
+                _ => JsonValue.Create(r.AsString),
+            };
+        }
+        catch (Exception e) { return JsonValue.Create("(unreadable: " + e.Message + ")"); }
+    }
+
+    static int Int(string name)
+    {
+        try { return string.IsNullOrEmpty(name) ? 0 : VeinsLuaHelper.GetVariable(name).AsInt; } catch { return 0; }
+    }
+
+    /// <summary>Writes one probe and returns its path.</summary>
+    public static string Write(string dir, string label, string state)
+    {
+        var doc = new JsonObject
+        {
+            ["label"] = label, ["time"] = DateTime.Now.ToString("HH:mm:ss"), ["turn"] = GameFlow.CurrentTurnNo, ["step"] = GameFlow.CurrentStepNo,
+            ["state"] = state,
+        };
+        void Part(string key, Func<JsonNode> f)
+        {
+            try { doc[key] = f(); }
+            catch (Exception e) { doc[key] = "(probe failed: " + e.Message + ")"; }
+        }
+        Part("variables", Variables);
+        Part("news", NewsPart);
+        Part("reports", Reports);
+        Part("decrees", DecreesPart);
+        Part("overview", Overview);
+        Part("hud", HudPart);
+        Part("texts", Texts);
+        Part("fragments", Fragments);
+        Part("war", War);
+        var path = Path.Combine(dir, $"probe-{++_n:D3}-{Safe(label)}.json");
+        Files.WriteAtomic(path, doc.ToJsonString(Files.JsonIndented));
+        return path;
+    }
+
+    static string Safe(string s) => new string((s ?? "").Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_').ToArray());
+
+    static JsonNode Variables()
+    {
+        var o = new JsonObject();
+        var all = VeinsRuntimeManager.Variables;
+        var names = new List<string>();
+        foreach (var v in Vars)
+        {
+            if (v.EndsWith(".", StringComparison.Ordinal) && all != null)
+            {
+                foreach (var kv in all) if (kv.Key.StartsWith(v, StringComparison.Ordinal)) names.Add(kv.Key);
+            }
+            else names.Add(v);
+        }
+        foreach (var n in names.Distinct().OrderBy(x => x, StringComparer.Ordinal)) o[n] = Var(n);
+        return o;
+    }
+
+    static JsonNode NewsPart()
+    {
+        var turn = new JsonObject();
+        var list = News.OfThisTurn();
+        if (list != null)
+            foreach (var n in list)
+            {
+                var p = n.NewsProperties;
+                var paper = p?.Newspaper ?? "?";
+                if (turn[paper] is not JsonArray a) turn[paper] = a = new JsonArray();
+                a.Add(new JsonObject { ["name"] = n.NameInDatabase, ["title"] = Shown(p?.Title), ["turn"] = n.TurnNo, ["index"] = n.Index, ["read"] = n.IsRead });
+            }
+        var watched = new JsonArray();
+        foreach (var n in EntityDataManager.NewsData)
+            if (Watched(n.NameInDatabase))
+                watched.Add(new JsonObject
+                {
+                    ["name"] = n.NameInDatabase, ["enabled"] = n.IsEnabled, ["turn"] = n.TurnNo, ["newspaper"] = n.NewsProperties?.Newspaper,
+                    ["title"] = Shown(n.NewsProperties?.Title), ["text"] = Shown(n.NewsProperties?.Description),
+                });
+        return new JsonObject { ["thisTurn"] = turn, ["watched"] = watched };
+    }
+
+    static JsonNode Reports()
+    {
+        static JsonObject R(ReportData r, bool full) => new()
+        {
+            ["name"] = r.NameInDatabase, ["title"] = Shown(r.ReportProperties?.Title), ["enabled"] = r.IsEnabled, ["done"] = r.IsDone, ["turn"] = r.TurnNo,
+            ["text"] = full ? Shown(r.ReportProperties?.Description) : null,
+        };
+        var cur = new JsonArray();
+        var ct = GameFlow.CurrentTurnReports;
+        if (ct != null) foreach (var r in ct) cur.Add(R(r, Watched(r.NameInDatabase)));
+        var watched = new JsonArray();
+        foreach (var r in EntityDataManager.ReportsData) if (Watched(r.NameInDatabase)) watched.Add(R(r, true));
+        return new JsonObject { ["thisTurn"] = cur, ["watched"] = watched };
+    }
+
+    static TemplateDecreeApproval _approvalTemplate;
+
+    static JsonNode DecreesPart()
+    {
+        var o = new JsonObject();
+        var chars = new Dictionary<string, DecreeApprovalCharacterData>(StringComparer.Ordinal);
+        foreach (var c in EntityDataManager.DecreeApprovalCharacterData) chars[c.NameInDatabase] = c;
+        var approvals = new Dictionary<string, DecreeApprovalData>(StringComparer.Ordinal);
+        foreach (var a in EntityDataManager.DecreeApprovalData) approvals[a.NameInDatabase] = a;
+        if (_approvalTemplate == null) _approvalTemplate = Resources.FindObjectsOfTypeAll<TemplateDecreeApproval>().FirstOrDefault();
+
+        foreach (var panel in EntityDataManager.ReusableDecreesPanelData)
+        {
+            var listed = Decrees.Listed(panel.NameInDatabase);
+            var names = new List<string>();
+            var full = new JsonArray();
+            if (listed != null)
+                foreach (var d in listed)
+                {
+                    names.Add(d.NameInDatabase);
+                    if (Watched(d.NameInDatabase)) full.Add(Decree(d, chars, approvals));
+                }
+            var notListed = new JsonArray();
+            foreach (var d in EntityDataManager.DecreesData)
+                if (d.DecreeProperties?.AssignedDecreePanel == panel.NameInDatabase && Watched(d.NameInDatabase) && !names.Contains(d.NameInDatabase))
+                    notListed.Add(Decree(d, chars, approvals));
+            o[panel.NameInDatabase] = new JsonObject
+            {
+                ["panelCondition"] = panel.ReusableDecreesPanelProperties?.PanelCondition, ["panelOpen"] = Holds(panel.ReusableDecreesPanelProperties?.PanelCondition),
+                ["listedCount"] = names.Count, ["listed"] = Strs(names), ["watchedListed"] = full, ["watchedNotListed"] = notListed,
+            };
+        }
+        return o;
+    }
+
+    static JsonObject Decree(DecreeData d, Dictionary<string, DecreeApprovalCharacterData> chars, Dictionary<string, DecreeApprovalData> approvals)
+    {
+        var p = d.DecreeProperties;
+        var blocked = new JsonArray();
+        if (p?.ErrorValidationDatas != null)
+            foreach (var e in p.ErrorValidationDatas)
+                blocked.Add(new JsonObject { ["rule"] = e.ErrorCondition, ["holds"] = Holds(e.ErrorCondition), ["message"] = Shown(e.ErrorMessage) });
+        var reacts = new JsonArray();
+        if (p?.DecreeApprovals != null)
+            foreach (var an in p.DecreeApprovals)
+            {
+                if (!approvals.TryGetValue(an, out var a)) { reacts.Add(new JsonObject { ["approval"] = an, ["missing"] = true }); continue; }
+                var ap = a.DecreeApprovalProperties;
+                chars.TryGetValue(ap?.DecreeApprovalCharacter ?? "", out var ch);
+                int? value = null;
+                try { if (_approvalTemplate != null) value = _approvalTemplate.GetApprovalValue(a); } catch { }
+                int? firstTrue = null;
+                var conds = new JsonArray();
+                if (ap?.DecreeApprovalConditions != null)
+                    foreach (var c in ap.DecreeApprovalConditions)
+                    {
+                        bool h = Holds(c.Condition);
+                        if (h && firstTrue == null) firstTrue = c.Approval;
+                        conds.Add(new JsonObject { ["rule"] = c.Condition, ["holds"] = h, ["approval"] = c.Approval });
+                    }
+                reacts.Add(new JsonObject
+                {
+                    ["approval"] = an, ["councillor"] = ap?.DecreeApprovalCharacter, ["character"] = ch?.DecreeApprovalCharacterProperties?.Character,
+                    ["councillorShown"] = Holds(ch?.DecreeApprovalCharacterProperties?.Condition),
+                    ["value"] = value.HasValue ? JsonValue.Create(value.Value) : JsonValue.Create("(game value unreadable)"), ["firstRuleThatHolds"] = firstTrue, ["rules"] = conds,
+                });
+            }
+        return new JsonObject
+        {
+            ["name"] = d.NameInDatabase, ["title"] = Shown(p?.Title), ["description"] = Shown(p?.Description), ["cost"] = Shown(p?.CostText),
+            ["category"] = p?.DecreeCategoryString, ["isEnabledRule"] = p?.IsEnabled, ["enabled"] = d.IsEnabled, ["valid"] = d.IsValid, ["enacted"] = d.IsEnacted,
+            ["hiddenUntil"] = $"turn {p?.HiddenUntilTurnNo} step {p?.HiddenUntilStepNo}", ["onEnact"] = p?.OnDecreeEnact,
+            ["blocked"] = blocked, ["reactions"] = reacts,
+        };
+    }
+
+    static JsonNode Overview()
+    {
+        var sit = new JsonArray();
+        foreach (var s in EntityDataManager.SituationsData)
+            if (s.IsEnabled || Watched(s.NameInDatabase))
+                sit.Add(new JsonObject
+                {
+                    ["name"] = s.NameInDatabase, ["enabled"] = s.IsEnabled, ["title"] = Shown(s.SituationProperties?.Title), ["category"] = s.OverviewCategory.ToString(),
+                    ["severity"] = s.SituationSeverity.ToString(), ["shownWhile"] = s.SituationProperties?.IsEnabledVariable,
+                    ["text"] = Watched(s.NameInDatabase) ? Shown(s.SituationProperties?.Description) : null,
+                });
+        var pol = new JsonArray();
+        foreach (var s in EntityDataManager.PoliciesData)
+            if (s.IsEnabled || Watched(s.NameInDatabase))
+                pol.Add(new JsonObject
+                {
+                    ["name"] = s.NameInDatabase, ["enabled"] = s.IsEnabled, ["title"] = Shown(s.PolicyProperties?.Title), ["category"] = s.OverviewCategory.ToString(),
+                    ["shownWhile"] = s.PolicyProperties?.IsEnabledVariable, ["text"] = Watched(s.NameInDatabase) ? Shown(s.PolicyProperties?.Description) : null,
+                });
+        return new JsonObject { ["situations"] = sit, ["policies"] = pol };
+    }
+
+    static TemplateHUDStat _hudTemplate;
+
+    static JsonNode HudPart()
+    {
+        var o = new JsonObject();
+        string pack = null;
+        try { pack = StoryPackManager.GetDefinitionOfDetails(StoryPackManager.CurrentStoryPackDetails?.NameInDatabase)?.NameInDatabase; } catch { }
+        var mods = new Dictionary<string, HUDPeriodicStatModifierData>(StringComparer.Ordinal);
+        foreach (var m in EntityDataManager.HUDPeriodicStatModifierData) mods[m.NameInDatabase] = m;
+        if (_hudTemplate == null) _hudTemplate = Resources.FindObjectsOfTypeAll<TemplateHUDStat>().FirstOrDefault();
+        foreach (var s in EntityDataManager.HUDStatData)
+        {
+            if (pack != null && s.StoryPacks != null && !s.StoryPacks.Contains(pack)) continue;
+            var p = s.HUDStatProperties;
+            var active = new HashSet<string>(StringComparer.Ordinal);
+            var act = Hud.GetActiveStatModifiers(s);
+            if (act != null) foreach (var m in act) active.Add(m.NameInDatabase);
+            var list = new JsonArray();
+            if (p?.Modifiers != null)
+                foreach (var mn in p.Modifiers)
+                {
+                    if (!mods.TryGetValue(mn, out var m)) { list.Add(new JsonObject { ["name"] = mn, ["missing"] = true }); continue; }
+                    if (!active.Contains(mn) && !Watched(mn)) continue;
+                    var mp = m.HUDPeriodicStatModifierProperties;
+                    string shown = null;
+                    try { if (_hudTemplate != null) shown = _hudTemplate.GetModifierText(m); } catch { }
+                    list.Add(new JsonObject
+                    {
+                        ["name"] = mn, ["active"] = active.Contains(mn), ["rule"] = mp?.Condition, ["variable"] = mp?.Variable, ["amount"] = Int(mp?.Variable),
+                        ["description"] = Shown(mp?.Description), ["shownAs"] = shown,
+                    });
+                }
+            string tooltip = null;
+            try { if (_hudTemplate != null) tooltip = _hudTemplate.GetTooltipModifierTextString(s); } catch { }
+            o[s.NameInDatabase] = new JsonObject
+            {
+                ["title"] = Shown(p?.Title), ["variable"] = p?.StatVariable, ["value"] = Int(p?.StatVariable), ["modifiersTotal"] = Int(p?.ModifiersTotalVariable),
+                ["modifiersTotalVariable"] = p?.ModifiersTotalVariable, ["activeCount"] = active.Count, ["modifiers"] = list, ["tooltipModifierText"] = tooltip,
+            };
+        }
+        return o;
+    }
+
+    /// <summary>The watched records' texts as the game shows them, raw and filled in.</summary>
+    static JsonNode Texts()
+    {
+        var o = new JsonObject();
+        void Add(string name, string field, string raw) { if (o[name] is not JsonObject e) o[name] = e = new JsonObject(); e[field] = new JsonObject { ["raw"] = raw, ["shown"] = Shown(raw) }; }
+        foreach (var n in EntityDataManager.NewsData) if (Watched(n.NameInDatabase)) { Add(n.NameInDatabase, "Title", n.NewsProperties?.Title); Add(n.NameInDatabase, "Description", n.NewsProperties?.Description); }
+        foreach (var r in EntityDataManager.ReportsData) if (Watched(r.NameInDatabase)) { Add(r.NameInDatabase, "Title", r.ReportProperties?.Title); Add(r.NameInDatabase, "Description", r.ReportProperties?.Description); }
+        foreach (var d in EntityDataManager.DecreesData) if (Watched(d.NameInDatabase)) { Add(d.NameInDatabase, "Title", d.DecreeProperties?.Title); Add(d.NameInDatabase, "CostText", d.DecreeProperties?.CostText); Add(d.NameInDatabase, "Description", d.DecreeProperties?.Description); }
+        var store = VeinsRuntimeManager.Entities;
+        foreach (var w in Watch)
+        {
+            var e = store?.GetByNameInDatabase(w);
+            if (e == null) continue;
+            if (e.TryCast<CodexEntryData>() is { } c) { Add(w, "Title", c.CodexEntryProperties?.Title); Add(w, "Description", c.CodexEntryProperties?.Description); o[w]["enabled"] = c.IsEnabled; }
+            if (e.TryCast<DecisionData>() is { } dd) { Add(w, "Title", dd.DecisionProperties?.Title); Add(w, "Description", dd.DecisionProperties?.Description); }
+        }
+        return o;
+    }
+
+    /// <summary>The story fragments open now, and whether the map place each is assigned to is shown.</summary>
+    static JsonNode Fragments()
+    {
+        var a = new JsonArray();
+        var gfm = UnityEngine.Object.FindObjectOfType<GameFlowManager>();
+        var frs = gfm?.GetEnabledNotDoneStoryFragments();
+        var tokens = new Dictionary<string, MapTokenData>(StringComparer.Ordinal);
+        foreach (var t in EntityDataManager.MapTokensData) tokens[t.NameInDatabase] = t;
+        if (frs != null)
+            foreach (var f in frs)
+            {
+                var name = Playtest.NameOf(f);
+                string token = f.TryCast<DecisionData>()?.AssignedTokenProperties?.AssignedToken ?? f.TryCast<ConversationData>()?.AssignedTokenProperties?.AssignedToken
+                    ?? f.TryCast<WarFragmentData>()?.AssignedTokenProperties?.AssignedToken ?? f.TryCast<BillData>()?.AssignedTokenProperties?.AssignedToken;
+                tokens.TryGetValue(token ?? "", out var td);
+                a.Add(new JsonObject { ["name"] = name, ["token"] = token, ["tokenEnabled"] = td?.MapTokenProperties?.IsTokenEnabled });
+            }
+        return a;
+    }
+
+    static JsonNode War()
+    {
+        var mgr = Managers.Instance;
+        var wf = mgr?.WarFlowManager;
+        if (wf == null) return null;
+        var c = wf.warConfiguration;
+        // Outside a war phase only the settings in force: the game's own once a mod operation is over.
+        if (wf.currentWarFragmentData == null || mgr.MapManager?.GetCurrentMapType() != MapConfiguration.MapType.War)
+            return new JsonObject { ["onWarMap"] = false, ["lastFragment"] = wf.currentWarFragmentData?.NameInDatabase, ["turnLimitInForce"] = c?.phaseWarTurnLimit };
+        var o = new JsonObject
+        {
+            ["fragment"] = wf.currentWarFragmentData.NameInDatabase, ["operationData"] = wf.currentOperationData?.NameInDatabase,
+            ["boardOperation"] = mgr.WarOperationManager?.GetCurrentOperation()?.warOperationData?.operationNameInDatabase,
+            ["phase"] = wf.currentPhaseNo, ["warTurn"] = wf.GetCurrentWarTurn(), ["state"] = wf.GetWarState().ToString(), ["actionPoints"] = wf.GetCurrentActionPoints(),
+            ["inOperationPhase"] = wf.IsInOperationPhase(), ["setupFinished"] = wf.IsSetupFinished(), ["capturedCities"] = wf.CapturedCityCountVariable,
+            ["mapType"] = mgr.MapManager?.GetCurrentMapType().ToString(),
+        };
+        if (c != null)
+            o["settings"] = new JsonObject
+            {
+                ["turnLimit"] = c.phaseWarTurnLimit, ["reinforcementThreshold"] = c.enemyReinforcementThreshold, ["reinforcementCount"] = c.enemyReinforcementNumber,
+                ["paratrooperChance"] = c.enemyParatrooperChance, ["airStrikeDamage"] = c.airStrikeBaseDamage, ["airSupportValue"] = c.airSupportBaseValue,
+                ["enemyAirStrikeChance"] = c.startingEnemyAirStrikeChance, ["enemyAirStrikeChanceIncrease"] = c.enemyAirStrikeChanceIncrease,
+                ["musicIntro"] = c.warMapIntroTrackName, ["musicLoop"] = c.warMapLoopTrackName, ["blockades"] = c.navalBlockades?.Count ?? 0,
+            };
+        var tiles = new JsonArray();
+        var all = mgr.WarTileManager?.allTiles;
+        if (all != null)
+            foreach (var t in all.ToArray().OrderBy(x => x.currentWarTileData?.tileName ?? "", Comparer<string>.Create(WarIndex.CompareTiles)))
+            {
+                var d = t.currentWarTileData;
+                if (d == null || !t.gameObject.activeInHierarchy) continue;
+                var tok = t.GetCurrentToken();
+                var flags = new List<string>();
+                if (t.IsInitialDeploymentTile()) flags.Add("deployment");
+                if (t.IsBorderTile()) flags.Add("border");
+                if (t.IsShoreTile()) flags.Add("shore");
+                if (t.IsAntiAirTile()) flags.Add("antiAir");
+                if (t.IsCoastalArtilleryTile()) flags.Add("coastalArtillery");
+                if (t.IsEnemyAirfieldTile()) flags.Add("enemyAirfield");
+                if (t.IsSupplyLineConnectionBroken()) flags.Add("supplyBroken");
+                if (t.IsLocked()) flags.Add("locked");
+                tiles.Add(new JsonObject
+                {
+                    ["tile"] = d.tileName, ["owner"] = t.GetTileAllegiance().ToString(), ["type"] = t.GetTileType().ToString(), ["ground"] = d.groundType.ToString(),
+                    ["fort"] = t.fortLevel, ["defence"] = t.GetTileDefenceType().ToString(), ["flags"] = Strs(flags), ["supplied"] = t.IsSupplied(),
+                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization() },
+                });
+            }
+        o["tiles"] = tiles;
+        var objs = new JsonArray();
+        var om = mgr.WarObjectiveManager;
+        var list = om?.GetAllObjectives();
+        if (list != null)
+            foreach (var x in list)
+                if (x != null && (x.state != WarObjectiveData.WarObjectiveState.Inactive || Watched(x.name)))
+                    objs.Add(new JsonObject { ["name"] = x.name, ["title"] = x.ObjectiveName, ["tile"] = x.tileName, ["state"] = x.state.ToString(), ["onComplete"] = x.onComplete });
+        o["objectives"] = objs;
+        var sl = new JsonArray();
+        var op = mgr.WarOperationManager?.GetCurrentOperation()?.warOperationData;
+        if (op?.supplyLines != null) foreach (var s in op.supplyLines) if (s?.tileNames != null) sl.Add(Strs(s.tileNames.ToArray()));
+        o["supplyLines"] = sl;
+        return o;
+    }
+}

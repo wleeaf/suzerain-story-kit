@@ -12,6 +12,15 @@ namespace ModKit.Runtime;
 /// goes to StoryMods/playtest/transcript.txt, screenshots to StoryMods/playtest/shots. Normal play never touches it:
 /// without a fresh flag file (written in the last hour) nothing here runs and its Harmony patches are not even applied.
 /// {"pack": "StoryPack_Rizia", "target": "ModKitTest_Hello", "maxMinutes": 15, "seed": 0, "campaign": "ModKit Playtest"}
+/// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
+/// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
+/// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
+/// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "endturn 2" | "war 1 2", "lua": "...",
+/// "enact": "Decree", "capture": ["19"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
+/// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
+/// "save": true, "stop": true}], run in order
+/// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
+/// The run stops when every target is done and every action has run.
 /// </summary>
 public static class Playtest
 {
@@ -29,6 +38,28 @@ public static class Playtest
     static readonly Dictionary<string, int> _opened = new();
     static bool _inTarget;
     static List<string> _targets = new();
+    static List<string> _play = new();
+    static bool _fast;
+    static Dictionary<string, string> _picks = new();
+    static List<string> _prefer = new();
+    static List<PtAction> _actions = new();
+
+    sealed class PtAction
+    {
+        public string At, Lua, Enact, Probe, Shot, Show, Talk;
+        public List<string> Prefer = new();
+        public List<string> Capture = new();
+        public bool Save, Stop, Done;
+    }
+
+    static List<string> StrList(JsonElement r, string key)
+    {
+        var l = new List<string>();
+        if (!r.TryGetProperty(key, out var e)) return l;
+        if (e.ValueKind == JsonValueKind.String) l.AddRange(e.GetString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        else if (e.ValueKind == JsonValueKind.Array) foreach (var x in e.EnumerateArray()) if (x.ValueKind == JsonValueKind.String) l.Add(x.GetString());
+        return l;
+    }
 
     public static void Arm(string modsDir)
     {
@@ -54,6 +85,20 @@ public static class Playtest
                 if (r.TryGetProperty("campaign", out var c)) _campaign = c.GetString();
                 if (r.TryGetProperty("seed", out var s)) _seed = s.GetInt32();
                 _deadline = 60f * (r.TryGetProperty("maxMinutes", out var m) ? m.GetSingle() : 15f);
+                _play = StrList(r, "play");
+                _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
+                _prefer = StrList(r, "prefer");
+                PlaytestProbe.Watch = StrList(r, "watch");
+                PlaytestProbe.Vars = StrList(r, "vars");
+                if (r.TryGetProperty("picks", out var pk) && pk.ValueKind == JsonValueKind.Object)
+                    foreach (var x in pk.EnumerateObject()) _picks[x.Name] = x.Value.ValueKind == JsonValueKind.Number ? x.Value.GetInt32().ToString() : x.Value.GetString();
+                if (r.TryGetProperty("actions", out var acts) && acts.ValueKind == JsonValueKind.Array)
+                    foreach (var a in acts.EnumerateArray())
+                    {
+                        string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                        bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture") });
+                    }
             }
             File.Delete(flag);
             _dir = Path.Combine(modsDir, "playtest");
@@ -204,10 +249,18 @@ public static class Playtest
     static void Play(float now)
     {
         _at = now + 1.2f;
+        if (_saveStage != 0) { SaveReload(now); return; }
+        if (_shown != null)
+        {
+            if (now < _shownAt) return;
+            Shot("show_" + _shownName);
+            try { _shown(); } catch (Exception e) { Say($"closing {_shownName}: {e.Message}"); }
+            _shown = null; _at = now + 2; return;
+        }
         // The game marks a fragment done before its last lines play, so also wait for the dialogue to close.
-        if (_targets.Count > 0 && GameFlow.DoneStoryFragmentsNames != null && _targets.All(t => GameFlow.DoneStoryFragmentsNames.Contains(t))
-            && !VeinsRuntimeManager.IsDialogueActive && _choices == null)
-        { Stop($"target {string.Join(", ", _targets)} done"); return; }
+        if (GameFlow.DoneStoryFragmentsNames != null && _targets.All(Finished) && _actions.All(a => a.Done)
+            && (_targets.Count > 0 || _actions.Count > 0) && !VeinsRuntimeManager.IsDialogueActive && _choices == null)
+        { Stop(_targets.Count > 0 ? $"target {string.Join(", ", _targets)} done" : "every action ran"); return; }
 
         // 0. Confirmation dialogs ("Are you sure?", notices). Never buys, signs in or rates anything.
         var conf = Find<ConfirmationPanel>();
@@ -250,7 +303,13 @@ public static class Playtest
             // The game ignores a response while another panel is still closing, so keep clicking until the story moves.
             if (_chosen == null)
             {
-                int n = (_seed + _choice++) % _choices.Count;
+                int n = -1;
+                foreach (var pref in _prefer)
+                {
+                    n = _choices.FindIndex(c => System.Text.RegularExpressions.Regex.IsMatch(c.MenuText ?? "", pref, Rx));
+                    if (n >= 0) break;
+                }
+                if (n < 0) n = (_seed + _choice++) % _choices.Count;
                 _chosen = _choices[n];
                 Say($"  -> chose [{n + 1}] {_chosen.MenuText}");
             }
@@ -264,7 +323,9 @@ public static class Playtest
             if (shown) Respond(_handler, _chosen); else Continue(_handler);
             _idle = 0; return;
         }
-        if (VeinsRuntimeManager.IsDialogueActive && _handler != null)
+        // A decision or bill shown over a conversation (or after one that never closed) is answered first.
+        bool panelUp = Find<DecisionPanel>()?.IsShowing() == true || Find<BillPanel>()?.IsShowing() == true;
+        if (VeinsRuntimeManager.IsDialogueActive && _handler != null && !panelUp)
         {
             // OnContinue restarts the game's continue coroutine, so calling it every frame would never let it finish.
             if (now - _lastLineAt > 20 && now - _stallShotAt > 20)
@@ -275,7 +336,15 @@ public static class Playtest
             }
             Continue(_handler); _at = now + 0.8f; _idle = 0; return;
         }
-        if (_inTarget) { _inTarget = false; Say($"== end of {_current}"); }
+        if (_inTarget)
+        {
+            // The game finishes a conversation (marks it done) once its panel has closed, a moment after the last line.
+            if (_endSeenAt < 0) { _endSeenAt = now; _at = now + 3; return; }
+            _endSeenAt = -1;
+            _inTarget = false; _ended.Add(_current);
+            bool done = GameFlow.DoneStoryFragmentsNames?.Contains(_current) == true, open = GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(_current) == true;
+            Say($"== end of {_current}{(done ? "" : $" (not in the game's done list; {(open ? "still enabled" : "no longer enabled")})")}");
+        }
 
         // 2. Panels that wait for the player.
         var bill = Find<BillPanel>();
@@ -292,11 +361,29 @@ public static class Playtest
             var opts = UnityEngine.Object.FindObjectsOfType<TemplateDecisionOptionButton>().Where(b => b.gameObject.activeInHierarchy).ToArray();
             if (opts.Length > 0)
             {
-                int n = (_seed + _choice++) % opts.Length;
-                Say($"Decision: option {n + 1}/{opts.Length}");
+                var dname = dec.currentDecisionData?.NameInDatabase ?? "?";
+                string Text(TemplateDecisionOptionButton b) { try { return b.currentDecisionOption?.Text ?? "?"; } catch { return "?"; } }
+                if (dname != _current && dname != _lastDecision) Say($"Decision {dname} opened by the game (the driver opened {_current})");
+                _lastDecision = dname;
+                int n = -1;
+                if (_picks.TryGetValue(dname, out var want))
+                    n = int.TryParse(want, out var k) ? Math.Clamp(k - 1, 0, opts.Length - 1)
+                        : Array.FindIndex(opts, b => System.Text.RegularExpressions.Regex.IsMatch(Text(b), want, Rx));
+                if (n < 0) n = (_seed + _choice++) % opts.Length;
+                if (_targets.Contains(dname) || _play.Contains(dname) || PlaytestProbe.Watch.Any(w => dname.StartsWith(w, StringComparison.Ordinal))) Shot("decision");
+                Say($"Decision {dname}: [{string.Join(" | ", opts.Select(Text))}] -> option {n + 1} {Text(opts[n])}");
                 opts[n].OnClick();
                 _at = now + 6; _idle = 0; return;
             }
+        }
+        // Reports the game opens by itself (the result of a war operation, say): read, then close.
+        var rep = Find<ReportPanel>();
+        if (rep != null && rep.IsShowing())
+        {
+            Shot("report");
+            Say("Report shown; close");
+            rep.OnCloseButtonClick();
+            _at = now + 3; _idle = 0; return;
         }
 
         // Setup screens before the story: the parallel-story archetype choice.
@@ -325,6 +412,20 @@ public static class Playtest
             _at = now + 5; _idle = 0; return;
         }
 
+        // The war map: deployment, the end of a phase; actions on the player's turn, then end the turn.
+        bool onWar = PlaytestWar.OnWarMap();
+        if (onWar)
+        {
+            if (PlaytestWar.Step(Say, l => Probe(l), Shot, out var wait)) { _at = now + wait; _idle = 0; return; }
+            if (!PlaytestWar.PlayerTurn()) { _at = now + 1.5f; return; }
+            if (RunActions(now)) return;
+            if (PlaytestWar.EndTurn(Say)) { _at = now + 5; _idle = 0; return; }
+            _at = now + 1.5f; return;
+        }
+
+        // Actions due now (the game is quiet: no dialogue, panel or war turn waiting).
+        if (RunActions(now)) return;
+
         // 3. Open the next story fragment (the target first).
         var gfm = UnityEngine.Object.FindObjectOfType<GameFlowManager>();
         var frs = gfm?.GetEnabledNotDoneStoryFragments();
@@ -333,16 +434,208 @@ public static class Playtest
             var names = new List<(string name, StoryFragmentData f)>();
             foreach (var f in frs) names.Add((NameOf(f), f));
             var pick = names.FirstOrDefault(x => _targets.Contains(x.name));
+            if (pick.f == null) pick = names.FirstOrDefault(x => _play.Contains(x.name));
             if (pick.f == null) pick = names.OrderBy(x => _opened.GetValueOrDefault(x.name)).First();
             if (_opened.GetValueOrDefault(pick.name) >= 3) { Idle(gfm, $"{pick.name} would not open"); return; }
             _opened[pick.name] = _opened.GetValueOrDefault(pick.name) + 1;
+            bool chosen = _targets.Contains(pick.name) || _play.Contains(pick.name);
+            bool talk = pick.f.TryCast<ConversationData>() != null || pick.f.TryCast<NarrationData>() != null;
+            if (_fast && !chosen && talk)
+            {
+                Say($"== skip {pick.name} (turn {GameFlow.CurrentTurnNo}, step {GameFlow.CurrentStepNo})");
+                // Only marked done: StoryFragments.Begin would start its dialogue (and its setup panels) in the background.
+                gfm.FinishStoryFragment(pick.f, null);
+                _at = now + 2; _idle = 0; return;
+            }
             Say($"== open {pick.name} (turn {GameFlow.CurrentTurnNo}, step {GameFlow.CurrentStepNo}; enabled: {string.Join(", ", names.Select(x => x.name))})");
-            _inTarget = _targets.Contains(pick.name);
+            _inTarget = chosen;
             _current = pick.name;
             if (!Open(pick.f, pick.name)) Say($"   cannot open {pick.name} automatically");
             _at = now + 5; _idle = 0; return;
         }
         Idle(gfm, "nothing enabled");
+    }
+
+    static string _lastDecision;
+    static readonly HashSet<string> _ended = new();
+    static float _endSeenAt = -1;
+
+    static string Probe(string label)
+    {
+        if (_dir == null) return null;
+        try
+        {
+            var path = PlaytestProbe.Write(_dir, label, State());
+            Say($"Probe {label}: {Path.GetFileName(path)}");
+            return path;
+        }
+        catch (Exception e) { Say($"Probe {label} failed: {e.Message}"); return null; }
+    }
+
+    /// <summary>Done in the game's list, or seen to end by the driver and no longer waiting to be opened.</summary>
+    static bool Finished(string name) => GameFlow.DoneStoryFragmentsNames?.Contains(name) == true
+        || _ended.Contains(name) && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(name) != true;
+
+    /// <summary>Whether an action's moment has come. "endturn N" actions run from Idle, just before the turn ends.</summary>
+    static bool Due(PtAction a, bool endingTurn)
+    {
+        var w = a.At.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int I(int i) => i < w.Length && int.TryParse(w[i], out var v) ? v : -1;
+        int turn = GameFlow.CurrentTurnNo, step = GameFlow.CurrentStepNo;
+        switch (w.Length > 0 ? w[0] : "")
+        {
+            case "turn":
+                if (w.Length >= 4 && w[2] == "step") return turn > I(1) || (turn == I(1) && step >= I(3));
+                return turn >= I(1);
+            case "after": return w.Length > 1 && Finished(w[1]);
+            case "endturn": return endingTurn && turn >= I(1);
+            case "war": return PlaytestWar.OnWarMap() && PlaytestWar.PlayerTurn() && PlaytestWar.Phase == I(1) && PlaytestWar.Turn >= I(2);
+            case "start": return true;
+            default: return false;
+        }
+    }
+
+    /// <summary>Runs the first action that is due (one per step, in order). True if one ran.</summary>
+    static bool RunActions(float now, bool endingTurn = false)
+    {
+        var a = _actions.FirstOrDefault(x => !x.Done);
+        if (a == null || !Due(a, endingTurn)) return false;
+        a.Done = true;
+        Say($"Action at \"{a.At}\" ({(PlaytestWar.OnWarMap() ? PlaytestWar.Where() : $"turn {GameFlow.CurrentTurnNo} step {GameFlow.CurrentStepNo}")})");
+        if (!string.IsNullOrEmpty(a.Lua))
+        {
+            try { VeinsLuaHelper.RunInstant(a.Lua); Say($"  lua: {a.Lua.Replace("\n", " ")}"); }
+            catch (Exception e) { Say($"  lua failed: {e.Message}"); }
+        }
+        if (!string.IsNullOrEmpty(a.Enact))
+        {
+            try
+            {
+                var d = EntityDataManager.DecreesData.ToArray().FirstOrDefault(x => x.NameInDatabase == a.Enact);
+                if (d == null) Say($"  enact: no decree {a.Enact}");
+                else
+                {
+                    Say($"  enact {a.Enact}: enabled {d.IsEnabled}, valid {d.IsValid}, enacted {d.IsEnacted}");
+                    Decrees.Enact(d);
+                    Say($"  enacted: {d.IsEnacted}");
+                }
+            }
+            catch (Exception e) { Say($"  enact failed: {e.Message}"); }
+        }
+        foreach (var t in a.Capture)
+            try { Say("  capture " + PlaytestWar.Capture(t)); } catch (Exception e) { Say($"  capture {t} failed: {e.Message}"); }
+        if (!string.IsNullOrEmpty(a.Probe)) Probe(a.Probe);
+        if (!string.IsNullOrEmpty(a.Shot)) Shot(a.Shot);
+        if (!string.IsNullOrEmpty(a.Show))
+        {
+            try { Show(a.Show, now); } catch (Exception e) { Say($"  show {a.Show} failed: {e.Message}"); }
+            if (_shown != null) { _at = now + 0.5f; return true; }
+        }
+        if (!string.IsNullOrEmpty(a.Talk))
+        {
+            if (a.Prefer.Count > 0) _prefer = a.Prefer;
+            Say($"== talk {a.Talk} again (prefer: {string.Join(" | ", _prefer)})");
+            _current = a.Talk; _inTarget = true;
+            Find<ConversationPanel>()?.ForceStartConversation(a.Talk);
+            _at = now + 6; _idle = 0; return true;
+        }
+        if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
+        if (a.Stop) { Stop($"action at \"{a.At}\""); return true; }
+        _at = now + (a.Capture.Count > 0 ? 4 : 1.5f); _idle = 0;
+        return true;
+    }
+
+    // --- panels opened for a screenshot, closed after it ---
+    static Action _shown;
+    static float _shownAt;
+    static string _shownName;
+
+    static void Show(string what, float now)
+    {
+        var i = what.IndexOf(':');
+        string kind = i < 0 ? what : what[..i], name = i < 0 ? "" : what[(i + 1)..];
+        _shownName = (kind + "_" + name).Trim('_');
+        _shownAt = now + 3;
+        switch (kind)
+        {
+            case "news":
+            {
+                var p = Find<NewsPanel>(); p.Setup(); p.Show(); _shown = () => p.OnCloseButtonClick(); break;
+            }
+            case "overview":
+            {
+                var p = Find<OverviewPanel>(); p.Setup(); p.Show();
+                if (Enum.TryParse<OverviewCategoryType>(name, out var cat)) p.GoToOverviewPage(cat, 0);
+                _shown = () => p.OnCloseButtonClick(); break;
+            }
+            case "report":
+            {
+                var r = EntityDataManager.ReportsData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                var p = Find<ReportPanel>(); p.SetupDefault(r); _shown = () => p.OnCloseButtonClick(); break;
+            }
+            case "decree":
+            {
+                var d = EntityDataManager.DecreesData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                var p = Find<ReusableDecreesPanel>(); p.Setup(); p.Show(); p.ShowDecreeDetails(d); _shown = () => p.OnCloseButtonClick(); break;
+            }
+            case "codex":
+            {
+                var p = Find<CodexPanel>(); p.Setup(); p.Show(); p.GoToCodexEntryByNameInDatabase(name); _shown = () => p.OnCloseButtonClick(); break;
+            }
+            default: Say($"  show: unknown panel {what}"); return;
+        }
+        Say($"  show {what}");
+    }
+
+    // --- save, load that save, probe again ---
+    static int _saveStage;
+    static float _saveAt;
+    static string _saveLabel;
+    static bool _saveWar;
+    static HashSet<string> _savesBefore;
+
+    static void SaveReload(float now)
+    {
+        var pm = Find<PersistenceManager>();
+        if (pm == null) { Say("Save: no persistence manager"); _saveStage = 0; return; }
+        switch (_saveStage)
+        {
+            case 1:
+                _savesBefore = new HashSet<string>(pm.AllSaveFiles.ToArray().Select(f => f?.path ?? ""));
+                Say($"Save: manual save \"ModKit {_saveLabel}\" ({_savesBefore.Count} save files before)");
+                pm.ManualSave("ModKit " + _saveLabel, null);
+                _saveStage = 2; _saveAt = now; _at = now + 4; return;
+            case 2:
+            {
+                var made = pm.AllSaveFiles.ToArray().Where(f => f != null && !_savesBefore.Contains(f.path ?? "")).ToList();
+                if (made.Count == 0)
+                {
+                    if (now - _saveAt > 40) { Say("Save: no new save file appeared; not reloading"); _saveStage = 0; }
+                    else _at = now + 2;
+                    return;
+                }
+                var file = made.OrderByDescending(f => f.LastModified).First();
+                Say($"Save: written {file.fileName} (campaign {file.saveData?.campaignName}, turn {file.saveData?.turnNo}); loading it");
+                Shot("before_reload");
+                pm.LoadSaveFile(file);
+                _saveStage = 3; _saveAt = now; _at = now + 20; return;
+            }
+            case 3:
+            {
+                bool ready = UnityEngine.Object.FindObjectOfType<GameFlowManager>() != null && GameFlow.CurrentTurnNo > 0;
+                if (_saveWar) ready = ready && PlaytestWar.OnWarMap() && (PlaytestWar.PlayerTurn() || Find<WarDeploymentPanel>()?.IsShowing() == true);
+                if (!ready)
+                {
+                    if (now - _saveAt > 120) { Say($"Save: the game did not come back after loading: {State()}"); _saveStage = 0; }
+                    else _at = now + 2;
+                    return;
+                }
+                _saveStage = 0;
+                Shot("reloaded");
+                Probe(_saveLabel + "-reloaded");
+                _at = now + 2; return;
+            }
+        }
     }
 
     static int _idleRounds;
@@ -357,10 +650,14 @@ public static class Playtest
         _idle = 0;
         var turn = GameFlow.CurrentTurn;
         bool lastStep = turn != null && GameFlow.CurrentStepNo >= turn.Steps.Count;
+        if (gfm != null && lastStep && RunActions(Time.realtimeSinceStartup, endingTurn: true)) { _idle = 6; return; }
         if (gfm != null && lastStep)
         {
             Say($"End turn {GameFlow.CurrentTurnNo} ({why})");
-            gfm.EndTurn();
+            // As the player does: the end-turn button if the game shows it. Ending the turn from code leaves that
+            // button up, and on the war map the same panel is the end-of-phase button.
+            var cont = Find<ContinueButtonPanel>();
+            if (cont != null && cont.IsShowing()) cont.OnContinueButtonClick(); else gfm.EndTurn();
             _at = Time.realtimeSinceStartup + 12;
             return;
         }
@@ -387,6 +684,13 @@ public static class Playtest
         if (f.TryCast<ConversationData>() != null) { Find<ConversationPanel>()?.ForceStartConversation(name); return true; }
         if (f.TryCast<DecisionData>() != null) { Find<DecisionPanel>()?.ForceStartDecision(name); return true; }
         if (f.TryCast<BillData>() != null) { Find<BillPanel>()?.ForceStartBill(name); return true; }
+        if (f.TryCast<WarFragmentData>() is { } w && Managers.Instance?.WarFlowManager is { } wf)
+        {
+            // As the map place's button does: a checkpoint, then the war phase.
+            try { Find<PersistenceManager>()?.CreateCheckpoint(); } catch { }
+            wf.SetupWarFragment(w);
+            return true;
+        }
         return false;
     }
 
