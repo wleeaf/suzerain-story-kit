@@ -85,7 +85,7 @@ public static class Kit
                 break;
             case MapPlaceKit.FileType:
                 b.Places = MapPlaceKit.Parse(root, modId, rec.Problems);
-                foreach (var m in b.Places) Key("mapPlace", m.Name, new { name = m.Name, @base = m.Base, east = m.East, north = m.North });
+                foreach (var m in b.Places) Key("mapPlace", m.Name, new { name = m.Name, @base = m.Base, east = m.East, north = m.North, kind = m.Kind });
                 break;
         }
         return b;

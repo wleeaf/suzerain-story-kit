@@ -272,12 +272,14 @@ A new place on the national map. The place itself is a `MapTokenData` item (titl
 description, `IsTokenEnabled`); the map only shows places that have a token object in the scene, so the kit says where:
 
 ```
-{"format": 1, "items": [{"name": "MyMod_OldBridge", "base": "Rizia_City_Havas", "east": 0.04, "north": -0.03}]}
+{"format": 1, "items": [{"name": "MyMod_OldBridge", "base": "Rizia_City_Havas", "east": 0.04, "north": -0.03, "kind": "Event"}]}
 ```
 
 The runtime copies the token object of `base` (a place of the game, whose look the new one takes) before the map's
 tokens are set up (`TokenManager.SetupAllTokens`), names it after `name` and moves it `east` and `north` map units from
-the base (up to 5; neighbouring cities are about 0.05 to 0.1 apart). Everything else is the game's own: the place shows while its `MapTokenData` is enabled
+the base (up to 5; neighbouring cities are about 0.05 to 0.1 apart). `kind` (optional: `City`, `Country`, `Event` or
+`Location`) is the kind of place the game takes the copy for; it names the button of the place's panel ("Open Event
+Information"). Without it the copy keeps its base's kind, so a copy of a city says "Open City Information". Everything else is the game's own: the place shows while its `MapTokenData` is enabled
 (`EnableToken`/`DisableToken`), fragments assigned to it (`AssignedToken`) are listed when it is clicked, and its status
 effects work like any place's.
 

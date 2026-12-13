@@ -33,6 +33,9 @@ static class PlaceBridge
             var tok = go.GetComponent<Token>();
             tok.tokenDataEntityName = p.Name;
             tok.isSelected = false; tok.isHovering = false;
+            // The copy is taken for the kind of place the mod says, not its base's: the panel of a place names its
+            // information button after it ("Open City Information" on a copy of a city would be wrong for an event).
+            if (p.Kind != null && Enum.TryParse<Token.TokenType>(p.Kind, out var kind)) tok.tokenType = kind;
             // Map units: x is east, z is north on the national map (the camera looks down the y axis).
             go.transform.position = from.transform.position + new Vector3((float)p.East, 0, (float)p.North);
             go.SetActive(wasActive);

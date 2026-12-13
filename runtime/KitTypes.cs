@@ -245,6 +245,9 @@ public sealed class MapPlaceSpec
 {
     public string Name, Mod, Base;
     public double East, North;
+    /// <summary>What kind of place the game takes it for (City, Country, Event, Location): it names the button that opens
+    /// its information ("Open Event Information"). Null keeps the kind of the place it copies.</summary>
+    public string Kind;
 }
 
 public static class MapPlaceKit
@@ -253,6 +256,8 @@ public static class MapPlaceKit
     public const string FileType = "MapPlace";
     /// <summary>How far a place may be moved from the one it copies, in map units (the national map is about 60 wide).</summary>
     public const double MaxOffset = 5;
+    /// <summary>The kinds of place the game knows (its Token.TokenType).</summary>
+    public static readonly string[] Kinds = { "City", "Country", "Event", "Location" };
 
     public static List<MapPlaceSpec> Parse(JsonElement root, string modId, List<string> problems) =>
         KitDoc.Each(KitDoc.Items(root, FileType, Format), "map place", modId, problems, (o, p) =>
@@ -261,6 +266,8 @@ public static class MapPlaceKit
             if (string.IsNullOrWhiteSpace(x.Base)) p.Add("has no \"base\" (the game's map place it copies)");
             x.East = KitDoc.Num(o, "east", -MaxOffset, MaxOffset, p) ?? 0;
             x.North = KitDoc.Num(o, "north", -MaxOffset, MaxOffset, p) ?? 0;
+            x.Kind = WarKit.Str(o, "kind");
+            if (x.Kind != null && !Kinds.Contains(x.Kind)) p.Add($"\"kind\" is {x.Kind}; use one of {string.Join(", ", Kinds)}");
             return (x.Name, x);
         });
 }

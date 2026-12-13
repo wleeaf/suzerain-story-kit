@@ -17,7 +17,7 @@ export const mapplace: ContentType = {
       { key: 'north', kind: 'number', min: -5, max: 5, label: 'North of it', hint: 'How far north (minus for south).' },
     ] },
     { title: 'What it shows', fields: [
-      { key: 'kind', kind: 'select', options: PLACE_KINDS, label: 'Kind', hint: 'How the game lists it.' },
+      { key: 'kind', kind: 'select', options: PLACE_KINDS, label: 'Kind', hint: 'How the game lists it. Its button reads “Open Event Information” for an event, “Open City Information” for a city, and so on.' },
       { key: 'subtitle', kind: 'text', label: 'Subtitle', hint: 'One line under its name, e.g. the region.', placeholder: 'e.g. Havas Province' },
       { key: 'picture', kind: 'image', label: 'Picture', hint: 'Shown in its information. The game’s pictures there are square.' },
       { key: 'description', kind: 'longtext', rows: 4, label: 'Description', hint: 'Its information text. A blank line starts a new paragraph.', placeholder: 'What the player reads about it' },
@@ -42,6 +42,7 @@ export const mapplace: ContentType = {
       MapTokenProperties: { Type: it.kind || 'Event', Title: it.title, Subtitle: it.subtitle, ImagePath: ctx.image(it.picture, 'The picture'), SoundEffect: '', IsTokenEnabled: !!it.shown },
       DescriptionProperties: { Description: it.description },
     }, `${ctx.prefix}/Tokens/${ctx.mod.name}`));
-    ctx.kit('MapPlace', { name: it.key, base: it.base, east: Number(it.east) || 0, north: Number(it.north) || 0 });
+    // kind: the game takes the copy for this kind of place, so its button reads "Open Event Information", not the base's kind.
+    ctx.kit('MapPlace', { name: it.key, base: it.base, east: Number(it.east) || 0, north: Number(it.north) || 0, kind: it.kind || 'Event' });
   },
 };

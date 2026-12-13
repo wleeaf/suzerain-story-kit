@@ -1040,7 +1040,7 @@ static class SelfTest
             var sm = NewStoryMods("kit-places");
             var dir = KitMod(sm, "01_m1", M("m1"), new[] {
                 ("NewsPicture.json", """{"format": 1, "items": [{"name": "News_M1", "image": "mod:m1/pic"}, {"name": "News_Game", "image": "Codex Entries/c_x"}, {"name": "News_None", "image": "mod:m1/pic"}, {"name": "News_NoImage"}]}"""),
-                ("MapPlace.json", """{"format": 1, "items": [{"name": "M1_Bridge", "base": "City_A", "east": 2.5, "north": -1}, {"name": "M1_NoRecord", "base": "City_A"}, {"name": "M1_FarAway", "base": "City_A", "east": 900}, {"name": "M1_NoBase", "base": "City_Gone"}]}""") },
+                ("MapPlace.json", """{"format": 1, "items": [{"name": "M1_Bridge", "base": "City_A", "east": 2.5, "north": -1, "kind": "Event"}, {"name": "M1_NoRecord", "base": "City_A"}, {"name": "M1_BadKind", "base": "City_A", "kind": "Castle"}, {"name": "M1_FarAway", "base": "City_A", "east": 900}, {"name": "M1_NoBase", "base": "City_Gone"}]}""") },
                 ("NewsData.json", """{"items": [{"NameInDatabase": "News_M1", "NewsProperties": {"Title": "t"}}]}"""),
                 ("MapTokenData.json", """{"items": [{"NameInDatabase": "M1_Bridge", "MapTokenProperties": {"Title": "Bridge", "ImagePath": "mod:m1/pic"}}, {"NameInDatabase": "M1_FarAway", "MapTokenProperties": {"Title": "x"}}, {"NameInDatabase": "M1_NoBase", "MapTokenProperties": {"Title": "x"}}]}"""));
             Directory.CreateDirectory(Path.Combine(dir, "images"));
@@ -1053,7 +1053,8 @@ static class SelfTest
             Ok(n.Added.SequenceEqual(new[] { "News_M1", "News_Game" }) && Kit.NewsPictures["News_M1"].Image == "mod:m1/pic", "pictures on the mod's article and a game article: " + n);
             Ok(n.Problems.Any(p => p.Contains("News_None") && p.Contains("no news article")) && n.Problems.Any(p => p.Contains("News_NoImage") && p.Contains("no \"image\"")), "the rest are said: " + string.Join(" | ", n.Problems));
             var m = recs.First(x => x.File == "kit/MapPlace");
-            Ok(m.Added.SequenceEqual(new[] { "M1_Bridge" }) && Kit.Places["M1_Bridge"].East == 2.5 && Kit.Places["M1_Bridge"].North == -1, "places with a record and a base: " + m);
+            Ok(m.Added.SequenceEqual(new[] { "M1_Bridge" }) && Kit.Places["M1_Bridge"].East == 2.5 && Kit.Places["M1_Bridge"].North == -1 && Kit.Places["M1_Bridge"].Kind == "Event", "places with a record and a base: " + m);
+            Ok(m.Problems.Any(p => p.Contains("M1_BadKind") && p.Contains("Castle")), "an unknown kind is said: " + string.Join(" | ", m.Problems));
             Ok(m.Problems.Any(p => p.Contains("M1_NoRecord") && p.Contains("no MapTokenData")) && m.Problems.Any(p => p.Contains("M1_NoBase") && p.Contains("City_Gone"))
                 && m.Problems.Any(p => p.Contains("M1_FarAway") && p.Contains("900")), "and the problems: " + string.Join(" | ", m.Problems));
         }

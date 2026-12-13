@@ -791,7 +791,7 @@ if (process.env.MODKIT_DX) {
     && JSON.stringify(po.kit.NewsPicture.items) === '[{"name":"BridgeMod_FirstCartsCross","image":"mod:bridge-mod/havas_bridge"}]', 'an article in it, with its picture in kit/NewsPicture.json');
   const place = po.files.MapTokenData.items.find((n: any) => n.NameInDatabase === 'BridgeMod_TheOldBridge');
   ok(place.MapTokenProperties.ImagePath === 'mod:bridge-mod/havas_bridge' && place.MapTokenProperties.IsTokenEnabled === false && place.MapTokenProperties.Type === 'Event'
-    && JSON.stringify(po.kit.MapPlace.items) === '[{"name":"BridgeMod_TheOldBridge","base":"Rizia_City_Havas","east":0.04,"north":-0.03}]', 'a map place: its record and kit/MapPlace.json');
+    && JSON.stringify(po.kit.MapPlace.items) === '[{"name":"BridgeMod_TheOldBridge","base":"Rizia_City_Havas","east":0.04,"north":-0.03,"kind":"Event"}]', 'a map place: its record and kit/MapPlace.json');
   ok(po.files.ConversationData.items.some((c: any) => JSON.stringify(c).includes('BridgeMod_TheOldBridge')), 'a conversation can be placed at the new place');
   const files = modFiles(sampleMod(), po);
   ok(files['images/havas_bridge.png'] instanceof Uint8Array && (files['images/havas_bridge.png'] as Uint8Array).length === fromBase64(artImage('havas_bridge').data).length

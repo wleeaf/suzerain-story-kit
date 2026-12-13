@@ -12,6 +12,8 @@
   import { councillors, readable, sources } from '../lib/types/schema.ts';
   import type { Reaction } from '../lib/types/decree.ts';
   import Stamp from './Stamp.svelte';
+  import { imageUrl } from '../lib/images.ts';
+  import { MAP_PREFIX, mapAspect } from '../lib/types/warmap.ts';
 
   let { item }: { item: Item } = $props();
   const rule = (src: string) => describeCondition(src, friendly);
@@ -35,6 +37,12 @@
   const placeName = (t: string) => sources.places(app.index, app.mod).find(p => p.value === t)?.label ?? t;
   const statName = $derived(item.type === 'resource' ? sources.stats(app.index, app.mod).find(s => s.value === item.stat)?.label ?? 'a resource' : '');
   const amount = $derived(Number(item.amount) || 0);
+  // A war operation on a war map of the mod: the map's picture with its tiles (those of the board stand out).
+  const opMap = $derived(item.type === 'warop' && String(item.board?.template ?? '').startsWith(MAP_PREFIX)
+    ? app.mod.items.find(i => i.type === 'warmap' && MAP_PREFIX + i.key === item.board.template) : undefined);
+  const opPic = $derived(opMap ? app.mod.images.find(i => i.name === opMap.picture) : undefined);
+  const opAspect = $derived(opMap ? mapAspect(app.mod, opMap) : 1.5);
+  const opTiles = $derived(new Set<string>(item.type === 'warop' && Array.isArray(item.board?.tiles) ? item.board.tiles : []));
   // Game text and decree edits: the game's record, from the dialogue index (shown here only, never copied).
   const rec = $derived(item.type === 'textedit' || item.type === 'decreeedit' ? gameRecord(dxFor(app.mod.pack), item.target ?? item.decree ?? '') : undefined);
   const gv = (k: string) => (typeof rec?.fields[k] === 'string' ? rec.fields[k] as string : '');
@@ -103,6 +111,14 @@
     <div class="card report">
       <div class="dtop"><span class="cat">War operation</span><span class="place">{String(item.board?.template ?? '').startsWith('map:') ? (app.mod.items.find(i => 'map:' + i.key === item.board.template)?.title || 'Mod war map') : 'Pales war map'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
+      {#if opMap}
+        <svg class="opmap" viewBox="0 0 {opAspect} 1" style:aspect-ratio="{opAspect} / 1" role="img" aria-label="The war map {opMap.title || ''}">
+          {#if opPic?.data}<image href={imageUrl(opPic)} x="0" y="0" width={opAspect} height="1" preserveAspectRatio="none" />{/if}
+          {#each opMap.tiles.filter((t: any) => t.shape?.length >= 3) as t (t.name)}
+            <polygon points={t.shape.map(([x, y]: [number, number]) => `${x * opAspect},${y}`).join(' ')} class:sea={t.type === 'Sea'} class:on={!opTiles.size || opTiles.has(t.name)}><title>Tile {t.name}</title></polygon>
+          {/each}
+        </svg>
+      {/if}
       <ol class="txt">
         {#each item.phases as ph, i}<li><b>{ph.title || `Phase ${i + 1}`}</b>{ph.subtitle ? ` · ${ph.subtitle}` : ''}<br /><small>{placeName(ph.token) || 'no place yet'}{ph.placement?.fragment ? '' : ' · not placed'}</small></li>{/each}
       </ol>
@@ -179,6 +195,10 @@
   .paper h5 { font: 800 1.2rem/1.15 var(--body); }
   .cols { columns: 2; column-gap: 1rem; font: 400 .8rem/1.45 var(--body); }
   .cols p { margin: 0 0 .5rem; }
+  .opmap { display: block; width: 100%; height: auto; margin: .2rem 0 .7rem; background: #e9e4d2; box-shadow: inset 0 0 0 1px var(--rule-2); }
+  .opmap polygon { fill: none; stroke: #2a2a2a55; stroke-width: .004; }
+  .opmap polygon.on { fill: #b0412a1f; stroke: #7a2a1acc; stroke-width: .005; }
+  .opmap polygon.sea.on { fill: #2a5a8a1f; stroke: #2a4a7acc; }
   .foot { margin: .4rem 0 0; padding-top: .4rem; border-top: 1px dashed var(--rule-2); font: 600 .72rem/1.35 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .letter { background-image: var(--grain), repeating-linear-gradient(#0000 0 1.45rem, #6f9fc233 1.45rem calc(1.45rem + 1px)); }
   .overview { border-left: 5px solid var(--form); }
