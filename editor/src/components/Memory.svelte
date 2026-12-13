@@ -14,6 +14,19 @@
     while (app.mod.variables.some(v => v.name === name)) name = `${prefix}.${type === 'Boolean' ? 'SomethingHappened' : 'Count'}${++n}`;
     app.mod.variables.push({ name, type, value: type === 'Boolean' ? 'False' : '0', description: '' });
   }
+  /** Why a memory item's name can't be used, if it can't. */
+  function nameProblem(i: number): string {
+    const name = app.mod.variables[i].name;
+    if (!/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(name)) return 'Give it a name that starts with a letter.';
+    if (app.mod.variables.some((o, k) => k !== i && o.name === name)) return 'Another memory item already has this name.';
+    return '';
+  }
+  function removeItem(i: number) {
+    const name = app.mod.variables[i].name;
+    const used = JSON.stringify(app.mod.conversations).includes(name);
+    if (!confirm(used ? `“${friendly(name)}” is used in your conversations. Delete it anyway? Those rules and changes will show as problems.` : `Delete “${friendly(name)}”?`)) return;
+    app.mod.variables.splice(i, 1);
+  }
   let search = $state('');
   const found = $derived(search.trim().length < 2 ? [] :
     storyVariables().filter(v => (v.name + ' ' + v.description).toLowerCase().includes(search.toLowerCase())).slice(0, 80));
@@ -35,16 +48,19 @@
           <div class="boxes grid">
             <label class="box name"><span>Name</span>
               <input value={short(v.name)} oninput={e => setShort(i, (e.target as HTMLInputElement).value)} spellcheck="false" />
-              <small>Shown as “{friendly(v.name)}”. Letters and digits, no spaces.</small></label>
+              {#if nameProblem(i)}<small class="bad">{nameProblem(i)}</small>
+              {:else}<small>Shown as “{friendly(v.name)}”. Letters and digits, no spaces.</small>{/if}</label>
             <label class="box"><span>Kind</span>
               <select value={v.type} onchange={e => { v.type = (e.target as HTMLSelectElement).value as any; v.value = v.type === 'Boolean' ? 'False' : v.type === 'Integer' ? '0' : ''; }}>
                 <option value="Boolean">Yes or no</option><option value="Integer">A number</option><option value="String">Text</option></select></label>
             <label class="box"><span>Starts as</span>
               {#if v.type === 'Boolean'}<select bind:value={v.value}><option value="False">no</option><option value="True">yes</option></select>
-              {:else}<input bind:value={v.value} type={v.type === 'Integer' ? 'number' : 'text'} />{/if}</label>
+              {:else}<!-- kept as text, as the game writes it; an emptied number starts at 0 -->
+                <input value={v.value} type={v.type === 'Integer' ? 'number' : 'text'} oninput={e => (v.value = (e.target as HTMLInputElement).value)}
+                  onchange={() => { if (v.type === 'Integer' && !String(v.value ?? '').trim()) v.value = '0'; }} />{/if}</label>
             <label class="box note"><span>Note for yourself</span><input bind:value={v.description} placeholder="What it means" /></label>
           </div>
-          <button class="ghost small del" onclick={() => app.mod.variables.splice(i, 1)}>Delete</button>
+          <button class="ghost small del" onclick={() => removeItem(i)}>Delete</button>
         </div>
       {/each}
     </div>
@@ -79,6 +95,7 @@
   .kind em { font: 700 .72rem/1 var(--caps); font-style: normal; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
   .grid { grid-template-columns: 1.4fr .9fr .8fr; background: #ffffff59; }
   .note { grid-column: 1 / -1; }
+  .box small.bad { color: var(--bad); }
   .del { position: absolute; right: .2rem; top: -1.7rem; }
   .del:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
   .item + .item { margin-top: 1rem; }

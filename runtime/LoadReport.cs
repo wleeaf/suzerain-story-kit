@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Il2Cpp;
 using MelonLoader;
@@ -5,100 +6,164 @@ using MelonLoader;
 namespace ModKit.Runtime;
 
 /// <summary>After the game has built its runtime database, checks that every mod item arrived, and that mod
-/// conditions compile. Writes StoryMods/load-report.json for tools and a summary to the log.</summary>
+/// conditions compile. Writes StoryMods/load-report.json for tools and a summary to the log.
+/// Each file entry: mod, file, items, found, missing, conditionErrors (every problem found, merge problems included,
+/// so tools that only read this list still see them), added, replaced, patched, removed, notFound, dialogues,
+/// placed, notPlaced, problems (merge only), error (set when nothing of the file reached the game).
+/// Folder and mod.json problems appear as a file entry "mod.json", and their mod in "mods" with loaded: false.</summary>
 public static class LoadReport
 {
-    public static void Write(List<StoryMod> mods, List<MergeRecord> merges, string modsDir, MelonLogger.Instance log)
+    public static void Write(List<StoryMod> mods, List<MergeRecord> merges, List<ModProblem> problems, string modsDir, MelonLogger.Instance log)
+    {
+        var report = new List<object>();
+        // Folders and manifests that could not load: shown as a problem with the mod's "mod.json".
+        foreach (var p in problems)
+        {
+            report.Add(new
+            {
+                mod = p.Mod, file = string.IsNullOrEmpty(p.File) ? "runtime" : p.File, items = 0, found = 0, missing = new List<string>(),
+                conditionErrors = new List<string> { p.Message }, added = new List<string>(), replaced = new List<string>(), patched = new List<string>(),
+                removed = new List<string>(), notFound = new List<string>(), dialogues = (List<string>)null, placed = new List<string>(),
+                notPlaced = new List<string>(), problems = new List<string> { p.Message }, error = p.Message,
+            });
+        }
+        // Story packs each mod's conversations belong to, for the response speaker check.
+        var modPacks = new Dictionary<string, HashSet<string>>();
+        foreach (var rec in merges)
+            if (rec.Error == null && rec.File is "ConversationData" or "NarrationData")
+                foreach (var item in rec.Items)
+                    foreach (var p in Strings(item, "StoryPacks"))
+                        (modPacks.TryGetValue(rec.ModId, out var set) ? set : modPacks[rec.ModId] = new()).Add(p);
+        foreach (var rec in merges)
+        {
+            int found = 0; var lost = new List<string>(); var badExpr = new List<string>(); List<string> modDialogues = null;
+            if (rec.Error != null) badExpr.Add(rec.Error);
+            else
+            {
+                try { Check(rec, modPacks, ref found, lost, badExpr, out modDialogues); }
+                catch (Exception e) { badExpr.Add("the runtime could not check this file in the game: " + e.Message); }
+            }
+            badExpr.AddRange(rec.Problems);
+            badExpr.AddRange(rec.NotPlaced.Select(x => "not placed: " + x));
+            var line = rec.Error != null ? rec.ToString() : $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
+            if (rec.Error == null)
+            {
+                if (lost.Count > 0) line += $"; missing {string.Join(", ", lost.Take(8))}";
+                if (badExpr.Count > 0) line += $"; {badExpr.Count} problem(s): {string.Join(" | ", badExpr.Take(3))}";
+                if (modDialogues != null) line += $"; dialogue keys: {string.Join(", ", modDialogues)}";
+            }
+            if (rec.Error != null || lost.Count > 0 || badExpr.Count > 0) log.Warning(line); else log.Msg(line);
+            report.Add(new
+            {
+                mod = rec.ModId, file = rec.File, items = rec.Items.Count, found, missing = lost, conditionErrors = badExpr,
+                added = rec.Added, replaced = rec.Replaced, patched = rec.Patched, removed = rec.Removed, notFound = rec.Missing, dialogues = modDialogues,
+                placed = rec.Placed, notPlaced = rec.NotPlaced, problems = rec.Problems, error = rec.Error,
+            });
+        }
+        var modList = mods.Select(m => (object)new { m.Id, m.Name, m.Version, loaded = !merges.Any(r => r.ModId == m.Id && r.ModLeftOut) })
+            .Concat(problems.Where(p => p.File == "mod.json" && !mods.Any(m => string.Equals(m.Id, p.Mod, StringComparison.OrdinalIgnoreCase)))
+                .Select(p => p.Mod).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(id => (object)new { Id = id, Name = id, Version = "", loaded = false }))
+            .ToList();
+        var doc = new
+        {
+            runtime = Plugin.Version,
+            time = DateTime.Now.ToString("s", CultureInfo.InvariantCulture),
+            mods = modList,
+            files = report,
+        };
+        var path = Path.Combine(modsDir, "load-report.json");
+        Files.WriteAtomic(path, JsonSerializer.Serialize(doc, Files.JsonIndented));
+        log.Msg("Load report written to " + path);
+    }
+
+    /// <summary>Checks one merged file against the running game.</summary>
+    static void Check(MergeRecord rec, Dictionary<string, HashSet<string>> modPacks, ref int found, List<string> lost, List<string> badExpr, out List<string> modDialogues)
     {
         var nodes = VeinsRuntimeManager.AllNodes;
         var vars = VeinsRuntimeManager.Variables;
         var dialogues = VeinsRuntimeManager.DialoguesByName;
         var entities = VeinsRuntimeManager.Entities;
-        var report = new List<object>();
-        // Story packs each mod's conversations belong to, for the response speaker check.
-        var modPacks = new Dictionary<string, HashSet<string>>();
-        foreach (var rec in merges)
-            if (rec.File is "ConversationData" or "NarrationData")
-                foreach (var item in rec.Items)
-                    if (item.TryGetProperty("StoryPacks", out var sp) && sp.ValueKind == JsonValueKind.Array)
-                        foreach (var p in sp.EnumerateArray())
-                            (modPacks.TryGetValue(rec.ModId, out var set) ? set : modPacks[rec.ModId] = new()).Add(p.GetString());
-        foreach (var rec in merges)
+        modDialogues = null;
+        for (int n = 0; n < rec.Items.Count; n++)
         {
-            int found = 0; var lost = new List<string>(); var badExpr = new List<string>();
-            for (int n = 0; n < rec.Items.Count; n++)
+            var item = rec.Items[n]; var (field, key) = rec.ItemKeys[n];
+            if (item.TryGetProperty("$remove", out var rm) && rm.ValueKind == JsonValueKind.True) continue;
+            if (rec.Missing.Contains(key)) { lost.Add(key); continue; }
+            bool ok = rec.File switch
             {
-                var item = rec.Items[n]; var (field, key) = rec.ItemKeys[n];
-                if (item.TryGetProperty("$remove", out var rm) && rm.ValueKind == JsonValueKind.True) continue;
-                bool ok = rec.File switch
-                {
-                    "_Variables" => field != "name" || vars.ContainsKey(key),
-                    "_GameFlow" or "_StoryPacks" or "_Enums" => true,
-                    _ when rec.File.StartsWith("Flow") => nodes.ContainsKey(key),
-                    _ => field == "Id" ? entities.GetById(key) != null : entities.GetByNameInDatabase(key) != null,
-                };
-                if (ok) found++; else lost.Add(key);
-                if (rec.File == "FlowConditionData" && item.TryGetProperty("Expression", out var ex) && ex.ValueKind == JsonValueKind.String)
-                {
-                    try { VeinsRuntimeManager.Lua.EvalBool(ex.GetString()); }
-                    catch (Exception e) { badExpr.Add($"{key}: {e.Message.Split('\n')[0]}"); }
-                }
+                "_Variables" => field != "name" || (vars != null && vars.ContainsKey(key)),
+                "_GameFlow" or "_StoryPacks" or "_Enums" => true,
+                _ when rec.File.StartsWith("Flow", StringComparison.Ordinal) => nodes != null && nodes.ContainsKey(key),
+                _ => entities != null && (field == "Id" ? entities.GetById(key) != null : entities.GetByNameInDatabase(key) != null),
+            };
+            if (ok) found++; else lost.Add(key);
+            if (rec.File == "FlowConditionData" && Str(item, "Expression") is string expr && expr.Length > 0)
+            {
+                // Note: this evaluates the condition once in the game's Lua, to see that it compiles.
+                try { VeinsRuntimeManager.Lua.EvalBool(expr); }
+                catch (Exception e) { badExpr.Add($"{key}: {e.Message.Split('\n')[0]}"); }
             }
-            // A response must be spoken by a player character of the conversation's story pack: with another pack's
-            // player (Sordland's "Player" in Rizia, say) the game never makes the menu clickable.
-            if (rec.File == "FlowDialogueFragmentData" && modPacks.TryGetValue(rec.ModId, out var packs))
-                foreach (var item in rec.Items)
-                    if (item.TryGetProperty("MenuText", out var mt) && mt.ValueKind == JsonValueKind.String && mt.GetString().Length > 0
-                        && item.TryGetProperty("Speaker", out var spk) && spk.ValueKind == JsonValueKind.String)
-                    {
-                        var ch = entities.GetById(spk.GetString())?.TryCast<CharacterData>();
-                        var chPacks = new List<string>();
-                        if (ch?.StoryPacks != null) foreach (var p in ch.StoryPacks) chPacks.Add(p);
-                        if (ch == null) badExpr.Add($"response '{mt.GetString()}' has no known speaker");
-                        else if (chPacks.Count > 0 && !chPacks.Any(packs.Contains))
-                            badExpr.Add($"response '{mt.GetString()}' is spoken by {ch.NameInDatabase} ({string.Join(", ", chPacks)}), not a character of {string.Join(", ", packs)}");
-                    }
-            // Fragments placed in the turn schedule must be in the live schedule and be real story fragments.
-            if (rec.File == "_GameFlow")
-                foreach (var item in rec.Items)
-                    if (item.TryGetProperty("$steps", out var ops) && ops.ValueKind == JsonValueKind.Array)
-                        foreach (var op in ops.EnumerateArray())
-                            if (op.TryGetProperty("add", out var add))
-                                foreach (var nm in add.ValueKind == JsonValueKind.Array ? add.EnumerateArray().Select(x => x.GetString()) : new[] { add.GetString() })
-                                {
-                                    if (!InSchedule(nm)) badExpr.Add($"'{nm}' is not in the live turn schedule");
-                                    if (entities.GetByNameInDatabase(nm) == null) badExpr.Add($"'{nm}' is not a story fragment the game knows");
-                                }
-            var modDialogues = rec.File == "FlowDialogueData"
-                ? rec.Items.Select(i => i.TryGetProperty("Id", out var d) ? d.GetString() : null).Where(d => d != null)
-                    .Select(id => KeysOf(dialogues, id)).ToList()
-                : null;
-            // A conversation finds its dialogue by ConversationProperties.Dialogue; check that key resolves.
-            if (rec.File == "ConversationData")
-                foreach (var item in rec.Items)
-                    if (item.TryGetProperty("ConversationProperties", out var cp) && cp.TryGetProperty("Dialogue", out var dk)
-                        && dk.ValueKind == JsonValueKind.String && !dialogues.ContainsKey(dk.GetString()))
-                        badExpr.Add($"dialogue '{dk.GetString()}' is not a dialogue key");
-            var line = $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
-            if (lost.Count > 0) line += $"; missing {string.Join(", ", lost.Take(8))}";
-            if (badExpr.Count > 0) line += $"; {badExpr.Count} problem(s): {string.Join(" | ", badExpr.Take(3))}";
-            if (modDialogues != null) line += $"; dialogue keys: {string.Join(", ", modDialogues)}";
-            if (lost.Count > 0 || badExpr.Count > 0) log.Warning(line); else log.Msg(line);
-            report.Add(new { mod = rec.ModId, file = rec.File, items = rec.Items.Count, found, missing = lost, conditionErrors = badExpr,
-                added = rec.Added, replaced = rec.Replaced, patched = rec.Patched, removed = rec.Removed, notFound = rec.Missing, dialogues = modDialogues });
         }
-        var doc = new { runtime = "0.1.0", time = DateTime.Now.ToString("s"), mods = mods.Select(m => new { m.Id, m.Name, m.Version }), files = report };
-        var path = Path.Combine(modsDir, "load-report.json");
-        File.WriteAllText(path, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
-        log.Msg("Load report written to " + path);
+        // A response must be spoken by a player character of the conversation's story pack: with another pack's
+        // player (Sordland's "Player" in Rizia, say) the game never makes the menu clickable.
+        if (rec.File == "FlowDialogueFragmentData" && modPacks.TryGetValue(rec.ModId, out var packs) && entities != null)
+            foreach (var item in rec.Items)
+                if (Str(item, "MenuText") is string mt && mt.Length > 0 && Str(item, "Speaker") is string spk)
+                {
+                    var ch = entities.GetById(spk)?.TryCast<CharacterData>();
+                    var chPacks = new List<string>();
+                    if (ch?.StoryPacks != null) foreach (var p in ch.StoryPacks) chPacks.Add(p);
+                    if (ch == null) badExpr.Add($"response '{mt}' has no known speaker");
+                    else if (chPacks.Count > 0 && !chPacks.Any(packs.Contains))
+                        badExpr.Add($"response '{mt}' is spoken by {ch.NameInDatabase} ({string.Join(", ", chPacks)}), not a character of {string.Join(", ", packs)}");
+                }
+        // Fragments placed in the turn schedule must be in the live schedule and be real story fragments.
+        if (rec.File == "_GameFlow")
+            foreach (var item in rec.Items)
+                if (item.TryGetProperty("$steps", out var ops) && ops.ValueKind == JsonValueKind.Array)
+                    foreach (var op in ops.EnumerateArray())
+                        foreach (var nm in Strings(op, "add"))
+                        {
+                            if (!InSchedule(nm)) badExpr.Add($"'{nm}' is not in the live turn schedule");
+                            if (entities?.GetByNameInDatabase(nm) == null) badExpr.Add($"'{nm}' is not a story fragment the game knows");
+                        }
+        if (rec.File == "FlowDialogueData" && dialogues != null)
+            modDialogues = rec.Items.Select(i => Str(i, "Id")).Where(d => d != null).Select(id => KeysOf(dialogues, id)).ToList();
+        // A conversation finds its dialogue by ConversationProperties.Dialogue; check that key resolves.
+        if (rec.File == "ConversationData" && dialogues != null)
+            foreach (var item in rec.Items)
+                if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("ConversationProperties", out var cp) && Str(cp, "Dialogue") is string dk
+                    && !dialogues.ContainsKey(dk))
+                    badExpr.Add($"dialogue '{dk}' is not a dialogue key");
+    }
+
+    static string Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>A field that is one string or a list of strings; anything else gives nothing.</summary>
+    static IEnumerable<string> Strings(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) yield break;
+        if (v.ValueKind == JsonValueKind.String) yield return v.GetString();
+        else if (v.ValueKind == JsonValueKind.Array)
+            foreach (var x in v.EnumerateArray()) if (x.ValueKind == JsonValueKind.String) yield return x.GetString();
     }
 
     static bool InSchedule(string name)
     {
-        foreach (var flow in VeinsRuntimeManager.GameFlows)
+        var flows = VeinsRuntimeManager.GameFlows;
+        if (flows == null) return false;
+        foreach (var flow in flows)
+        {
+            if (flow?.Turns == null) continue;
             foreach (var turn in flow.Turns)
+            {
+                if (turn?.Steps == null) continue;
                 foreach (var step in turn.Steps)
-                    if (step.Fragments.Contains(name)) return true;
+                    if (step?.Fragments != null && step.Fragments.Contains(name)) return true;
+            }
+        }
         return false;
     }
 

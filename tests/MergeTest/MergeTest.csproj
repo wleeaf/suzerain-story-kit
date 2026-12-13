@@ -3,8 +3,15 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net6.0</TargetFramework>
     <RollForward>Major</RollForward>
+    <LangVersion>12.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../runtime/JsonMerge.cs" /><Compile Include="../../runtime/GameFlowOps.cs" /></ItemGroup>
+  <!-- The runtime's game-independent parts: discovery, merge, schedule ops. -->
+  <ItemGroup>
+    <Compile Include="../../runtime/JsonMerge.cs" />
+    <Compile Include="../../runtime/GameFlowOps.cs" />
+    <Compile Include="../../runtime/StoryMod.cs" />
+    <Compile Include="../../runtime/DatabaseMerger.cs" />
+  </ItemGroup>
 </Project>

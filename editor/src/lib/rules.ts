@@ -15,6 +15,8 @@ const SYM: Record<CondOp, string> = { is: '==', isnot: '!=', atleast: '>=', atmo
 const FROM: Record<string, CondOp> = { '==': 'is', '!=': 'isnot', '>=': 'atleast', '<=': 'atmost', '>': 'over', '<': 'under' };
 
 function lit(n: Node): string | null {
+  // A negative number ("-2") parses as minus applied to 2; the rows write it that way, so read it back.
+  if (n.n === 'un' && n.op === '-' && n.a.n === 'lit' && typeof n.a.v === 'number') return String(-n.a.v);
   if (n.n !== 'lit') return null;
   if (typeof n.v === 'boolean') return String(n.v);
   if (typeof n.v === 'number') return String(n.v);

@@ -1,36 +1,54 @@
 // Editor state, kept in the browser (IndexedDB for the game index, localStorage for the mod being edited).
-import { type Mod, newMod } from './model.ts';
-import type { GameIndex } from './gameindex.ts';
+import { type Mod, migrateMod, newMod } from './model.ts';
+import { type GameIndex, normalizeIndex } from './gameindex.ts';
 
 const MOD_KEY = 'modkit.mod';
 
 function loadMod(): Mod {
-  try { const s = localStorage.getItem(MOD_KEY); if (s) return JSON.parse(s); } catch { /* fresh start */ }
+  // A project saved by an older editor lacks newer fields; migrate it rather than crash on it.
+  try { const s = localStorage.getItem(MOD_KEY); if (s) return migrateMod(JSON.parse(s)); } catch { /* fresh start */ }
   return newMod();
 }
 
 export interface SetupProgress { os: 'windows' | 'linux'; melon: boolean; runtime: boolean; started: boolean }
 const SETUP_KEY = 'modkit.setup';
 function loadSetup(): SetupProgress {
-  try { const s = localStorage.getItem(SETUP_KEY); if (s) return JSON.parse(s); } catch { /* fresh */ }
-  return { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', melon: false, runtime: false, started: false };
+  const fresh: SetupProgress = { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', melon: false, runtime: false, started: false };
+  // Merge over the defaults: progress saved by an older editor may lack fields.
+  try { const s = localStorage.getItem(SETUP_KEY); const v = s && JSON.parse(s); if (v && typeof v === 'object') return { ...fresh, ...v }; } catch { /* fresh */ }
+  return fresh;
 }
-export function saveSetup() { localStorage.setItem(SETUP_KEY, JSON.stringify(app.setup)); }
+function store(key: string, value: string) {
+  try { localStorage.setItem(key, value); }
+  catch (e: any) { app.status = 'Your work could not be saved in this browser: ' + (e?.message ?? e); console.error(app.status); }
+}
+export function saveSetup() { store(SETUP_KEY, JSON.stringify(app.setup)); }
+function loadLessons(): string[] {
+  try { const v = JSON.parse(localStorage.getItem('modkit.lessons') ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; }
+  catch { return []; }
+}
 
 export const app = $state<{ mod: Mod; index: GameIndex | null; setup: SetupProgress; status: string; lessonsDone: string[] }>({
-  mod: loadMod(), index: null, setup: loadSetup(), status: '',
-  lessonsDone: JSON.parse(localStorage.getItem('modkit.lessons') ?? '[]'),
+  mod: loadMod(), index: null, setup: loadSetup(), status: '', lessonsDone: loadLessons(),
 });
 export function markLesson(id: string) {
   if (!app.lessonsDone.includes(id)) app.lessonsDone.push(id);
-  localStorage.setItem('modkit.lessons', JSON.stringify(app.lessonsDone));
+  store('modkit.lessons', JSON.stringify(app.lessonsDone));
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  store(MOD_KEY, JSON.stringify(app.mod));
+}
 export function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => localStorage.setItem(MOD_KEY, JSON.stringify(app.mod)), 300);
+  saveTimer = setTimeout(saveNow, 300);
 }
+// Closing or hiding the tab inside the debounce would lose the last edit: write it out at once.
+addEventListener('pagehide', () => { if (saveTimer !== undefined) saveNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer !== undefined) saveNow(); });
 
 // --- IndexedDB for the (large) game index ---
 function db(): Promise<IDBDatabase> {
@@ -43,21 +61,23 @@ function db(): Promise<IDBDatabase> {
 }
 async function kv<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
   const d = await db();
-  return new Promise((res, rej) => {
-    const req = f(d.transaction('kv', mode).objectStore('kv'));
-    req.onsuccess = () => res(req.result as T);
-    req.onerror = () => rej(req.error);
-  });
+  return new Promise<T>((res, rej) => {
+    // Settle when the transaction does: a write that fails late (quota, say) aborts it after the request succeeded.
+    const tx = d.transaction('kv', mode);
+    const req = f(tx.objectStore('kv'));
+    tx.oncomplete = () => res(req.result as T);
+    tx.onabort = tx.onerror = () => rej(tx.error ?? req.error);
+  }).finally(() => d.close());
 }
 export const saveIndex = (ix: GameIndex) => kv('readwrite', s => s.put(ix, 'index'));
-export const loadIndex = () => kv<GameIndex | undefined>('readonly', s => s.get('index'));
+export const loadIndex = () => kv<GameIndex | undefined>('readonly', s => s.get('index')).then(ix => ix && ix.entities && ix.variables && ix.storypacks ? normalizeIndex(ix) : undefined);
 export const saveHandle = (h: FileSystemDirectoryHandle) => kv('readwrite', s => s.put(h, 'storymods'));
 export const loadHandle = () => kv<FileSystemDirectoryHandle | undefined>('readonly', s => s.get('storymods'));
 
 export function setIndex(ix: GameIndex) {
   if (!ix || !ix.entities || !ix.variables || !ix.storypacks) throw new Error('That file isn’t the game index. Pick the file called game-index.json in the StoryMods folder.');
-  app.index = ix;
-  saveIndex($state.snapshot(ix) as GameIndex).catch(() => {});
+  app.index = normalizeIndex(ix);
+  saveIndex($state.snapshot(ix) as GameIndex).catch(e => { app.status = 'The game index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
 }
 
 // The mod compiled for the game, kept current by App (problems, preview and export read it).

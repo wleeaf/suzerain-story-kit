@@ -14,7 +14,8 @@
   function tick(k: 'melon' | 'runtime' | 'started', v: boolean) { app.setup[k] = v; saveSetup(); }
   let err = $state('');
   async function pickFile(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement, f = input.files?.[0];
+    input.value = ''; // so the same file can be chosen again, e.g. after the game was updated
     if (!f) return;
     try { setIndex(JSON.parse(await f.text())); err = ''; tick('started', true); }
     catch (x: any) { err = x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message; }
@@ -28,7 +29,9 @@
       await saveHandle(dir);
       err = ''; tick('started', true);
     } catch (x: any) {
-      if (x.name !== 'AbortError') err = 'There is no game-index.json in that folder. Pick the StoryMods folder inside the game folder. If it isn’t there, do step 3 again.';
+      if (x.name === 'AbortError') return;
+      err = x.name === 'NotFoundError' || x.name === 'TypeMismatchError' ? 'There is no game-index.json in that folder. Pick the StoryMods folder inside the game folder. If it isn’t there, do step 3 again.'
+        : x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message;
     }
   }
 </script>

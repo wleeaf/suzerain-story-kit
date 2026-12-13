@@ -11,7 +11,8 @@
   let log = $state<Step[]>([]);
   let p: Preview | null = null;
   let waiting = $state<'continue' | 'choice' | 'done' | 'idle'>('idle');
-  let overrides = $state<Record<string, string>>({});
+  let overrides = $state<Record<string, string | number | null>>({});
+  const numeric = (t: string) => t === 'Integer' || t === 'Float' || t === 'Number';
   let showVars = $state(false);
   let box: HTMLDivElement;
 
@@ -28,14 +29,16 @@
 
   // When each new strip entry starts typing (ms after it was printed), so lines come out one after another.
   let delays: number[] = $state([]);
+  let run = $state(0); // each play prints on a fresh strip, so nothing from the last play shows early
   const CHAR = 9;
   const typeTime = (t: string) => Math.min(t.length * CHAR, 1100) + 140;
   function start() {
-    if (!graph) return;
+    if (!graph || blocked) return;
     const ov: Record<string, Value> = {};
-    for (const [k, v] of Object.entries(overrides)) if (v !== '') ov[k] = parseDefault(typeOf(k), v);
+    // empty means the normal starting value; a number field holds a number (or null when emptied)
+    for (const [k, v] of Object.entries(overrides)) if (v !== '' && v !== null && !(numeric(typeOf(k)) && isNaN(Number(v)))) ov[k] = parseDefault(typeOf(k), String(v));
     p = new Preview(structuredClone($state.snapshot(graph)) as any, defaults, id => names.get(id) ?? '?', ov);
-    log = []; delays = [];
+    log = []; delays = []; run++;
     push(p.advance());
   }
   function push(steps: Step[]) {
@@ -50,13 +53,25 @@
     waiting = !last || last.k === 'end' || last.k === 'error' ? 'done' : last.k === 'choices' ? 'choice' : 'continue';
     queueMicrotask(() => box?.scrollTo({ top: box.scrollHeight, behavior: ms(1) ? 'smooth' : 'auto' }));
   }
-  const next = () => p && push(p.advance());
+  // Keyboard players keep their place: the next Continue (or ballot) takes focus once it is printed.
+  let refocus = false;
+  const keepFocus = () => (refocus = !!box?.contains(document.activeElement));
+  function focusPrinted(e: AnimationEvent) {
+    if (!refocus || e.pseudoElement || e.target !== e.currentTarget) return;
+    refocus = false;
+    ((e.currentTarget as HTMLElement).matches('button') ? e.currentTarget as HTMLElement : (e.currentTarget as HTMLElement).querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+  }
+  const next = () => { if (!p) return; keepFocus(); push(p.advance()); };
   function choose(id: string) {
     if (!p) return;
+    keepFocus();
     log = log.map(s => (s.k === 'choices' && s === log.findLast(x => x.k === 'choices') ? { ...s, options: s.options.filter(o => o.id === id) } : s));
     push(p.choose(id));
   }
-  $effect(() => { void convKey; log = []; delays = []; waiting = 'idle'; });
+  function reset() { p = null; log = []; delays = []; waiting = 'idle'; }
+  $effect(() => { void convKey; reset(); });
+  // A conversation with red problems can't be played; stop a play that was going on when one appeared.
+  $effect(() => { if (blocked) reset(); });
   const lastChoices = $derived(log.findLast(s => s.k === 'choices'));
 </script>
 
@@ -64,11 +79,14 @@
   <div class="feed" bind:this={box}>
     <div class="telex strip" class:idle={waiting === 'idle' || !graph || blocked}>
       <div class="tx-head" aria-hidden="true"><span>ZCZC {convKey.replace(/^[^_]*_/, "").slice(0, 10).toUpperCase()}</span><span>Try it</span></div>
-      {#if !graph || blocked}
+      {#if !app.index}
+        <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Connect your game (in Set up) to play this conversation.</p>
+      {:else if !graph || blocked}
         <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Fix the red problems below to play this conversation.</p>
       {:else if waiting === 'idle'}
         <p class="sys"><span class="glyph" aria-hidden="true">▶</span>Press Play to read the conversation as the player will.</p>
       {/if}
+      {#key run}
       {#each log as s, i}
         {#if s.k === 'line'}
           <div class="tx-line">
@@ -77,7 +95,7 @@
           </div>
         {:else if s.k === 'choices'}
           {@const live = waiting === 'choice' && s === lastChoices}
-          <ol class="choices tx-ballot" class:decided={!live} style="--d: {delays[i] ?? 0}ms">
+          <ol class="choices tx-ballot" class:decided={!live} style="--d: {delays[i] ?? 0}ms" onanimationend={focusPrinted}>
             {#each s.options as o}
               <li class:picked={!live}><button disabled={waiting !== 'choice' || s !== lastChoices} onclick={() => choose(o.id)}>{o.menu}</button></li>
             {/each}
@@ -92,11 +110,13 @@
           <p class="err" style="--d: {delays[i] ?? 0}ms">{s.message}</p>
         {/if}
       {/each}
-      {#if waiting === 'continue'}<button class="cont" style="--d: {delays[log.length] ?? 0}ms" onclick={next}>Continue…</button>{/if}
+      {/key}
+      <!-- a new button for each printing, so it only appears (and can only be pressed) once the lines above are typed -->
+      {#if waiting === 'continue'}{#key `${run}/${log.length}`}<button class="cont" style="--d: {delays[log.length] ?? 0}ms" onclick={next} onanimationend={focusPrinted}>Continue…</button>{/key}{/if}
     </div>
   </div>
 
-  {#if showVars}
+  {#if showVars && reads.length}
     <div class="vars">
       <p class="vh-cap" aria-hidden="true">Schedule of starting values</p>
       <p>Choose what memory holds when you press Play. Empty means the normal starting value.</p>
@@ -105,7 +125,7 @@
           {#if typeOf(r) === 'Boolean'}
             <select bind:value={overrides[r]}><option value="">normal</option><option value="True">yes</option><option value="False">no</option></select>
           {:else}
-            <input placeholder={defaults.find(d => d.name === r)?.value ?? ''} bind:value={overrides[r]} />
+            <input type={numeric(typeOf(r)) ? 'number' : 'text'} placeholder={defaults.find(d => d.name === r)?.value ?? ''} bind:value={overrides[r]} />
           {/if}
         </label>
       {/each}
@@ -115,7 +135,7 @@
   <div class="machine">
     <div class="platen" aria-hidden="true"><i></i></div>
     <div class="keys">
-      <button class="key play" onclick={start} disabled={!graph}>{waiting === 'idle' ? '▶ Play' : '↺ Play again'}</button>
+      <button class="key play" onclick={start} disabled={!graph || blocked}>{waiting === 'idle' ? '▶ Play' : '↺ Play again'}</button>
       {#if reads.length}<button class="key vbtn" class:on={showVars} aria-pressed={showVars} onclick={() => (showVars = !showVars)}>Starting values</button>{/if}
       <span class="lamp" class:live={waiting === 'continue' || waiting === 'choice'} class:done={waiting === 'done'}><i aria-hidden="true"></i>{waiting === 'idle' ? 'Ready' : waiting === 'done' ? 'Finished' : 'Playing'}</span>
     </div>

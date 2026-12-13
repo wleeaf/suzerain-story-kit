@@ -17,12 +17,14 @@
 
   // Save the mod as it changes, and compile it for the problems list, the preview and the download.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The game index is large: copy it once when it changes, not on every keystroke.
+  const ixSnap = $derived(app.index ? $state.snapshot(app.index) as GameIndex : null);
   $effect(() => {
     const snap = $state.snapshot(app.mod) as Mod;
-    const ix = app.index;
+    const ix = ixSnap;
     scheduleSave();
     clearTimeout(timer);
-    timer = setTimeout(() => { build.out = ix ? compile(snap, $state.snapshot(ix) as GameIndex) : null; }, 200);
+    timer = setTimeout(() => { build.out = ix ? compile(snap, ix) : null; }, 200);
   });
 
   const parts = $derived(route.path.split('/').filter(Boolean));

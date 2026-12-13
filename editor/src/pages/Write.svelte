@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, build } from '../lib/state.svelte.ts';
   import { route, go } from '../lib/router.svelte.ts';
-  import { newConversation, keyFor, newMod } from '../lib/model.ts';
+  import { newConversation, keyFor, newMod, migrateMod } from '../lib/model.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import PreviewPanel from '../components/PreviewPanel.svelte';
   import Problems from '../components/Problems.svelte';
@@ -20,24 +20,41 @@
     app.mod.conversations.push(c);
     go(`/write/${app.mod.conversations.length - 1}`);
   }
-  function remove(i: number) {
-    if (!confirm(`Delete “${app.mod.conversations[i].title}”? This can’t be undone.`)) return;
-    app.mod.conversations.splice(i, 1);
-    go('/write');
+  /** Change the route now, so the editor never shows a conversation under another one's number, even for a moment. */
+  function goNow(path: string, replace = false) {
+    if (replace) history.replaceState(history.state, '', '#' + path); else go(path);
+    route.path = path;
   }
+  function remove(i: number) {
+    if (!confirm(`Delete “${app.mod.conversations[i].title || 'Untitled'}”? This can’t be undone.`)) return;
+    const open = index;
+    app.mod.conversations.splice(i, 1);
+    // the open conversation stays open, one number up if it came after the deleted one
+    if (open === i) goNow('/write');
+    else if (open > i) goNow(`/write/${open - 1}`, true);
+  }
+  // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
+  $effect(() => { if (sub && sub !== 'memory' && !conv) goNow('/write', true); });
+  const isProject = (m: any) => m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? [])
+    && ['id', 'name', 'version', 'description', 'pack', 'idSeed'].every(k => m[k] === undefined || typeof m[k] === 'string')
+    && m.conversations.every((c: any) => c && typeof c.key === 'string' && Array.isArray(c.body))
+    && (m.variables ?? []).every((v: any) => v && typeof v.name === 'string');
   async function openProject(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement, f = input.files?.[0];
+    input.value = ''; // so the same file can be chosen again
     if (!f) return;
     try {
       const m = JSON.parse(await f.text());
-      if (m.format !== 1 || !Array.isArray(m.conversations)) throw new Error();
+      if (!isProject(m)) throw new Error();
       if (app.mod.conversations.length && !confirm('Open this project? It replaces the mod you are editing now.')) return;
-      app.mod = m; go('/write');
+      app.mod = migrateMod({ ...newMod(typeof m.pack === 'string' ? m.pack : undefined), ...m, variables: m.variables ?? [] }); goNow('/write');
     } catch { alert('That file isn’t a Story Kit project. Pick the file called project.modkit.json from inside a mod folder.'); }
   }
+  // The folder name: lowercase letters, digits and dashes, never empty.
+  const folderId = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   function fresh() {
     if (!confirm('Start a new, empty mod? The one you are editing now is replaced. Download it first if you want to keep it.')) return;
-    app.mod = newMod(app.mod.pack); go('/write');
+    app.mod = newMod(app.mod.pack); goNow('/write');
   }
   const packs = $derived(app.index?.storypacks ?? []);
 </script>
@@ -95,7 +112,7 @@
               {#each packs as p}<option value={p.NameInDatabase}>{p.DisplayName}</option>{/each}
               {#if !packs.length}<option value={app.mod.pack}>{app.mod.pack.replace('StoryPack_', '')}</option>{/if}
             </select><small>Your conversations happen in this story. The lessons use Rizia.</small></label>
-          <label class="box"><span>3. Folder name</span><input bind:value={app.mod.id} spellcheck="false" /><small>The name of your mod’s folder in StoryMods. Lowercase letters, digits and dashes.</small></label>
+          <label class="box"><span>3. Folder name</span><input bind:value={() => app.mod.id, v => (app.mod.id = folderId(v))} onchange={() => { app.mod.id = app.mod.id.replace(/^-+|-+$/g, '') || 'my-mod'; }} spellcheck="false" /><small>The name of your mod’s folder in StoryMods. Lowercase letters, digits and dashes.</small></label>
           <label class="box"><span>4. Version</span><input bind:value={app.mod.version} /><small>Raise it when you share an update, e.g. 0.2.0.</small></label>
           <label class="box wide"><span>5. Description</span><textarea bind:value={app.mod.description} rows="3" placeholder="What your mod adds, in a sentence or two"></textarea></label>
         </div>

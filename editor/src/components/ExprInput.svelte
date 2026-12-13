@@ -12,10 +12,14 @@
     for (const v of app.mod.variables) out.push({ name: v.name, detail: `${v.type} · this mod` });
     for (const v of storyVariables()) out.push({ name: v.name, detail: `${v.type}${v.description ? ' · ' + v.description : ''}` });
     for (const f of app.index?.luaFunctions ?? []) out.push({ name: f.name, detail: `(${f.params.map(p => `${p.name}: ${p.type}`).join(', ')})${f.returns && f.returns !== 'Void' ? ' → ' + f.returns : ''}`, fn: true });
-    return out;
+    // a name can come twice (two memory items with one name, or one that shadows a game value); list it once
+    const seen = new Set<string>();
+    return out.filter(v => !seen.has(v.name) && !!seen.add(v.name));
   });
+  // words of the notation itself: never offer to replace them (Tab after "== true" would)
+  const KEYWORDS = new Set(['true', 'false', 'nil', 'and', 'or', 'not']);
   const shown = $derived.by(() => {
-    if (word.length < 2) return [];
+    if (word.length < 2 || KEYWORDS.has(word.toLowerCase())) return [];
     const q = word.toLowerCase();
     const starts = vocab.filter(v => v.name.toLowerCase().startsWith(q));
     const has = vocab.filter(v => !v.name.toLowerCase().startsWith(q) && v.name.toLowerCase().includes(q));

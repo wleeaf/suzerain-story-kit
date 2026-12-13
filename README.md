@@ -21,7 +21,9 @@ StoryMods/<mod>/
 
 `<File>` is a game database file name: `FlowDialogueFragmentData`, `ConversationData`, `_Variables`, ... Each item is
 matched to a game item by key: variables and enums by `name`, flow nodes by `Id`, story packs by `NameInDatabase`,
-everything else by `Id` or `NameInDatabase`. A matching item replaces the game's, a new one is added.
+everything else by `Id` or `NameInDatabase`. A matching item replaces the game's, a new one is added. A new item may
+not reuse a name the game (or an earlier mod) already uses under another key; it is refused and reported. Items that
+are not objects or lack a key are skipped one by one.
 `"$patch": true` changes only the fields given; `"$remove": true` deletes the game item. Inside a patch,
 `"$append": {"Field": [...]}` adds to a list without dropping what other mods added (used for a story pack's
 `VariableSets`), and on `_GameFlow` items `"$steps"` places story fragments in the turn schedule:
@@ -34,11 +36,20 @@ everything else by `Id` or `NameInDatabase`. A matching item replaces the game's
   {"remove": ["Turn05_..."]}]}
 ```
 
+Each op names at most one anchor (`with`, `before` or `after`); adding `turn` to an anchor limits the search to that
+turn. `turn`, `step` and `newStep` always count the game's own steps (as `game-index.json` shows them), however many
+steps this or earlier mods have inserted. `remove` takes fragments out of their step but never deletes a step.
+
+Mods load in a fixed order (folder name, case-insensitive). A mod loads whole or not at all: if one of its files is
+broken, none of its files are merged, and the report says why. A folder nested twice (`StoryMods/x/x/mod.json`) and
+two mods with the same id are reported.
+
 See `examples/hello` and `docs/veins-notes.md`.
 
 After loading, the runtime writes `StoryMods/load-report.json`: per file, what was added, replaced, patched and
 removed, whether everything arrived in the running game, whether mod conditions compile, whether conversations point at
-real dialogues, and where schedule changes landed.
+real dialogues, and where schedule changes landed (`placed`, `notPlaced`, `problems`). It and the game index are
+written to a temporary file first and then moved, so a reader never sees half a file.
 
 It also writes `StoryMods/game-index.json` from the game as the player has it, before any mod is merged:
 characters, map tokens, every entity's name and title, variables, enums, story packs, the turn schedule and the Lua
@@ -47,7 +58,8 @@ when the game or the runtime changes.
 
 ## Playtest
 
-`StoryMods/.playtest.json` (read once, then deleted) makes the runtime play a new campaign by itself:
+`StoryMods/.playtest.json` (read once, then deleted) makes the runtime play a new campaign by itself. A flag file
+older than one hour is ignored and deleted, and the playtest hooks are only installed when a run is armed:
 
 ```
 {"pack": "StoryPack_Rizia", "target": "MyConversation, Other", "maxMinutes": 15, "seed": 0, "campaign": "ModKit Playtest"}

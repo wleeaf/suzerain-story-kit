@@ -1,9 +1,15 @@
 // node --experimental-strip-types tests/core.test.ts <game-index.json>
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { compile } from '../src/lib/compile.ts';
 import { Preview } from '../src/lib/preview.ts';
-import { refs } from '../src/lib/expr.ts';
-import type { Mod } from '../src/lib/model.ts';
+import { refs, parse, isTrue, run, tokenize, type Env, type Value } from '../src/lib/expr.ts';
+import { type Mod, keyFor, migrateMod } from '../src/lib/model.ts';
+import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
+import { zip } from '../src/lib/zip.ts';
+import { modFiles } from '../src/lib/exporter.ts';
+import { normalizeIndex } from '../src/lib/gameindex.ts';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 
 const ix = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 let fails = 0;
@@ -90,14 +96,165 @@ const bad = structuredClone(menuMod); (bad.conversations[0].body[1] as any).opti
 ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a menu with no way out is an error');
 
 // Rules as rows.
-import('../src/lib/rules.ts').then(r => {
+{
+  const r = { parseCondition, formatCondition, parseChanges, formatChanges };
   const c = r.parseCondition('RiziaDLC.Resources_Budget >= 3 && !MyMod.Met');
   ok(!!c && c.items.length === 2 && c.items[1].val === 'false' && r.formatCondition(c!) === 'RiziaDLC.Resources_Budget >= 3 && MyMod.Met == false', 'condition rows');
   ok(r.parseCondition('(A.B || C.D) && E.F') === null, 'mixed and/or stays code');
   const ch = r.parseChanges('MyMod.Met = true;\nRiziaDLC.Resources_Budget -= 2;');
   ok(!!ch && ch.length === 2 && ch[1].op === 'sub' && r.formatChanges(ch!) === 'MyMod.Met = true;\nRiziaDLC.Resources_Budget -= 2;', 'change rows');
   ok(r.parseChanges('AddConversant("x");') === null, 'function calls stay code');
+}
+
+// --- Bugs found 2026-12-13 ---
+const env = (vars: Record<string, Value>): Env => ({ get: k => vars[k], set: (k, v) => { vars[k] = v; }, call: () => undefined });
+const throws = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
+
+// expr: the game reads newlines as spaces (247 of its own conditions span lines).
+ok(!throws(() => parse('BaseGame.Agnolia_Alliance == true ||\nBaseGame.Agnolia_HeljilandRecognised == true\n')) &&
+  parse('BaseGame.Agnolia_Alliance == true ||\nBaseGame.Agnolia_HeljilandRecognised == true\n').length === 1, 'a condition may span lines');
+ok(isTrue('A.X \n+\nA.Y >= 6', env({ 'A.X': 3, 'A.Y': 3 })), 'a sum across lines is one expression');
+// expr: Lua truth (MoonSharp CastToBool): 0 and "" are true; only false and nil are false.
+ok(isTrue('A.Count', env({ 'A.Count': 0 })) && !isTrue('!A.Count', env({ 'A.Count': 0 })) && isTrue('A.Text', env({ 'A.Text': '' })), 'Lua truth: 0 and "" are true');
+ok(run('A.Count || 5', env({ 'A.Count': 0 })) === 0, 'Lua "or" keeps a true-ish 0');
+// expr: EvalBool returns true when nothing is left after the comments are stripped.
+ok(isTrue('// RENATA IS HERE', env({})), 'a comment-only condition is true, as in the game');
+// expr: "//" inside quotes is text; an unclosed quote is an error, not silently accepted.
+ok(tokenize('PlayMusic("a//b")').some(t => t.k === 'str' && t.v === 'a//b'), '"//" inside quotes is not a comment');
+ok(throws(() => parse('AddConversant("Hugo Toras)')), 'an unclosed quote is an error');
+ok(run('"a\\nb"', env({})) === 'a\nb' && run('"say \\"hi\\""', env({})) === 'say "hi"', 'string escapes');
+// expr: the game turns "X++" / "X--" into X = X + 1 / X - 1; "--" elsewhere starts a Lua comment.
+{
+  const v: Record<string, Value> = { 'A.C': 2 };
+  run('A.C++;\nA.C++', env(v)); run('A.C--;', env(v));
+  ok(v['A.C'] === 3, 'X++ and X-- statements: ' + v['A.C']);
+  ok(JSON.stringify(refs('A.B = 3 -- note to self')) === JSON.stringify({ reads: [], writes: ['A.B'], calls: [] }), '-- starts a Lua comment');
+}
+ok(run('-3 % 2', env({})) === 1, 'Lua modulo floors');
+
+// rules: negative numbers survive the rows round trip.
+{
+  const c = parseCondition('BaseGame.Capitalist <= -10');
+  ok(!!c && c.items[0].val === '-10' && formatCondition(c) === 'BaseGame.Capitalist <= -10', 'negative number in a rule row');
+  const ch = parseChanges(formatChanges([{ v: 'A.B', op: 'add', val: '-2' }, { v: 'A.C', op: 'set', val: '-1' }]));
+  ok(!!ch && ch[0].val === '-2' && ch[1].val === '-1', 'negative number in a change row');
+}
+
+// compile: what the game can't read is an error, not a warning.
+const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m); return compile(m, ix); };
+{
+  const twoTests = withConv(m => { m.conversations[0].condition = 'TestMod.Met == true; TestMod.Count > 1'; });
+  ok(twoTests.errors.some(e => e.includes('more than one test')), 'two tests in a condition is an error');
+  const assignInCond = withConv(m => { (m.conversations[0].body[0] as any).cond = 'TestMod.Met = true'; });
+  ok(assignInCond.errors.some(e => e.includes('“==”')), '"=" in a condition is an error');
+  const testInSet = withConv(m => { (m.conversations[0].body[2] as any).code = 'TestMod.Met == true;'; });
+  ok(testInSet.errors.some(e => e.includes('holds a test')), 'a test in a change is an error');
+  const call = withConv(m => { (m.conversations[0].body[2] as any).code = 'AddConversant("Hugo Toras");\nTestMod.Count++;'; });
+  ok(call.errors.length === 0, 'calls and ++ in a change compile: ' + call.errors.join('; '));
+  const semi = withConv(m => { (m.conversations[0].body[2] as any).code = 'Concat("TestMod.Note", "Well; fine");'; });
+  ok(semi.errors.some(e => e.includes('“;”')), '";" inside quotes is an error');
+  const multi = withConv(m => { m.conversations[0].condition = 'TestMod.Met == false &&\nTestMod.Count >= 0'; });
+  ok(multi.errors.length === 0, 'a multi-line condition compiles: ' + multi.errors.join('; '));
+  const stage = withConv(m => { (m.conversations[0].body[3] as any).stage = '(smiles)'; });
+  ok(stage.errors.some(e => e.includes('stage directions')), 'stage directions are checked (the game runs them as Lua)');
+}
+
+// compile: placement must name a fragment of this story's schedule, and own anchors come first.
+{
+  const missing = withConv(m => { m.conversations[0].placement = { mode: 'with', fragment: 'Turn01_NoSuchThing' }; });
+  ok(missing.errors.some(e => e.includes('Turn01_NoSuchThing')), 'an anchor not in the schedule is an error');
+  const sordland = ix.gameflow.find((g: any) => g.StoryPack === 'StoryPack_Main').Turns[0].Steps[0].Fragments[0];
+  const other = withConv(m => { m.conversations[0].placement = { mode: 'after', fragment: sordland }; });
+  ok(other.errors.some(e => e.includes('Sordland')), 'an anchor from another story is an error: ' + other.errors.join('; '));
+  const two = withConv(m => {
+    const b = structuredClone(m.conversations[0]);
+    b.key = 'TestMod_Later'; b.title = 'Later';
+    b.placement = { mode: 'after', fragment: 'TestMod_Hello' };
+    m.conversations.unshift(b);   // placed before its anchor in the list
   });
+  const steps = two.files._GameFlow.items[0].$steps;
+  ok(two.errors.length === 0 && steps.length === 2 && steps[0].add[0] === 'TestMod_Hello' && steps[1].add[0] === 'TestMod_Later',
+    'a conversation placed after another of the mod comes after it in $steps: ' + JSON.stringify(steps) + two.errors.join('; '));
+  const stale = withConv(m => {
+    const b = structuredClone(m.conversations[0]);
+    b.key = 'TestMod_Later'; b.placement = { mode: 'after', fragment: 'TestMod_OldName' };
+    m.conversations.push(b);
+  });
+  ok(stale.errors.some(e => e.includes('TestMod_OldName')), 'an anchor to a renamed conversation is an error');
+  const loop = withConv(m => {
+    const b = structuredClone(m.conversations[0]);
+    b.key = 'TestMod_B'; b.placement = { mode: 'after', fragment: 'TestMod_Hello' };
+    m.conversations[0].placement = { mode: 'after', fragment: 'TestMod_B' };
+    m.conversations.push(b);
+  });
+  ok(loop.errors.some(e => e.includes('circle')), 'placements in a circle are an error');
+  const gf = out.files._GameFlow.items[0];
+  ok(gf.StoryPack === 'StoryPack_Rizia' && gf.$patch === true && Array.isArray(gf.$steps) && gf.$steps[0].with === 'Turn01_A_TorasPoliticalOverview', '_GameFlow item shape');
+}
+
+// compile: memory defaults are text, as the game stores them; bad ones are errors.
+{
+  const num = withConv(m => { (m.variables[1] as any).value = 3; (m.variables[0] as any).value = 'true'; });
+  const vs = num.files._Variables.items;
+  ok(vs.find((v: any) => v.name === 'TestMod.Count').value === '3' && vs.find((v: any) => v.name === 'TestMod.Met').value === 'True', 'defaults are written as text: ' + JSON.stringify(vs.slice(0, 2)));
+  const empty = withConv(m => { (m.variables[1] as any).value = null; });
+  ok(empty.files._Variables.items.find((v: any) => v.name === 'TestMod.Count').value === '0' && empty.errors.length === 0, 'an empty number field starts at 0');
+  ok(withConv(m => { m.variables[1].value = 'lots'; }).errors.some(e => e.includes('whole number')), 'a non-number default is an error');
+  ok(withConv(m => { m.variables.push({ ...m.variables[0] }); }).errors.some(e => e.includes('Two memory items')), 'two memory items with one name is an error');
+  ok(withConv(m => { m.variables.push({ name: 'RiziaDLC.Resources_Budget', type: 'Boolean', value: 'False', description: '' }); }).errors.some(e => e.includes('already exists in the game')), 'redefining a game value with another type is an error');
+}
+
+// compile: a question menu whose every way out can disappear; a line by another story's player.
+{
+  const w = compile((() => { const m = structuredClone(menuMod); (m.conversations[0].body[1] as any).options[2].once = true; return m; })(), ix).warnings;
+  ok(w.some(x => x.includes('Every way out')), 'a once-only way out of a question menu is warned about');
+  const pl = withConv(m => { (m.conversations[0].body[3] as any).speaker = 'Player'; });
+  ok(pl.warnings.some(x => x.includes('player of another story')), 'a line by another story\'s player is warned about');
+  const none = compile({ ...structuredClone(mod), pack: 'StoryPack_Nowhere' }, ix);
+  ok(none.errors.length === 1 && none.manifest && none.manifest.id === 'test-mod', 'a missing story still gives a manifest');
+}
+
+// model: older projects migrate instead of crashing; hand-typed internal names stay put.
+{
+  const old: any = structuredClone(mod);
+  old.conversations[0].key = 'TestMod_HandTyped';   // typed by the writer, not made from the title "Hello"
+  delete old.idSeed; delete old.conversations[0].autoKey; delete old.conversations[0].condition; delete old.conversations[0].onEnd;
+  delete (old.conversations[0].body[1] as any).options[0].cond; delete (old.conversations[0].body[0] as any).else;
+  old.conversations.push({ ...structuredClone(mod.conversations[0]), key: keyFor(mod, 'Auto Named'), title: 'Auto Named', placement: undefined });
+  delete old.conversations[1].autoKey;
+  let crashed = false, o2: any;
+  try { o2 = compile(structuredClone(old), ix); } catch (e) { crashed = true; console.log(e); }
+  ok(!crashed && o2.errors.length === 0, 'compile reads an older project: ' + (o2?.errors ?? []).join('; '));
+  const mg = migrateMod(old);
+  ok(/^[0-9A-F]{4}$/.test(mg.idSeed) && mg.conversations[0].autoKey === false && mg.conversations[1].autoKey === true &&
+    mg.conversations[0].condition === '' && mg.conversations[1].placement === null, 'migrateMod fills new fields and keeps typed names');
+}
+
+// gameindex: an index from an older runtime without newer lists doesn't crash the compiler.
+{
+  const partial = normalizeIndex({ ...structuredClone(ix), luaFunctions: undefined, gameflow: undefined } as any);
+  let crashed = false;
+  try { compile(mod, partial); } catch (e) { crashed = true; console.log(e); }
+  ok(!crashed, 'a partial game index compiles');
+}
+
+// zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).
+await (async () => {
+  const big = structuredClone(mod);
+  for (let i = 0; i < 60; i++) big.conversations.push({ ...structuredClone(mod.conversations[0]), key: `TestMod_Çok${i}`, title: `Çok ${i}` });
+  const files = Object.fromEntries(Object.entries(modFiles(big, compile(big, ix))).map(([k, v]) => [`test-mod/${k}`, v]));
+  files['test-mod/data/Ünicode “x”.json'] = JSON.stringify({ items: [{ t: 'Çağrı' }] });
+  const path = `${tmpdir()}/modkit-test-${process.pid}.zip`;
+  writeFileSync(path, new Uint8Array(await zip(files).arrayBuffer()));
+  try {
+    const r = execFileSync('python3', ['-I', '-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.testzip(), len(z.namelist()))', path]).toString().trim();
+    ok(r === `None ${Object.keys(files).length}`, 'zip passes testzip: ' + r);
+  } catch (e: any) { console.log('skip zip check (no python3):', e.message); }
+  finally { rmSync(path, { force: true }); }
+})();
+
+console.log(fails ? `${fails} FAILED` : 'all passed');
+process.exitCode = fails ? 1 : 0;
 if (process.argv[3]) {
   mkdirSync(process.argv[3] + '/data', { recursive: true });
   writeFileSync(process.argv[3] + '/mod.json', JSON.stringify(out.manifest, null, 2));

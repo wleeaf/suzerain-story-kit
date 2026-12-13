@@ -7,6 +7,7 @@
   import { type Block, newLine, newChoice, newIf, newSet, newEnd, newOption } from '../lib/model.ts';
   import { app } from '../lib/state.svelte.ts';
   import { flip } from 'svelte/animate';
+  import { untrack } from 'svelte';
   import { ms } from '../lib/motion.ts';
 
   let { blocks = $bindable(), depth = 0, inherit = '', prefix = '' }: { blocks: Block[]; depth?: number; inherit?: string; prefix?: string } = $props();
@@ -46,6 +47,10 @@
     const big = (b.t === 'choice' && b.options.some(o => o.body.length || o.menu)) || (b.t === 'if' && (b.then.length || b.else.length));
     if (big && !confirm('Delete this step and everything inside it?')) return;
     blocks.splice(i, 1);
+  }
+  function removeOption(b: Extract<Block, { t: 'choice' }>, oi: number) {
+    if (b.options[oi].body.length && !confirm('Delete this option and everything inside it?')) return;
+    b.options.splice(oi, 1);
   }
   const NAMES: Record<string, string> = { line: 'Line', choice: 'Choice', if: 'Only if', set: 'Change memory', end: 'End' };
 
@@ -116,9 +121,10 @@
                 <input class="menu" bind:value={o.menu} placeholder="What the player can choose" aria-label="Option {LETTER(oi)}" />
                 {#if o.once}<span class="pill">only once</span>{/if}
                 {#if b.repeat && o.leave}<span class="pill red">leaves</span>{/if}
-                <button class="ghost small x" title="Delete this option" aria-label="Delete this option" onclick={() => b.options.splice(oi, 1)}>✕</button>
+                <button class="ghost small x" title="Delete this option" aria-label="Delete this option" onclick={() => removeOption(b, oi)}>✕</button>
               </div>
-              <details class="more" open={!!(o.text || o.cond || o.effects)}>
+              <!-- open at first when something is set; after that the writer opens and closes it -->
+              <details class="more" open={untrack(() => !!(o.text || o.cond || o.effects))}>
                 <summary>More options</summary>
                 <div class="more-body">
                   <label class="box"><span>Your character says</span>

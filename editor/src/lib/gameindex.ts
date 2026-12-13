@@ -1,4 +1,4 @@
-// The game index the runtime writes to StoryMods/.kit/game-index.json from the player's own game.
+// The game index the runtime writes to StoryMods/game-index.json from the player's own game.
 
 export interface IndexEntity {
   id: string; name: string; title?: string; packs?: string[]; path?: string; wip?: boolean;
@@ -39,4 +39,24 @@ export const FRAGMENT_TYPES = ['ConversationData', 'DecisionData', 'BillData', '
 /** Story fragments of a pack, in turn order where the schedule lists them. */
 export function scheduleOf(ix: GameIndex, pack: string) {
   return ix.gameflow.find(g => g.StoryPack === pack);
+}
+
+/**
+ * Fills the lists an index written by an older runtime may lack (luaFunctions, flowRoots, gameflow, ...), in place,
+ * so the editor reads a partial index instead of crashing on it.
+ */
+export function normalizeIndex(ix: GameIndex): GameIndex {
+  const a = ix as any;
+  for (const k of ['variables', 'enums', 'storypacks', 'gameflow', 'flowRoots', 'luaFunctions']) if (!Array.isArray(a[k])) a[k] = [];
+  if (!a.entities || typeof a.entities !== 'object') a.entities = {};
+  for (const p of ix.storypacks) if (!Array.isArray(p.VariableSets)) p.VariableSets = [];
+  for (const g of ix.gameflow) {
+    if (!Array.isArray(g.Turns)) g.Turns = [];
+    for (const t of g.Turns) {
+      if (!Array.isArray(t.Steps)) t.Steps = [];
+      for (const s of t.Steps) if (!Array.isArray(s.Fragments)) s.Fragments = [];
+    }
+  }
+  for (const f of ix.luaFunctions) if (!Array.isArray(f.params)) f.params = [];
+  return ix;
 }

@@ -36,9 +36,15 @@
 
   function setTitle(t: string) {
     conv.title = t;
-    if (conv.autoKey !== false) conv.key = keyFor(app.mod, t);
+    if (conv.autoKey === false) return;
+    // the internal name follows the title, kept unique (two conversations may share a title)
+    const base = keyFor(app.mod, t);
+    let key = base, n = 2;
+    while (app.mod.conversations.some(o => o !== conv && o.key === key)) key = base + n++;
+    conv.key = key;
   }
   let advanced = $state(false);
+  const uid = $props.id();
 </script>
 
 <article class="conv">
@@ -54,10 +60,10 @@
     <h3 class="part"><span class="pn" aria-hidden="true">Part A</span>When and where</h3>
     <div class="grid">
       <div class="sentence">
-        <span class="lab"><i aria-hidden="true">3.</i>It opens</span>
+        <span class="lab" id="{uid}-opens"><i aria-hidden="true">3.</i>It opens</span>
         <div class="ctl">
           {#if conv.placement}
-            <select class="mode" bind:value={conv.placement.mode}>
+            <select class="mode" aria-labelledby="{uid}-opens" bind:value={conv.placement.mode}>
               <option value="with">at the same time as</option><option value="before">right before</option><option value="after">right after</option>
             </select>
             <div class="grow"><Typeahead bind:value={conv.placement.fragment} options={events} placeholder="Pick one of the game’s events" /></div>
@@ -72,9 +78,9 @@
         <div class="ctl"><div class="grow"><Typeahead bind:value={conv.token} options={places} placeholder="Pick a place, e.g. Porte Drazon" /></div></div>
       </div>
       <div class="sentence">
-        <span class="lab"><i aria-hidden="true">5.</i>Kind</span>
+        <span class="lab" id="{uid}-kind"><i aria-hidden="true">5.</i>Kind</span>
         <div class="ctl">
-          <select class="kind" bind:value={conv.type}>{#each KINDS as [v, l]}<option value={v}>{l}</option>{/each}</select>
+          <select class="kind" aria-labelledby="{uid}-kind" bind:value={conv.type}>{#each KINDS as [v, l]}<option value={v}>{l}</option>{/each}</select>
           <small class="muted">Sets the icon and the colour on the map.</small>
         </div>
       </div>

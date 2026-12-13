@@ -96,3 +96,44 @@ export const newOption = (): ChoiceOption => ({ id: uid(), menu: '', text: '', c
 export const newIf = (): Block => ({ t: 'if', id: uid(), cond: '', then: [], else: [] });
 export const newSet = (): Block => ({ t: 'set', id: uid(), code: '' });
 export const newEnd = (): Block => ({ t: 'end', id: uid() });
+
+/**
+ * Brings a project saved or exported by an older editor up to the current shape, in place: fills fields added
+ * since (missing text becomes "", missing lists []), and keeps internal names the writer typed before `autoKey`
+ * existed from being overwritten by the next title edit.
+ */
+export function migrateMod(m: any): Mod {
+  const base = newMod();
+  if (!m || typeof m !== 'object') return base;
+  const str = (o: any, k: string, d = '') => { if (typeof o[k] !== 'string') o[k] = o[k] == null ? d : String(o[k]); };
+  const list = (o: any, k: string) => { if (!Array.isArray(o[k])) o[k] = []; return o[k] as any[]; };
+  for (const k of ['id', 'name', 'version', 'description', 'pack'] as const) str(m, k, base[k]);
+  if (m.format == null) m.format = 1;
+  if (typeof m.idSeed !== 'string' || !/^[0-9A-Fa-f]{4}$/.test(m.idSeed)) m.idSeed = base.idSeed;
+  for (const v of list(m, 'variables')) {
+    str(v, 'name'); str(v, 'type', 'Boolean'); str(v, 'description');
+    if (v.value == null) v.value = v.type === 'Boolean' ? 'False' : v.type === 'Integer' ? '0' : '';
+    else v.value = String(v.value);
+  }
+  const blocks = (bs: any[]) => {
+    for (const b of bs) {
+      if (!b || typeof b !== 'object') continue;
+      str(b, 'id', uid());
+      if (b.t === 'line') { str(b, 'speaker'); str(b, 'text'); }
+      else if (b.t === 'set') str(b, 'code');
+      else if (b.t === 'if') { str(b, 'cond'); blocks(list(b, 'then')); blocks(list(b, 'else')); }
+      else if (b.t === 'choice') for (const o of list(b, 'options')) {
+        str(o, 'id', uid()); for (const k of ['menu', 'text', 'cond', 'effects']) str(o, k);
+        blocks(list(o, 'body'));
+      }
+    }
+  };
+  for (const c of list(m, 'conversations')) {
+    for (const k of ['key', 'title', 'subtitle', 'token', 'condition', 'onBegin', 'onEnd']) str(c, k);
+    str(c, 'type', 'Administration');
+    if (!c.placement || typeof c.placement.fragment !== 'string') c.placement = null;
+    blocks(list(c, 'body'));
+    if (typeof c.autoKey !== 'boolean') c.autoKey = c.key === keyFor(m, c.title);
+  }
+  return m as Mod;
+}

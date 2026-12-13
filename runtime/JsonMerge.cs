@@ -13,21 +13,40 @@ public class MergeRecord
     public List<string> Added = new(), Replaced = new(), Patched = new(), Removed = new(), Missing = new();
     /// <summary>Game-flow placements done and ones that could not be done.</summary>
     public List<string> Placed = new(), NotPlaced = new();
-    /// <summary>The mod's items as written (for the load report).</summary>
+    /// <summary>Items skipped and other things the mod author should know (collisions, case mismatches, ...).</summary>
+    public List<string> Problems = new();
+    /// <summary>Set when the whole file could not be merged; nothing of it reached the game.</summary>
+    public string Error;
+    /// <summary>Set on every file of a mod that was left out whole (one of its files failed).</summary>
+    public bool ModLeftOut;
+    /// <summary>The mod's items as merged (for the load report). Standalone copies, safe to keep.</summary>
     public List<JsonElement> Items = new();
+
+    public void Fail(string error)
+    {
+        Error = error;
+        ItemKeys.Clear(); Items.Clear(); Added.Clear(); Replaced.Clear(); Patched.Clear(); Removed.Clear(); Missing.Clear();
+        Placed.Clear(); NotPlaced.Clear();
+    }
+
     public override string ToString() =>
+        Error != null ? $"{ModId} → {File}: NOT merged: {Error}" :
         $"{ModId} → {File}: +{Added.Count} added, {Replaced.Count} replaced, {Patched.Count} patched, {Removed.Count} removed" +
         (Missing.Count > 0 ? $", {Missing.Count} not found ({string.Join(", ", Missing.Take(5))})" : "") +
         (Placed.Count > 0 ? $"; placed: {string.Join("; ", Placed)}" : "") +
-        (NotPlaced.Count > 0 ? $"; NOT placed: {string.Join("; ", NotPlaced)}" : "");
+        (NotPlaced.Count > 0 ? $"; NOT placed: {string.Join("; ", NotPlaced)}" : "") +
+        (Problems.Count > 0 ? $"; {Problems.Count} problem(s): {string.Join(" | ", Problems.Take(5))}" : "");
 }
 
 /// <summary>
 /// Merges a mod's items into a game database file without parsing the whole file into objects (the dialogue file is
-/// tens of megabytes). Items match on the first key field the mod item has, from a list per file (see KeyFieldsFor):
-/// variables and enums by name, flow nodes by Id, story packs by NameInDatabase, entities by Id or NameInDatabase.
-/// A mod item replaces the game item with the same key, or is appended. "$remove": true deletes the game item;
-/// "$patch": true deep-merges the mod item's fields into the game item (objects merge, everything else replaces).
+/// over a hundred megabytes). Items match on the first key field the mod item has, from a list per file (see
+/// KeyFieldsFor): variables and enums by name, flow nodes by Id, story packs by NameInDatabase, entities by Id or
+/// NameInDatabase. A mod item replaces the game item with the same key, or is appended. "$remove": true deletes the
+/// game item; "$patch": true deep-merges the mod item's fields into the game item (objects merge, everything else,
+/// arrays included, replaces; "$append" adds to lists). A new item whose other key (a conversation's NameInDatabase,
+/// say) is already used by another item is not added: the game would hold two items under one name.
+/// Keys match exactly (case-sensitive), like the game's own lookups.
 /// </summary>
 public static class JsonMerge
 {
@@ -36,58 +55,144 @@ public static class JsonMerge
         "_Variables" or "_Enums" => new[] { "name", "id" },
         "_GameFlow" => new[] { "id", "StoryPack" },
         "_StoryPacks" => new[] { "NameInDatabase" },
-        _ when file.StartsWith("Flow") => new[] { "Id" },
+        _ when file.StartsWith("Flow", StringComparison.Ordinal) => new[] { "Id" },
         _ => new[] { "Id", "NameInDatabase" },
     };
 
-    public static string Merge(string gameJson, JsonElement modRoot, MergeRecord rec)
+    enum Mode { Put, Patch, Remove }
+
+    /// <param name="owners">Optional, shared across every mod file of one load: "file\0field\0key" → the mod that
+    /// added or changed that item, so clashes between mods can name the other mod.</param>
+    public static string Merge(string gameJson, JsonElement modRoot, MergeRecord rec, Dictionary<string, string> owners = null)
     {
         var keyFields = KeyFieldsFor(rec.File);
+        if (modRoot.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"the file must be a JSON object {{\"items\": [...]}}, not {Describe(modRoot.ValueKind)}");
         if (!modRoot.TryGetProperty("items", out var modItems) || modItems.ValueKind != JsonValueKind.Array)
-            throw new FormatException("mod file has no \"items\" array");
-        var ops = new List<(string key, JsonElement item, string mode)>();
-        foreach (var it in modItems.EnumerateArray())
-        {
-            if (it.ValueKind != JsonValueKind.Object) throw new FormatException("an item is not an object");
-            var keyField = keyFields.FirstOrDefault(k => it.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String);
-            if (keyField == null) throw new FormatException("an item has none of " + string.Join(", ", keyFields));
-            string mode = Flag(it, "$remove") ? "remove" : Flag(it, "$patch") ? "patch" : "put";
-            var key = it.GetProperty(keyField).GetString();
-            ops.Add((keyField + "\0" + key, it, mode));
-            rec.Items.Add(it); rec.ItemKeys.Add((keyField, key));
-        }
+            throw new FormatException("the file has no \"items\" list");
+        if (gameJson.Length > 0 && gameJson[0] == '﻿') gameJson = gameJson.TrimStart('﻿');
 
         var bytes = Encoding.UTF8.GetBytes(gameJson);
         var (contentStart, contentEnd, elems) = ScanItems(bytes, keyFields);
         var index = new Dictionary<string, int>(StringComparer.Ordinal);   // "field\0value" → element
         for (int i = 0; i < elems.Count; i++) foreach (var k in elems[i].keys) index.TryAdd(k, i);
+        Dictionary<string, string> lowerIndex = null;   // built only when a key is not found, for "did you mean"
+        string Similar(string fieldKey)
+        {
+            if (lowerIndex == null)
+            {
+                lowerIndex = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var k in index.Keys) lowerIndex.TryAdd(k, k);
+            }
+            return lowerIndex.TryGetValue(fieldKey, out var hit) && hit != fieldKey ? hit[(hit.IndexOf('\0') + 1)..] : null;
+        }
+        string Owner(string fieldKey) => owners != null && owners.TryGetValue(rec.File + "\0" + fieldKey, out var o) ? o : null;
+        string Who(string fieldKey) { var o = Owner(fieldKey); return o == null ? "a game item" : o == rec.ModId ? "an item this mod added earlier" : $"an item of mod '{o}'"; }
+        void Own(List<string> keys) { if (owners != null) foreach (var k in keys) owners[rec.File + "\0" + k] = rec.ModId; }
 
         var replace = new Dictionary<int, string>();   // element index → new raw json, null = removed
-        var appended = new List<string>();
+        var appended = new List<string>();             // null = added, then removed again
         var appendedIndex = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var (fieldKey, item, mode) in ops)
+        int n = 0;
+        foreach (var it in modItems.EnumerateArray())
         {
-            var key = fieldKey[(fieldKey.IndexOf('\0') + 1)..];
-            if (index.TryGetValue(fieldKey, out var gi))
-            {
-                if (mode == "remove") { replace[gi] = null; rec.Removed.Add(key); }
-                else if (mode == "patch")
+            n++;
+            if (it.ValueKind != JsonValueKind.Object) { rec.Problems.Add($"item {n} is {Describe(it.ValueKind)}, not an object; skipped"); continue; }
+            // Every key field the item has (non-empty strings); the first one is the one it is matched on.
+            var keys = new List<string>();
+            string keyField = null, key = null;
+            foreach (var k in keyFields)
+                if (it.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && v.GetString().Length > 0)
                 {
-                    var baseJson = replace.TryGetValue(gi, out var r) && r != null ? r : Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
-                    replace[gi] = Patch(baseJson, item, rec); rec.Patched.Add(key);
+                    keys.Add(k + "\0" + v.GetString());
+                    if (keyField == null) { keyField = k; key = v.GetString(); }
                 }
-                else { replace[gi] = Clean(item); rec.Replaced.Add(key); }
-            }
-            else if (mode == "put")
+            if (keyField == null) { rec.Problems.Add($"item {n} has none of {string.Join(", ", keyFields)}; skipped"); continue; }
+            var fieldKey = keys[0];
+            bool? remove = Flag(it, "$remove"), patch = Flag(it, "$patch");
+            if (remove == null || patch == null) { rec.Problems.Add($"{key}: \"$remove\" and \"$patch\" must be true or false; skipped"); continue; }
+            var mode = remove.Value ? Mode.Remove : patch.Value ? Mode.Patch : Mode.Put;
+            if (mode == Mode.Put)
+                foreach (var ctl in new[] { "$steps", "$append" })
+                    if (it.TryGetProperty(ctl, out _)) rec.Problems.Add($"{key}: \"{ctl}\" only works with \"$patch\": true; it was ignored");
+            try
             {
-                if (appendedIndex.TryGetValue(fieldKey, out var ai)) appended[ai] = Clean(item);
-                else { appendedIndex[fieldKey] = appended.Count; appended.Add(Clean(item)); rec.Added.Add(key); }
+                bool done = true;
+                if (index.TryGetValue(fieldKey, out var gi))
+                {
+                    // The item's other keys must not point at a different item (that would make two items share a name).
+                    var clash = keys.Skip(1).FirstOrDefault(k => mode != Mode.Remove && index.TryGetValue(k, out var other) && other != gi);
+                    if (clash != null)
+                    {
+                        rec.Problems.Add($"{key}: its {clash.Replace('\0', ' ')} belongs to another item ({Who(clash)}); skipped");
+                        continue;
+                    }
+                    bool gone = replace.TryGetValue(gi, out var cur) && cur == null;
+                    var prev = Owner(fieldKey);
+                    // Patches compose (and $append / $steps are made to), but a whole replacement drops what an
+                    // earlier mod did to the item.
+                    if (prev != null && prev != rec.ModId && mode == Mode.Put)
+                        rec.Problems.Add($"{key}: replaces the whole item, so the changes mod '{prev}' (loaded earlier) made to it are lost");
+                    if (mode == Mode.Remove)
+                    {
+                        if (gone) { rec.Problems.Add($"{key}: removed twice"); done = false; }
+                        else { replace[gi] = null; rec.Removed.Add(key); }
+                    }
+                    else if (mode == Mode.Patch)
+                    {
+                        if (gone) { rec.Missing.Add(key); rec.Problems.Add($"{key}: patched after this file removed it; patch ignored"); done = false; }
+                        else
+                        {
+                            var baseJson = cur ?? Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
+                            replace[gi] = Patch(baseJson, it, rec); rec.Patched.Add(key);
+                        }
+                    }
+                    else { replace[gi] = Clean(it); rec.Replaced.Add(key); }
+                    if (done && mode != Mode.Remove) Own(keys);
+                }
+                else if (appendedIndex.TryGetValue(fieldKey, out var ai))
+                {
+                    // An item this same file added a moment ago.
+                    if (mode == Mode.Remove) { appended[ai] = null; rec.Added.Remove(key); rec.Removed.Add(key); }
+                    else if (appended[ai] == null) { rec.Missing.Add(key); rec.Problems.Add($"{key}: changed after this file removed it; ignored"); done = false; }
+                    else if (mode == Mode.Patch) { appended[ai] = Patch(appended[ai], it, rec); rec.Patched.Add(key); }
+                    else { appended[ai] = Clean(it); rec.Problems.Add($"{key} is given twice in this file; the last one is used"); }
+                }
+                else if (mode == Mode.Put)
+                {
+                    // A new item: its other keys must be new too, or the game would hold two items with one name.
+                    var clash = keys.Skip(1).FirstOrDefault(k => index.ContainsKey(k) || appendedIndex.ContainsKey(k));
+                    if (clash != null)
+                    {
+                        var (cf, cv) = (clash[..clash.IndexOf('\0')], clash[(clash.IndexOf('\0') + 1)..]);
+                        rec.Problems.Add($"{key}: {cf} '{cv}' is already used by {(appendedIndex.ContainsKey(clash) ? "an item this mod added earlier" : Who(clash))}; " +
+                                         $"not added. Use a different {cf}, or that item's {keyField} to replace it, or \"$patch\": true to change it.");
+                        continue;
+                    }
+                    var sim = Similar(fieldKey);
+                    if (sim != null) rec.Problems.Add($"{key}: added as new, but the game has '{sim}' (differs only in upper/lower case)");
+                    appendedIndex[fieldKey] = appended.Count;
+                    foreach (var k in keys.Skip(1)) appendedIndex.TryAdd(k, appended.Count);
+                    appended.Add(Clean(it)); rec.Added.Add(key);
+                    Own(keys);
+                }
+                else
+                {
+                    rec.Missing.Add(key);
+                    var sim = Similar(fieldKey);
+                    var other = keys.Skip(1).FirstOrDefault(index.ContainsKey);
+                    rec.Problems.Add($"{key}: no such {keyField} to {(mode == Mode.Remove ? "remove" : "patch")}" +
+                                     (sim != null ? $" (did you mean '{sim}'? names are case-sensitive)" : "") +
+                                     (other != null ? $" (its {other.Replace('\0', ' ')} does exist)" : ""));
+                    done = false;
+                }
+                rec.Items.Add(it.Clone()); rec.ItemKeys.Add((keyField, key));
             }
-            else rec.Missing.Add(key);
+            catch (Exception e) { rec.Problems.Add($"{key}: {e.Message}; skipped"); }
         }
 
-        // Write UTF-8 slices straight into one buffer and decode once: the dialogue file is tens of megabytes.
-        using var ms = new MemoryStream(bytes.Length + appended.Sum(a => a.Length * 3 + 1) + 16);
+        // Write UTF-8 slices straight into one buffer and decode once: the dialogue file is over a hundred megabytes.
+        using var ms = new MemoryStream(bytes.Length + appended.Sum(a => (a?.Length ?? 0) * 3 + 1) + 16);
         ms.Write(bytes, 0, contentStart);
         bool first = true;
         void Sep() { if (!first) ms.WriteByte((byte)','); first = false; }
@@ -100,59 +205,91 @@ public static class JsonMerge
             }
             else { Sep(); ms.Write(bytes, elems[i].start, elems[i].end - elems[i].start); }
         }
-        foreach (var a in appended) { Sep(); var ab = Encoding.UTF8.GetBytes(a); ms.Write(ab, 0, ab.Length); }
+        foreach (var a in appended) { if (a == null) continue; Sep(); var ab = Encoding.UTF8.GetBytes(a); ms.Write(ab, 0, ab.Length); }
         ms.Write(bytes, contentEnd, bytes.Length - contentEnd);
         return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 
-    static bool Flag(JsonElement it, string name) =>
-        it.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    static string Describe(JsonValueKind k) => k switch
+    {
+        JsonValueKind.Array => "a list", JsonValueKind.String => "a string", JsonValueKind.Number => "a number",
+        JsonValueKind.True or JsonValueKind.False => "true/false", JsonValueKind.Null => "null", _ => "an object",
+    };
+
+    /// <summary>true or false for a "$" flag; absent counts as false; null when the value is not a yes/no.</summary>
+    static bool? Flag(JsonElement it, string name)
+    {
+        if (!it.TryGetProperty(name, out var v)) return false;
+        return v.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False or JsonValueKind.Null => false,
+            JsonValueKind.String when string.Equals(v.GetString(), "true", StringComparison.OrdinalIgnoreCase) => true,
+            JsonValueKind.String when string.Equals(v.GetString(), "false", StringComparison.OrdinalIgnoreCase) => false,
+            JsonValueKind.Number when v.TryGetInt32(out var i) && (i == 0 || i == 1) => i == 1,
+            _ => null,
+        };
+    }
 
     /// <summary>The item without our "$" control fields.</summary>
     static string Clean(JsonElement item)
     {
         var node = JsonNode.Parse(item.GetRawText())!.AsObject();
-        foreach (var k in node.Select(p => p.Key).Where(k => k.StartsWith("$")).ToList()) node.Remove(k);
-        return node.ToJsonString();
+        foreach (var k in node.Select(p => p.Key).Where(k => k.StartsWith("$", StringComparison.Ordinal)).ToList()) node.Remove(k);
+        return node.ToJsonString(Files.Json);
     }
 
     static string Patch(string baseJson, JsonElement patch, MergeRecord rec)
     {
-        var target = JsonNode.Parse(baseJson)!.AsObject();
+        var target = JsonNode.Parse(baseJson) as JsonObject ?? throw new FormatException("the item to patch is not an object");
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
         DeepMerge(target, p);
-        if (patch.TryGetProperty("$append", out var app) && app.ValueKind == JsonValueKind.Object) Append(target, app);
+        if (patch.TryGetProperty("$append", out var app))
+        {
+            if (app.ValueKind == JsonValueKind.Object) Append(target, app, rec);
+            else rec.Problems.Add("\"$append\" must be an object {\"Field\": [values]}; ignored");
+        }
         if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
-        return target.ToJsonString();
+        return target.ToJsonString(Files.Json);
     }
 
     /// <summary>"$append": {"Field": [values]} adds values to the item's list fields, skipping ones already there, so
-    /// several mods can extend the same list (a story pack's VariableSets, say).</summary>
-    static void Append(JsonObject target, JsonElement app)
+    /// several mods can extend the same list (a story pack's VariableSets, say). Values compare as JSON, so spacing and
+    /// escapes do not matter.</summary>
+    static void Append(JsonObject target, JsonElement app, MergeRecord rec)
     {
         foreach (var f in app.EnumerateObject())
         {
-            if (f.Value.ValueKind != JsonValueKind.Array) continue;
-            if (target[f.Name] is not JsonArray arr) { arr = new JsonArray(); target[f.Name] = arr; }
-            var have = new HashSet<string>();
-            foreach (JsonNode x in arr) have.Add(x?.ToJsonString() ?? "null");
+            if (f.Value.ValueKind != JsonValueKind.Array) { rec.Problems.Add($"\"$append\": {f.Name} must be a list; ignored"); continue; }
+            if (target[f.Name] is not JsonArray arr)
+            {
+                if (target[f.Name] != null) rec.Problems.Add($"\"$append\": {f.Name} was not a list; it is now one");
+                arr = new JsonArray(); target[f.Name] = arr;
+            }
+            var have = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonNode x in arr) have.Add(Canon(x));
             foreach (var v in f.Value.EnumerateArray())
-                if (have.Add(v.GetRawText())) arr.Add(JsonNode.Parse(v.GetRawText()));
+            {
+                var node = JsonNode.Parse(v.GetRawText());
+                if (have.Add(Canon(node))) arr.Add(node);
+            }
         }
     }
+
+    static string Canon(JsonNode x) => x?.ToJsonString(Files.Json) ?? "null";
 
     static void DeepMerge(JsonObject target, JsonObject patch)
     {
         foreach (var (k, v) in patch.ToList())
         {
-            if (k.StartsWith("$")) continue;
+            if (k.StartsWith("$", StringComparison.Ordinal)) continue;
             if (v is JsonObject po && target[k] is JsonObject to) DeepMerge(to, po);
             else target[k] = v == null ? null : JsonNode.Parse(v.ToJsonString());
         }
     }
 
     /// <summary>Finds the "items" array of the root object: where its contents start and end, and each element's
-    /// byte range and its key values ("field\0value" for each key field it has).</summary>
+    /// byte range and its key values ("field\0value" for each key field it has, empty values left out).</summary>
     public static (int contentStart, int contentEnd, List<(int start, int end, List<string> keys)> elems) ScanItems(byte[] bytes, string[] keyFields)
     {
         var keyBytes = keyFields.Select(k => Encoding.UTF8.GetBytes(k)).ToArray();
@@ -164,7 +301,7 @@ public static class JsonMerge
         {
             if (reader.TokenType == JsonTokenType.EndObject && reader.CurrentDepth == 0) break;
             if (reader.TokenType != JsonTokenType.PropertyName) continue;
-            bool isItems = reader.ValueTextEquals("items");
+            bool isItems = reader.ValueTextEquals("items") && contentStart < 0;
             reader.Read();
             if (!isItems || reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); continue; }
             contentStart = (int)reader.BytesConsumed;
@@ -179,7 +316,11 @@ public static class JsonMerge
                         int kf = -1;
                         for (int k = 0; k < keyBytes.Length; k++) if (reader.ValueTextEquals(keyBytes[k])) { kf = k; break; }
                         reader.Read();
-                        if (kf >= 0 && reader.TokenType == JsonTokenType.String) keys.Add(keyFields[kf] + "\0" + reader.GetString());
+                        if (kf >= 0 && reader.TokenType == JsonTokenType.String)
+                        {
+                            var v = reader.GetString();
+                            if (v.Length > 0) keys.Add(keyFields[kf] + "\0" + v);
+                        }
                         else reader.Skip();
                     }
                 }

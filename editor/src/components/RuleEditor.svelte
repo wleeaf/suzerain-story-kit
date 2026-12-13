@@ -15,7 +15,7 @@
   function commit() { written = formatCondition(rows); value = written; }
   const typeOf = (v: string) => vars.find(v)?.type ?? 'Integer';
   const OPS: Record<string, [CondOp, string][]> = {
-    Boolean: [['is', 'is']],
+    Boolean: [['is', 'is'], ['isnot', 'is not']],
     Integer: [['is', 'is'], ['isnot', 'is not'], ['atleast', 'is at least'], ['atmost', 'is at most'], ['over', 'is more than'], ['under', 'is less than']],
     String: [['is', 'is'], ['isnot', 'is not']],
   };
@@ -51,15 +51,16 @@
       {@const t = typeOf(r.v)}
       <div class="test">
         <div class="v"><VarPicker bind:value={() => r.v, v => setVar(i, v)} /></div>
-        <select class="op" bind:value={r.op} onchange={commit}>
+        <select class="op" aria-label="Comparison" bind:value={r.op} onchange={commit}>
           {#each OPS[t] ?? OPS.Integer as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
         {#if t === 'Boolean'}
-          <select class="val" bind:value={r.val} onchange={commit}><option value="true">yes</option><option value="false">no</option></select>
+          <select class="val" aria-label="Value to compare with" bind:value={r.val} onchange={commit}><option value="true">yes</option><option value="false">no</option></select>
         {:else if t === 'String'}
-          <input class="val" value={r.val.replace(/^"|"$/g, '')} oninput={e => { r.val = JSON.stringify((e.target as HTMLInputElement).value); commit(); }} />
+          <input class="val" aria-label="Value to compare with" value={r.val.replace(/^"|"$/g, '')} oninput={e => { r.val = JSON.stringify((e.target as HTMLInputElement).value); commit(); }} />
         {:else}
-          <input class="val" type="number" bind:value={() => Number(r.val), v => { r.val = String(v ?? 0); commit(); }} />
+          <input class="val" aria-label="Value to compare with" type="number" bind:value={() => r.val === '' ? null : Number(r.val), v => { if (v == null) { r.val = ''; return; } r.val = String(v); commit(); }}
+            onblur={() => { if (r.val === '') { r.val = '0'; commit(); } }} />
         {/if}
         <button class="ghost small x" title="Remove this test" onclick={() => { rows.items.splice(i, 1); commit(); }}>✕</button>
       </div>

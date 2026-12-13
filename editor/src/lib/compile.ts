@@ -1,6 +1,6 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Block, type Mod, modSet } from './model.ts';
-import { type GameIndex, packRoot, playerOf } from './gameindex.ts';
+import { type Block, type Mod, migrateMod, modSet } from './model.ts';
+import { type GameIndex, packRoot, playerOf, scheduleOf } from './gameindex.ts';
 import { parse } from './expr.ts';
 
 export interface Problem { level: 'error' | 'warning'; text: string; conv?: number }
@@ -38,7 +38,9 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
   FlowFragment: { r: 0.5, g: 0.5, b: 0.5 },
 };
 
-export function compile(mod: Mod, ix: GameIndex): Compiled {
+export function compile(source: Mod, ix: GameIndex): Compiled {
+  // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
+  const mod = migrateMod(JSON.parse(JSON.stringify(source)));
   const problems: Problem[] = [];
   let at: number | undefined;   // the conversation being checked
   const err = (text: string) => problems.push({ level: 'error', text, conv: at });
@@ -55,7 +57,8 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   const id = (path: string) => '0x' + mod.idSeed + hash48(mod.id + '/' + path);
 
   const root = packRoot(ix, mod.pack);
-  if (!root) { err(`Your game data has no story called ${mod.pack}. Pick another story on the Overview page.`); return finish(null); }
+  const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor' };
+  if (!root) { err(`Your game data has no story called ${mod.pack}. Pick another story on the Overview page.`); return finish(manifest); }
   // Any character may speak (the Narrator belongs to Sordland but speaks in every story).
   const charByName = new Map((ix.entities.CharacterData ?? []).map(c => [c.name, c]));
   const player = playerOf(ix, mod.pack);
@@ -71,12 +74,17 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   const keys = new Set<string>();
   const hidden: string[] = [];   // flags the editor makes for "only once" options
   const existing = new Set(Object.values(ix.entities).flat().map(e => e.name));
+  const placements: { ci: number; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
 
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
     if (!src.trim()) return;
     try {
       const stmts = parse(src);
-      if (kind === 'condition' && stmts.length > 1) warn(`${where}: a rule should be a single test.`);
+      // The game runs a condition as Lua "return (<condition>)" and an instruction as Lua statements, so a second
+      // test, an "=" in a condition or a bare test in a change is a Lua syntax error there, not a warning.
+      if (kind === 'condition' && stmts.length > 1) err(`${where} holds more than one test. Join tests with && or ||.`);
+      if (kind === 'condition' && stmts.some(n => n.n === 'assign')) err(`${where} changes a value with “=”. To test a value, use “==”.`);
+      if (kind === 'instruction' && stmts.some(n => n.n !== 'assign' && n.n !== 'call')) err(`${where} holds a test, which changes nothing. To change a value, use “=”, “+=” or “-=”.`);
       const walk = (n: any) => {
         if (!n || typeof n !== 'object') return;
         if ((n.n === 'var' || n.n === 'assign') && !knownVars.has(n.name)) warn(`${where} uses “${n.name}”, which is neither in the game nor in your story memory.`);
@@ -84,6 +92,8 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
           const owner = setOwner(n.name.split('.')[0]);
           if (owner && owner.NameInDatabase !== mod.pack) warn(`${where} uses “${n.name}”, which belongs to ${owner.DisplayName}. In a ${storyName} campaign it keeps its starting value.`);
         }
+        // The game splits expressions at every ";" before reading them, even inside quotes.
+        if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';')) err(`${where}: a text in quotes can't contain “;” (the game splits there).`);
         if (n.n === 'call' && !fnArity.has(n.fn)) warn(`${where} uses ${n.fn}(), which the game doesn't have.`);
         else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warn(`${where}: ${n.fn}() needs ${fnArity.get(n.fn)} value(s), but gets ${n.args.length}.`);
         Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(walk) : walk(v));
@@ -93,9 +103,27 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   };
 
   // Variables
+  const gameVars = new Map(ix.variables.map(v => [v.name, v]));
+  const varNames = new Set<string>();
   for (const v of mod.variables) {
     if (!/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(v.name)) err(`The memory item “${v.name}” has an invalid name. Use letters, digits and _ only, without spaces.`);
-    add('_Variables', { id: id('var/' + v.name).slice(2).toLowerCase(), name: v.name, type: v.type, enumName: '', value: v.value, description: v.description });
+    if (varNames.has(v.name)) err(`Two memory items are called “${v.name}”. Rename one of them.`);
+    varNames.add(v.name);
+    const game = gameVars.get(v.name);
+    if (game && game.type !== v.type) err(`The memory item “${v.name}” already exists in the game as a ${game.type}. Rename yours.`);
+    else if (game) warn(`The memory item “${v.name}” already exists in the game; your starting value replaces the game’s.`);
+    else {
+      const owner = setOwner(v.name.split('.')[0]);
+      if (owner && owner.NameInDatabase !== mod.pack) warn(`The memory item “${v.name}” is in a value set of ${owner.DisplayName}, so a ${storyName} campaign doesn't save it.`);
+    }
+    // The game stores every default as text ("False", "0"); a number field can hand the editor a number or null.
+    let value = v.value == null ? '' : String(v.value).trim();
+    if (v.type === 'Boolean') value = /^true$/i.test(value) ? 'True' : 'False';
+    else if (v.type === 'Integer') {
+      if (value === '') value = '0';
+      else if (!/^-?\d+$/.test(value)) err(`The memory item “${v.name}” is a number but starts as “${value}”. Use a whole number.`);
+    }
+    add('_Variables', { id: id('var/' + v.name).slice(2).toLowerCase(), name: v.name, type: v.type, enumName: '', value, description: v.description ?? '' });
   }
   const sets = [...new Set(mod.variables.map(v => v.name.split('.')[0]))];
 
@@ -140,7 +168,9 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
         case 'line': {
           const ch = charByName.get(b.speaker);
           if (!ch) err(b.speaker ? `A line is spoken by “${b.speaker}”, who isn't a character in the game. Pick a speaker from the list.` : 'A line has no speaker. Pick who says it.');
+          else if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) warn(`A line is spoken by “${b.speaker}”, the player of another story. Pick ${player ? `“${player.name}”` : 'this story’s player'} instead.`);
           if (!b.text.trim()) warn('A line is empty.');
+          checkExpr('The stage directions of a line', b.stage ?? '', 'instruction');
           return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
         }
         case 'set':
@@ -157,6 +187,8 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
           if (b.options.length === 0) err('A choice has no options.');
           if (!player) err(`The game data has no player character for this story, so choices can't be shown.`);
           if (b.repeat && !b.options.some(o => o.leave)) err('A question menu needs at least one option that leaves it, or the player gets stuck in it.');
+          else if (b.repeat && !b.options.some(o => o.leave && !o.once && !o.cond.trim()))
+            warn('Every way out of a question menu is “only once” or has a rule. When none of them shows, the player is stuck in the menu.');
           const hub = b.repeat ? id(path + '/menu') : '';
           const entries: string[] = [];
           b.options.forEach(o => {
@@ -181,6 +213,9 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
           mk('FlowHub', hub, [entries], { DisplayName: 'Menu' }, depth);
           return [hub];
         }
+        default:
+          err('A step of a kind this editor doesn’t know was skipped. Was the project made with a newer editor?');
+          return next;
       }
     };
 
@@ -204,13 +239,45 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
       StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: c.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
       Path: `${root.name}/Conversations/${mod.name}`,
     });
-    if (c.placement?.fragment) {
-      (files['_GameFlow'] ??= { items: [] });
-      let flow = files['_GameFlow'].items.find(i => i.StoryPack === mod.pack);
-      if (!flow) { flow = { StoryPack: mod.pack, $patch: true, $steps: [] }; files['_GameFlow'].items.push(flow); }
-      flow.$steps.push({ add: [c.key], [c.placement.mode]: c.placement.fragment });
-    } else warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
+    if (c.placement?.fragment) placements.push({ ci, key: c.key, mode: c.placement.mode, anchor: c.placement.fragment });
+    else warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
   });
+
+  // Turn schedule. The runtime applies the $steps in order and finds an anchor in the story's live schedule, so an
+  // anchor must be in this story's schedule or be one of this mod's conversations placed earlier in the list.
+  if (placements.length) {
+    const sched = scheduleOf(ix, mod.pack);
+    const fragsOf = (g: GameIndex['gameflow'][number] | undefined) => new Set(g?.Turns.flatMap(t => t.Steps.flatMap(s => s.Fragments)) ?? []);
+    const inSchedule = fragsOf(sched);
+    const byKey = new Map(placements.map(p => [p.key, p]));
+    const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || k;
+    for (const p of placements) {
+      at = p.ci;
+      if (!sched) err(`${storyName} has no turn schedule in your game data, so the conversation can't be placed.`);
+      else if (p.anchor === p.key) err('It is placed next to itself. Choose another moment under “When and where”.');
+      else if (inSchedule.has(p.anchor) || byKey.has(p.anchor)) continue;
+      else if (mod.conversations.some(c => c.key === p.anchor)) err(`It is placed next to “${titleOf(p.anchor)}”, which isn’t placed in the story itself.`);
+      else {
+        const other = ix.gameflow.find(g => g.StoryPack !== mod.pack && fragsOf(g).has(p.anchor));
+        const otherName = other && (ix.storypacks.find(sp => sp.NameInDatabase === other.StoryPack)?.DisplayName ?? other.StoryPack);
+        err(otherName ? `It is placed next to “${p.anchor}”, which is in ${otherName}, not ${storyName}.`
+          : `It is placed next to “${p.anchor}”, which isn’t in ${storyName}’s schedule (was it renamed?). Choose again under “When and where”.`);
+      }
+    }
+    // Emit each placement after the one its anchor needs.
+    const steps: any[] = [], state = new Map<string, 'busy' | 'done'>();
+    const visit = (p: typeof placements[number]) => {
+      if (state.get(p.key) === 'done') return;
+      if (state.get(p.key) === 'busy') { at = p.ci; err('Conversations are placed next to each other in a circle, so none of them can be placed.'); return; }
+      state.set(p.key, 'busy');
+      const dep = byKey.get(p.anchor);
+      if (dep && dep !== p) visit(dep);
+      state.set(p.key, 'done');
+      steps.push({ add: [p.key], [p.mode]: p.anchor });
+    };
+    placements.forEach(visit);
+    add('_GameFlow', { StoryPack: mod.pack, $patch: true, $steps: steps });
+  }
 
   for (const h of hidden) add('_Variables', { id: id('var/' + h).slice(2).toLowerCase(), name: h, type: 'Boolean', enumName: '', value: 'False', description: 'Made by the editor: an option was picked.' });
   if (hidden.length) sets.push(modSet(mod));
@@ -221,7 +288,6 @@ export function compile(mod: Mod, ix: GameIndex): Compiled {
   const newSets = [...new Set(sets)].filter(s => !def?.VariableSets.includes(s) && !ix.variables.some(v => v.name.startsWith(s + '.')));
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 
-  const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor' };
   return finish(manifest);
 
   function node(type: string, nid: string, parent: string, x: number, y: number, pins: string[][], extra: any) {

@@ -31,13 +31,13 @@
     });
   });
 
+  const stillBad = (what: string) => !!errors && !confirm(`Your mod still has ${errors} problem${errors === 1 ? '' : 's'} marked red. The game may skip those parts. ${what} anyway?`);
   function download() {
-    if (!out) return;
-    if (errors && !confirm(`Your mod still has ${errors} problem${errors === 1 ? '' : 's'} marked red. The game may skip those parts. Download anyway?`)) return;
+    if (!out || stillBad('Download')) return;
     downloadZip($state.snapshot(app.mod) as Mod, out);
   }
   async function saveToGame() {
-    if (!out) return;
+    if (!out || stillBad('Save it')) return;
     saveErr = ''; saved = '';
     try {
       let dir = await loadHandle();
@@ -53,10 +53,21 @@
   let report = $state<{ time: string; mods: { Id: string; Name: string; Version: string }[]; files: FileReport[] } | null>(null);
   let reportErr = $state('');
   async function readReport(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement, f = input.files?.[0];
+    input.value = ''; // the game rewrites the report each start; let the same file be chosen again
     if (!f) return;
-    try { const r = JSON.parse(await f.text()); if (!Array.isArray(r.files)) throw 0; report = r; reportErr = ''; }
-    catch { reportErr = 'That isn’t a load report. Pick load-report.json from the StoryMods folder.'; }
+    try {
+      const r = JSON.parse(await f.text());
+      if (!r || !Array.isArray(r.files) || (r.mods !== undefined && !Array.isArray(r.mods))) throw 0;
+      const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+      report = {
+        time: r.time, mods: (r.mods ?? []).filter((m: any) => m && typeof m === 'object'),
+        files: r.files.filter((f: any) => f && typeof f === 'object')
+          .map((f: any) => ({ ...f, found: Number(f.found) || 0, missing: list(f.missing), conditionErrors: list(f.conditionErrors) })),
+      };
+      reportErr = '';
+    }
+    catch { report = null; reportErr = 'That isn’t a load report. Pick load-report.json from the StoryMods folder.'; }
   }
   const FILE_NAMES: Record<string, string> = {
     ConversationData: 'conversations', FlowDialogueData: 'dialogues', FlowDialogueFragmentData: 'lines and options',
@@ -104,7 +115,7 @@
         <p class="or"><span>Or by hand:</span></p>
       {/if}
       <ol>
-        <li><button class:primary={!hasFS} onclick={download} disabled={!out}>Download {app.mod.id}.zip</button></li>
+        <li><button class:primary={!hasFS} onclick={download} disabled={!out}>Download {app.mod.id}-{app.mod.version}.zip</button></li>
         <li>Open the zip. It holds one folder, <code>{app.mod.id}</code>. Copy that folder into <code>StoryMods</code> in the game folder, so it looks like this:
           <pre class="tree">Suzerain/
 └─ StoryMods/
@@ -143,7 +154,7 @@
       <label class="btn">Choose load-report.json…<input type="file" accept=".json" class="vh" onchange={readReport} /></label>
       {#if reportErr}<div class="callout bad">{reportErr}</div>{/if}
       {#if report}
-        <p class="hint">Written {new Date(report.time).toLocaleString()}.</p>
+        {#if report.time && !isNaN(Date.parse(report.time))}<p class="hint">Written {new Date(report.time).toLocaleString()}.</p>{/if}
         {#if reportMods.length === 0}<div class="callout warn"><b>The game found no mods.</b> Check that the folder is in <code>StoryMods</code> and that <code>mod.json</code> is directly inside it (step 2).</div>{/if}
         {#each reportMods as m}
           <div class="callout" class:good={!m.issues.length} class:bad={m.issues.length}>

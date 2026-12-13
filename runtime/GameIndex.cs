@@ -16,30 +16,39 @@ public static class GameIndex
     static JsonObject _pending;
     static string IndexPath => Path.Combine(Plugin.ModsDir, "game-index.json");
     const int IndexFormat = 3;
-    static string Stamp => $"{UnityEngine.Application.version}|runtime {Plugin.Version}|index {IndexFormat}";
+    /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
+    /// update that keeps the game's version number.</summary>
+    static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)
+    {
+        string dbVersion = "?";
+        try { if (db.ContainsKey("database_version")) dbVersion = db["database_version"]?.Trim() ?? "?"; } catch { }
+        return $"{UnityEngine.Application.version}|db {dbVersion}|runtime {Plugin.Version}|index {IndexFormat}";
+    }
 
     static readonly string[] Skip = { "_Barks" };
 
     /// <summary>Called before the merge, with the game's own database texts.</summary>
     public static void Collect(Il2CppSystem.Collections.Generic.Dictionary<string, string> db, MelonLogger.Instance log)
     {
+        var stamp = StampOf(db);
         if (File.Exists(IndexPath))
         {
             try
             {
                 using var old = JsonDocument.Parse(File.ReadAllText(IndexPath));
-                if (old.RootElement.TryGetProperty("stamp", out var st) && st.GetString() == Stamp) return;
+                if (old.RootElement.ValueKind == JsonValueKind.Object && old.RootElement.TryGetProperty("stamp", out var st)
+                    && st.ValueKind == JsonValueKind.String && st.GetString() == stamp) return;
             }
             catch { }
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var root = new JsonObject { ["stamp"] = Stamp, ["gameVersion"] = UnityEngine.Application.version, ["format"] = IndexFormat };
+        var root = new JsonObject { ["stamp"] = stamp, ["gameVersion"] = UnityEngine.Application.version, ["format"] = IndexFormat };
         var entities = new JsonObject();
         var names = new List<string>();
         foreach (var kv in db) names.Add(kv.Key);
         foreach (var name in names.OrderBy(n => n, StringComparer.Ordinal))
         {
-            if (name.StartsWith("Flow") || Skip.Contains(name)) continue;
+            if (name.StartsWith("Flow", StringComparison.Ordinal) || Skip.Contains(name)) continue;
             JsonDocument doc;
             try { doc = JsonDocument.Parse(db[name]); } catch { continue; }
             using (doc)
@@ -58,24 +67,30 @@ public static class GameIndex
                         if (name == "_StoryPacks" && r.TryGetProperty("settings", out var set)) root["storyPackSettings"] = JsonNode.Parse(set.GetRawText());
                         break;
                     default:
-                        if (name.StartsWith("_")) break;
+                        if (name.StartsWith("_", StringComparison.Ordinal)) break;
                         entities[name] = Map(items, Entity);
                         break;
                 }
             }
         }
         // Names of the top-level flow containers (story pack roots), so new dialogues can be placed under them.
-        if (db.ContainsKey("FlowFragmentData"))
+        var top = new JsonArray();
+        try
         {
-            using var ff = JsonDocument.Parse(db["FlowFragmentData"]);
-            var ids = new Dictionary<string, (string name, string parent)>();
-            foreach (var i in ff.RootElement.GetProperty("items").EnumerateArray()) ids[S(i, "Id")] = (S(i, "DisplayName"), S(i, "Parent"));
-            var top = new JsonArray();
-            foreach (var (id, v) in ids)
-                if (v.parent != null && ids.TryGetValue(v.parent, out var p) && p.name == "root")
-                    top.Add(new JsonObject { ["id"] = id, ["name"] = v.name });
-            root["flowRoots"] = top;
+            if (db.ContainsKey("FlowFragmentData"))
+            {
+                using var ff = JsonDocument.Parse(db["FlowFragmentData"]);
+                var ids = new Dictionary<string, (string name, string parent)>(StringComparer.Ordinal);
+                if (ff.RootElement.ValueKind == JsonValueKind.Object && ff.RootElement.TryGetProperty("items", out var fitems) && fitems.ValueKind == JsonValueKind.Array)
+                    foreach (var i in fitems.EnumerateArray())
+                        if (i.ValueKind == JsonValueKind.Object && S(i, "Id") is string fid) ids[fid] = (S(i, "DisplayName"), S(i, "Parent"));
+                foreach (var (id, v) in ids.OrderBy(x => x.Key, StringComparer.Ordinal))
+                    if (v.parent != null && ids.TryGetValue(v.parent, out var p) && p.name == "root")
+                        top.Add(new JsonObject { ["id"] = id, ["name"] = v.name });
+            }
         }
+        catch (Exception e) { log.Warning("Game index: flow roots unavailable: " + e.Message); }
+        root["flowRoots"] = top;
         root["entities"] = entities;
         _pending = root;
         log.Msg($"Game index collected in {sw.ElapsedMilliseconds} ms ({entities.Count} entity types).");
@@ -98,35 +113,37 @@ public static class GameIndex
         }
         catch (Exception e) { log.Warning("Lua function list unavailable: " + e.Message); }
         // The game's own exporter knows parameter names and types; prefer its output when it works.
+        var tmp = Path.Combine(Path.GetDirectoryName(IndexPath), ".lua-functions.tmp.json");
         try
         {
-            var tmp = Path.Combine(Path.GetDirectoryName(IndexPath), "lua-functions.tmp.json");
             FunctionRegistry.ExportToJson(tmp);
             if (File.Exists(tmp))
             {
                 var exported = JsonNode.Parse(File.ReadAllText(tmp)) as JsonArray;
-                File.Delete(tmp);
                 if (exported != null && exported.Count > 0)
                 {
-                    fns = new JsonArray();
+                    var list = new JsonArray();
                     foreach (var f in exported)
                     {
+                        if (f is not JsonObject) continue;
                         var names = f["parameterNames"] as JsonArray;
                         var types = f["parameterTypes"] as JsonArray;
                         var ps = new JsonArray();
                         for (int i = 0; i < (names?.Count ?? 0); i++)
                             ps.Add(new JsonObject { ["name"] = names[i]?.GetValue<string>(), ["type"] = i < (types?.Count ?? 0) ? types[i]?.GetValue<string>() : "" });
-                        fns.Add(new JsonObject { ["name"] = f["functionName"]?.GetValue<string>(), ["params"] = ps, ["returns"] = f["returnType"]?.GetValue<string>() });
+                        list.Add(new JsonObject { ["name"] = f["functionName"]?.GetValue<string>(), ["params"] = ps, ["returns"] = f["returnType"]?.GetValue<string>() });
                     }
+                    fns = list;
                 }
             }
         }
         catch (Exception e) { log.Warning("Lua function export unavailable: " + e.Message); }
+        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
         _pending["luaFunctions"] = fns;
-        Directory.CreateDirectory(Path.GetDirectoryName(IndexPath));
-        File.WriteAllText(IndexPath, _pending.ToJsonString());
-        log.Msg($"Game index written to {IndexPath} ({fns.Count} Lua functions).");
+        var text = _pending.ToJsonString(Files.Json);
         _pending = null;
+        Files.WriteAtomic(IndexPath, text);
+        log.Msg($"Game index written to {IndexPath} ({fns.Count} Lua functions).");
     }
 
     static JsonArray Map(JsonElement items, Func<JsonElement, JsonObject> f)
@@ -146,7 +163,7 @@ public static class GameIndex
         if (i.TryGetProperty("IsWIP", out var wip) && wip.ValueKind == JsonValueKind.True) o["wip"] = true;
         foreach (var p in i.EnumerateObject())
         {
-            if (p.Value.ValueKind != JsonValueKind.Object || !p.Name.EndsWith("Properties")) continue;
+            if (p.Value.ValueKind != JsonValueKind.Object || !p.Name.EndsWith("Properties", StringComparison.Ordinal)) continue;
             foreach (var key in new[] { "Title", "CharacterName", "HubWarFragmentTitle", "Name" })
                 if (o["title"] == null && p.Value.TryGetProperty(key, out var t) && t.ValueKind == JsonValueKind.String && t.GetString().Length > 0)
                     o["title"] = t.GetString();

@@ -9,12 +9,17 @@ namespace ModKit.Runtime;
 /// Unattended playtest, armed only by StoryMods/.playtest.json (deleted when read, so it runs once):
 /// starts a new campaign of the given story pack and plays it - continues dialogue, picks choices, signs bills, takes
 /// decisions, opens the next story fragment - until the target fragment is done or time runs out. Every line and choice
-/// goes to StoryMods/playtest/transcript.txt, screenshots to StoryMods/playtest/shots. Normal play never touches it.
+/// goes to StoryMods/playtest/transcript.txt, screenshots to StoryMods/playtest/shots. Normal play never touches it:
+/// without a fresh flag file (written in the last hour) nothing here runs and its Harmony patches are not even applied.
 /// {"pack": "StoryPack_Rizia", "target": "ModKitTest_Hello", "maxMinutes": 15, "seed": 0, "campaign": "ModKit Playtest"}
 /// </summary>
 public static class Playtest
 {
     public static bool Armed;
+    /// <summary>A flag file older than this is a leftover (or came out of someone's zip), not a playtest request.</summary>
+    static readonly TimeSpan MaxFlagAge = TimeSpan.FromHours(1);
+    static readonly System.Text.RegularExpressions.RegexOptions Rx =
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
     static string _pack = "StoryPack_Rizia", _target, _current, _campaign = "ModKit Playtest", _dir;
     static int _seed, _choice, _stage, _idle, _shot;
     static float _at, _deadline;
@@ -27,10 +32,18 @@ public static class Playtest
 
     public static void Arm(string modsDir)
     {
+        if (modsDir == null) return;
         var flag = Path.Combine(modsDir, ".playtest.json");
         if (!File.Exists(flag)) return;
         try
         {
+            var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(flag);
+            if (age > MaxFlagAge || age < -MaxFlagAge)
+            {
+                Plugin.Log.Warning($"Playtest flag {flag} is {age.TotalHours:0.#} hours old; ignored and deleted. Write it just before starting the game.");
+                File.Delete(flag);
+                return;
+            }
             using (var doc = JsonDocument.Parse(File.ReadAllText(flag)))
             {
                 var r = doc.RootElement;
@@ -44,34 +57,49 @@ public static class Playtest
             }
             File.Delete(flag);
             _dir = Path.Combine(modsDir, "playtest");
-            if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
-            Directory.CreateDirectory(Path.Combine(_dir, "shots"));
+            // Clear only what a playtest writes: never a whole folder that might hold someone's files.
+            var shots = Path.Combine(_dir, "shots");
+            if (Directory.Exists(shots)) foreach (var f in Directory.GetFiles(shots, "*.png")) File.Delete(f);
+            Directory.CreateDirectory(shots);
             _tx = new StreamWriter(Path.Combine(_dir, "transcript.txt")) { AutoFlush = true };
             Armed = true;
-            Say($"Playtest armed: pack {_pack}, target {_target ?? "(none)"}, seed {_seed}, {_deadline / 60:0} min");
+            Say(FormattableString.Invariant($"Playtest armed: pack {_pack}, target {_target ?? "(none)"}, seed {_seed}, {_deadline / 60:0} min"));
         }
         catch (Exception e) { Plugin.Log.Error("Playtest config unreadable: " + e.Message); }
     }
 
-    static void Say(string s) { Plugin.Log.Msg("[Playtest] " + s); _tx?.WriteLine(s); }
+    static void Say(string s)
+    {
+        Plugin.Log.Msg("[Playtest] " + s);
+        try { _tx?.WriteLine(s); } catch { }
+    }
 
     static void Stop(string why)
     {
+        Armed = false;
         Shot("end");
         Say("Playtest finished: " + why);
-        Armed = false; _tx?.Dispose(); _tx = null;
+        try { _tx?.Dispose(); } catch { }
+        _tx = null;
     }
 
     public static void Shot(string name)
     {
-        var path = Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png");
-        ScreenCapture.CaptureScreenshot(path);
+        if (_dir == null) return;
+        try { ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png")); }
+        catch (Exception e) { Plugin.Log.Warning("[Playtest] screenshot failed: " + e.Message); }
     }
 
     // Called by the handler patches.
     public static void OnLine(MonoBehaviour handler, DialogueLine line)
     {
-        if (!Armed) return;
+        if (!Armed || line == null) return;
+        try { Line(handler, line); }
+        catch (Exception e) { Plugin.Log.Warning("[Playtest] line: " + e.Message); }
+    }
+
+    static void Line(MonoBehaviour handler, DialogueLine line)
+    {
         _handler = handler;
         _lastLineAt = Time.realtimeSinceStartup;
         if (_chosen != null) { _choices = null; _chosen = null; _retries = 0; }
@@ -82,12 +110,18 @@ public static class Playtest
 
     public static void OnChoices(MonoBehaviour handler, Il2CppSystem.Collections.Generic.List<Choice> choices)
     {
-        if (!Armed) return;
+        if (!Armed || choices == null) return;
+        try { Choices(handler, choices); }
+        catch (Exception e) { Plugin.Log.Warning("[Playtest] choices: " + e.Message); }
+    }
+
+    static void Choices(MonoBehaviour handler, Il2CppSystem.Collections.Generic.List<Choice> choices)
+    {
         _handler = handler;
         _lastLineAt = Time.realtimeSinceStartup;
         _chosen = null; _retries = 0;
         _choices = new List<Choice>();
-        foreach (var c in choices) _choices.Add(c);
+        foreach (var c in choices) if (c != null) _choices.Add(c);
         for (int i = 0; i < _choices.Count; i++) Say($"    [{i + 1}] {_choices[i].MenuText}");
         if (_inTarget) Shot("choices");
     }
@@ -96,13 +130,22 @@ public static class Playtest
     {
         if (!Armed) return;
         float now = Time.realtimeSinceStartup;
-        if (now > _deadline + _startTime && _stage >= 10) { Stop("time limit"); return; }
-        if (now < _at) return;
-        try { Step(now); }
-        catch (Exception e) { Say("step failed: " + e.Message); _at = now + 2; }
+        try
+        {
+            if (now > _deadline + _startTime && _stage >= 10) { Stop("time limit"); return; }
+            if (now < _at) return;
+            Step(now);
+        }
+        catch (Exception e)
+        {
+            _at = now + 2;
+            if (++_failures > 200) { Armed = false; Plugin.Log.Error("[Playtest] stopped after repeated failures: " + e.Message); return; }
+            Say("step failed: " + e.Message);
+        }
     }
 
     static float _startTime;
+    static int _failures;
 
     static T Find<T>() where T : UnityEngine.Object =>
         Resources.FindObjectsOfTypeAll<T>().FirstOrDefault(o => (o as Component)?.gameObject.scene.IsValid() ?? true);
@@ -118,9 +161,13 @@ public static class Playtest
                 _stage = 1; _at = now + 10; return;
             }
             case 1:
+            {
+                var menu = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
+                if (menu == null) { _stage = 0; _at = now + 2; return; }
                 Shot("menu");
-                UnityEngine.Object.FindObjectOfType<MainMenuPanel>().OnNewGameClick();
+                menu.OnNewGameClick();
                 _stage = 2; _at = now + 4; return;
+            }
             case 2:
             {
                 var sel = UnityEngine.Object.FindObjectOfType<StorySelectionPanel>();
@@ -133,15 +180,19 @@ public static class Playtest
                 _stage = 3; _at = now + 3; return;
             }
             case 3:
+            {
+                var sel = UnityEngine.Object.FindObjectOfType<StorySelectionPanel>();
+                if (sel == null) { Stop("story selection closed before starting"); return; }
                 Shot("selection");
-                UnityEngine.Object.FindObjectOfType<StorySelectionPanel>().OnButtonClick();
+                sel.OnButtonClick();
                 _stage = 4; _at = now + 4; return;
+            }
             case 4:
             {
                 var ncp = UnityEngine.Object.FindObjectOfType<NewGameConfirmationPanel>();
                 Shot("after_start");
                 if (ncp == null || !ncp.IsShowing()) { Say("no campaign name panel; going on: " + State()); }
-                else { ncp.inputField.text = _campaign; ncp.OnDoneButtonClick(); Say($"New campaign '{_campaign}'"); }
+                else { if (ncp.inputField != null) ncp.inputField.text = _campaign; ncp.OnDoneButtonClick(); Say($"New campaign '{_campaign}'"); }
                 _stage = 10; _startTime = now; _at = now + 15; return;
             }
             default:
@@ -166,8 +217,8 @@ public static class Playtest
             var labels = new[] { conf.buttonText_1, conf.buttonText_2, conf.buttonText_3 };
             var live = Enumerable.Range(0, 3).Where(i => buttons[i] != null && buttons[i].gameObject.activeInHierarchy && buttons[i].interactable).ToList();
             string L(int i) => labels[i]?.text ?? "";
-            bool Risky(int i) => System.Text.RegularExpressions.Regex.IsMatch(L(i), "buy|purchase|store|shop|sign in|log ?in|account|rate|review|ticket|watch|ad\\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            bool Yes(int i) => System.Text.RegularExpressions.Regex.IsMatch(L(i), "^(yes|ok|okay|continue|confirm|start|done|proceed|accept)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bool Risky(int i) => System.Text.RegularExpressions.Regex.IsMatch(L(i), "buy|purchase|store|shop|sign in|log ?in|account|rate|review|ticket|watch|ad\\b", Rx);
+            bool Yes(int i) => System.Text.RegularExpressions.Regex.IsMatch(L(i), "^(yes|ok|okay|continue|confirm|start|done|proceed|accept)", Rx);
             int pick = live.Where(i => Yes(i) && !Risky(i)).DefaultIfEmpty(-1).First();
             if (pick < 0) pick = live.Where(i => !Risky(i)).DefaultIfEmpty(-1).Last();
             Say($"Confirmation \"{conf.mainText?.text}\" [{string.Join(" | ", live.Select(L))}] -> {(pick >= 0 ? L(pick) : "close")}");

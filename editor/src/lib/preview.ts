@@ -61,6 +61,8 @@ export class Preview {
   /** Runs until the player has something to do: read a line, pick a response, or see the end. */
   advance(): Step[] {
     const out: Step[] = [];
+    // Count nodes per run between player actions: a long session of menu loops is not an endless flow.
+    this.guard = 0;
     while (!this.done) {
       if (++this.guard > 5000) return this.stop(out, { k: 'error', message: 'The flow runs in a loop.' });
       const live = this.resolve(this.next);

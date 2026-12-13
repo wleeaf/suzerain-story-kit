@@ -1,49 +1,65 @@
 <script lang="ts">
-  // A text field that suggests values from a list; free text is allowed.
+  // A text field that suggests values from a list. Typing picks an exact or only match; emptying the field clears it.
   export interface Option { value: string; label?: string; detail?: string }
   let { value = $bindable(''), options, placeholder = '', onpick }: {
     value?: string; options: Option[]; placeholder?: string; onpick?: (o: Option) => void;
   } = $props();
-  let open = $state(false), active = $state(0), query = $state('');
+  let open = $state(false), active = $state(0), query = $state(''), typed = false;
+  let input: HTMLInputElement, list: HTMLUListElement | undefined = $state();
   const uid = $props.id();
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const hit = (o: Option) => !q || o.value.toLowerCase().includes(q) || (o.label ?? '').toLowerCase().includes(q);
-    return options.filter(hit).slice(0, 40);
+    // the same value can be listed twice (a game event in two steps); show it once
+    const seen = new Set<string>();
+    return options.filter(o => hit(o) && !seen.has(o.value) && !!seen.add(o.value)).slice(0, 40);
   });
   const current = $derived(options.find(o => o.value === value));
-  /** Typed without picking: take an exact match, or the only match; otherwise keep the old value. */
+  // keep the highlighted row inside the list, and in view
+  const at = $derived(Math.max(0, Math.min(active, shown.length - 1)));
+  $effect(() => {
+    const el = open ? list?.children[at] as HTMLElement | undefined : undefined;
+    if (!el || !list) return;
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+  });
+  /** Typed without picking: take an exact match, or the only match; an emptied field clears the value; otherwise keep the old value. */
   function settle() {
     const q = query.trim().toLowerCase();
+    if (!q) { if (value) { value = ''; onpick?.({ value: '' }); } return; }
     const exact = options.find(o => o.value.toLowerCase() === q || (o.label ?? '').toLowerCase() === q);
     const only = shown.length === 1 ? shown[0] : undefined;
     const o = exact ?? only;
     if (o) pick(o);
     query = '';
   }
-  function pick(o: Option) { value = o.value; query = ''; open = false; onpick?.(o); }
+  function pick(o: Option) { value = o.value; query = ''; typed = false; open = false; onpick?.(o); }
   function key(e: KeyboardEvent) {
     if (!open && (e.key === 'ArrowDown')) { open = true; return; }
-    if (e.key === 'ArrowDown') { active = Math.min(active + 1, shown.length - 1); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { active = Math.max(active - 1, 0); e.preventDefault(); }
-    else if (e.key === 'Enter' && open && shown[active]) { pick(shown[active]); e.preventDefault(); }
-    else if (e.key === 'Escape') open = false;
+    if (e.key === 'ArrowDown') { active = Math.min(at + 1, shown.length - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { active = Math.max(at - 1, 0); e.preventDefault(); }
+    else if (e.key === 'Enter' && open && shown[at]) { pick(shown[at]); e.preventDefault(); }
+    else if (e.key === 'Escape') { open = false; query = ''; typed = false; }
   }
 </script>
 
 <div class="ta" class:open={open && shown.length > 0}>
-  <input {placeholder} value={open ? query : (current?.label ?? value)} title={value}
+  <input bind:this={input} {placeholder} value={open ? query : (current?.label ?? value)} title={value}
     role="combobox" aria-controls="{uid}-list" aria-expanded={open && shown.length > 0} aria-autocomplete="list"
-    onfocus={() => { open = true; query = ''; active = 0; }}
-    onblur={() => setTimeout(() => { if (open && query.trim()) settle(); open = false; }, 150)}
-    oninput={e => { query = (e.target as HTMLInputElement).value; active = 0; open = true; }}
+    onfocus={() => { open = true; query = ''; typed = false; active = 0; }}
+    onblur={() => setTimeout(() => {
+      if (document.activeElement === input) return; // focused again before this ran
+      if (open && typed) settle();
+      open = false; typed = false;
+    }, 150)}
+    oninput={e => { query = (e.target as HTMLInputElement).value; typed = true; active = 0; open = true; }}
     onkeydown={key} />
   <span class="chev" aria-hidden="true"></span>
   {#if !open && current?.detail}<div class="hint">{current.detail}</div>{/if}
   {#if open && shown.length}
-    <ul class="dropdown" role="listbox" id="{uid}-list">
+    <ul class="dropdown" role="listbox" id="{uid}-list" bind:this={list}>
       {#each shown as o, i (o.value)}
-        <li class:active={i === active} class:sel={o.value === value} role="option" aria-selected={i === active}>
+        <li class:active={i === at} class:sel={o.value === value} role="option" aria-selected={i === at}>
           <button type="button" tabindex="-1" onmousedown={() => pick(o)} onmouseenter={() => (active = i)}>
             <span class="l1"><b>{o.label ?? o.value}</b>{#if o.label && o.label !== o.value}<code>{o.value}</code>{/if}</span>{#if o.detail}<small>{o.detail}</small>{/if}
           </button>

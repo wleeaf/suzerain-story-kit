@@ -4,25 +4,40 @@
 
 type Tok = { k: 'num' | 'str' | 'id' | 'op' | 'end'; v: string };
 
-const OPS = ['+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '&&', '||', '~=', '=', '<', '>', '!', '+', '-', '*', '/', '%', '(', ')', ',', ';'];
+const OPS = ['++', '--', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '&&', '||', '~=', '=', '<', '>', '!', '+', '-', '*', '/', '%', '(', ')', ',', ';'];
+const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r' };
 
+// Follows the game (LuaEngine.ConvertExpression): "//" starts a comment outside strings; newlines are plain spaces
+// (the game's own conditions often span lines); "X++" and "X--" at the end of a statement add or take 1, and any
+// other "--" is a Lua comment.
 export function tokenize(src: string): Tok[] {
   const out: Tok[] = [];
   let i = 0;
-  // strip // comments to end of line
-  src = src.replace(/\/\/[^\n]*/g, '');
+  const toEol = () => { while (i < src.length && src[i] !== '\n') i++; };
   while (i < src.length) {
     const c = src[i];
-    if (/\s/.test(c)) { if (c === '\n') out.push({ k: 'op', v: ';' }); i++; continue; }
+    if (/\s/.test(c)) { i++; continue; }
+    if (src.startsWith('//', i)) { toEol(); continue; }
     if (/[0-9]/.test(c)) { const m = /^[0-9]+(\.[0-9]+)?/.exec(src.slice(i))!; out.push({ k: 'num', v: m[0] }); i += m[0].length; continue; }
     if (c === '"' || c === "'") {
       let j = i + 1, s = '';
-      while (j < src.length && src[j] !== c) { if (src[j] === '\\') j++; s += src[j++]; }
+      while (j < src.length && src[j] !== c && src[j] !== '\n') {
+        if (src[j] === '\\' && j + 1 < src.length) { j++; s += ESC[src[j]] ?? src[j]; j++; } else s += src[j++];
+      }
+      if (src[j] !== c) throw new Error(`a text in quotes has no closing ${c}`);
       out.push({ k: 'str', v: s }); i = j + 1; continue;
     }
     if (/[A-Za-z_]/.test(c)) { const m = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(src.slice(i))!; out.push({ k: 'id', v: m[0] }); i += m[0].length; continue; }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) throw new Error(`unexpected "${c}"`);
+    if (op === '++' || op === '--') {
+      // Only "Name++" / "Name--" ending a statement is an operator; any other "--" starts a Lua comment.
+      const rest = src.slice(i + 2).replace(/^[ \t]*/, '');
+      const ends = rest === '' || rest[0] === ';' || rest[0] === '\n' || rest.startsWith('//');
+      if (out.at(-1)?.k === 'id' && ends) { out.push({ k: 'op', v: op }); i += 2; continue; }
+      if (op === '--') { toEol(); continue; }
+      out.push({ k: 'op', v: '+' }); i++; continue;
+    }
     out.push({ k: 'op', v: op }); i += op.length;
   }
   out.push({ k: 'end', v: '' });
@@ -58,6 +73,10 @@ class Parser {
   }
   statement(): Node {
     const a = this.t[this.p], b = this.t[this.p + 1];
+    if (a.k === 'id' && b.k === 'op' && (b.v === '++' || b.v === '--')) {
+      this.p += 2;
+      return { n: 'assign', op: b.v === '++' ? '+=' : '-=', name: a.v, v: { n: 'lit', v: 1 } };
+    }
     if (a.k === 'id' && b.k === 'op' && ['=', '+=', '-=', '*=', '/='].includes(b.v)) {
       this.p += 2;
       return { n: 'assign', op: b.v, name: a.v, v: this.expr() };
@@ -106,11 +125,14 @@ export function parse(src: string): Node[] {
   return new Parser(tokenize(src)).statements();
 }
 
+/** Lua truth: only false and nil are false (0 and "" are true), as MoonSharp's CastToBool decides in the game. */
+export const truthy = (v: Value) => v !== false && v !== undefined && v !== null;
+
 function ev(n: Node, env: Env): Value {
   switch (n.n) {
     case 'lit': return n.v;
     case 'var': return env.get(n.name);
-    case 'un': { const a = ev(n.a, env); return n.op === '!' ? !a : -(a as number); }
+    case 'un': { const a = ev(n.a, env); return n.op === '!' ? !truthy(a) : -(a as number); }
     case 'call': return env.call(n.fn, n.args.map(a => ev(a, env)));
     case 'assign': {
       const v = ev(n.v, env), cur = env.get(n.name) as number;
@@ -119,14 +141,15 @@ function ev(n: Node, env: Env): Value {
       env.set(n.name, r); return r;
     }
     case 'bin': {
-      if (n.op === '&&') return ev(n.a, env) ? ev(n.b, env) : false;
-      if (n.op === '||') return ev(n.a, env) || ev(n.b, env);
+      // Lua: "a and b" is a when a is false/nil, else b; "a or b" is a when a is true-ish, else b.
+      if (n.op === '&&') { const a = ev(n.a, env); return truthy(a) ? ev(n.b, env) : a; }
+      if (n.op === '||') { const a = ev(n.a, env); return truthy(a) ? a : ev(n.b, env); }
       const a = ev(n.a, env) as any, b = ev(n.b, env) as any;
       switch (n.op) {
         case '==': return a === b; case '!=': return a !== b;
         case '<': return a < b; case '>': return a > b; case '<=': return a <= b; case '>=': return a >= b;
         case '+': return typeof a === 'string' || typeof b === 'string' ? `${a}${b}` : a + b;
-        case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b;
+        case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a - Math.floor(a / b) * b;
       }
     }
   }
@@ -140,9 +163,13 @@ export function run(src: string, env: Env): Value {
   return last;
 }
 
+/** A condition as the game's EvalBool reads it: empty (or only comments) is true; otherwise Lua truth. */
 export function isTrue(src: string, env: Env): boolean {
-  if (!src.trim()) return true;
-  return !!run(src, env);
+  const stmts = parse(src);
+  if (stmts.length === 0) return true;
+  let last: Value = undefined;
+  for (const s of stmts) last = ev(s, env);
+  return truthy(last);
 }
 
 /** Variables an expression reads and writes, and the functions it calls. */

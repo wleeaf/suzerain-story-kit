@@ -1,52 +1,138 @@
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
-using MelonLoader;
 
 namespace ModKit.Runtime;
 
-/// <summary>One mod folder: mod.json plus data/*.json.</summary>
+/// <summary>Something wrong with a mod as a whole (its folder or mod.json), for the log and the load report.</summary>
+public sealed class ModProblem
+{
+    public readonly string Mod, File, Message;
+    public ModProblem(string mod, string file, string message) { Mod = mod; File = file; Message = message; }
+}
+
+/// <summary>One mod folder: mod.json plus data/*.json. Kept free of game and MelonLoader types so the offline
+/// MergeTest can run discovery too.</summary>
 public class StoryMod
 {
     public string Id, Name, Version, Dir;
     public int Format;
     public bool Enabled = true;
     /// <summary>Game file name (without .json) → path of the mod's file for it.</summary>
-    public Dictionary<string, string> DataFiles = new();
+    public Dictionary<string, string> DataFiles = new(StringComparer.Ordinal);
 
     public const int SupportedFormat = 1;
 
-    public static List<StoryMod> Discover(string modsDir, MelonLogger.Instance log)
+    /// <summary>How mod JSON is read: comments and trailing commas are forgiven (hand-written files have them).</summary>
+    public static readonly JsonDocumentOptions JsonOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    /// <summary>Folders in StoryMods that belong to the runtime, not to mods.</summary>
+    static readonly string[] OwnFolders = { "playtest" };
+
+    /// <summary>Every mod folder in <paramref name="modsDir"/>, in a fixed order (folder name, case-insensitive, then
+    /// ordinal, so Windows, Proton and Linux agree). Folders that cannot load are left out and described in
+    /// <paramref name="problems"/>; one bad folder never stops the others.</summary>
+    public static List<StoryMod> Discover(string modsDir, List<ModProblem> problems, Action<string> info = null)
     {
         var mods = new List<StoryMod>();
-        foreach (var dir in Directory.GetDirectories(modsDir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        string[] dirs;
+        try { dirs = Directory.GetDirectories(modsDir); }
+        catch (Exception e) { problems.Add(new("StoryMods", "", $"cannot list {modsDir}: {e.Message}")); return mods; }
+        foreach (var dir in dirs.OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase).ThenBy(d => Path.GetFileName(d), StringComparer.Ordinal))
         {
-            var manifest = Path.Combine(dir, "mod.json");
-            if (!File.Exists(manifest)) continue;
+            var folder = Path.GetFileName(dir);
+            if (folder.StartsWith(".", StringComparison.Ordinal)) continue;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
-                var r = doc.RootElement;
+                var manifest = Path.Combine(dir, "mod.json");
+                if (!File.Exists(manifest))
+                {
+                    // An unzip tool often makes StoryMods/<id>/<id>/mod.json.
+                    var nested = Directory.GetDirectories(dir).OrderBy(d => d, StringComparer.Ordinal)
+                        .FirstOrDefault(d => File.Exists(Path.Combine(d, "mod.json")));
+                    if (nested != null)
+                        problems.Add(new(folder, "mod.json", $"mod.json is one folder too deep (StoryMods/{folder}/{Path.GetFileName(nested)}/mod.json). " +
+                            $"Move everything inside StoryMods/{folder}/{Path.GetFileName(nested)} up into StoryMods/{folder}. Not loaded."));
+                    else if (!OwnFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+                        problems.Add(new(folder, "mod.json", $"StoryMods/{folder} has no mod.json, so it is not a mod. Not loaded."));
+                    continue;
+                }
+                JsonElement r;
+                try
+                {
+                    using var doc = JsonDocument.Parse(ReadText(manifest), JsonOptions);
+                    r = doc.RootElement.Clone();
+                }
+                catch (Exception e) { problems.Add(new(folder, "mod.json", $"mod.json is not valid JSON ({e.Message}). Not loaded.")); continue; }
+                if (r.ValueKind != JsonValueKind.Object) { problems.Add(new(folder, "mod.json", "mod.json must be a JSON object ({\"id\": ...}). Not loaded.")); continue; }
                 var m = new StoryMod
                 {
                     Dir = dir,
-                    Id = Str(r, "id") ?? Path.GetFileName(dir),
-                    Name = Str(r, "name") ?? Path.GetFileName(dir),
+                    Id = Str(r, "id") ?? folder,
+                    Name = Str(r, "name") ?? Str(r, "id") ?? folder,
                     Version = Str(r, "version") ?? "0",
-                    Format = r.TryGetProperty("format", out var f) && f.TryGetInt32(out var fi) ? fi : 1,
+                    Format = r.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out var fi) ? fi : 1,
                     Enabled = !r.TryGetProperty("enabled", out var en) || en.ValueKind != JsonValueKind.False,
                 };
-                if (!m.Enabled) { log.Msg($"{m.Id}: disabled in mod.json, skipped."); continue; }
-                if (m.Format > SupportedFormat) { log.Warning($"{m.Id}: format {m.Format} is newer than this runtime ({SupportedFormat}); skipped."); continue; }
+                if (!m.Enabled) { info?.Invoke($"{m.Id}: disabled in mod.json, skipped."); continue; }
+                if (m.Format > SupportedFormat) { problems.Add(new(m.Id, "mod.json", $"format {m.Format} is newer than this runtime ({SupportedFormat}); update the mod kit runtime. Not loaded.")); continue; }
+                var same = mods.FirstOrDefault(x => string.Equals(x.Id, m.Id, StringComparison.OrdinalIgnoreCase));
+                if (same != null)
+                {
+                    problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has the same id as StoryMods/{Path.GetFileName(same.Dir)}; only the first is loaded. Remove the old copy."));
+                    continue;
+                }
                 var data = Path.Combine(dir, "data");
                 if (Directory.Exists(data))
-                    foreach (var file in Directory.GetFiles(data, "*.json"))
+                {
+                    foreach (var file in Directory.GetFiles(data).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        if (!Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            info?.Invoke($"{m.Id}: data/{name} is not a .json file; ignored.");
+                            continue;
+                        }
                         m.DataFiles[Path.GetFileNameWithoutExtension(file)] = file;
+                    }
+                }
+                if (m.DataFiles.Count == 0)
+                    problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json files, so the mod changes nothing."));
                 mods.Add(m);
             }
-            catch (Exception e) { log.Error($"{Path.GetFileName(dir)}: cannot read mod.json: {e.Message}"); }
+            catch (Exception e) { problems.Add(new(folder, "mod.json", $"cannot read StoryMods/{folder}: {e.Message}. Not loaded.")); }
         }
         return mods;
     }
 
+    /// <summary>A text file as a string: UTF-8 (with or without a BOM), or UTF-16/32 with a BOM; any extra leading
+    /// BOM characters are dropped.</summary>
+    public static string ReadText(string path) => File.ReadAllText(path).TrimStart('﻿');
+
     static string Str(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString().Trim() : null;
+}
+
+/// <summary>File helpers shared by the runtime and the tests.</summary>
+public static class Files
+{
+    /// <summary>JSON text the way the game writes its own files: UTF-8 kept as is, not \u-escaped.</summary>
+    public static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    public static readonly JsonSerializerOptions JsonIndented = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };
+
+    /// <summary>Writes the whole file under a temporary name, then moves it into place, so a reader (the editor) never
+    /// sees half a file. UTF-8 without a BOM.</summary>
+    public static void WriteAtomic(string path, string text)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        Directory.CreateDirectory(dir);
+        var tmp = Path.Combine(dir, "." + Path.GetFileName(path) + "." + Environment.ProcessId + ".tmp");
+        try
+        {
+            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            File.Move(tmp, path, overwrite: true);
+        }
+        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+    }
 }
