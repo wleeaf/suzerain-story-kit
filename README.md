@@ -124,6 +124,12 @@ details) is not a story fragment, so it has no conversation record of its own. T
 conversation named `$epilogue:<pack>` (kind `epilogue`), and `_ConversationEdits` ops may name it as their
 `conversation`. The editor's endings add their epilogue lines this way: an `insertAfter` on the epilogue's start node
 with a condition in front (the ending's rule), or a `redirect` to its `End()` node to replace the game's epilogue.
+The epilogue screen has no Continue button: a line with no response after it is passed at once (during the loading
+screen, for the first ones), so every epilogue line the editor writes is followed by a one-option menu. A narrator
+line's `MenuText` is its heading, `year|place` ("1958|Porte Drazon").
+
+**Choice panels.** `PagedDecisionPanelOnFinish` names the next panel to open, not changes; `ConversationOnFinish`
+names a conversation to play. Changes happen only through the options' `Instruction`s, when the player finishes.
 
 After loading, the runtime writes `StoryMods/load-report.json`: per file, what was added, replaced, patched and
 removed, whether everything arrived in the running game, whether mod conditions compile, whether conversations point at
