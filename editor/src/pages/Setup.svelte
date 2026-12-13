@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app, saveSetup, setIndex, saveHandle, setDx, dx } from '../lib/state.svelte.ts';
+  import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war } from '../lib/state.svelte.ts';
+  import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
   import DocHead from '../components/DocHead.svelte';
   import Stamp from '../components/Stamp.svelte';
@@ -19,9 +20,11 @@
   async function readFiles(files: { name: string; file: () => Promise<File> }[]) {
     const ixFile = files.find(f => f.name === 'game-index.json');
     const dxs = files.filter(f => isDialogueIndex(f.name));
-    if (!ixFile && !dxs.length) throw new Error('Pick game-index.json, and the dialogue-index-….json files next to it, from the StoryMods folder.');
+    const warFile = files.find(f => f.name === WAR_INDEX_FILE);
+    if (!ixFile && !dxs.length && !warFile) throw new Error('Pick game-index.json, and the dialogue-index-….json and war-index.json files next to it, from the StoryMods folder.');
     if (ixFile) { setIndex(JSON.parse(await (await ixFile.file()).text())); tick('started', true); }
     for (const f of dxs) { loading = `Reading ${f.name}…`; setDx(JSON.parse(await (await f.file()).text())); }
+    if (warFile) { loading = 'Reading the war index…'; setWar(JSON.parse(await (await warFile.file()).text())); }
     loading = '';
   }
   async function pickFile(e: Event) {
@@ -37,7 +40,7 @@
       const dir: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ id: 'storymods', mode: 'readwrite' });
       await dir.getFileHandle('game-index.json');   // NotFoundError when it is the wrong folder
       const files: { name: string; file: () => Promise<File> }[] = [];
-      for await (const [name, h] of (dir as any).entries()) if (h.kind === 'file' && (name === 'game-index.json' || isDialogueIndex(name))) files.push({ name, file: () => h.getFile() });
+      for await (const [name, h] of (dir as any).entries()) if (h.kind === 'file' && (name === 'game-index.json' || name === WAR_INDEX_FILE || isDialogueIndex(name))) files.push({ name, file: () => h.getFile() });
       await readFiles(files);
       await saveHandle(dir);
       err = '';
@@ -145,6 +148,13 @@
         <label class="btn" class:primary={!hasFS && !app.index}>Choose game-index.json…<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
       </div>
       {#if hasFS}<p class="hint">With the folder, the editor can also save your mod straight into the game later.</p>{/if}
+      {#if app.index}
+        {#if war.tiles}
+          <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'offline' ? ', made from the game files' : ''}.</div>
+        {:else if app.mod.pack === 'StoryPack_Rizia'}
+          <p class="hint">For wars, the editor also needs <code>war-index.json</code>: the tiles and units of the Pales war map. The runtime writes it next to the game index the first time you open a war in the game. Pick it with the other files.</p>
+        {/if}
+      {/if}
       <p class="hint">Next to the game index, the runtime also writes one <b>dialogue index</b> per story (<code>dialogue-index-StoryPack_Rizia.json</code>, …): the game’s own conversations, news, reports and decrees, as your copy of the game has them. The editor uses them to show you what you change, and to notice when a game update changes it. Like the game index, they stay on your computer; your mod never contains the game’s text.</p>
       {#if loading}<p class="hint">{loading}</p>{/if}
       {#if os === 'linux'}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>{/if}

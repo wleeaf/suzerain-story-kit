@@ -5,12 +5,15 @@ import { type GameIndex, packDef, packRoot, playerOf, scheduleOf } from './gamei
 import { parse } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
+import type { WarIndex } from './warindex.ts';
 import { ACTIONS } from './rules.ts';
 
 /** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
 export interface Problem { level: 'error' | 'warning'; text: string; conv?: number; item?: string }
 export interface Compiled {
   files: Record<string, { items: any[] }>;
+  /** Kit files (kit/<Type>.json): what the game keeps outside its database, built by the runtime. */
+  kit: Record<string, { format: 1; items: any[] }>;
   manifest: any;
   /** Plain-language problems; errors stop the game from using part of the mod, warnings are worth a look. */
   problems: Problem[];
@@ -60,7 +63,7 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
   FlowFragment: { r: 0.5, g: 0.5, b: 0.5 },
 };
 
-export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null): Compiled {
+export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, war: WarIndex | null = null): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
   const mod = migrateMod(JSON.parse(JSON.stringify(source)));
   const problems: Problem[] = [];
@@ -70,11 +73,12 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null): C
   const finish = (manifest: any): Compiled => {
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
-    return { files, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
+    return { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
       warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs };
   };
   const files: Record<string, { items: any[] }> = {};
   const add = (file: string, item: any) => (files[file] ??= { items: [] }).items.push(item);
+  const kit: Record<string, { format: 1; items: any[] }> = {};
   const graphs: Record<string, FlowGraph> = {};
   const id = (path: string) => '0x' + mod.idSeed + hash48(mod.id + '/' + path);
 
@@ -110,6 +114,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null): C
     const all = texts.join('\n');
     for (const m of all.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTIONS.some(a => a.fn === m[1])) opened.add(m[2]);
     for (const m of all.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) { const d = decreeByFlag.get(m[1]); if (d) opened.add(d); }
+    for (const it of mod.items) for (const k of typeById(it.type)?.opens?.(it, mod) ?? []) opened.add(k);
   }
 
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
@@ -308,6 +313,14 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null): C
       return null;
     },
     graph: (key, g) => { graphs[key] = g; },
+    war: war && typeof war === 'object' && war.map ? war : null,
+    kit: (type, item) => { (kit[type] ??= { format: 1, items: [] }).items.push(item); },
+    claim: name => {
+      if (!/^[A-Za-z0-9_]+$/.test(name)) err(`The internal name “${name}” may only use letters, digits and _.`);
+      if (keys.has(name)) err(`Two parts of your mod have the same internal name “${name}”. Change one of them under Advanced.`);
+      if (existing.has(name)) err(`The game already has something called “${name}”. Change the internal name under Advanced.`);
+      keys.add(name);
+    },
     append: (file, name, group, field, values) => {
       const k = [file, name, group, field].join('\0');
       const a = appends.get(k) ?? { file, name, group, field, values: [] };

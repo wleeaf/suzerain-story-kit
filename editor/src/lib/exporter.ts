@@ -9,6 +9,7 @@ export function modFiles(mod: Mod, out: Compiled): Record<string, string> {
     'project.modkit.json': JSON.stringify(mod, null, 1),
   };
   for (const [name, content] of Object.entries(out.files)) files[`data/${name}.json`] = JSON.stringify(content, null, 1);
+  for (const [type, content] of Object.entries(out.kit ?? {})) files[`kit/${type}.json`] = JSON.stringify(content, null, 1);
   return files;
 }
 
@@ -25,10 +26,10 @@ export function downloadZip(mod: Mod, out: Compiled) {
   download(`${mod.id}-${mod.version}.zip`, zip(files));
 }
 
-/** Writes the mod straight into the game's StoryMods folder (Chromium browsers). Replaces the mod's data folder. */
+/** Writes the mod straight into the game's StoryMods folder (Chromium browsers). Replaces the mod's data and kit folders. */
 export async function writeToFolder(dir: FileSystemDirectoryHandle, mod: Mod, out: Compiled) {
   const target = await dir.getDirectoryHandle(mod.id, { create: true });
-  try { await target.removeEntry('data', { recursive: true }); } catch { /* not there yet */ }
+  for (const sub of ['data', 'kit']) try { await target.removeEntry(sub, { recursive: true }); } catch { /* not there yet */ }
   for (const [path, text] of Object.entries(modFiles(mod, out))) {
     const parts = path.split('/');
     let d = target;

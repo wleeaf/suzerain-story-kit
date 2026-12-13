@@ -6,6 +6,7 @@ import type { GameIndex, IndexEntity } from '../gameindex.ts';
 import type { Anchor, Item, Mod, VarType } from '../model.ts';
 import type { BlockSeq, FlowGraph, MakeNode } from '../compile.ts';
 import { dxFiles, type DxEntity, type DxFile } from '../dialogue.ts';
+import type { WarIndex } from '../warindex.ts';
 
 export interface Option { value: string; label?: string; detail?: string }
 /** Choices for a picker, from the game index and the mod. */
@@ -32,7 +33,9 @@ export type Field =
   /** A list of sub-items, each with its own fields. */
   | FieldBase & { kind: 'list'; fields: Field[]; addLabel: string; itemLabel: string; make: () => any; min?: number }
   /** "When and where": the moment in the turn schedule (or "opened by a change"), the map place and a rule. */
-  | FieldBase & { kind: 'placement'; openedBy?: string }
+  | FieldBase & { kind: 'placement'; openedBy?: string; word?: string }
+  /** A war operation's board, drawn on the Pales war map from the war index (item.board). */
+  | FieldBase & { kind: 'warboard' }
   /** The decree panel's councillors, one row each. */
   | FieldBase & { kind: 'reactions' }
   /** A game conversation as a script, with the edits attached to its lines (game conversation edits). */
@@ -68,6 +71,9 @@ export interface ContentType {
   summary?: (item: Item, ix: GameIndex | null, mod: Mod) => string;
   /** Can be placed in the turn schedule (other items can be placed next to it). */
   placeable?: boolean;
+  /** Internal names this item opens or shows by itself (a war's reports and event scenes), so they don't count as
+   *  "never comes up". */
+  opens?: (item: Item, mod: Mod) => string[];
   /** Brings an item saved by an older editor up to date, after the defaults are filled in. */
   migrate?: (item: any) => void;
 }
@@ -108,6 +114,12 @@ export interface Ctx {
   speakerProblem: (id: string) => string | null;
   /** Keeps a flow graph for the preview ("edit:<key>"). */
   graph: (key: string, g: FlowGraph) => void;
+  /** The war index (lib/warindex.ts), or null when it isn't connected. */
+  war: WarIndex | null;
+  /** Adds an item to a kit file (kit/<type>.json, read by the runtime). */
+  kit: (type: string, item: any) => void;
+  /** Reserves an extra internal name an item makes (a war's phases): reports a clash with the game or the mod. */
+  claim: (name: string) => void;
 }
 
 // --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---

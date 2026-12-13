@@ -21,6 +21,10 @@ import { decreeExpects } from '../src/lib/types/decreeedit.ts';
 import { playerOf } from '../src/lib/gameindex.ts';
 import { sampleEdits } from './sample-edits.ts';
 import { execFileSync } from 'node:child_process';
+import { warFixture } from './war-fixture.ts';
+import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBoard, warStore, compareTiles } from '../src/lib/warindex.ts';
+import { phaseKey, warFacts } from '../src/lib/types/warop.ts';
+import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 
 const ix = JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -548,6 +552,146 @@ if (process.env.MODKIT_DX) {
   const real = JSON.parse(readFileSync(process.env.MODKIT_DX, 'utf8'));
   const so = compile(sampleEdits(real), ix, real);
   ok(so.problems.length === 0, 'the sample of every edit compiles against the game without problems: ' + so.problems.map(p => p.text).join(' / '));
+}
+
+// ===================== Wars (milestone 3) =====================
+{
+  const wf = warFixture();
+  const bad = (v: any) => { try { checkWar(v); return false; } catch { return true; } };
+  ok(bad(null) && bad({ map: {} }) && bad({ ...warFixture(), format: 2 }) && !bad(warFixture()), 'war index: wrong files and newer formats are refused');
+  ok(checkWar({ format: 1, map: { tiles: [] }, unitTypes: [] }).operations.length === 0, 'war index: an older one is filled in');
+  ok(['10', '2', 'S1', 'S10', 'S2', '1'].sort(compareTiles).join() === '1,2,10,S1,S2,S10', 'tile order: land by number, then sea');
+
+  // The board: template, copy, the kit format.
+  const fresh = newBoard();
+  ok(JSON.stringify(boardToKit(wf, fresh)) === '{"template":"Operation_1"}', 'a fresh board is the template’s board (every list left to it)');
+  ok(effectiveTile(wf, fresh, '6').owner === 'Enemy' && effectiveTile(wf, fresh, '6').fort === 1 && effectiveTile(wf, fresh, 'S1').owner === 'EmptySea', 'tiles show the template’s setup');
+  const cp = copyTemplate(wf, 'Operation_1');
+  ok(cp.tiles!.length === 8 && cp.supplyLines!.length === 1 && cp.layouts!.length === 2 && cp.cities!.length === 2 && cp.cities!.some(c => c.unit === 'City_Alpha' && c.side === 'Enemy'),
+    'copying the game’s first operation copies its tiles, lines, layouts and cities');
+  ok(cp.variants.length === 1 && cp.variants[0].when.includes('CapturedCityCount') && cp.variants[0].tiles['3']?.owner === 'Player' && Object.keys(cp.variants[0].tiles).length === 1,
+    'a rule group of the template becomes changes under that rule, only what differs');
+  ok(boardProblems(wf, cp).length === 0, 'the copied board has no problems: ' + boardProblems(wf, cp).map(p => p.text).join(' / '));
+  const b2 = copyTemplate(wf, 'Operation_1');
+  b2.tiles!.push('4', 'S3');
+  b2.setup['2'] = { owner: 'Enemy', fort: 2 };
+  b2.variants[0].tiles['7'] = { owner: 'Player' };
+  const k2 = boardToKit(wf, b2);
+  const last = k2.tileSetups!.at(-1)!, first = k2.tileSetups![0];
+  ok(k2.tileSetups!.length === 2 && last.when === '' && first.when.includes('CapturedCityCount'), 'rule groups come before the group that always applies (the game takes the first that holds)');
+  ok(first.tiles.find(t => t.tile === '2')?.owner === 'Enemy' && first.tiles.find(t => t.tile === '7')?.owner === 'Player' && first.tiles.find(t => t.tile === '3')?.owner === 'Player',
+    'a rule group carries the changes that always apply as well as its own');
+  ok(last.tiles.find(t => t.tile === 'S3')?.type === 'Sea' && last.tiles.find(t => t.tile === 'S3')?.owner === 'EmptySea' && last.tiles.find(t => t.tile === '4')?.type === 'Land',
+    'a tile the template doesn’t set up gets its terrain from the map');
+  ok(k2.playerCities![0].units.length === 1 && k2.enemyCities![0].units[0].unit === 'City_Alpha' && k2.enemyUnits!.length === 2, 'cities split by side, layouts kept');
+
+  // Plain-words problems on the board.
+  const b3 = copyTemplate(wf, 'Operation_1');
+  b3.tiles!.push('99');
+  b3.layouts![1].units.push({ tile: 'S1', unit: 'LandUnit_Infantry', side: 'Enemy' }, { tile: '5', unit: 'NavalUnit_MilitaryShip', side: 'Enemy' }, { tile: '2', unit: 'LandUnit_Dragon', side: 'Enemy' }, { tile: '11', unit: 'LandUnit_Armor', side: 'Enemy' });
+  b3.supplyLines!.push(['1', '7']);
+  const p3 = boardProblems(wf, b3).map(p => p.text);
+  for (const [want, what] of [['Tile 99 isn’t on the Pales war map', 'tile off the map'], ['stands on sea tile S1', 'land unit at sea'], ['is a ship, but tile 5 is land', 'ship on land'],
+    ['“LandUnit_Dragon” isn’t a unit type', 'unknown unit type'], ['stands on tile 11, which doesn’t take part', 'unit off the board'], ['jumps from tile 1 to tile 7', 'supply line jump']])
+    ok(p3.some(x => x.includes(want)), `board problem: ${what}: ` + p3.join(' / '));
+
+  // A war operation in a mod.
+  const warMod = (f?: (m: Mod) => void) => {
+    const m = sampleMod();
+    m.items.push(
+      { id: 'rw', type: 'report', key: 'BridgeMod_WarWon', title: 'Iron Gate Succeeds', text: 'Won.', kind: 'Default', token: 'Rizia_Event_InvasionOfPales', show: 'change', rule: '' },
+      { id: 'rl', type: 'report', key: 'BridgeMod_WarLost', title: 'Iron Gate Fails', text: 'Lost.', kind: 'Default', token: 'Rizia_Event_InvasionOfPales', show: 'change', rule: '' },
+      { id: 'dw', type: 'decision', key: 'BridgeMod_Ambush', title: 'Ambush at the Pass', description: 'The enemy waits.', hubTitle: '', hubDescription: '', options: [{ text: 'Go on.', cond: '', effects: '' }], placement: null, token: 'Rizia_Event_InvasionOfPales', condition: '', onEnd: '' },
+      { id: 'w1', type: 'warop', key: 'BridgeMod_IronGate', title: 'Operation: Iron Gate',
+        phases: [
+          { title: 'Iron Gate – Phase I', subtitle: 'The march', placement: { mode: 'with', fragment: 'Turn01_A_TorasPoliticalOverview' }, token: 'Rizia_Event_InvasionOfPales', condition: '' },
+          { title: 'Iron Gate – Phase II', subtitle: 'The siege', placement: { mode: 'after', fragment: 'BridgeMod_IronGate_Phase1' }, token: 'Rizia_Event_InvasionOfPales', condition: 'BridgeMod.War_IronGate_Won == false' }],
+        board: copyTemplate(wf, 'Operation_1'),
+        events: [{ on: 'capture', phase: 1, turn: 1, tile: '3', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Move', fragment: 'BridgeMod_Ambush', instruction: '', once: true, when: '' },
+          { on: 'unitAction', phase: 1, turn: 1, tile: '5', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Fortify', fragment: '', instruction: 'RiziaDLC.Resources_Budget += 1;', once: false, when: '' }],
+        resultRule: 'RiziaDLC.War_CapturedCityCount >= 2', winReport: 'BridgeMod_WarWon', loseReport: 'BridgeMod_WarLost', startRule: '', endsEarly: '',
+        objectives: [{ title: 'Take Alpha', description: 'The city.', tile: '3', onComplete: 'RiziaDLC.Resources_Budget += 2;', start: true }],
+        resultVar: '', enemyDead: '', playerDead: '', turnLimit: 8, reinforcementThreshold: null, reinforcementCount: null, paratrooperChance: null, airStrikeDamage: null,
+        airSupportValue: null, enemyAirStrikeChance: null, enemyAirStrikeChanceIncrease: null, musicIntro: '', musicLoop: '' });
+    f?.(m);
+    return m;
+  };
+  const wo = compile(warMod(), ix, null, wf);
+  ok(wo.problems.length === 0, 'a mod with a war operation compiles with no problems: ' + wo.problems.map(p => p.text).join(' / '));
+  const op = wo.files.OperationData?.items[0];
+  ok(op && keysOf(op) === 'Id,IsWIP,NameInDatabase,Notes,OperationProperties,Path,StoryPacks' &&
+    keysOf(op.OperationProperties) === 'IsFinished,IsOperationFinishedEarly,IsTutorial,LoseReport,OperationName,OperationStartCondition,Phases,ResultConditionalInstruction,ResultVariable,TotalEnemyDeadVariable,TotalPlayerDeadVariable,WinReport',
+    'OperationData: the game’s own fields');
+  ok(op.OperationProperties.Phases.join() === 'BridgeMod_IronGate_Phase1,BridgeMod_IronGate_Phase2' && op.OperationProperties.WinReport === 'BridgeMod_WarWon' &&
+    op.OperationProperties.ResultVariable === 'BridgeMod.War_IronGate_Won' && op.OperationProperties.TotalEnemyDeadVariable === 'BridgeMod.War_IronGate_EnemyLosses' &&
+    op.OperationProperties.ResultConditionalInstruction === 'BridgeMod_IronGate_Result' && op.OperationProperties.OperationName === 'Operation: Iron Gate', 'OperationData: phases, reports, result and losses wired to the war facts');
+  const wfr = wo.files.WarFragmentData?.items ?? [];
+  ok(wfr.length === 2 && wfr.every((r: any) => keysOf(r) === 'AssignedTokenProperties,Id,IsWIP,NameInDatabase,Notes,Path,StoryFragmentProperties,StoryPacks,TagsProperties,WarFragmentProperties'
+    && keysOf(r.WarFragmentProperties) === 'HubWarFragmentSubtitle,HubWarFragmentTitle,Operation' && r.WarFragmentProperties.Operation === 'BridgeMod_IronGate'),
+    'WarFragmentData: one per phase, the game’s own fields');
+  ok(wfr[1].StoryFragmentProperties.OnStoryFragmentEndInstruction.includes('BridgeMod.War_IronGate_PhasesPlayed = 2;') && wfr[1].StoryFragmentProperties.OnStoryFragmentEndInstruction.includes('BridgeMod.War_IronGate_CitiesTaken = RiziaDLC.War_CapturedCityCount;'),
+    'a phase records the war facts when it ends');
+  const res = wo.files.ConditionalInstructionData.items.find((r: any) => r.NameInDatabase === 'BridgeMod_IronGate_Result');
+  ok(res && shape('ConditionalInstructionData', res).length === 0 && res.ConditionalInstructionProperties.CheckPerStep === false && res.ConditionalInstructionProperties.IsOneTime === false &&
+    res.ConditionalInstructionProperties.ConditionalInstructions.map((c: any) => c.Condition).join('|') === '|RiziaDLC.War_CapturedCityCount >= 2|',
+    'the result: set lost, then won if the rule holds, then over; run by the game when the operation ends');
+  const steps = wo.files._GameFlow.items[0].$steps;
+  ok(steps.some((x: any) => x.add[0] === 'BridgeMod_IronGate_Phase1' && x.with === 'Turn01_A_TorasPoliticalOverview') &&
+    steps.findIndex((x: any) => x.add[0] === 'BridgeMod_IronGate_Phase2') > steps.findIndex((x: any) => x.add[0] === 'BridgeMod_IronGate_Phase1'), 'phases are placed in the turn schedule, in order');
+  ok(['Won', 'Over', 'PhasesPlayed', 'CitiesTaken', 'EnemyLosses', 'PlayerLosses'].every(k => wo.files._Variables.items.some((x: any) => x.name === `BridgeMod.War_IronGate_${k}`)), 'the war facts are memory items of the mod');
+  const kit = wo.kit.WarOperation;
+  ok(kit?.format === 1 && kit.items.length === 1 && kit.items[0].operation === 'BridgeMod_IronGate' && kit.items[0].template === 'Operation_1' && kit.items[0].tiles.length === 8,
+    'the board goes to kit/WarOperation.json');
+  const ev = kit.items[0].events;
+  ok(ev.length === 2 && ev[0].on === 'capture' && ev[0].tile === '3' && ev[0].fragment === 'BridgeMod_Ambush' && ev[1].on === 'unitAction' && ev[1].action === 'Fortify' && ev[1].instruction.includes('+= 1'),
+    'events in the kit format: ' + JSON.stringify(ev));
+  ok(kit.items[0].settings?.turnLimit === 8 && Object.keys(kit.items[0].settings).length === 1 && kit.items[0].objectives[0].name === 'BridgeMod_IronGate_Objective1' && kit.items[0].objectives[0].startWithOperation,
+    'settings only where set; objectives with their names');
+  ok(modFiles(warMod(), wo)['kit/WarOperation.json']?.includes('"BridgeMod_IronGate"'), 'the exporter writes kit/WarOperation.json');
+  ok(!wo.problems.some(p => p.text.includes('never')), 'reports and scenes the war opens don’t count as “never comes up”');
+
+  // Plain-words validation.
+  const probs = (f: (m: Mod) => void, war: any = wf) => compile(warMod(f), ix, null, war).problems.map(p => p.text);
+  const wop = (m: Mod) => m.items.find(i => i.type === 'warop')!;
+  const has = (list: string[], s: string) => list.some(x => x.includes(s));
+  ok(has(probs(m => { wop(m).phases = []; }), 'It has no phases'), 'no phases is an error');
+  ok(has(probs(m => { wop(m).phases[1].token = ''; }), 'Phase 2 has no place on the map'), 'a phase without a place is an error');
+  ok(has(probs(m => { wop(m).events[0].fragment = 'BridgeMod_Nothing'; }), 'Event 1 opens “BridgeMod_Nothing”, which is neither in your mod nor in the game'), 'an event pointing at a missing item is an error');
+  ok(has(probs(m => { wop(m).events[0].tile = '12'; }), 'Event 1 happens on tile 12, which doesn’t take part'), 'an event on a tile off the board is an error');
+  ok(has(probs(m => { wop(m).board.layouts[1].units.push({ tile: 'S1', unit: 'LandUnit_Armor', side: 'Enemy' }); }), 'stands on sea tile S1'), 'a land unit on a sea tile is an error');
+  ok(has(probs(m => { wop(m).board.layouts[1].units.push({ tile: '5', unit: 'LandUnit_Unicorn', side: 'Enemy' }); }), '“LandUnit_Unicorn” isn’t a unit type'), 'an unknown unit type is an error');
+  ok(has(probs(m => { wop(m).board.tiles.push('77'); }), 'Tile 77 isn’t on the Pales war map'), 'a tile not on the map is an error');
+  ok(has(probs(m => { wop(m).winReport = 'BridgeMod_Gone'; }), 'is neither in your mod nor in'), 'a missing report is an error');
+  ok(has(probs(m => { m.pack = 'StoryPack_Main'; }), 'which only the Rizia story has'), 'a war outside Rizia is an error, said plainly');
+  ok(has(probs(() => {}, null), 'The war index isn’t connected'), 'without the war index the board can’t be checked (a warning)');
+  ok(has(probs(m => { wop(m).events[0].on = 'turn'; wop(m).events[0].phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'an event in a phase that doesn’t exist');
+  ok(has(probs(m => { m.items.push({ ...structuredClone(wop(m)), id: 'w2', key: 'BridgeMod_IronGate_Phase1', title: 'Clash' }); }), 'same internal name “BridgeMod_IronGate_Phase1”'), 'a phase’s name can clash with another item');
+
+  // The war facts.
+  const facts = warFacts({ id: 'bridge-mod' }, { key: 'BridgeMod_IronGate', title: 'Operation: Iron Gate' });
+  ok(facts.won.label === 'Operation: Iron Gate: won' && facts.playerLosses.name === 'BridgeMod.War_IronGate_PlayerLosses', 'war facts have friendly names');
+
+  // The wizard.
+  warStore.current = wf;
+  const wm = sampleMod();
+  const before = wm.items.length;
+  const plan = planWar(wm, ix, wf, { name: 'Operation: Iron Gate', enemy: 'Pales', turns: [3, 4], win: 'city', city: 'City_Alpha' });
+  ok(wm.items.length === before && plan.problems.length === 0, 'the wizard’s plan doesn’t change the mod');
+  const wop2 = makeWar(wm, ix, wf, { name: 'Operation: Iron Gate', enemy: 'Pales', turns: [3, 4], win: 'city', city: 'City_Alpha' });
+  const made = wm.items.slice(before);
+  ok(made.map(i => i.type).join() === 'warop,report,report,decision,news,news', 'the wizard writes the operation, both reports, the declaration and two news: ' + made.map(i => i.type).join());
+  ok(wop2.phases.length === 2 && wop2.phases.every((p: any) => p.token === 'Rizia_Event_InvasionOfPales' && p.placement?.fragment && p.condition.endsWith('_Declared == true')) &&
+    wop2.winReport === made[1].key && wop2.loseReport === made[2].key && wop2.resultRule === 'RiziaDLC.War_Objective_Captured_Pales == true', 'the operation: phases placed in their turns, gated by the declaration, reports and result wired');
+  ok(made[3].options[0].effects.includes('_Declared = true;') && wm.variables.some(v => v.name.endsWith('_Declared')), 'the declaration sets the memory item the phases wait for');
+  ok(made[4].rule === `${warFacts(wm, wop2).won.name} == true`, 'the news of victory waits for the war fact');
+  const wc = compile(wm, ix, null, wf);
+  ok(wc.problems.filter(p => p.level === 'error').length === 0, 'the wizard’s war compiles without errors: ' + wc.problems.map(p => p.text).join(' / '));
+  ok(wc.kit.WarOperation?.items[0].operation === wop2.key && wc.files.WarFragmentData.items.length === 2, 'and makes its board and phases');
+  const lossPlan = planWar(sampleMod(), ix, wf, { name: 'X', enemy: 'Y', turns: [2], win: 'losses' });
+  ok(lossPlan.items[0].resultRule.includes('_EnemyLosses >') && planWar(sampleMod(), ix, wf, { name: 'X', enemy: 'Y', turns: [], win: 'cities', cities: 3 }).problems.length > 0,
+    'other ways to win; a war needs a phase');
+  ok(migrateMod(JSON.parse(JSON.stringify({ ...wm, items: [{ ...wop2, board: undefined, events: undefined }] }))).items[0].board.template === 'Operation_1', 'migrateMod fills a war operation saved without a board');
+  warStore.current = null;
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

@@ -1,5 +1,6 @@
 // Everything a rule or change can refer to: the mod's memory and the game's values, with friendly labels.
-import { app } from './state.svelte.ts';
+import { app, warNow } from './state.svelte.ts';
+import { CAPTURED_CITIES, modWarFacts } from './types/warop.ts';
 
 export interface VarInfo { name: string; type: string; value: string; description: string; mine: boolean }
 
@@ -47,20 +48,50 @@ export function otherStory(name: string): string | null {
   return app.index?.storypacks.find(p => p.NameInDatabase === owner)?.DisplayName ?? owner;
 }
 
+/**
+ * Built-in war facts: the memory items each war operation of the mod keeps (won, over, phases played, cities taken,
+ * losses) and the game's own war values (cities captured, each city taken), with friendly names for the pickers.
+ */
+export interface WarFact { name: string; type: string; label: string; description: string; game: boolean }
+let factCache: { key: string; ix: unknown; list: WarFact[]; byName: Map<string, WarFact> } | null = null;
+function factsNow() {
+  const w = warNow();
+  const ops = app.mod.items.filter(i => i.type === 'warop');
+  const key = [app.mod.id, app.mod.pack, w?.stamp ?? '', w?.unitTypes.length ?? 0, ...ops.map(o => o.key + '\0' + o.title)].join('|');
+  if (factCache && factCache.key === key && factCache.ix === app.index) return factCache;
+  const list: WarFact[] = modWarFacts(app.mod).map(f => ({ ...f, game: false }));
+  if (app.mod.pack === 'StoryPack_Rizia' && app.index) {
+    const known = new Set(app.index.variables.map(v => v.name));
+    if (known.has(CAPTURED_CITIES))
+      list.push({ name: CAPTURED_CITIES, type: 'Integer', label: 'War: cities captured', description: 'The game’s count of cities taken in the current war.', game: true });
+    for (const u of w?.unitTypes ?? [])
+      if (u.class === 'City' && u.capturedVariable && known.has(u.capturedVariable))
+        list.push({ name: u.capturedVariable, type: 'Boolean', label: `War: ${u.title || u.name.replace(/^City_/, '')} taken`, description: 'Yes once the player’s army has taken this city on the war map.', game: true });
+  }
+  factCache = { key, ix: app.index, list, byName: new Map(list.map(f => [f.name, f])) };
+  return factCache;
+}
+export const warFacts = (): WarFact[] => factsNow().list;
+
 export const vars = {
   get all(): VarInfo[] {
     const mine = app.mod.variables.map(v => ({ ...v, mine: true }));
+    const facts = warFacts().filter(f => !f.game).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description, mine: true }));
     const game = storyVariables().map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: false }));
-    return [...mine, ...game];
+    return [...mine, ...facts, ...game];
   },
   find(name: string): VarInfo | undefined {
-    return app.mod.variables.find(v => v.name === name) ? { ...app.mod.variables.find(v => v.name === name)!, mine: true }
-      : app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
+    if (app.mod.variables.some(v => v.name === name)) return { ...app.mod.variables.find(v => v.name === name)!, mine: true };
+    const f = factsNow().byName.get(name);
+    if (f?.game) return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
+    if (f) return { name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description, mine: true };
+    return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
   },
 };
 
-/** "RiziaDLC.Resources_Budget" -> "Resources Budget"; "HugoVisits.TrustedHugo" -> "Trusted Hugo". */
+/** "RiziaDLC.Resources_Budget" -> "Resources Budget"; "HugoVisits.TrustedHugo" -> "Trusted Hugo"; a war fact by its meaning. */
 export function friendly(name: string): string {
+  if (name.includes('War')) { const f = factsNow().byName.get(name); if (f) return f.label; }
   const short = name.includes('.') ? name.slice(name.indexOf('.') + 1) : name;
   return short.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
 }

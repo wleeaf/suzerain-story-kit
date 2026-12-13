@@ -10,7 +10,8 @@
   import Reactions from './Reactions.svelte';
   import ConvEditView from './ConvEditView.svelte';
   import GameOriginal from './GameOriginal.svelte';
-  import { app, dxFor } from '../lib/state.svelte.ts';
+  import WarBoard from './WarBoard.svelte';
+  import { app, dxFor, warNow } from '../lib/state.svelte.ts';
   import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord, sources } from '../lib/types/schema.ts';
   import { decreeExpects } from '../lib/types/decreeedit.ts';
@@ -21,7 +22,7 @@
   let { field: f, item = $bindable(), n = '' }: { field: Field; item: Item; n?: string | number } = $props();
   const uid = $props.id();
   const options = $derived.by(() => {
-    if (f.kind === 'pick') { void dxFor(app.mod.pack); return f.source(app.index, app.mod, item); }
+    if (f.kind === 'pick') { void dxFor(app.mod.pack); void warNow(); return f.source(app.index, app.mod, item); }
     if (f.kind === 'gamepick') { void dxFor(app.mod.pack); return sources.gameRecords(f.files)(app.index, app.mod, item); }
     return [];
   });
@@ -53,7 +54,12 @@
 
 {#if f.kind === 'placement'}
   <WhenWhere bind:placement={item.placement} bind:token={item.token} bind:condition={item.condition} self={item.key} n={Number(n) || 1}
-    word={typeById(item.type)?.label ?? 'item'} openedBy={f.openedBy} />
+    word={f.word ?? typeById(item.type)?.label ?? 'item'} openedBy={f.openedBy} />
+{:else if f.kind === 'warboard'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <WarBoard bind:item />
+  </div>
 {:else if f.kind === 'list'}
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>

@@ -10,6 +10,7 @@
   import Problems from '../components/Problems.svelte';
   import Memory from '../components/Memory.svelte';
   import DocHead from '../components/DocHead.svelte';
+  import WarWizard from '../components/WarWizard.svelte';
 
   // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
@@ -66,7 +67,7 @@
     else if (open > i) goNow(`/write/${open - 1}`, true);
   }
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
-  $effect(() => { if (sub && sub !== 'memory' && !conv && !item) goNow('/write', true); });
+  $effect(() => { if (sub && sub !== 'memory' && sub !== 'war' && !conv && !item) goNow('/write', true); });
   const isProject = (m: any) => m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? []) && Array.isArray(m.items ?? [])
     && ['id', 'name', 'version', 'description', 'pack', 'idSeed'].every(k => m[k] === undefined || typeof m[k] === 'string')
     && m.conversations.every((c: any) => c && typeof c.key === 'string' && Array.isArray(c.body))
@@ -134,6 +135,7 @@
           {/each}
         </div>
         <button class="small new" onclick={() => addItem(ty)}>+ New {ty.label}</button>
+        {#if ty.id === 'warop'}<a class="small new btn" class:on={sub === 'war'} href="#/write/war">+ New war (wizard)</a>{/if}
       {/each}
       {/if}
       <div class="label">Your mod</div>
@@ -149,6 +151,8 @@
     <div class="pane">
     {#if sub === 'memory'}
       <Memory />
+    {:else if sub === 'war'}
+      <WarWizard />
     {:else if conv}
       <ConversationEditor bind:conv={app.mod.conversations[index]} />
     {:else if item}

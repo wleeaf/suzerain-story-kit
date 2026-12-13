@@ -99,6 +99,16 @@
       {#each paras(item.text) as p}<p class="txt">{p}</p>{/each}
       <p class="foot">{item.show === 'rule' ? `Shown when ${rule(item.rule) || '…'}` : 'Shown by a change elsewhere'}</p>
     </div>
+  {:else if item.type === 'warop'}
+    <div class="card report">
+      <div class="dtop"><span class="cat">War operation</span><span class="place">Pales war map</span></div>
+      <h5>{item.title || 'Untitled'}</h5>
+      <ol class="txt">
+        {#each item.phases as ph, i}<li><b>{ph.title || `Phase ${i + 1}`}</b>{ph.subtitle ? ` · ${ph.subtitle}` : ''}<br /><small>{placeName(ph.token) || 'no place yet'}{ph.placement?.fragment ? '' : ' · not placed'}</small></li>{/each}
+      </ol>
+      <p class="txt">{item.board?.tiles ? `${item.board.tiles.length} tiles` : `The board of ${String(item.board?.template ?? 'Operation_1').replace(/_/g, ' ')}`}{item.events.length ? ` · ${item.events.length} event${item.events.length === 1 ? '' : 's'}` : ''}{item.objectives.length ? ` · ${item.objectives.length} objective${item.objectives.length === 1 ? '' : 's'}` : ''}</p>
+      <p class="foot">{item.resultRule ? `Won if ${rule(item.resultRule)}` : 'No rule for winning yet'}</p>
+    </div>
   {:else if item.type === 'situation'}
     <div class="card overview">
       <div class="dtop"><span class="cat">{item.kind === 'policy' ? 'Policy' : 'Situation'} · {item.category}</span></div>

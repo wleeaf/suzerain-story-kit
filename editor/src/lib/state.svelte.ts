@@ -102,3 +102,22 @@ export function setDx(file: unknown) {
 /** The dialogue index of a story (reading dx.version, so it updates when one is connected). */
 export function dxFor(pack: string): DxFile | null { void dx.version; return dxFiles[pack] ?? null; }
 loadAllDx().then(list => { for (const f of list) if (!dxFiles[f.pack]) dxFiles[f.pack] = f; refreshDx(); }).catch(() => {});
+
+// --- The war index (lib/warindex.ts): kept outside the reactive state like the dialogue indexes; war.version changes
+// whenever it does. ---
+import { checkWar, loadWar, saveWar, warStore, type WarIndex } from './warindex.ts';
+export const war = $state<{ version: number; stamp: string; source: string; tiles: number; units: number }>({ version: 0, stamp: '', source: '', tiles: 0, units: 0 });
+function refreshWar() {
+  const w = warStore.current;
+  war.stamp = w?.stamp ?? ''; war.source = w?.source ?? ''; war.tiles = w?.map.tiles.length ?? 0; war.units = w?.unitTypes.length ?? 0;
+  war.version++;
+}
+export function setWar(file: unknown) {
+  const w = checkWar(file);
+  warStore.current = w;
+  refreshWar();
+  saveWar(w).catch(e => { app.status = 'The war index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+}
+/** The war index (reading war.version, so it updates when one is connected). */
+export function warNow(): WarIndex | null { void war.version; return warStore.current; }
+loadWar().then(w => { if (w && !warStore.current) { warStore.current = w; refreshWar(); } }).catch(() => {});
