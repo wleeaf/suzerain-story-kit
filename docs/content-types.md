@@ -1,0 +1,144 @@
+# Standard content types: design
+
+Goal: everything a story mod needs, wars included, is a **standard content type**: a documented format, a form in the
+editor, a compiler that turns it into game data, and a load-report check. The Zille War is then rebuilt only from these
+types, so any writer can make a mod of the same size without code.
+
+Inputs: `zille-inventory.md` (what the Zille War is made of, F1 to F34) and `veins-content-notes.md` (how Suzerain 4.0
+stores the same things).
+
+## 1. Two layers
+
+**Story types** compile to the game's own database records. The runtime merges them like conversations today and needs
+no code for them. This covers nearly everything except the war board.
+
+**Kit types** describe things the game keeps in Unity assets rather than its database (the war board, unit types,
+objectives, new map places, images). The editor writes them to `StoryMods/<mod>/kit/<Type>.json`, and the runtime
+builds the game objects from them through small Harmony bridges. Their format is ours, documented here, and versioned.
+
+```
+StoryMods/<mod>/
+  mod.json
+  data/<GameFile>.json        story types, compiled (what exists today)
+  kit/<KitType>.json          kit types: WarOperation, UnitType, Objective, WarMap, MapPlace
+  images/<key>.png            mod images, referenced as "mod:<mod>/<key>"
+  project.modkit.json         the writer's project (all types, in editor form)
+```
+
+## 2. Building blocks every type uses
+
+These exist once in the editor and the compiler and every form reuses them:
+
+| Block | What the writer sees | Compiles to |
+|---|---|---|
+| Rule | rows "Budget is at least 2", or code | a condition string |
+| Changes | rows "Budget goes down by 2", or code | an instruction string |
+| Lasting change | "Every turn: Budget −1 while *rule*", or "Authority shows +1 while *rule*" | `HUDPeriodicStatModifierData` appended to the stat, or a recompute entry (to verify, see 7) |
+| Text | plain text with `{placeholders}` and optional variants "if *rule* say …" | conditional text resolved when shown (to verify, see 7) |
+| When and where | turn and step, or next to a game event, or "opened by" another item; map place | `$steps`, `AssignedToken` |
+| Memory | yes/no, number and text items of the mod | `_Variables` + the pack's `VariableSets` |
+| Picker | any game or mod item of a given type, by readable name | the item's `NameInDatabase` |
+
+Closed game vocabularies (decree categories, severities, colours, relation levels, unit classes) are fixed choices in the
+forms, never free text.
+
+## 3. The catalogue
+
+Each type lists: the form (what a writer fills in), what it compiles to, and where it is used in the Zille War.
+
+### Story types (no runtime code)
+
+| Type | Form | Compiles to | Zille War |
+|---|---|---|---|
+| Conversation | exists today | dialogue, fragments, flow | F1, F8, F13-14, F28 |
+| Decision | title, description, hub texts, options (text, rule, changes), when and where | `DecisionData` | F11 city events, mid-war choices |
+| Choice panel | title, pages (pick one or several, or carousel), options with rule and changes, bar and counter, what opens after | `PagedDecisionPanelData` + pages + options | F20 peace treaty |
+| Decree | title, description, category, decree panel, cost text, available if, blocked if (+ message), when enacted, councillor reactions (one row per councillor), hidden until turn | `DecreeData` + generated `DecreeApprovalData` | F17 |
+| Game decree edit | pick a game decree, then change fields, add reactions, add effects | `$patch` on `DecreeData` | F18 |
+| Policy / Situation | title, description, overview category, severity, shown while (memory item) | `PolicyData` / `SituationData` | F19 overview cards |
+| Bill | title, description, hub texts, on sign, on veto, veto blocked if | `BillData` | |
+| News article | title, text, newspaper, published when (rule or "by a change") | `NewsData` (+ a variable to enable it) | F22 |
+| Newspaper | name, logo (game image or mod image) | `NewsCategoryData` | |
+| Report / Letter | title, text, kind, map place, shown when | `ReportData` | F10, F23 |
+| Codex entry | title, text, shown when, amendments to game entries | codex records (to map, see 7) | F25 |
+| Map place status | title, subtitle, icon, colour, from/to turn, progress, on add/remove | `TokenStatusEffectData` | F26 badges |
+| Resource and HUD line | stat, per-turn amount, active while, description | `HUDPeriodicStatModifierData` + `$append` | F19 |
+| Foreign relation | country, rule → relation level, lasting floor/ceiling while a rule holds | per-fragment `ConditionalInstructionData` | F15 |
+| Ending | title, conversation, condition, epilogue lines and slides, summary rows | ending fragment, epilogue patch, `SummarySegmentData` | F21 |
+| Narrative war | enemy, war variable, declaration scene, outcome scenes with rules, situations | a bundle of the types above | Sordland-style wars |
+| Game conversation edit | pick a game conversation, then: add lines after a line, add an option to a menu, show a line only if, replace text, add changes after a line | graph rewrite ops in `data/`, applied by the runtime (to build, see 5) | F16, F24, F27 (about 1,000 edits) |
+| Game text edit | pick a news item, report, decision, situation or codex entry and rewrite or append, optionally only if a rule holds | `$patch` or text variants | F24 |
+
+### Kit types (runtime bridges)
+
+| Type | Form | Bridge | Zille War |
+|---|---|---|---|
+| War operation | name, story, phases (title, subtitle, map place, when), start rule, ends early if, result rule and variable, win and lose report, tiles taking part, tile setup per rule (owner, fort, flags), enemy and city units per rule, supply lines, events (at phase and turn, on capture, on battle, on unit action → scene or changes), settings (turn limit, reinforcements, air) | operation registry and per-operation settings on `WarOperationManager.Setup` | F3, F4, F6, F7, F10 |
+| Unit type / city | based on a game unit, name, description, class, side, stats, flags, training costs, trainable, icon | asset loader hook + production list | F6 garrison, F14 arms |
+| Objective | name, description, tile, on start, on complete | objective injection | F3 |
+| War map | map image panels, tiles (shape mask, terrain, neighbours, sea or shore, fort), camera bounds | tile builder on the war map setup | F5 (134 tiles) |
+| New map place | type, title, image, position on the national map | clones a token object and places it | F26 isles |
+| Image | an uploaded PNG | image key hook (`mod:` keys) | gallery, slides, logos |
+
+The **war wizard** in the editor creates a whole war in one go: the operation, its phases, reports, result variables,
+the declaration decision and the outcome endings. Then the writer edits each part in its own form.
+
+## 4. Zille War coverage
+
+Every feature in `zille-inventory.md` maps to a type above, except the ones the kit should provide as runtime
+features, the same for every mod:
+
+| Zille feature | Becomes |
+|---|---|
+| F2 war state, outcome vocabulary | War operation result variables + one outcome enum in the war wizard |
+| F7 carry-over between phases | built into the war operation bridge (the game already resumes from its save) |
+| F9 auto-resolve | an option of the war operation ("may be delegated", with weights and thresholds) |
+| F12 supply levers | Decision or Decree + a number memory item the operation's rules read |
+| F13 call scheduler | Conversation + "when and where" with ordering groups (5) |
+| F19 lasting modifiers | the Lasting change block |
+| F29 war facts | built-in memory items every war operation writes (last result, held places, losses) |
+| F30 scene ordering | ordering groups in "when and where" (5) |
+| F31 saves | runtime; mod state lives in variables and entity updates the game already saves |
+| F32 expression plumbing | the editor compiler (already checks against the game's Lua rules) |
+| F33 diagnostics | the load report + playtest driver |
+
+## 5. Runtime work, in order
+
+1. **Kit file loader**: read `kit/*.json` per mod, report problems in the load report like data files.
+2. **Game conversation edits**: ops anchored by node `Id` plus a fingerprint of the node's text and speaker, applied
+   after the merge. Drift (the anchor changed in a game update) is reported, never applied blind.
+3. **War operation registry** and per-operation settings; then **unit types**, **objectives**; then the **war map**.
+4. **Images** and **new map places**.
+5. **Ordering groups**: within a step, mod scenes can say "before/after this game scene" and "blocks the war table /
+   the end of the turn until done".
+
+## 6. Editor work, in order
+
+1. A **content type framework**: each type is a schema (fields, kinds, defaults, help text) + a compiler function. Forms,
+   the sidebar, search, problems and the project file come from the schema, so adding a type is small.
+2. Story types in batches: Decision, Decree, News, Report, Situation/Policy, Bill, Resource line, Map place status,
+   then Choice panel, Ending, Foreign relation, Codex.
+3. Game edits: decree edit, text edit, conversation edit. The conversation edit needs to show the player's own game
+   conversations; the runtime exports a local `dialogue-index.json` with their outline and text on the player's machine
+   (never shipped, like `game-index.json`).
+4. War: wizard, operation form with a tile picker on the war map (tile names and outlines exported by the runtime into
+   the game index), unit type, objective, then the war map editor.
+5. A lesson per type.
+
+## 7. To verify in the game before building on it
+
+- Whether 4.0 recomputes stats each fragment like 3.1 did (decides how Lasting change compiles).
+- Whether report and news text is evaluated when shown (decides how text variants compile).
+- Codex records in 4.0.
+- An extra phase on a game operation resuming the board.
+- Where `WarObjectiveManager` keeps loaded objectives.
+- That a cloned `WarOperation` with kit data runs end to end (first in-game proof of the war layer).
+
+## 8. Milestones
+
+1. Content type framework + Decision, Decree, News, Report, Situation, Resource line (story types, no runtime code).
+2. Game edits: decree, text, conversation (runtime op engine + dialogue index).
+3. War operation on the existing Pales map (registry, settings, events), war wizard.
+4. Unit types, objectives, war map, images, new map places.
+5. Remaining story types, ordering groups, lessons.
+6. The Zille War rebuilt from the types, compared against the 3.1 version feature by feature.
