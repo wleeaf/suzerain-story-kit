@@ -11,7 +11,7 @@ public sealed class ModProblem
     public ModProblem(string mod, string file, string message) { Mod = mod; File = file; Message = message; }
 }
 
-/// <summary>One mod folder: mod.json plus data/*.json. Kept free of game and MelonLoader types so the offline
+/// <summary>One mod folder: mod.json plus data/*.json (and kit/*.json). Kept free of game and MelonLoader types so the offline
 /// MergeTest can run discovery too.</summary>
 public class StoryMod
 {
@@ -20,6 +20,8 @@ public class StoryMod
     public bool Enabled = true;
     /// <summary>Game file name (without .json) → path of the mod's file for it.</summary>
     public Dictionary<string, string> DataFiles = new(StringComparer.Ordinal);
+    /// <summary>Kit type name (without .json) → path of the mod's kit/&lt;Type&gt;.json (see <see cref="Kit"/>).</summary>
+    public Dictionary<string, string> KitFiles = new(StringComparer.Ordinal);
 
     public const int SupportedFormat = 1;
 
@@ -97,8 +99,17 @@ public class StoryMod
                         m.DataFiles[Path.GetFileNameWithoutExtension(file)] = file;
                     }
                 }
-                if (m.DataFiles.Count == 0)
-                    problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json files, so the mod changes nothing."));
+                var kit = Path.Combine(dir, "kit");
+                if (Directory.Exists(kit))
+                    foreach (var file in Directory.GetFiles(kit).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        if (!Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase)) { info?.Invoke($"{m.Id}: kit/{name} is not a .json file; ignored."); continue; }
+                        m.KitFiles[Path.GetFileNameWithoutExtension(file)] = file;
+                    }
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0)
+                    problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json or kit/*.json files, so the mod changes nothing."));
                 mods.Add(m);
             }
             catch (Exception e) { problems.Add(new(folder, "mod.json", $"cannot read StoryMods/{folder}: {e.Message}. Not loaded.")); }

@@ -17,6 +17,7 @@ A fan project, not affiliated with Torpor Games.
 StoryMods/<mod>/
   mod.json                 {"id": "...", "name": "...", "version": "...", "format": 1}
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
+  kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
 ```
 
 `<File>` is a game database file name: `FlowDialogueFragmentData`, `ConversationData`, `_Variables`, ... Each item is
@@ -127,6 +128,78 @@ characters, map tokens, every entity's name and title, variables, enums, story p
 functions with their parameters. The editor reads this file, so the kit never has to ship game data. It is rewritten
 when the game or the runtime changes.
 
+## Kit files
+
+Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
+them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
+a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`.
+
+### WarOperation (format 1)
+
+The board of an operation on the game's Pales war map (Rizia story). The operation itself (`OperationData`: phases,
+start rule, result, reports, casualty variables) and its phases (`WarFragmentData`) are ordinary data files; the kit
+item only describes the board, keyed by the same operation name.
+
+```
+{"format": 1, "items": [{
+  "operation": "MyWar_Op",                 the OperationData's NameInDatabase (not one of the game's own)
+  "template": "Operation_1",               a game operation whose board the rest starts from (default Operation_1)
+  "tiles": ["1", "2", "S1", ...],          tiles taking part (names as in the war index); omitted: the template's
+  "supplyLines": [["1", "2", "3"], ...],   omitted: the template's
+  "tileSetups": [{"when": "", "tiles": [{"tile": "2", "owner": "Enemy", "fort": 2, "defence": "City",
+                  "type": "Land", "ground": "Mountain", "flags": ["border", "antiAir"]}]}],
+  "tileOverrides": [{"when": "Rule", "tiles": [...]}],           applied on top while their rule holds (all that hold)
+  "enemyUnits": [{"when": "Rule", "units": [{"tile": "3", "unit": "LandUnit_Infantry", "side": "Enemy"}]}],
+  "enemyUnitOverrides": [...], "playerCities": [...], "enemyCities": [...],
+  "events": [
+    {"on": "turn", "phase": 1, "turn": 3, "fragment": "MyWar_Call"},
+    {"on": "capture", "tile": "12", "to": "Player", "fragment": "MyWar_Taken", "once": true},
+    {"on": "battle", "tile": "12", "tileSide": "Enemy", "attacker": "Player", "fragment": "..."},
+    {"on": "unitAction", "tile": "4", "side": "Player", "action": "Fortify", "instruction": "MyWar.Dug = true;"}],
+  "objectives": [{"name": "MyWar_Obj_Port", "title": "...", "description": "...", "tile": "12",
+                  "onStart": "", "onComplete": "MyWar.Port = true;", "startWithOperation": true}],
+  "settings": {"turnLimit": 8, "reinforcementThreshold": 10, "reinforcementCount": 3, "paratrooperChance": 20,
+               "airStrikeDamage": 3, "airSupportValue": 3, "enemyAirStrikeChance": 10, "enemyAirStrikeChanceIncrease": 5,
+               "musicIntro": "Music/...", "musicLoop": "Music/...", "blockades": [{"triggers": ["S3"], "blocked": ["S4"]}]}
+}]}
+```
+
+- Every list the mod leaves out is the template's. A tile setup gives only what changes: each tile is completed from
+  the template's own setup of that tile (or land, default ground, held by the player). Tile setup groups are the
+  game's: the first whose rule holds is used (an empty rule always holds). Unit groups the same; override groups add up.
+- `owner`: `Player`, `Enemy`, `EmptySea`. `defence`: `None`, `DefencePoint`, `FortifiedDefencePoint`,
+  `CitySurroundings`, `City`, `KeyLocation`. `flags`: `deployment`, `border`, `shore`, `antiAir`, `coastalArtillery`,
+  `enemyAirfield`, `supplyBroken`. `unit` is a unit type's asset name (`LandUnit_Infantry`, `NavalUnit_Submarine`,
+  `City_Pales`, ...: the war index lists them). `action` is one of the game's token actions (`Move`, `Fortify`, ...).
+- Events are the mod's only (never the template's). An event's `when` is checked when the phase is set up.
+- Checked when the phase opens: tiles not on the map, units on tiles not taking part, land units on sea or ships on
+  land, unknown unit types, objectives off the board. Each is left out and written to the log.
+
+**How it runs.** When a war phase opens (`WarFlowManager.SetupWarFragmentCoroutine`, first step; the game inlines
+`WarOperationManager.Setup` there), the runtime builds a fresh `WarOperationData` for the phase's operation from the
+kit item and the template, and puts it among the game's operations. The coroutine then picks it by name like any
+other, and only after that restores a saved board, so loading a save mid-war works: saves keep names (fragment, tiles,
+unit types, objectives) and the board is rebuilt from the same kit data every time. The operation's `settings` replace
+the game's war settings while its phases run and are put back at the next other phase or when the war map is left
+(`MapManager.LoadMap`). Objectives are added to `WarObjectiveManager`'s list (`Setup`, `SetupFromSaveData`); one with
+`startWithOperation` is started when a phase is set up fresh (otherwise use the Lua `StartObjective("name")`).
+
+### War index
+
+`StoryMods/war-index.json` lists what the editor needs to draw the board: every tile of the Pales map (type, ground,
+shore, defence, neighbours, centre, size and outline in map space), the unit types, the objectives, the game's
+operations in the kit format above (to copy from), and the war settings. The runtime writes it the first time a war
+board is set up (and again when the game or the runtime changes). Before that, `tools/war-index.py <game folder> <out>`
+derives the same file offline from the game's asset bundles (needs `UnityPy`, `numpy`, `lz4`); its tile outlines are
+traced the same way (`WarIndex.Shape`, checked in the self-test). Neither is shipped: it is the player's own game.
+
+In the editor, a **war operation** is written like any other item (phases with "when and where", the board on the
+map, events, how it ends), and **New war** in the Write sidebar writes a whole war from a few answers: the operation,
+its phases, the win and lose reports, a decision that declares the war, and news of the outcome. Each operation keeps
+**war facts** the rules and changes can use by name: won, over, phases played, cities taken in the last phase, enemy
+losses and our losses.
+
 ## Playtest
 
 `StoryMods/.playtest.json` (read once, then deleted) makes the runtime play a new campaign by itself. A flag file
@@ -147,6 +220,8 @@ cd runtime && dotnet build -c Release -t:Deploy        # game closed; -p:Il2CppD
 cd tests/MergeTest && dotnet run -- <game json dir> <mod dir> <out dir>   # check a merge without the game
 cd tests/MergeTest && dotnet run -- --selftest                            # merge and edit cases on made-up data
 cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]
+cd tests/MergeTest && dotnet run -- --war-check <war-index.json> <mod>/kit/WarOperation.json   # build a mod's war boards offline
+tools/war-index.py <game folder> <out>                 # the war index from the game files (UnityPy, numpy, lz4)
 tools/run-headless.sh                                  # run the game with no window until the load report
 cd editor && npm install && npm run dev                # the editor; npm run build for the static site
 ```

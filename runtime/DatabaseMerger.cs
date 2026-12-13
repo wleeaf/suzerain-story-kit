@@ -20,7 +20,8 @@ public interface IDatabaseTexts
 /// gets half a mod (a conversation without its dialogue). A file for a database file the game does not have is only
 /// skipped. Everything is reported; the other mods still load.
 /// data/_ConversationEdits.json is not a game file: its edits (<see cref="ConversationEdits"/>) are applied to the flow
-/// graph after the mod's other files are merged, as part of the same mod.</summary>
+/// graph after the mod's other files are merged, as part of the same mod. Kit files (kit/*.json, see <see cref="Kit"/>)
+/// are read first, in the same all-or-nothing load, and kept for the bridges once the whole mod has loaded.</summary>
 public static class DatabaseMerger
 {
     public static List<MergeRecord> Apply(IDatabaseTexts db, List<StoryMod> mods, Action<string> info, Action<string> warn)
@@ -30,18 +31,34 @@ public static class DatabaseMerger
         var touchedFlow = new HashSet<string>(StringComparer.Ordinal);
         var vanilla = new Vanilla(db);
         var edits = new ConversationEdits.Shared();
+        Kit.Clear();
         foreach (var mod in mods)
         {
             var before = new Dictionary<string, string>(StringComparer.Ordinal);   // file → its text before this mod
             var ownersBefore = new Dictionary<string, string>(owners, StringComparer.Ordinal);
             var mine = new List<MergeRecord>();
             string failed = null;
+            // Kit files first: one that can't be read leaves the whole mod out, like a broken data file.
+            var kitOps = new List<(MergeRecord rec, List<WarOpSpec> ops)>();
+            foreach (var (type, path) in mod.KitFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                var rec = new MergeRecord { ModId = mod.Id, File = "kit/" + type };
+                records.Add(rec); mine.Add(rec);
+                if (failed != null) { rec.Fail($"not loaded: {failed} failed, so the whole mod was left out"); continue; }
+                try { kitOps.Add((rec, Kit.Read(type, path, mod.Id, rec))); }
+                catch (Exception e)
+                {
+                    rec.Fail($"kit/{type}.json not loaded: {e.Message}");
+                    warn($"{mod.Id}: {rec.Error}");
+                    failed = $"kit/{type}.json";
+                }
+            }
             // Conversation edits go last: they may anchor on what the mod's other files add.
             foreach (var (name, path) in mod.DataFiles.OrderBy(p => p.Key == ConversationEdits.FileName ? 1 : 0).ThenBy(p => p.Key, StringComparer.Ordinal))
             {
                 var rec = new MergeRecord { ModId = mod.Id, File = name };
                 records.Add(rec); mine.Add(rec);
-                if (failed != null) { rec.Fail($"not merged: data/{failed}.json failed, so the whole mod was left out"); continue; }
+                if (failed != null) { rec.Fail($"not merged: {failed} failed, so the whole mod was left out"); continue; }
                 try
                 {
                     if (name == ConversationEdits.FileName)
@@ -80,7 +97,7 @@ public static class DatabaseMerger
                 {
                     rec.Fail($"data/{name}.json not merged: {e.Message}");
                     warn($"{mod.Id}: {rec.Error}");
-                    failed = name;
+                    failed = $"data/{name}.json";
                 }
             }
             if (failed != null)
@@ -89,11 +106,18 @@ public static class DatabaseMerger
                 owners.Clear(); foreach (var (k, v) in ownersBefore) owners[k] = v;
                 foreach (var r in mine)
                 {
-                    if (r.Error == null) r.Fail($"rolled back: data/{failed}.json failed, so the whole mod was left out");
+                    if (r.Error == null) r.Fail($"rolled back: {failed} failed, so the whole mod was left out");
                     r.ModLeftOut = true;
                 }
-                warn($"{mod.Id}: not loaded, because data/{failed}.json could not be merged.");
+                warn($"{mod.Id}: not loaded, because {failed} could not be {(failed.StartsWith("kit/", StringComparison.Ordinal) ? "read" : "merged")}.");
             }
+            else
+                foreach (var (rec, ops) in kitOps)
+                {
+                    Kit.Commit(ops, rec, op => vanilla.Item("OperationData", "NameInDatabase\0" + op) != null,
+                        op => vanilla.Current("OperationData", "NameInDatabase\0" + op) != null);
+                    if (rec.Problems.Count > 0) warn(rec.ToString()); else info(rec.ToString());
+                }
         }
         // The step markers GameFlowOps uses while merging are ours, not the game's.
         foreach (var file in touchedFlow)

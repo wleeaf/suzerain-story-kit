@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>
-  <!-- The runtime's game-independent parts: discovery, merge, schedule ops. -->
+  <!-- The runtime's game-independent parts: discovery, merge, schedule ops, kit files, war boards, war index. -->
   <ItemGroup>
     <Compile Include="../../runtime/JsonMerge.cs" />
     <Compile Include="../../runtime/GameFlowOps.cs" />
@@ -16,5 +16,8 @@
     <Compile Include="../../runtime/FlowData.cs" />
     <Compile Include="../../runtime/DialogueIndex.cs" />
     <Compile Include="../../runtime/ConversationEdits.cs" />
+    <Compile Include="../../runtime/WarKit.cs" />
+    <Compile Include="../../runtime/KitFiles.cs" />
+    <Compile Include="../../runtime/WarIndex.cs" />
   </ItemGroup>
 </Project>

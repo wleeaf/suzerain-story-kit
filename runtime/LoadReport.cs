@@ -50,6 +50,7 @@ public static class LoadReport
             badExpr.AddRange(rec.NotExpected.Select(x => "not changed: " + x));
             var line = rec.Error != null ? rec.ToString() : rec.Edits != null
                 ? $"{rec.ModId} → conversation edits: {rec.Edits.Count(e => e.Applied)}/{rec.Edits.Count} applied, {found} in the running game"
+                : rec.File.StartsWith("kit/", StringComparison.Ordinal) ? $"{rec.ModId} → {rec.File}: {found}/{rec.Added.Count} operation(s) ready"
                 : $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
             if (rec.Error == null)
             {
@@ -107,6 +108,14 @@ public static class LoadReport
                     catch (Exception x) { badExpr.Add($"{e.Id} {id}: {x.Message.Split('\n')[0]}"); }
                 }
             }
+            return;
+        }
+        if (rec.File.StartsWith("kit/", StringComparison.Ordinal))
+        {
+            // A kit operation is used when the game has its OperationData (the board is built when a phase opens).
+            foreach (var op in rec.Added)
+                if (entities?.GetByNameInDatabase(op) != null) found++;
+                else lost.Add($"{op} (no OperationData of that name in the running game)");
             return;
         }
         for (int n = 0; n < rec.Items.Count; n++)

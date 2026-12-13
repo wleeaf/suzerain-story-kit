@@ -27,7 +27,35 @@ if (args.Length >= 3 && args[0] == "--dialogue-index")
     Console.WriteLine($"built in {dsw.ElapsedMilliseconds} ms");
     return 0;
 }
-if (args.Length != 3) { Console.Error.WriteLine("usage: MergeTest <game json dir> <mod dir | StoryMods dir> <out dir> | --selftest"); return 2; }
+if (args.Length == 3 && args[0] == "--war-check")
+{
+    // Builds a kit file's war boards as the runtime would, with the war index for the templates and unit types:
+    // MergeTest --war-check <war-index.json> <mod>/kit/WarOperation.json
+    using var wix = JsonDocument.Parse(File.ReadAllText(args[1]));
+    var wprob = new List<string>();
+    var templates = WarKit.Parse(JsonDocument.Parse("{\"format\": 1, \"items\": " + wix.RootElement.GetProperty("operations").GetRawText() + "}").RootElement, "game", wprob)
+        .ToDictionary(o => o.Operation, StringComparer.Ordinal);
+    var unitNames = wix.RootElement.GetProperty("unitTypes").EnumerateArray().Select(u => u.GetProperty("name").GetString()!).ToHashSet(StringComparer.Ordinal);
+    var onMap = wix.RootElement.GetProperty("map").GetProperty("tiles").EnumerateArray().Select(t => t.GetProperty("name").GetString()!).ToHashSet(StringComparer.Ordinal);
+    using var kdoc = JsonDocument.Parse(File.ReadAllText(args[2]));
+    var kprob = new List<string>();
+    var bad = 0;
+    foreach (var op in WarKit.Parse(kdoc.RootElement, "mod", kprob))
+    {
+        var p = new List<string>();
+        templates.TryGetValue(op.Template, out var tpl);
+        var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p);
+        p.AddRange(r.Tiles.Where(t => !onMap.Contains(t)).Select(t => $"tile {t} is not on the map"));
+        Console.WriteLine($"{op.Operation} on {op.Template}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
+            $"{r.TileSetups.Count} tile setup group(s) of {r.TileSetups.FirstOrDefault()?.Tiles.Count ?? 0}, {r.EnemyUnits.Count} enemy layout(s) ({r.EnemyUnits.Sum(g => g.Units.Count)} units), " +
+            $"{r.PlayerCities.Sum(g => g.Units.Count)}+{r.EnemyCities.Sum(g => g.Units.Count)} cities, {r.Events.Count} event(s), {r.Objectives.Count} objective(s), settings: {(r.Settings?.Any == true ? "own" : "game's")}");
+        foreach (var x in p) Console.WriteLine("  PROBLEM " + x);
+        bad += p.Count + (tpl == null ? 1 : 0);
+    }
+    foreach (var x in kprob.Concat(wprob)) Console.WriteLine("PROBLEM " + x);
+    return bad + kprob.Count;
+}
+if (args.Length != 3) { Console.Error.WriteLine("usage: MergeTest <game json dir> <mod dir | StoryMods dir> <out dir> | --selftest | --war-check <war-index.json> <kit/WarOperation.json>"); return 2; }
 
 var (gameDir, modDir, outDir) = (args[0], args[1], args[2]);
 var problems = new List<ModProblem>();
@@ -166,6 +194,7 @@ static class SelfTest
             AtomicWrite();
             ConversationEditCases();
             ExpectCases();
+            WarCases();
         }
         catch (Exception e) { _fail++; Console.WriteLine($"  FAIL [{_case}] threw {e}"); }
         finally { try { Directory.Delete(_root, true); } catch { } }
@@ -710,6 +739,220 @@ static class SelfTest
             Ok(vars["ModText.T1"]["value"]!.GetValue<string>() == "Old text" && !vars["ModText.T1"].ContainsKey("$valueFrom"), "value from the game's own text (before the mod's patch)");
             Ok(vars["ModText.T2"]["value"]!.GetValue<string>() == "", "a changed source leaves it empty");
             Ok(recs.Any(r => r.Problems.Any(x => x.Contains("game changed NewsData/News_A"))), "and is reported");
+        }
+    }
+
+    // --- kit files and war operations (runtime/KitFiles.cs, WarKit.cs, WarIndex.cs) ---
+    static string KitMod(string storyMods, string folder, string manifest, (string name, string content)[] kit, params (string name, object content)[] data)
+    {
+        var dir = Mod(storyMods, folder, manifest, data);
+        Directory.CreateDirectory(Path.Combine(dir, "kit"));
+        foreach (var (name, content) in kit) File.WriteAllText(Path.Combine(dir, "kit", name), content);
+        return dir;
+    }
+    static MemDb WarGame()
+    {
+        var db = Game();
+        db.T["OperationData"] = """{"items": [{"Id": "0x90", "NameInDatabase": "Operation_1", "OperationProperties": {"Phases": ["WarFragment_1_1"]}}]}""";
+        return db;
+    }
+    const string OpData = """{"items": [{"Id": "0x91", "NameInDatabase": "Mod_Op", "OperationProperties": {"Phases": ["Mod_Op_1"]}}]}""";
+    static WarOpSpec One(string json, List<string> problems = null)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var ops = WarKit.Parse(doc.RootElement, "m", problems ?? new());
+        return ops.FirstOrDefault();
+    }
+    /// <summary>A small template: tiles 1-4 land (2 a mountain), S1 sea; one unconditional setup and a rule's layout.</summary>
+    static WarOpSpec Template() => One("""
+        {"format": 1, "items": [{"operation": "Operation_1",
+          "tiles": ["1", "2", "3", "4", "S1"], "supplyLines": [["1", "2", "3"]],
+          "tileSetups": [{"when": "", "tiles": [
+            {"tile": "1", "type": "Land", "ground": "Default", "owner": "Player", "fort": 0, "defence": "None", "flags": ["deployment"]},
+            {"tile": "2", "type": "Land", "ground": "Mountain", "owner": "Player", "fort": 1, "defence": "DefencePoint", "flags": ["border"]},
+            {"tile": "3", "type": "Land", "ground": "Default", "owner": "Enemy", "fort": 0, "defence": "City", "flags": []},
+            {"tile": "4", "type": "Land", "ground": "Default", "owner": "Enemy", "fort": 2, "defence": "None", "flags": ["shore"]},
+            {"tile": "S1", "type": "Sea", "ground": "Default", "owner": "EmptySea", "fort": 0, "defence": "None", "flags": []}]}],
+          "tileOverrides": [{"when": "Set.Strong", "tiles": [{"tile": "3", "fort": 2}]}],
+          "enemyUnits": [{"when": "Set.Plan == 1", "units": [{"tile": "3", "unit": "LandUnit_Infantry"}]}, {"when": "", "units": [{"tile": "4", "unit": "LandUnit_Armor"}]}],
+          "playerCities": [{"when": "", "units": [{"tile": "1", "unit": "City_A"}]}], "enemyCities": [{"when": "", "units": [{"tile": "3", "unit": "City_B"}]}],
+          "events": [{"on": "turn", "phase": 1, "turn": 2, "fragment": "OP1_Game_Scene"}]}]}
+        """);
+    static readonly HashSet<string> Units = new() { "LandUnit_Infantry", "LandUnit_Armor", "NavalUnit_MilitaryShip", "City_A", "City_B" };
+
+    static void WarCases()
+    {
+        const string goodKit = """
+            {"format": 1, "items": [
+              {"operation": "Mod_Op", "template": "Operation_1", "tiles": ["1", "2", "3"],
+               "events": [{"on": "capture", "tile": "3", "to": "Player", "fragment": "Mod_Taken"}],
+               "settings": {"turnLimit": 6, "blockades": [{"triggers": ["S1"], "blocked": ["S2"]}]}},
+              {"template": "Operation_1"},
+              {"operation": "Mod_Bad", "events": [{"on": "teleport"}], "tileSetups": [{"tiles": [{"tile": "1", "owner": "Martians"}]}]}
+            ]}
+            """;
+        Case("kit files: a war operation loads with the mod and is checked against the database");
+        {
+            var sm = NewStoryMods("kit-1");
+            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", goodKit) }, ("OperationData.json", OpData));
+            var (db, recs, problems) = Load(sm, WarGame());
+            var kr = recs.FirstOrDefault(r => r.File == "kit/WarOperation");
+            Ok(kr != null && kr.Error == null && kr.Added.SequenceEqual(new[] { "Mod_Op" }), "Mod_Op added: " + kr);
+            Ok(Kit.Operations.ContainsKey("Mod_Op") && Kit.Operations["Mod_Op"].Mod == "m1", "kept for the bridge");
+            Ok(Kit.Operations["Mod_Op"].Settings?.TurnLimit == 6 && Kit.Operations["Mod_Op"].Settings.Blockades.Count == 1, "settings read");
+            Ok(kr.Problems.Count(x => x.Contains("skipped")) == 2 && kr.Problems.Any(x => x.Contains("has no \"operation\"")) && kr.Problems.Any(x => x.Contains("teleport")) && kr.Problems.Any(x => x.Contains("Martians")),
+                "bad items skipped one by one: " + string.Join(" | ", kr.Problems));
+            Ok(ItemBy(db, "OperationData", "NameInDatabase", "Mod_Op") != null, "the mod's data still merged");
+            Ok(problems.Count == 0, "no folder problems");
+        }
+
+        Case("kit files: a mod with only kit files is a mod; an operation without OperationData is reported");
+        {
+            var sm = NewStoryMods("kit-2");
+            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", """{"items": [{"operation": "Lonely_Op"}]}""") });
+            var (_, recs, problems) = Load(sm, WarGame());
+            Ok(problems.Count == 0, "not 'changes nothing': " + string.Join(" | ", problems.Select(p => p.Message)));
+            Ok(recs.Single().Problems.Any(x => x.Contains("no OperationData")) && Kit.Operations.ContainsKey("Lonely_Op"), "reported, still kept: " + recs.Single());
+        }
+
+        Case("kit files: broken, unknown or too new kit files leave the whole mod out");
+        {
+            foreach (var (name, text, why) in new[] {
+                ("WarOperation.json", "{\"items\": [ {\"operation\": ", "not JSON"),
+                ("WarOperation.json", "{\"format\": 99, \"items\": []}", "newer"),
+                ("Dragons.json", "{\"items\": []}", "not a kit type") })
+            {
+                var sm = NewStoryMods("kit-3-" + why.Replace(" ", ""));
+                KitMod(sm, "01_m1", M("m1"), new[] { (name, text) }, ("OperationData.json", OpData));
+                Mod(sm, "02_m2", M("m2"), ("_Variables.json", """{"items": [{"id": "v9", "name": "Set.M2", "value": "False"}]}"""));
+                var (db, recs, _) = Load(sm, WarGame());
+                Ok(recs.Where(r => r.ModId == "m1").All(r => r.Error != null && r.ModLeftOut), $"{why}: whole mod left out");
+                Ok(ItemBy(db, "OperationData", "NameInDatabase", "Mod_Op") == null && Kit.Operations.Count == 0, $"{why}: nothing of it kept");
+                Ok(recs.Any(r => r.ModId == "m2" && r.Error == null), $"{why}: the other mod loads");
+                Ok(recs.First(r => r.ModId == "m1").Error.Contains(why == "newer" ? "newer" : why == "not JSON" ? "not loaded" : "not a kit type"), $"{why}: says why: {recs.First(r => r.ModId == "m1").Error}");
+            }
+        }
+
+        Case("kit files: a broken data file rolls back the mod's kit too");
+        {
+            var sm = NewStoryMods("kit-4");
+            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", goodKit) }, ("OperationData.json", OpData), ("_Variables.json", "{broken"));
+            var (_, recs, _) = Load(sm, WarGame());
+            Ok(Kit.Operations.Count == 0 && recs.First(r => r.File == "kit/WarOperation").ModLeftOut, "kit not kept");
+        }
+
+        Case("kit files: a game operation's board can't be rebuilt; the first mod to name an operation keeps it");
+        {
+            var sm = NewStoryMods("kit-5");
+            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", """{"items": [{"operation": "Operation_1"}, {"operation": "Mod_Op"}]}""") }, ("OperationData.json", OpData));
+            KitMod(sm, "02_m2", M("m2"), new[] { ("WarOperation.json", """{"items": [{"operation": "Mod_Op", "tiles": ["9"]}]}""") });
+            var (_, recs, _) = Load(sm, WarGame());
+            var r1 = recs.First(r => r.ModId == "m1" && r.File == "kit/WarOperation"); var r2 = recs.First(r => r.ModId == "m2");
+            Ok(r1.Problems.Any(x => x.Contains("one of the game's")) && r1.Added.SequenceEqual(new[] { "Mod_Op" }), "game operation refused: " + r1);
+            Ok(r2.Problems.Any(x => x.Contains("already built by m1")) && Kit.Operations["Mod_Op"].Mod == "m1", "second mod refused: " + r2);
+        }
+
+        Case("war board: the template fills what the mod leaves out; tile setups are completed per tile");
+        {
+            var mod = One("""
+{"items": [{"operation": "Mod_Op", "tiles": ["1", "2", "3", "S1", "99"],
+                "tileSetups": [{"when": "", "tiles": [{"tile": "2", "owner": "Enemy", "flags": ["border", "antiAir"]}]},
+                               {"when": "Set.Plan == 2", "tiles": [{"tile": "3", "fort": 1}]}],
+                "events": [{"on": "turn", "phase": 1, "turn": 3, "fragment": "Mod_Call", "when": "Set.Yes"},
+                           {"on": "turn", "phase": 2, "turn": 1, "fragment": "Mod_Never", "when": "Set.No"},
+                           {"on": "capture", "tile": "4", "fragment": "Mod_OffMap"},
+                           {"on": "unitAction", "tile": "1", "action": "Fortify", "instruction": "Set.Dug = true;"}]}]}
+""");
+            var probs = new List<string>();
+            var r = WarKit.Resolve(mod, Template(), c => c == "Set.Yes", Units, probs);
+            Ok(r.Tiles.SequenceEqual(new[] { "1", "2", "3", "S1" }) && probs.Any(p => p.Contains("tile 99 is not on the template's map")), "unknown tile left out: " + string.Join(",", r.Tiles));
+            Ok(r.SupplyLines.Count == 1 && r.SupplyLines[0].SequenceEqual(new[] { "1", "2", "3" }), "template's supply lines");
+            var g0 = r.TileSetups[0].Tiles.ToDictionary(t => t.Tile);
+            Ok(r.TileSetups.Count == 2 && r.TileSetups.All(g => g.Tiles.Count == 4), "every group has every tile");
+            Ok(g0["2"].Owner == "Enemy" && g0["2"].Ground == "Mountain" && g0["2"].Fort == 1 && g0["2"].Defence == "DefencePoint" && g0["2"].Flags.SequenceEqual(new[] { "border", "antiAir" }),
+                "partial setup over the template's tile: " + JsonSerializer.Serialize(g0["2"]));
+            var g1 = r.TileSetups[1].Tiles.ToDictionary(t => t.Tile);
+            Ok(r.TileSetups[1].When == "Set.Plan == 2" && g1["3"].Fort == 1 && g1["3"].Owner == "Enemy" && g1["1"].Flags.SequenceEqual(new[] { "deployment" }), "a rule's group keeps its rule and is completed");
+            Ok(r.TileOverrides.Count == 1 && r.TileOverrides[0].Tiles.Count == 1 && r.TileOverrides[0].Tiles[0].Fort == 2 && r.TileOverrides[0].Tiles[0].Defence == "City", "template override completed");
+            Ok(r.EnemyUnits.Count == 2 && r.EnemyUnits[0].When == "Set.Plan == 1" && r.EnemyUnits[0].Units.Count == 1 && r.EnemyUnits[1].Units.Count == 0,
+                "template layouts, a unit on a tile not in the operation left out: " + JsonSerializer.Serialize(r.EnemyUnits.Select(g => g.Units.Count)));
+            Ok(r.Events.Select(e => e.Fragment ?? e.Instruction).SequenceEqual(new[] { "Mod_Call", "Set.Dug = true;" }), "events: rule holds, off-map dropped, template's not copied: " + string.Join(",", r.Events.Select(e => e.Fragment ?? e.Instruction)));
+            Ok(probs.Any(p => p.Contains("capture event is on tile 4")), "off-map event reported");
+        }
+
+        Case("war board: units are checked against the game's unit types and the tile's terrain");
+        {
+            var mod = One("""
+{"items": [{"operation": "Mod_Op",
+                "enemyUnits": [{"units": [{"tile": "3", "unit": "LandUnit_Infantry"}, {"tile": "S1", "unit": "LandUnit_Armor"}, {"tile": "4", "unit": "NavalUnit_MilitaryShip"},
+                                          {"tile": "S1", "unit": "NavalUnit_MilitaryShip"}, {"tile": "2", "unit": "LandUnit_Dragon"}]}],
+                "playerCities": [{"units": [{"tile": "1", "unit": "City_A"}]}]}]}
+""");
+            var probs = new List<string>();
+            var r = WarKit.Resolve(mod, Template(), _ => true, Units, probs);
+            Ok(r.EnemyUnits.Count == 1 && r.EnemyUnits[0].Units.Select(u => u.Unit + "@" + u.Tile).SequenceEqual(new[] { "LandUnit_Infantry@3", "NavalUnit_MilitaryShip@S1" }),
+                "only fitting units: " + string.Join(",", r.EnemyUnits[0].Units.Select(u => u.Unit + "@" + u.Tile)));
+            Ok(probs.Any(p => p.Contains("can't stand on sea tile S1")) && probs.Any(p => p.Contains("can't stand on land tile 4")) && probs.Any(p => p.Contains("no unit type LandUnit_Dragon")), "reported: " + string.Join(" | ", probs));
+            Ok(r.EnemyUnits[0].Units.All(u => u.Side == "Enemy") && r.PlayerCities[0].Units[0].Side == "Player", "sides default by list");
+            Ok(r.EnemyCities.Count == 1 && r.EnemyCities[0].Units[0].Unit == "City_B", "cities the mod leaves out are the template's");
+        }
+
+        Case("war board: units the mod takes whole from the template are the game's and kept as they are");
+        {
+            var tpl = Template();
+            tpl.EnemyUnitOverrides = new() { new UnitGroup { When = "Set.X", Units = new() { new UnitPlace { Tile = "S9", Unit = "NavalUnit_MilitaryShip", Side = "Enemy" } } } };
+            var probs = new List<string>();
+            var r = WarKit.Resolve(One("""{"items": [{"operation": "Mod_Op"}]}"""), tpl, _ => true, Units, probs);
+            Ok(r.EnemyUnitOverrides[0].Units.Count == 1 && probs.Count == 0, "kept, not reported: " + string.Join(" | ", probs));
+            var r2 = WarKit.Resolve(One("""{"items": [{"operation": "Mod_Op", "tiles": ["1", "2", "3", "4", "S1"]}]}"""), tpl, _ => true, Units, probs);
+            Ok(r2.EnemyUnitOverrides[0].Units.Count == 0 && probs.Any(p => p.Contains("S9")), "with the mod's own tiles they are checked");
+        }
+
+        Case("war board: a template that is missing builds from the mod's data alone");
+        {
+            var mod = One("""{"items": [{"operation": "Mod_Op", "tiles": ["1", "S1"], "tileSetups": [{"tiles": [{"tile": "S1", "type": "Sea"}]}]}]}""");
+            var r = WarKit.Resolve(mod, null, _ => true, null, new());
+            var t = r.TileSetups[0].Tiles.ToDictionary(x => x.Tile);
+            Ok(r.Tiles.Count == 2 && t["1"].Type == "Land" && t["1"].Owner == "Player" && t["S1"].Owner == "EmptySea", "defaults: land held by the player, empty sea");
+        }
+
+        Case("war board: an event whose rule can't be run is left out and reported");
+        {
+            var mod = One("""{"items": [{"operation": "Mod_Op", "events": [{"on": "turn", "fragment": "X", "when": "broken ("}]}]}""");
+            var probs = new List<string>();
+            var r = WarKit.Resolve(mod, Template(), _ => throw new Exception("syntax"), Units, probs);
+            Ok(r.Events.Count == 0 && probs.Any(p => p.Contains("can't be run")), "left out: " + string.Join(" | ", probs));
+        }
+
+        Case("war index: tile outlines trace like tools/war-index.py");
+        {
+            static int A(int gx, int gy)
+            {
+                if (Math.Pow((gx - 60) / 40.0, 2) + Math.Pow((gy - 64) / 25.0, 2) <= 1) return 255;
+                if (gx >= 30 && gx <= 50 && gy >= 20 && gy <= 64) return 200;
+                if ((gx - 110) * (gx - 110) + (gy - 110) * (gy - 110) <= 9) return 255;
+                return 0;
+            }
+            var pts = WarIndex.Shape(A);
+            // tools/war-index.py, mask_shape() on the same mask:
+            const string py = "30,20;50,20;50,39;51,40;59,40;60,39;61,40;71,40;84,44;92,49;97,55;100,64;99,65;99,69;95,76;84,84;71,88;61,88;60,89;59,88;45,87;36,84;28,79;23,73;20,64;23,55;30,48";
+            Ok(string.Join(";", pts.Select(p => $"{p.x},{p.y}")) == py, "same points as the Python tool: " + string.Join(";", pts.Select(p => $"{p.x},{p.y}")));
+            var sq = WarIndex.Shape((x, y) => x >= 10 && x <= 20 && y >= 5 && y <= 9 ? 255 : 0);
+            Ok(sq.Count == 4 && sq[0] == (10, 5) && sq.Contains((20, 9)), "a rectangle is its four corners: " + string.Join(";", sq));
+            Ok(WarIndex.Shape((_, _) => 0).Count == 0, "an empty mask has no outline");
+            var m = WarIndex.ShapeToMap(new() { (0, 0), (127, 127) }, 512, 512, 1, 2, 0.5, 0.25);
+            Ok(Math.Abs(m[0]![0]!.GetValue<double>() - 0.7524) < 1e-9 && Math.Abs(m[0]![1]!.GetValue<double>() - 2.1238) < 1e-9 && m[1]![0]!.GetValue<double>() > 1.24,
+                "grid to map space (y up): " + m.ToJsonString());
+            Ok(WarIndex.CompareTiles("9", "10") < 0 && WarIndex.CompareTiles("100", "S1") < 0 && WarIndex.CompareTiles("S2", "S10") < 0, "tile order");
+        }
+
+        Case("war index: a game operation in the kit's shape reads back as the same board");
+        {
+            var t = Template();
+            var json = WarIndex.OpToJson(t).ToJsonString();
+            var back = One("{\"items\": [" + json + "]}");
+            Ok(back != null && JsonSerializer.Serialize(WarKit.Resolve(back, t, _ => true, Units, new())) == JsonSerializer.Serialize(WarKit.Resolve(t, t, _ => true, Units, new())),
+                "round trip: " + json[..Math.Min(200, json.Length)]);
         }
     }
 

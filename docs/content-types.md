@@ -132,8 +132,13 @@ features, the same for every mod:
   `ToVariableFormatted` in each template; game text edits rely on it (see the README). Still to see on screen.
 - Codex records in 4.0 (`CodexEntryData`; game text edits cover them).
 - An extra phase on a game operation resuming the board.
-- Where `WarObjectiveManager` keeps loaded objectives.
-- That a cloned `WarOperation` with kit data runs end to end (first in-game proof of the war layer).
+- Where `WarObjectiveManager` keeps loaded objectives. Read from the code: a private `allObjectives` list filled in
+  `Awake` from the "war" label; the runtime adds kit objectives to it before `Setup` and `SetupFromSaveData`.
+- That a built `WarOperation` with kit data runs end to end (first in-game proof of the war layer). Note:
+  `WarOperationManager.Setup` is inlined into `WarFlowManager.SetupWarFragmentCoroutine`, so the bridge sits on the
+  coroutine's first step instead.
+- Player units other than cities placed by a mod (the game only places player cities; the rest is deployed by the
+  player).
 
 ## 8. Milestones
 
