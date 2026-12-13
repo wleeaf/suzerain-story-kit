@@ -10,26 +10,30 @@
 // Nothing of the game's text or files ends up in the output: game conversations are edited by node id and fingerprint.
 // The same inputs give the same project, byte for byte (ids are derived, never random).
 //
-// Stage 1 imports the first slice: the Turn 4 road to war (the decision after Konstantium and the balcony speech), the
-// AN replies they read, the Zille war map, and Phase I of Operation Northern Crown with its result reports.
+// Slice 1: the Turn 4 road to war (the decision after Konstantium and the balcony speech), the AN replies they read, the
+// Zille war map, and Phase I of Operation Northern Crown with its result reports.
+// Slice 2: the declaration of war from the podium at the AN (an option added to the AN's menus, with its ~120 lines),
+// the homecoming that evening, the war's state as facts (F2) with Wehlen at war while it lasts, and the city capture
+// and loss events (F11): decisions over the war map with their news and reports.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load31 } from './zille31.ts';
 import { structure } from './structure.ts';
-import { luaScript } from './lua.ts';
+import { luaCondition, luaScript } from './lua.ts';
+import type { Sel } from './zille31.ts';
 import { phaseOneBoard, TIERS, UNITS } from './board.ts';
 import { findScenes } from './scenes.ts';
 import { measure, summary, type Db31 } from './refs.ts';
 import { phaseOneDispatches } from './reports.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { TypeRef } from './interp.ts';
-import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod } from '../../editor/src/lib/model.ts';
+import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
 import { newItem, typeById } from '../../editor/src/lib/types/index.ts';
 import { unitVars } from '../../editor/src/lib/types/unittype.ts';
 import { newEdit } from '../../editor/src/lib/types/convedit.ts';
-import { newPhase } from '../../editor/src/lib/types/warop.ts';
+import { newEvent, newPhase } from '../../editor/src/lib/types/warop.ts';
 import { MAP_PREFIX, type MapTile } from '../../editor/src/lib/types/warmap.ts';
 import { compile } from '../../editor/src/lib/compile.ts';
 import { checkWar } from '../../editor/src/lib/warindex.ts';
@@ -52,6 +56,9 @@ const WAR = opt('--war', `${process.env.HOME}/Desktop/Projects/suzerain/lab/war-
 const DB31 = opt('--db31', `${process.env.HOME}/Desktop/Projects/suzerain/lab/zille-port/db31.json`);
 const json = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 const ix: GameIndex = json(IX), dx = json(DX), war = checkWar(json(WAR));
+/** The game's dialogue nodes by id (from the player's dialogue index: ids and fingerprints, never copied out). */
+const dxNodes = new Map<string, any>();
+for (const d of dx.dialogues) for (const n of d.nodes) dxNodes.set(n.id, n);
 const db31: Db31 | null = existsSync(DB31) ? json(DB31) : null;
 mkdirSync(OUT, { recursive: true });
 
@@ -139,6 +146,13 @@ const tokenName = (smk: string) => {
 const talk = (conv: string) => z.talks.find(t => t.conv === conv);
 const sceneOf = (conv: string) => scenes.find(s => s.conv === conv);
 const varTexts: string[] = [];
+/** A link into the game's own dialogue (3.1 articy id, or 3.1 entry id found on 4.0) as a line of the 4.0 game. */
+let refs: ReturnType<typeof measure> | null = null;
+const gameLink = (s: Sel): { id: string; expect: string } | null => {
+  const id = s.sel === 'articy' ? s.id : s.sel === 'entry' ? refs?.entries.find(e => e.conv === s.conv && e.entry === s.id)?.node : undefined;
+  const n = id ? dxNodes.get(id) : undefined;
+  return n ? { id: n.id, expect: n.f } : null;
+};
 
 interface Slice { conv: string; key: string; placement: Conversation['placement']; condition: string; onEnd?: string; source: string }
 const SLICE: Slice[] = [
@@ -147,12 +161,15 @@ const SLICE: Slice[] = [
   { conv: 'ZilleWar/Early/BalconyDeclaration', key: 'ZilleWar_BalconyDeclaration', placement: { mode: 'after', fragment: 'ZilleWar_RoadToWar' },
     condition: `${K('DeclarationSpeech', 'VarRoad')} == "war"`, onEnd: `EnableToken("${K('ZilleOperation', 'TokenName')}");`,
     source: 'DeclarationSpeech.OnStep (DeclarationSpeech.cs:156-163): offered once the King chose war after Konstantium' },
+  { conv: 'ZilleWar/Early/HomeFromKonstantium', key: 'ZilleWar_HomeFromKonstantium', placement: { mode: 'with', fragment: 'ZilleWar_RoadToWar' },
+    condition: `${K('AnDeclaration', 'VarDeclared')} == true && ${K('AnDeclaration', 'VarDeclaredHow')} != "speech" && ${K('WarState', 'VarActive')} == true`,
+    source: 'AnHomecoming.OnStep (AnHomecoming.cs:45-75): Turn 4, the evening of a declaration at the AN, before the winery; never after the balcony speech. Placed in the step after the AN (with the road to war, which a declaration at the AN skips)' },
 ];
 for (const s of SLICE) {
   const t = talk(s.conv), sc = sceneOf(s.conv);
   if (!t || !sc) { report.problems.push(`${s.conv}: not found in the 3.1 source`); continue; }
   const start = t.nodes.find(n => n.hooks.some(h => h.at.sel === 'start' && h.at.conv === s.conv)) ?? t.nodes[0];
-  const r = structure(t.nodes, start.name, rename);
+  const r = structure(t.nodes, start.name, rename, gameLink);
   const c: Conversation = {
     key: s.key, autoKey: false, title: sc.title, subtitle: sc.subtitle, type: sc.type, token: tokenName(sc.token),
     placement: s.placement, condition: s.condition, onBegin: '', onEnd: s.onEnd ?? '', body: r.body, sections: r.sections,
@@ -164,15 +181,13 @@ for (const s of SLICE) {
 }
 
 // ---------------------------------------------------------------- the AN: the King's reply, read by the road to war
-let refs: ReturnType<typeof measure> | null = null;
 if (db31) {
   refs = measure(z, db31, dx, ix as any);
   report.refs = summary(refs);
   const an = 'Rizia/Turn 4/FPnT_ANSouthMerkopa';
   const ops = z.vanilla.filter(v => v.op === 'AppendScript' && v.args[0] === an && v.file === 'AnDiagnostics.cs');
   const conv40 = dx.conversations.find((c: any) => c.dialogue === an) ?? dx.conversations.find((c: any) => c.name === 'Turn04_FPnT_ANSouthMerkopa');
-  const nodes = new Map<string, any>();
-  for (const d of dx.dialogues) for (const n of d.nodes) nodes.set(n.id, n);
+  const nodes = dxNodes;
   if (conv40 && ops.length) {
     const ed = Object.assign(newItem(mod, typeById('convedit')!, 'The King’s reply at the AN'), { conversation: conv40.name });
     ed.key = 'ZilleWar_Edit_ANReply'; ed.autoKey = false;
@@ -191,6 +206,38 @@ if (db31) {
     report.converted.push({ what: `${ed.edits.length} changes on the AN conversation (the King’s reply)`, from: 'AnDiagnostics.Register (AnDiagnostics.cs:48), Vanilla.AppendScript by 3.1 entry id', to: `game conversation edit ${ed.key}`, route: 'automatic' });
   }
 } else report.notConverted.push({ what: 'the AN reply flags (AnDiagnostics)', why: 'db31.json was not given, so 3.1 entry ids cannot be found on 4.0' });
+
+// ---------------------------------------------------------------- the AN: the declaration of war from the podium
+// The 3.1 branch hangs one option ("Answer Wehlen with war.") off three of the King's accusations, each followed by the same
+// menu; it becomes one option added to the menus after those three lines. Its ~120 lines are structured from the node
+// after the option, with shared sections where they rejoin, and it goes back into the game's AN at two lines.
+{
+  const AN = 'Rizia/Turn 4/FPnT_ANSouthMerkopa';
+  const t = z.talks.find(x => x.conv === AN && x.file === 'AnDeclaration.cs');
+  const esc = t?.nodes.find(n => n.name.endsWith('.Escalate'));
+  const conv40 = dx.conversations.find((c: any) => c.dialogue === AN) ?? dx.conversations.find((c: any) => c.name === 'Turn04_FPnT_ANSouthMerkopa');
+  const gates = (esc?.hooks ?? []).filter(h => h.mode === 'ConditionGated').map(h => gameLink(h.at));
+  if (!t || !esc || !conv40 || !gates.length || gates.some(g => !g)) report.problems.push(`${AN}: the declaration branch or its anchors were not found (${gates.filter(g => !g).length} anchors missing)`);
+  else {
+    const first = esc.next.find(x => x.sel === 'name') as { sel: 'name'; name: string } | undefined;
+    const r = structure(t.nodes, first!.name, rename, gameLink);
+    const ed = Object.assign(newItem(mod, typeById('convedit')!, 'The declaration of war at the AN'), { conversation: conv40.name });
+    ed.key = 'ZilleWar_Edit_ANDeclaration'; ed.autoKey = false;
+    const [a0, ...more] = gates as { id: string; expect: string }[];
+    const e = newEdit('menuoption', a0.id, a0.expect, 'line');
+    e.also = more;
+    const cond = luaCondition(esc.cond, rename), fx = luaScript(esc.script, rename);
+    [...cond.problems, ...fx.problems].forEach(p => report.notConverted.push({ what: `${esc.name}`, where: `${esc.file}:${esc.line}`, why: p }));
+    e.option = { ...newOption(), menu: esc.menu, text: esc.text, cond: cond.code, effects: fx.code, action: esc.speaker === 'Player_Romus_Italic', body: r.body };
+    e.sections = r.sections;
+    e.then = 'end';
+    ed.edits.push(e);
+    mod.items.push(ed);
+    for (const p of r.problems) report.notConverted.push({ what: `${AN}: a line or link of the declaration branch`, why: p });
+    report.converted.push({ what: `the declaration of war at the AN (${t.nodes.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options)`,
+      from: `AnDeclaration.Register (AnDeclaration.cs:78), a ConversationInjection gated on ${gates.length} lines`, to: `game conversation edit ${ed.key}: an option added to the menus after ${gates.length} lines`, route: 'automatic' });
+  }
+}
 
 // ---------------------------------------------------------------- reports
 const mainLine = board.supplyLines.find(l => l.at(-1) === board.target) ?? board.supplyLines[0] ?? [];
@@ -239,9 +286,128 @@ report.converted.push({ what: `${phase1}: ${b.layouts.length} garrison layouts b
 report.handMapped.push({ what: `when ${phase1} is offered`, where: 'WarCouncil.cs:540-560, ZilleOperation.cs:79', why: `the 3.1 mod built the phase when its turn came (phase = turn - 3) and the War Council had met; the port places it after the balcony speech, shown when ${declared}` });
 for (const n of [
   { what: 'the War Council’s orders on the board (approach, navy, bombardment)', where: 'WarCouncil.cs, ZilleOperation.cs:200-245', why: 'the slice has no War Council yet; the board is the one for no orders (a direct assault), as 3.1 built it before the first council' },
-  { what: 'city capture and loss events', where: 'CityEvents.cs, ZilleOperation.cs:361-387', why: 'a later slice (F11)' },
   { what: 'Phases II and III and the strength meter’s levers', where: 'ZilleCampaign.cs, SupplyWar.cs', why: 'later slices; Phase I reads the meter only to pick its garrison' },
 ]) report.notConverted.push(n);
+
+// ---------------------------------------------------------------- the war's state (F2)
+// 3.1 recomputed its derived flags at every step in C# (WarFlags.Sync) and kept Wehlen at war with a Harmony patch
+// (WarState). Here they are facts, kept up to date by the game after every scene and step, and a foreign relation.
+const declaredHow = K('AnDeclaration', 'VarDeclaredHow');
+const active = K('WarState', 'VarActive');
+{
+  const pales = K('WarFlags', 'PalesWar');
+  const capturedZille = captured('Zille');
+  const facts = Object.assign(newItem(mod, typeById('facts')!, 'The state of the Zille war'), {
+    facts: [
+      { flag: active, mode: 'mirror', rule: `${declared} == true && ${K('ZilleCampaign', 'VarLiberated')} == false && ${K('ZilleCampaign', 'VarDefeated')} == false && ${K('WarFlow', 'VarCeasefire')} == false` },
+      { flag: K('WarFlags', 'Over'), mode: 'mirror', rule: `${declared} == true && ${active} == false` },
+      { flag: K('WarFlags', 'ZilleCityHeld'), mode: 'mirror', rule: `${declared} == true && ${capturedZille} == true` },
+      { flag: K('WarFlags', 'TwoWars'), mode: 'mirror', rule: `${active} == true && ${pales} == true` },
+      { flag: 'RiziaDLC.Situation_Diplomacy_AN_ThreatMitigationProtocol', mode: 'no', rule: `${declared} == true` },
+    ],
+  });
+  facts.key = 'ZilleWar_Facts_War'; facts.autoKey = false;
+  mod.items.push(facts);
+  const rel = Object.assign(newItem(mod, typeById('relation')!, 'Wehlen at war while it lasts'), { country: 'Rizia_Country_Wehlen', levels: [{ rule: `${active} == true`, level: 'AtWar' }] });
+  rel.key = 'ZilleWar_Relation_WehlenAtWar'; rel.autoKey = false;
+  mod.items.push(rel);
+  report.converted.push({ what: `the war's state: ${facts.facts.length} facts (at war, over, Zille held, two wars, the AN protocol cleared)`, from: 'WarFlags.Sync (WarFlags.cs:55-86), run every step', to: `facts ${facts.key}`, route: 'automatic' });
+  report.converted.push({ what: 'Wehlen at war while the war lasts', from: 'WarState.Apply and the Relations_Wehlen patch (WarState.cs:28-110)', to: `foreign relation ${rel.key}`, route: 'automatic' });
+  report.handMapped.push({ what: 'the occupied Rizian towns (Mave Nortus, Dapalle, Balle, Jales)', where: 'WarFlags.cs:66-72', why: '3.1 read them off the war map every step; a fact can’t see who holds a tile, so the town’s loss and liberation events set and clear its flag' });
+  report.notConverted.push({ what: 'the liberated and defeated flags', where: 'ZilleCampaign.cs:498-503', why: 'set when the last phase is booked (Phase III, a later slice); the facts read them' });
+}
+
+// ---------------------------------------------------------------- city capture and loss events (F11)
+// The 3.1 events are built in C# (CityEvents.All); the interpreter runs them, and each option's consequences are recorded
+// through stand-ins for its helpers. An event whose text depends on an earlier capture (Again) is run both ways: the
+// second text becomes a version of the description, shown once one of the city's capture choices was made before.
+{
+  const it = z.interp;
+  type Act = [string, ...any[]];
+  let rec: Act[] = [];
+  let again = false;
+  const keep = { ...it.intercepts };
+  it.intercepts['CityEvents.Again'] = () => again;
+  it.intercepts['CityEvents.Add'] = a => { rec.push(['add', a[0], a[1]]); return null; };
+  it.intercepts['CityEvents.Weaken'] = () => { rec.push(['weaken']); return null; };
+  it.intercepts['CityEvents.News'] = a => { rec.push(['news', a[0], a[1], a[2], a.slice(3)]); return null; };
+  it.intercepts['CityEvents.Dispatch'] = a => { rec.push(['report', a[0], a[1], a[2], a.slice(3)]); return null; };
+  it.intercepts['Variables.Set'] = a => { rec.push(['set', a[0], a[1]]); return null; };
+  it.intercepts['Variables.GetBool'] = () => false;   // WorldSystems.ZilleToken: Zille not yet returned
+  const run = (g: boolean) => { again = g; return [...it.runStatic('CityEvents', 'All')]; };
+  const first = run(false), second = run(true);
+  const PAPERS: Record<string, string> = { RH: 'Newspaper_RoyalHerald', G: 'SharedNewspaper_Geopolitico', V: 'Newspaper_VoiceOfRizia' };
+  const strength = K('ZilleCampaign', 'VarStrength');
+  const rizianTowns: string[] = [...K('WarFlags', 'RizianTowns')];
+  const made = new Map<string, any>();
+  const decisions = new Map<string, any>();
+  let news = 0, reports = 0;
+  for (const [i, ev] of first.entries()) {
+    const f = (o: any, k: string) => it.member(o, k);
+    const name: string = f(ev, 'Name'), title: string = f(ev, 'Title'), text: string = f(ev, 'Text');
+    const town = name.replace(/^ZW_Decision_War_/, '').replace(/_(Captured|Lost)$/, '');
+    const city = rizianTowns.find(t => t.replace(/ /g, '') === town) ?? town;
+    const lost = name.endsWith('_Lost');
+    const options = [...f(ev, 'Options')].map((o: any) => {
+      rec = [];
+      it.apply(f(o, 'OnChosen'), []);
+      const code: string[] = [];
+      for (const r of rec) {
+        if (r[0] === 'set') code.push(`${r[1]} = ${r[2] === true ? 'true' : r[2] === false ? 'false' : JSON.stringify(r[2])};`);
+        else if (r[0] === 'add') code.push(`${r[1]} ${r[2] < 0 ? '-=' : '+='} ${Math.abs(r[2])};`);
+        else if (r[0] === 'weaken') code.push(`if ${strength} > 3 then ${strength} -= 1; end`);
+        else if (r[0] === 'news') {
+          const key = `ZilleWar_News_City_${r[1]}_${r[2]}`;
+          if (!made.has(key)) {
+            const n = Object.assign(newItem(mod, typeById('news')!, r[3]), { text: r[4].join('\n\n'), newspaper: PAPERS[r[2]] ?? '', publish: 'change' });
+            n.key = key; n.autoKey = false; made.set(key, n); mod.items.push(n); news++;
+          }
+          code.push(`EnableNews("${key}");`);
+        } else if (r[0] === 'report') {
+          const key = `ZilleWar_Report_City_${r[1]}`;
+          if (!made.has(key)) {
+            const token = typeof r[2] === 'string' ? r[2] : tokenName(r[2]?.name ?? '');
+            const n = Object.assign(newItem(mod, typeById('report')!, r[3]), { text: r[4].join('\n\n'), kind: 'Default', token, show: 'change' });
+            n.key = key; n.autoKey = false; made.set(key, n); mod.items.push(n); reports++;
+          }
+          code.push(`EnableReport("${key}");`);
+        }
+      }
+      // A Rizian town's occupation (3.1 read it off the map): set by its loss, cleared by its liberation.
+      if (rizianTowns.includes(city)) code.push(`${S('WarFlags', 'Occupied', city)} = ${lost};`);
+      return { text: String(f(o, 'Text')), cond: '', effects: code.join('\n'), sets: rec.filter(r => r[0] === 'set').map(r => r[1] as string) };
+    });
+    const d = Object.assign(newItem(mod, typeById('decision')!, title), {
+      description: text, hubTitle: title, hubDescription: text, token: K('ZilleOperation', 'TokenName'), placement: null,
+      options: options.map(o => ({ text: o.text, cond: o.cond, effects: o.effects })),
+    });
+    d.key = name; d.autoKey = false;
+    const other: string = f(second[i], 'Text');
+    if (other !== text) {
+      // "Again": the city was taken before, which shows as one of its capture choices having been made.
+      const rule = [...new Set(options.flatMap(o => o.sets))].map(v => `${v} == true`).join(' || ');
+      if (rule) d.variants = { description: [{ id: '', rule, text: other }], hubDescription: [{ id: '', rule, text: other }] };
+      else report.problems.push(`${name}: a second text without a flag to tell a return from a first capture`);
+    }
+    decisions.set(name, d);
+    mod.items.push(d);
+  }
+  Object.assign(it.intercepts, keep);
+  for (const k of ['CityEvents.Again', 'CityEvents.Add', 'CityEvents.Weaken', 'CityEvents.News', 'CityEvents.Dispatch', 'Variables.Set', 'Variables.GetBool']) if (!(k in keep)) delete it.intercepts[k];
+  // The events on the war map: a capture and a loss event on every city tile of the board, once per operation (as 3.1).
+  let events = 0;
+  for (const c of board.cities) {
+    for (const [to, n] of [['Player', S('CityEvents', 'CapturedName', c.town)], ['Enemy', S('CityEvents', 'LostName', c.town)]] as [string, string][]) {
+      if (!decisions.has(n)) continue;
+      op.events.push({ ...newEvent(), on: 'capture', tile: c.tile, to, fragment: n, once: true });
+      events++;
+    }
+  }
+  report.converted.push({ what: `${decisions.size} city events (${[...decisions.values()].filter(d => d.variants).length} with a second text for a return), ${news} news articles and ${reports} reports they publish`, from: 'CityEvents.All (CityEvents.cs:106-401), run in the interpreter with each option’s consequences recorded', to: 'decisions ZW_Decision_War_*, news ZilleWar_News_City_*, reports ZilleWar_Report_City_*', route: 'automatic' });
+  report.converted.push({ what: `${events} war map events (a capture and a loss on each city tile of Phase I)`, from: 'ZilleOperation.CityChangeEvents (ZilleOperation.cs:360-386)', to: `events of ${op.key}`, route: 'automatic' });
+  report.handMapped.push({ what: 'the garrison weakened by an event choice', where: 'CityEvents.Weaken (CityEvents.cs:63-69)', why: `a C# if; it is an “if … then” change: if ${strength} > 3 then ${strength} -= 1` });
+  report.handMapped.push({ what: 'each city story told once per playthrough', where: 'CityEvents.News and Dispatch (CityEvents.cs:80-97)', why: 'WorldSystems.Once; a kit news article or report is published once whatever asks for it again' });
+}
 
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }
@@ -320,6 +486,7 @@ function stableIds(m: Mod) {
   for (const c of m.conversations) { blocks(c.body, c.key); sections(c.sections ?? [], [c.body], c.key); }
   for (const it of m.items) {
     it.id = mk(`item/${it.key}`);
+    for (const [k, list] of Object.entries((it.variants ?? {}) as Record<string, { id: string }[]>)) list.forEach((v, j) => { v.id = mk(`${it.key}/var/${k}/${j}`); });
     if (it.type === 'convedit') it.edits.forEach((e: any, i: number) => {
       e.id = mk(`${it.key}/${i}`); e.option.id = mk(`${it.key}/${i}/opt`); blocks(e.body, `${it.key}/${i}`); blocks(e.option.body, `${it.key}/${i}/opt`);
       sections(e.sections ?? [], [e.body, e.option.body], `${it.key}/${i}`);

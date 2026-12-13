@@ -5,11 +5,13 @@ Suzerain Modding Kit 2.4 and Pixel Crushers, so it does not run on 4.0. The port
 project that anyone can open and edit in the editor. The feature numbers (F1–F34) are those of
 [zille-inventory.md](zille-inventory.md).
 
-This page covers stage 1:
+This page covers stages 1 and 2:
 
 - the plan;
 - the importer, `tools/zille-import/`;
-- the first slice, proven in the game.
+- the first slice, proven in the game;
+- the kit gaps closed in stage 2 (shared sections, if/else in changes, text built from state, the project in
+  IndexedDB, facts) and the second slice.
 
 ## The importer
 
@@ -42,16 +44,18 @@ The importer does not hand-copy the mod's content. It reads the content the way 
 - The same interpreter runs the mod's planning code to set up war boards (`Plan`, `Garrison`, `DefenceType`) and to write
   the General Staff dispatch (`AfterAction.FullReport`).
 
-**How far the structurer gets on the whole mod.** Run over all 19 of the mod's own conversations (1,778 of the 7,540
-nodes; the rest are injected into game conversations, which are edits rather than block trees), with a 2 GB cap:
+**How far the structurer gets on the whole mod.** Run over all 19 of the mod's own conversations (4,008 of the 7,540
+nodes, 2,230 of them the War Council's; the rest are injected into game conversations, which are edits rather than
+block trees), with a 2 GB cap and no game running, **all 19 fit**: 395 MB resident, 265 MB of heap, 1.5 s.
 
-- 6 conversations come out clean: the road to war, the balcony speech, the council after Konstantium, the homecoming,
-  the Turn 8 Smolak call and the victory parade.
-- 12 come out with 1 to 47 distinct problems each. Nearly all are gap 5 (an `if` inside an instruction, mostly the
-  strength meter's clamps) and a few are gaps 6 (sequences) and conditions comparing with `nil`.
-- 1, the War Council (2,230 nodes), does not fit in 2 GB, because of gap 9 below.
-- Branches that rejoin away from a common end are copied, once per path. Alvarez's call (369 nodes) copies 290 sections
-  and comes out at 14.7 MB of blocks; the treaty (408 nodes) at 2.9 MB.
+- A node that two paths reach is written once, as a section, and every path continues at it ("Continue at", gap 9).
+  The War Council comes out at 59 sections and 700 KB; Alvarez's call at 26 sections and 126 KB (14.7 MB of copies in
+  stage 1); the treaty at 27 sections and 159 KB (2.9 MB).
+- 7 conversations come out clean: the road to war, the balcony speech, the council after Konstantium, the homecoming,
+  the Turn 8 Smolak call, the treaty and the victory parade.
+- The other 12 have 84 problems between them: 72 are Pixel Crushers sequences (`PlaySceneMusic` and camera cues, gap
+  6), 5 compare with `nil`, and 7 are notes that a rule reads the strength meter before it is set.
+- The `if` inside instructions (gap 5) is gone from the problems: it is written as an "if … then" change.
 
 **Other modules:**
 
@@ -111,8 +115,8 @@ Routes:
 
 | F | Feature | Becomes in the kit | Route |
 |---|---|---|---|
-| F1 | Declaration and the roads to war | Conversations: the road to war after Konstantium, the balcony speech and the homecoming. Conversation edits: the AN branch, the King's reply flags and the declaration script. Memory items. | Automatic content; hand placement (C# `OnStep` offered the scenes). **Road to war and balcony done in slice 1.** |
-| F2 | War state, outcome words, relation lock | Memory items; rules that keep derived flags (auto-run instructions); foreign relation (relation lock) | Hand. The flags were recomputed in C# each step. |
+| F1 | Declaration and the roads to war | Conversations: the road to war after Konstantium, the balcony speech and the homecoming. Conversation edits: the AN branch, the King's reply flags and the declaration script. Memory items. | Automatic content; hand placement (C# `OnStep` offered the scenes). **Done: road to war and balcony in slice 1, the AN branch and the homecoming in slice 2.** |
+| F2 | War state, outcome words, relation lock | Memory items; a facts item that keeps the derived flags; foreign relation (relation lock) | Hand. The flags were recomputed in C# each step. **Done in slice 2** (outcome words come with Phase III). |
 | F3 | Campaign definition: one operation, three phases | War operation with three phases, objectives, a win rule, an ends-early rule and loss counters | Hand. The objective order is chosen at run time. **Phase I done.** |
 | F4 | Operation build on the war engine | War operation board: tile setups, supply lines, cities, layouts | Automatic. The mod's planning code runs in the importer. Phases II and III depend on the front, which the game's snapshot carries over (F7). |
 | F5 | Custom war map | War map with its picture and 134 tiles (outlines traced from the 3.1 masks, neighbours from `zille_tiles.json`) | Automatic. **Done.** |
@@ -121,7 +125,7 @@ Routes:
 | F8 | The War Council | Conversations | Mostly gap: about 400 sentences are assembled in C# from state at run time, not built with Talk (see big gaps). |
 | F9 | Delegating to the General Staff (auto-resolve) | None | Gap (big): a phase cannot be resolved without opening the war map. |
 | F10 | After-action dispatch and result reports | Reports (win and lose) | Partial: the dispatch is written for fixed outcomes. Gap (big): text that changes with the phase played. **Two outcomes done for Phase I.** |
-| F11 | City capture and loss events | War events (capture) opening decisions with options and effects | Automatic, from the `CityEvents` tables (slice 2). |
+| F11 | City capture and loss events | War events (capture) opening decisions with options and effects | Automatic, from the `CityEvents` tables. **Done in slice 2.** |
 | F12 | Supply war levers | Memory items, decisions and conversations, news, auto-run rules | Hand (rules); content automatic |
 | F13 | Calls and the call scheduler | Conversations placed per turn with rules; scene order | Hand. Priority-based choice of 0 to 4 calls becomes rules. |
 | F14 | Call contents | Conversations | Automatic (Talk) |
@@ -180,33 +184,44 @@ Totals:
   and writes the war flow's state, whether the HUD takes input and which front tiles have no unit. It writes the same if
   the deployment panel stays up after "begin".
 
-### Big, blocking a full port
+### Closed in stage 2
 
-1. **Text built from state.** The War Council (F8), the after-action dispatch (F10), much of the news (F22), reports (F23)
-   and the codex history (F25) assemble sentences in C# from the war's state. A kit text is fixed. The kit needs one of:
-   - values inside text, such as `{ZilleWar.X}` and number formats;
-   - paragraphs chosen by rules inside one news article, report or line.
+- **Gap 9, shared sections in a conversation** (c1eeea7). A conversation can hold sections: blocks written once, with a
+  name, that any place in the conversation continues at ("Continue at"). They compile behind a hub, so loops work, and
+  the game's node graph keeps them shared instead of copied. The lines an edit adds to a game conversation can have
+  sections too, and can continue at a line of the game's conversation (`links`, fingerprinted like anchors). An edit can
+  add one option to the menus after several lines (`after` and `also`), as the 3.1 AN branch did on three menus.
+  `migrateMod` gives older projects empty section lists. The structurer makes a section of every node two paths reach.
+- **Gap 5, if/else in changes** (a2d0306). A change list can hold "if … then … otherwise if … otherwise" rows with their
+  own changes. The preview runs them. The compiler writes a list that holds one as MoonSharp Lua (`Variable["…"]`,
+  `not`, `~=`, enum members as strings), which the game runs as it is. `lua.ts` translates 3.1 `if` blocks into them.
+- **Gap 1, text built from state** (03dd872). A text can show memory values (`{Set.Name}`, checked by the compiler).
+  A long text of an item can have versions, each shown while its rule holds. The compiler keeps the text in a memory
+  item that a conditional instruction rewrites every step and scene. This covers sentences chosen by rules; it does
+  not yet assemble the War Council's 400 sentences, which slice 3 will measure.
+- **Gap 7, project size** (8362072). The project is kept in IndexedDB. A project an older editor left in
+  `localStorage` moves there: written, read back, then removed. `localStorage` is the fallback where IndexedDB can't be
+  opened. The whole mod's 19 conversations with 201 sections come to about 1.5 MB, so size is no longer a limit.
+- **Derived flags, for F2** (48de137). A facts item keeps yes/no memory items up to date from rules after every scene
+  and step: mirrored, or held at yes or no while a rule holds. It replaces the C# that recomputed the war's flags.
+- **Starting a playtest from a save** (runtime). `"load": 4` starts the playtest from the newest turn save of the
+  playtest campaign at that turn, as the game's Load page does. `"lose"` makes the enemy take a tile, to test loss
+  events.
 
-   Either one ports most of this content automatically, because the interpreter can list the sentence templates and their
-   conditions.
+### Open
+
+1. **Assembled text, in full (F8, F10, F22, F23, F25).** Versions and values cover sentences chosen by rules. The War
+   Council and the dispatch join many such sentences into one text; whether versions per paragraph are enough is the
+   first question of slice 3.
 2. **Auto-resolve (F9).** There is no way to settle a war phase without the war map: no "resolve" outcome that books
    losses and ownership.
 3. **Map painting (F26).** The kit cannot paint part of a national-map region in another colour, or show a front band.
 4. **Mid-war enemy units (F7).** No war event lands enemy units on a tile.
-5. **Logic in changes.** Instructions have no if/else. For example, the strength meter's clamp `if x < 3 then x = 3`
-   cannot be written. Most cases can be rewritten as two guarded rules, but not inside one option's effects.
-6. **Links from a mod conversation into a game conversation, and sequences.** The 3.1 mod jumped into vanilla dialogue
-   and used Pixel Crushers sequences for camera and sound. The structurer reports both; there is no kit field for either.
-7. **Project size.** The editor keeps the project in `localStorage` (pictures go to IndexedDB). The whole mod, about 7,500
-   dialogue nodes, may approach the browser's limit. Moving the project into IndexedDB would remove that limit.
+6. **Sequences.** The 3.1 mod used Pixel Crushers sequences for music and camera cues (`PlaySceneMusic`, 72 of them).
+   The structurer reports them; there is no kit field. Links from a mod's own conversation into a game conversation are
+   also missing; links from an edit's lines are done (gap 9). Slice 2 needs neither.
 8. **The 4096-pixel picture cap.** The Zille map sheet is 11,761 pixels wide. It is scaled to 4,096, which is legible on
    the war table but softer than 3.1.
-
-9. **No shared sections in a conversation.** Blocks form a tree with no "go to", so a branch that rejoins the
-   conversation where not every path meets is copied into every path that reaches it. The mod's large calls and the War
-   Council rejoin like this everywhere, and the copies multiply. The kit needs a named section in a conversation that
-   several places can continue into (as Pixel Crushers links do), or the structurer must split such a conversation into
-   sub-conversations, which the kit cannot chain either.
 
 ### Smaller, worked around in the port
 
@@ -219,11 +234,11 @@ Totals:
 | Slice | Content | Status |
 |---|---|---|
 | 1 | The road to war after Konstantium, the balcony speech, the King's reply at the AN, the Zille war map, Phase I with its garrison tiers and result reports | Done (stage 1) |
-| 2 | The AN route (F1 rest): the injected AN branch, the homecoming, war state flags (F2), city capture and loss events (F11) | Next |
-| 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Needs gaps 1 and 9 first (and gap 4 for the landings) |
-| 4 | Supply war, calls and attitudes (F12–F15, F30) | The large calls need gap 9 |
+| 2 | The AN route (F1 rest): the injected AN branch, the homecoming, war state flags (F2), city capture and loss events (F11) | Done (stage 2) |
+| 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Next. Gaps 9 and 5 are closed; first measure how much of the council's assembled text versions cover (open gap 1); gap 4 for the landings |
+| 4 | Supply war, calls and attitudes (F12–F15, F30) | The calls now fit (gap 9); their music cues wait on gap 6 |
 | 5 | Decrees and lasting modifiers (F17–F19) | |
-| 6 | News, reports, codex and text overrides (F22–F25) | Needs gap 1 for assembled text |
+| 6 | News, reports, codex and text overrides (F22–F25) | Text versions cover sentences chosen by rules |
 | 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Needs gaps 2 and 3 for full parity |
 | 8 | The vanilla conversation patches (F16, F27) | Mostly automatic; can run in parallel with slices 3–7 |
 
@@ -307,3 +322,60 @@ slice.
 | 2 | 22 min | The road to war, the balcony, Phase I, Zille taken then lost, the lost dispatch |
 | 3 | 23 min | All four cities taken on turn 3; the early-end rule does not cut a phase short; the lost dispatch |
 | 4 | 22 min | Zille taken on the last turn; the result rule sets the won flag; the won dispatch |
+
+## Slice 2 in detail
+
+The importer adds, to the slice 1 project:
+
+- **The AN branch**: one conversation edit of the AN session that adds the option "Answer Wehlen with war." to the
+  menu after the King's three Wehlen lines (`after` one line, `also` two more). Its lines come from
+  `ZilleWar.AN.Weight` through the structurer, with its shared parts as sections. "Hold back" continues at the game's
+  own next line (a link, fingerprinted).
+- **The homecoming**: the conversation "Home from Konstantium", in the step of the road to war, shown when the King
+  declared at the AN and the war is on.
+- **The war's state (F2)**: a facts item keeps five flags: at war, over, Zille held, two wars at once (with Pales), and
+  the AN protocol held off while war is declared. A foreign relation keeps Wehlen at war while it lasts. The occupied
+  Rizian towns are set and cleared by their own loss and liberation events, since a fact cannot read the war map.
+- **City events (F11)**: the interpreter runs `CityEvents.All` with each option's consequences recorded, giving 16
+  decisions on the Zille token (4 with a second text), 34 news articles and 7 reports. Option effects keep 3.1's numbers. Weakening the
+  garrison is an "if … then" change. An event that reads differently when a city is taken again (`Again`) is run both
+  ways; the second text becomes a version shown once one of the city's capture choices was made. A capture and a loss
+  event on each of the eight city tiles open them, once per operation, as in 3.1.
+
+Importer result: 3 conversations, 73 items, 57 memory items; 0 compile errors, 9 warnings (the board's
+"already holds the tile" notes on loss and capture events, and the balcony's question menu), 0 problems.
+
+## Slice 2 in the game
+
+Opened in the editor (each new item's page and the test page photographed), exported, installed in `StoryMods`, and
+played headless from the playtest campaign's Turn 4 save. All checks pass:
+
+| Check | Result |
+|---|---|
+| The AN option | "Answer Wehlen with war." offered on the menu after the King's line; the declaration, the uproar, Smolak, Hegel, Reinhart, Saltana and the car ride play as written |
+| The war's state | after the session: declared "an", at war, not over; Wehlen at war; the AN protocol off |
+| Homecoming | opens in the next step; the road to war is skipped |
+| Phase I | placed and opened after the homecoming |
+| A capture (Nanta) | its decision opens on the war map; "Blow up the piers" runs the Lua "if": strength 8 to 7 |
+| A loss (Mave Nortus) | its decision opens; the town's occupied flag is set |
+| A return (Zille, after a capture choice) | the decision shows the second text |
+
+Problems found and fixed at their root:
+
+- **The playtest driver read decision options in no fixed order** (`FindObjectsOfType`), so `"picks"` numbers could
+  name the wrong option. It now reads them in the order shown.
+- **A text version shown mid-scene was stale.** The game runs conditional instructions only after a step or a scene,
+  so a decision a war event opens showed the version of the last step. The runtime now runs a text's version
+  instruction just before the game fills the text in.
+- **The driver could not start from a save** and so replayed three turns per run. `"load"` starts from the
+  campaign's turn save, as the game's Load page does.
+
+Runs (each with a 6 GB cap):
+
+| Run | Length | What happened |
+|---|---|---|
+| 1 | 3 min | The first `"load"` called only `LoadSaveFile`, which does not load the scene; the driver waited in the main menu. Fixed. |
+| 2 | 10 min | Loaded; the speech took another path, so the AN option was never offered (preferences, not the mod) |
+| 3 | 9 min | Same, one menu further |
+| 4 | 10 min | Everything above; the decision option order and the stale text version found |
+| 5 | 10 min | Both fixed; every check passes |

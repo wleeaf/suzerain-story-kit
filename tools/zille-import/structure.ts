@@ -107,7 +107,10 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
     }
     for (const s of outside) note(n, `links into the game's own content (${selText(s)}) beside its own nodes, which blocks cannot do`);
     if (kids.length === 0) return [];
-    const join = ipdom(n.name);
+    // Where the branches meet. A player's line that is itself the meeting point is an option of the menu here, so the
+    // branches meet after it instead (else it would be written twice: as the option and after the menu).
+    let join = ipdom(n.name);
+    while (join !== EXIT && kids.some(c => c.name === join && isPlayer(c))) join = ipdom(join);
     // A menu node the options come back to: a question menu that ends where the leaving options meet.
     const backTo = kids.filter(isPlayer).some(c => reaches(c.name, n.name, new Set([join])));
     const inner = new Set([...stops, join]);

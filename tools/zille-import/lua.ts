@@ -168,7 +168,8 @@ export function luaCondition(src: string, vars: Map<string, string> = new Map())
   }
 }
 
-/** A Lua script as instructions ("X = 1; Y += 2; Fn(a);"). */
+/** A Lua script as instructions ("X = 1; Y += 2; Fn(a);", and "if … then … elseif … else … end", which the kit
+ *  compiles to Lua again). A statement that can't be converted is left out and reported. */
 export function luaScript(src: string, vars: Map<string, string> = new Map()): LuaResult {
   const problems: string[] = [];
   if (!src.trim()) return { code: '', problems };
@@ -176,26 +177,47 @@ export function luaScript(src: string, vars: Map<string, string> = new Map()): L
   let toks: Tok[];
   try { toks = lex(src); } catch (err: any) { return { code: '', problems: [`script not converted (${err.message}): ${src}`] }; }
   const p = new P(toks, problems, vars);
+  const ends = () => p.cur.k === 'end' || p.is('end') || p.is('else') || p.is('elseif');
+  // One statement: an assignment, a call, or an if.
+  const statement = (): string => {
+    if (p.eat('if')) {
+      const tail = (): string => {
+        const cond = simplify(show(p.expr(), vars, problems));
+        p.need('then');
+        const then = block();
+        if (p.eat('elseif')) return `${cond} then ${then} elseif ${tail()}`;
+        if (p.eat('else')) { const els = block(); p.need('end'); return `${cond} then ${then} else ${els} end`; }
+        p.need('end');
+        return `${cond} then ${then} end`;
+      };
+      return `if ${tail()}`;
+    }
+    if (p.is('for') || p.is('while') || p.is('local') || p.is('function') || p.is('return')) throw new Error(`"${p.cur.v}" statements`);
+    if (p.cur.k === 'var' && p.toks[p.p + 1].v === '=') {
+      const name = p.cur.v;
+      p.p += 2;
+      const v = p.expr();
+      // X = (X or 0) + (n)   ->  X += n
+      if (v.e === 'bin' && (v.op === '+' || v.op === '-') && ((v.a.e === 'or0' && v.a.name === name) || (v.a.e === 'var' && v.a.name === name)))
+        return `${name} ${v.op}= ${show(v.b, vars, problems)};`;
+      return `${name} = ${show(v, vars, problems)};`;
+    }
+    const e = p.expr();
+    if (e.e !== 'call') throw new Error('a statement that is not an assignment or a call');
+    return show(e, vars, problems) + ';';
+  };
+  // Statements up to an "end", "else" or "elseif" (inside an if); an error there fails the whole if.
+  const block = (): string => {
+    const list: string[] = [];
+    while (!ends()) { if (p.eat(';')) continue; list.push(statement()); }
+    return list.join(' ');
+  };
   while (p.cur.k !== 'end') {
     if (p.eat(';')) continue;
     const start = p.p;
     try {
-      if (p.is('if') || p.is('for') || p.is('while') || p.is('local') || p.is('function') || p.is('return')) {
-        throw new Error(`"${p.cur.v}" statements`);
-      }
-      if (p.cur.k === 'var' && p.toks[p.p + 1].v === '=') {
-        const name = p.cur.v;
-        p.p += 2;
-        const v = p.expr();
-        // X = (X or 0) + (n)   ->  X += n
-        if (v.e === 'bin' && (v.op === '+' || v.op === '-') && ((v.a.e === 'or0' && v.a.name === name) || (v.a.e === 'var' && v.a.name === name))) {
-          out.push(`${name} ${v.op}= ${show(v.b, vars, problems)};`);
-        } else out.push(`${name} = ${show(v, vars, problems)};`);
-        continue;
-      }
-      const e = p.expr();
-      if (e.e !== 'call') throw new Error('a statement that is not an assignment or a call');
-      out.push(show(e, vars, problems) + ';');
+      if (p.is('end') || p.is('else') || p.is('elseif')) throw new Error(`an "${p.cur.v}" without its "if"`);
+      out.push(statement());
     } catch (err: any) {
       // skip to the end of this statement and report it
       let depth = 0;
@@ -208,6 +230,7 @@ export function luaScript(src: string, vars: Map<string, string> = new Map()): L
         if (v === ';' && depth === 0) break;
         p.p++;
       }
+      if (p.p === from) p.p++;
       problems.push(`left out (${err.message}): ${p.toks.slice(from, p.p).map(t => t.k === 'var' ? `Variable["${t.v}"]` : t.k === 'str' ? JSON.stringify(t.v) : t.v).join(' ')}`);
     }
   }
