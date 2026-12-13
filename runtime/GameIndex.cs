@@ -17,7 +17,10 @@ public static class GameIndex
 {
     static JsonObject _pending;
     static string IndexPath => Path.Combine(Plugin.ModsDir, "game-index.json");
-    const int IndexFormat = 5;   // 4: character, statVariable, logo and panel on the entities that have them; 5: dialogueIndexes
+    // 4: character, statVariable, logo and panel on the entities that have them; 5: dialogueIndexes; 6: kind (map places),
+    // image and color (place statuses), topic and category (codex), every/resets/calls (conditional instructions),
+    // epilogue (story pack details), segments (summaries); the epilogue in the dialogue indexes
+    const int IndexFormat = 6;
     /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
     /// update that keeps the game's version number.</summary>
     static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)
@@ -213,8 +216,41 @@ public static class GameIndex
             if (p.Name == "HUDStatProperties") o["statVariable"] = S(p.Value, "StatVariable");
             if (p.Name == "NewsCategoryProperties") o["logo"] = S(p.Value, "NewspaperLogoImagePath");
             if (p.Name == "DecreeProperties") o["panel"] = S(p.Value, "AssignedDecreePanel");
+            // Index format 6.
+            if (p.Name == "MapTokenProperties") o["kind"] = S(p.Value, "Type");
+            if (p.Name == "TokenStatusEffectProperties") { o["image"] = S(p.Value, "ImagePath"); o["color"] = S(p.Value, "ImageColorString"); }
+            if (p.Name == "CodexEntryProperties") { o["topic"] = S(p.Value, "Topic"); o["category"] = S(p.Value, "Category"); }
+            if (p.Name == "StoryPackConfigurationProperties") o["epilogue"] = S(p.Value, "EpilogueConversation");
+            if (p.Name == "SummaryProperties" && p.Value.TryGetProperty("Segments", out var seg) && seg.ValueKind == JsonValueKind.Array) o["segments"] = JsonNode.Parse(seg.GetRawText());
+            if (p.Name == "ConditionalInstructionProperties") Recompute(p.Value, o);
         }
         return o;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex ResetRx = new(@"^\s*([A-Za-z_][\w.]*)\s*=\s*-?\d+(\.\d+)?\s*;?\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+    static readonly System.Text.RegularExpressions.Regex CallRx = new(@"EvaluateConditionalInstruction\(\s*""([^""]+)""\s*\)");
+
+    /// <summary>What a conditional instruction recomputes (index format 6), so the editor can tell a stat the game works
+    /// out again and again from one it only changes: "every" (fragment, step, turn, once, or "" when only called),
+    /// "resets" (numbers it sets to a fixed value, in order), "calls" (instructions it runs, in order).</summary>
+    static void Recompute(JsonElement p, JsonObject o)
+    {
+        bool T(string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+        int N(string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : -1;
+        o["every"] = T("IsOneTime") ? "once" : T("CheckPerStoryFragment") ? "fragment" : T("CheckPerStep") ? "step" : T("CheckPerTurn") ? "turn"
+            : N("CheckOnStepNo") >= 0 || N("CheckOnTurnNo") >= 0 ? "once" : "";
+        var resets = new JsonArray(); var calls = new JsonArray();
+        var seenR = new HashSet<string>(StringComparer.Ordinal); var seenC = new HashSet<string>(StringComparer.Ordinal);
+        if (p.TryGetProperty("ConditionalInstructions", out var rows) && rows.ValueKind == JsonValueKind.Array)
+            foreach (var r in rows.EnumerateArray())
+            {
+                var ins = S(r, "Instruction"); if (string.IsNullOrEmpty(ins)) continue;
+                foreach (System.Text.RegularExpressions.Match m in ResetRx.Matches(ins)) if (seenR.Add(m.Groups[1].Value)) resets.Add(m.Groups[1].Value);
+                foreach (System.Text.RegularExpressions.Match m in CallRx.Matches(ins)) if (seenC.Add(m.Groups[1].Value)) calls.Add(m.Groups[1].Value);
+            }
+        if (resets.Count > 0) o["resets"] = resets;
+        if (calls.Count > 0) o["calls"] = calls;
+        if (p.TryGetProperty("Priority", out var pr) && pr.ValueKind == JsonValueKind.Number && pr.TryGetInt32(out var pri) && pri != 0) o["priority"] = pri;
     }
 
     static string S(JsonElement e, string name) =>

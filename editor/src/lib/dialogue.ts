@@ -21,7 +21,7 @@ export interface DxNode {
   f: string;
 }
 export interface DxConversation {
-  name: string; kind: 'conversation' | 'narration'; title: string; subtitle: string; token: string; dialogue: string; root: string;
+  name: string; kind: 'conversation' | 'narration' | 'epilogue'; title: string; subtitle: string; token: string; dialogue: string; root: string;
 }
 export interface DxEntity { file: string; name: string; fields: Record<string, unknown> }
 export interface DxFile {

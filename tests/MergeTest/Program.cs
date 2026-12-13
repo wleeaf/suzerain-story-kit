@@ -1059,6 +1059,31 @@ static class SelfTest
                 && m.Problems.Any(p => p.Contains("M1_FarAway") && p.Contains("900")), "and the problems: " + string.Join(" | ", m.Problems));
         }
 
+        Case("scene orders: kit/SceneOrder.json loads against the database; who waits for whom");
+        {
+            var sm = NewStoryMods("kit-order");
+            KitMod(sm, "01_m1", M("m1"), new[] {
+                ("SceneOrder.json", """{"format": 1, "items": [{"name": "M1_Call1", "after": ["Conv_A"], "blocksWar": true}, {"name": "M1_Call2", "after": ["M1_Call1", "Gone"]}, {"name": "M1_Call3", "before": ["Conv_B"], "blocksTurnEnd": true}, {"name": "M1_None"}, {"name": "Nowhere", "after": ["Conv_A"]}, {"name": "M1_Self", "after": ["M1_Self"]}]}""") },
+                ("ConversationData.json", """{"items": [{"NameInDatabase": "M1_Call1"}, {"NameInDatabase": "M1_Call2"}, {"NameInDatabase": "M1_Call3"}, {"NameInDatabase": "M1_None"}, {"NameInDatabase": "M1_Self"}]}"""));
+            var (_, recs, _) = Load(sm, Game());
+            var r = recs.First(x => x.File == "kit/SceneOrder");
+            Ok(r.Added.SequenceEqual(new[] { "M1_Call1", "M1_Call2", "M1_Call3" }), "three orders load: " + r);
+            Ok(r.Problems.Any(p => p.Contains("Gone") && p.Contains("not a story fragment")) && r.Problems.Any(p => p.Contains("Nowhere"))
+                && r.Problems.Any(p => p.Contains("M1_None") && p.Contains("says nothing")) && r.Problems.Any(p => p.Contains("M1_Self") && p.Contains("itself")),
+                "and the problems: " + string.Join(" | ", r.Problems));
+            Ok(Kit.SceneOrders["M1_Call2"].After.SequenceEqual(new[] { "M1_Call1" }), "a name that isn't a fragment is left out");
+            var specs = Kit.SceneOrders;
+            bool War(string n) => n.StartsWith("War", StringComparison.Ordinal);
+            string H(params string[] w) => string.Join(",", SceneOrderKit.Held(w, specs, War).OrderBy(x => x, StringComparer.Ordinal));
+            Ok(H("Conv_A", "M1_Call1", "M1_Call2", "War_1") == "M1_Call1,M1_Call2,War_1", "while Conv_A waits, call 1, call 2 (after call 1) and the war table (held by call 1) wait: " + H("Conv_A", "M1_Call1", "M1_Call2", "War_1"));
+            Ok(H("M1_Call1", "M1_Call2", "War_1") == "M1_Call2,War_1", "then call 1 is open; call 2 and the war table wait for it: " + H("M1_Call1", "M1_Call2", "War_1"));
+            Ok(H("M1_Call2", "War_1") == "", "then call 2 and the war table");
+            Ok(H("M1_Call3", "Conv_B") == "Conv_B", "a scene that comes before a game scene holds it");
+            Ok(SceneOrderKit.TurnEndBlocker(new[] { "Conv_B", "M1_Call3" }, specs) == "M1_Call3" && SceneOrderKit.TurnEndBlocker(new[] { "Conv_B" }, specs) == null, "call 3 blocks the end of the turn while it waits");
+            var circle = new Dictionary<string, SceneOrderSpec> { ["A"] = new() { Name = "A", After = { "B" } }, ["B"] = new() { Name = "B", After = { "A" } } };
+            Ok(string.Join(",", SceneOrderKit.Held(new[] { "B", "A" }, circle, _ => false)) == "A", "in a circle the first one is let through");
+        }
+
         Case("war maps: kit/WarMap.json loads; operations fight on it; masks follow the outline");
         {
             var sm = NewStoryMods("kit-warmap");

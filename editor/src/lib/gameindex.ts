@@ -6,6 +6,13 @@ export interface IndexEntity {
   /** Index format 4: a councillor's character (DecreeApprovalCharacterData), a stat's value (HUDStatData), a
    *  newspaper's logo (NewsCategoryData), a decree's panel (DecreeData). Older indexes lack them. */
   character?: string; statVariable?: string; logo?: string; panel?: string;
+  /** Index format 6: a map place's kind (MapTokenData: City, Country, Event, Location); a place status's icon and colour
+   *  (TokenStatusEffectData); a codex entry's topic and category; a story's epilogue dialogue (StoryPackDetails); a
+   *  summary's segments (SummaryData); what a conditional instruction recomputes: how often it runs ("fragment",
+   *  "step", "turn", "once", or "" when only called by another), the numbers it sets to a fixed value, the
+   *  instructions it calls, and its priority (when not 0). */
+  kind?: string; image?: string; color?: string; topic?: string; category?: string; epilogue?: string; segments?: string[];
+  every?: string; resets?: string[]; calls?: string[]; priority?: number;
 }
 export interface GameIndex {
   stamp: string; gameVersion: string; format: number;

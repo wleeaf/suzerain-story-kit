@@ -403,6 +403,10 @@ public static class ConversationEdits
                         c.root = paths.byPath.TryGetValue(c.dialogue, out var r) ? r : paths.byName.TryGetValue(c.dialogue, out var r2) ? r2 : null;
                         _convs.TryAdd(name, c);
                     });
+            // Each story's epilogue, by its dialogue-index name ("$epilogue:StoryPack_Rizia").
+            foreach (var (pack, path) in DialogueIndex.Epilogues(db))
+                _convs.TryAdd(DialogueIndex.EpilogueName(pack), new Conv { name = DialogueIndex.EpilogueName(pack), dialogue = path, packs = { pack },
+                    root = paths.byPath.TryGetValue(path, out var r) ? r : paths.byName.TryGetValue(path, out var r2) ? r2 : null });
             if (db.Has("CharacterData"))
                 FlowItems.Each(db.Get("CharacterData"), x =>
                 {

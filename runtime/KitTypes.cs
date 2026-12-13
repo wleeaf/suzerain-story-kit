@@ -271,3 +271,57 @@ public static class MapPlaceKit
             return (x.Name, x);
         });
 }
+
+/// <summary>The order of a story fragment within a step (kit/SceneOrder.json): it waits until the fragments it comes
+/// after are done, keeps the fragments it comes before waiting until it is done, and can hold the war table (the
+/// step's war fragments) until it is done. "Blocks the end of the turn": the turn can't be ended while it waits.
+/// A held fragment stays enabled and counted, so the step still waits for it; it is only kept off the map.</summary>
+public sealed class SceneOrderSpec
+{
+    public string Name, Mod;
+    public List<string> After = new(), Before = new();
+    public bool BlocksWar, BlocksTurnEnd;
+}
+
+public static class SceneOrderKit
+{
+    public const int Format = 1;
+    public const string FileType = "SceneOrder";
+    /// <summary>The files a story fragment can be in.</summary>
+    public static readonly string[] FragmentFiles = { "ConversationData", "DecisionData", "BillData", "NarrationData", "WarFragmentData" };
+
+    public static List<SceneOrderSpec> Parse(JsonElement root, string modId, List<string> problems) =>
+        KitDoc.Each(KitDoc.Items(root, FileType, Format), "scene order", modId, problems, (o, p) =>
+        {
+            var x = new SceneOrderSpec { Name = WarKit.Str(o, "name"), Mod = modId };
+            if (o.TryGetProperty("after", out var a)) x.After = WarKit.StrList(a, "\"after\"", p) ?? new();
+            if (o.TryGetProperty("before", out var b)) x.Before = WarKit.StrList(b, "\"before\"", p) ?? new();
+            x.BlocksWar = KitDoc.Bool(o, "blocksWar", false);
+            x.BlocksTurnEnd = KitDoc.Bool(o, "blocksTurnEnd", false);
+            if (x.Name != null && (x.After.Contains(x.Name) || x.Before.Contains(x.Name))) p.Add("comes before or after itself");
+            if (x.After.Count == 0 && x.Before.Count == 0 && !x.BlocksWar && !x.BlocksTurnEnd) p.Add("says nothing about its order (give \"after\", \"before\", \"blocksWar\" or \"blocksTurnEnd\")");
+            return (x.Name, x);
+        });
+
+    /// <summary>Which of the step's waiting fragments (in the game's order) are held back now. <paramref name="isWar"/>
+    /// tells a war fragment. Never holds every waiting fragment: when the orders go round in a circle, the first one
+    /// in the game's order is let through.</summary>
+    public static HashSet<string> Held(IReadOnlyList<string> waiting, IReadOnlyDictionary<string, SceneOrderSpec> specs, Func<string, bool> isWar)
+    {
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        var w = new HashSet<string>(waiting, StringComparer.Ordinal);
+        foreach (var name in waiting)
+        {
+            if (!specs.TryGetValue(name, out var s)) continue;
+            if (s.After.Any(w.Contains)) held.Add(name);
+            foreach (var b in s.Before) if (w.Contains(b)) held.Add(b);
+            if (s.BlocksWar) foreach (var x in waiting) if (x != name && isWar(x)) held.Add(x);
+        }
+        if (waiting.Count > 0 && waiting.All(held.Contains)) held.Remove(waiting[0]);
+        return held;
+    }
+
+    /// <summary>Whether a fragment that blocks the end of the turn is still waiting.</summary>
+    public static string TurnEndBlocker(IEnumerable<string> waiting, IReadOnlyDictionary<string, SceneOrderSpec> specs) =>
+        waiting.FirstOrDefault(n => specs.TryGetValue(n, out var s) && s.BlocksTurnEnd);
+}

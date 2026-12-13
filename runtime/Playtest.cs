@@ -8,7 +8,8 @@ namespace ModKit.Runtime;
 /// <summary>
 /// Unattended playtest, armed only by StoryMods/.playtest.json (deleted when read, so it runs once):
 /// starts a new campaign of the given story pack and plays it - continues dialogue, picks choices, signs bills, takes
-/// decisions, opens the next story fragment - until the target fragment is done or time runs out. Every line and choice
+/// decisions (a bill: "picks" {"Bill": "sign" | "veto"}; a paged panel: {"Panel": "1,3"}, the options ticked on each page),
+/// opens the next story fragment - until the target fragment is done or time runs out. Every line and choice
 /// goes to StoryMods/playtest/transcript.txt, screenshots to StoryMods/playtest/shots. Normal play never touches it:
 /// without a fresh flag file (written in the last hour) nothing here runs and its Harmony patches are not even applied.
 /// {"pack": "StoryPack_Rizia", "target": "ModKitTest_Hello", "maxMinutes": 15, "seed": 0, "campaign": "ModKit Playtest"}
@@ -18,7 +19,8 @@ namespace ModKit.Runtime;
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2", "lua": "...",
 /// "enact": "Decree", "capture": ["19"], "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
 /// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
-/// "save": true, "stop": true}], run in order
+/// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
+/// there)}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
 /// The run stops when every target is done and every action has run.
 /// </summary>
@@ -53,7 +55,7 @@ public static class Playtest
         public List<string> Order = new();
         /// <summary>War: every player token of these unit types attacks or advances (an adjacent enemy first).</summary>
         public List<string> Fight = new();
-        public bool Save, Stop, Done;
+        public bool Save, Stop, Done, End;
     }
 
     static List<string> StrList(JsonElement r, string key)
@@ -101,7 +103,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -314,10 +316,36 @@ public static class Playtest
         var paged = Find<PagedDecisionPanel>();
         if (paged != null && paged.IsShowing() && !paged.IsFollowUpTransitionInProgress())
         {
-            if (paged.IsFinishButtonInteractable()) { Shot("paged_decision"); Say("Paged decision: finish with the default picks"); paged.OnFinish(); _pagedTurns = 0; }
+            // Each page: the options "picks" names for the panel ("1,3") are ticked, then it is photographed; then
+            // the next page, and on the last one Finish.
+            string pname = "?"; int idx = 0, count = 1;
+            try { pname = paged.currentPagedDecisionPanelData?.NameInDatabase ?? "?"; idx = paged.currentPageIndex; count = paged.numberOfPages; } catch { }
+            var key = $"{pname}#{idx}";
+            if (_pagedTicked.Add(key))
+            {
+                if (_picks.TryGetValue(pname, out var want)) Say($"Paged decision {pname}, page {idx + 1} of {count}: " + TickOptions(paged, want));
+                _at = now + 1.5f; _idle = 0; return;
+            }
+            if (_pagedShot.Add(key)) { Shot("paged_decision"); Say($"Paged decision {pname}: page {idx + 1} of {count}{PanelValues(paged)}"); _at = now + 1; _idle = 0; return; }
+            if (idx < count - 1 && _pagedTurns++ < 30) paged.IncrementPageIndex(1);
+            else if (paged.IsFinishButtonInteractable()) { Say($"Paged decision {pname}: finish{PanelValues(paged)}"); paged.OnFinish(); _pagedTurns = 0; _pagedTicked.RemoveWhere(k => k.StartsWith(pname + "#")); _pagedShot.RemoveWhere(k => k.StartsWith(pname + "#")); }
             else if (_pagedTurns++ < 30) paged.IncrementPageIndex(1);
             else { Say("Paged decision: finish stays disabled"); _pagedTurns = 0; }
             _at = now + 2; _idle = 0; return;
+        }
+        // The end of the story: the summary (after the epilogue).
+        var sum = Find<SummaryPanel>();
+        if (sum != null && sum.IsShowing())
+        {
+            if (_summaryStage == 0)
+            {
+                _summaryStage = 1; Shot("summary_character");
+                try { Say($"Summary: {sum.GetSummaryTitleText()} | {sum.GetSummaryText()?.Replace("\n", " / ")}"); } catch (Exception e) { Say("Summary text: " + e.Message); }
+                try { sum.ShowSummaryPanelPage(SummaryPanel.SummaryPanelPage.Summary); } catch (Exception e) { Say("Summary page: " + e.Message); }
+                _at = now + 3; _idle = 0; return;
+            }
+            if (_summaryStage == 1) { _summaryStage = 2; Shot("summary"); _at = now + 1; _idle = 0; return; }
+            Stop("the summary is shown"); return;
         }
 
         // 1. Dialogue: answer a choice, or continue.
@@ -373,7 +401,13 @@ public static class Playtest
         var bill = Find<BillPanel>();
         if (bill != null && bill.IsShowing())
         {
-            bool sign = (_seed + _choice++) % 3 != 2;
+            string bname = "?"; try { bname = bill.currentBillData?.NameInDatabase ?? "?"; } catch { }
+            bool sign = _picks.TryGetValue(bname, out var bw) ? !bw.StartsWith("veto", StringComparison.OrdinalIgnoreCase) : (_seed + _choice++) % 3 != 2;
+            if (_targets.Contains(bname) || _play.Contains(bname) || _picks.ContainsKey(bname))
+            {
+                if (_billShot != bname) { _billShot = bname; Shot("bill"); _at = now + 1; _idle = 0; return; }
+                Say($"Bill {bname}");
+            }
             Say($"Bill: {(sign ? "sign" : "veto")}");
             if (sign) bill.SignBill(); else bill.VetoBill();
             _at = now + 8; _idle = 0; return;
@@ -570,6 +604,13 @@ public static class Playtest
             Say($"== talk {a.Talk} again (prefer: {string.Join(" | ", _prefer)})");
             _current = a.Talk; _inTarget = true;
             Find<ConversationPanel>()?.ForceStartConversation(a.Talk);
+            _at = now + 6; _idle = 0; return true;
+        }
+        if (a.End)
+        {
+            // The end of the story, as after the last turn: the epilogue, then the summary.
+            var gfm = UnityEngine.Object.FindObjectOfType<GameFlowManager>();
+            if (gfm == null) Say("  end: no game flow"); else { Say("== end of the story (epilogue, then summary)"); gfm.EndGame(); }
             _at = now + 6; _idle = 0; return true;
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
@@ -782,7 +823,36 @@ public static class Playtest
 
     static int _idleRounds;
     static float _lastLineAt, _stallShotAt;
-    static int _pagedTurns, _retries;
+    static int _pagedTurns, _retries, _summaryStage;
+    static readonly HashSet<string> _pagedTicked = new(), _pagedShot = new();
+    static string _billShot;
+
+    /// <summary>Ticks options of the paged panel's current page: "1,3" (by number, among the page's options); a
+    /// carousel page turns to the first number.</summary>
+    static string TickOptions(PagedDecisionPanel p, string want)
+    {
+        var page = p.currentTemplatePagedDecisionsPage;
+        if (page == null) return "no page";
+        var nums = want.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => int.TryParse(x, out var k) ? k : 0).Where(k => k > 0).ToList();
+        var opts = page.GetComponentsInChildren<TemplateMultipleChoiceOption>().Where(o => o.gameObject.activeInHierarchy).ToList();
+        var said = new List<string>();
+        foreach (var k in nums)
+        {
+            if (k > opts.Count) { said.Add($"no option {k}"); continue; }
+            var t = opts[k - 1].GetComponentInChildren<UnityEngine.UI.Toggle>();
+            if (t == null || !t.interactable) { said.Add($"option {k} can't be ticked"); continue; }
+            t.isOn = true;
+            said.Add($"ticked {k} {opts[k - 1].GetCurrentChoiceData()?.NameInDatabase}");
+        }
+        var car = page.GetComponentInChildren<TemplateCarouselChoiceOption>();
+        if (car != null && nums.Count > 0 && nums[0] > 1) { car.IncrementIndex(nums[0] - 1); said.Add($"carousel turned to {nums[0]}"); }
+        return said.Count > 0 ? string.Join("; ", said) : "nothing to tick";
+    }
+
+    static string PanelValues(PagedDecisionPanel p)
+    {
+        try { return $" (bar {p.currentPanelBarValue}, counter {p.currentPanelCounterValue})"; } catch { return ""; }
+    }
     static Choice _chosen;
     static float _chosenAt;
 
