@@ -19,11 +19,21 @@
       if (!confirm('The examples happen in Rizia, but your mod is set to another story. Switch your mod to Rizia?')) return;
       app.mod.pack = 'StoryPack_Rizia';
     }
-    const c = lesson.tryIt.make(app.mod);
-    app.mod.conversations.push(c);
-    added = c.title;
     markLesson(lesson.id);
-    go(`/write/${app.mod.conversations.length - 1}`);
+    if (lesson.tryIt.make) {
+      const c = lesson.tryIt.make(app.mod);
+      app.mod.conversations.push(c);
+      added = c.title;
+      go(`/write/${app.mod.conversations.length - 1}`);
+      return;
+    }
+    const made = lesson.tryIt.build?.(app.mod) ?? {};
+    const convs = made.conversations ?? [], items = made.items ?? [];
+    const first = app.mod.conversations.length;
+    app.mod.conversations.push(...convs);
+    app.mod.items.push(...items);
+    added = (items[0] ?? convs[0])?.title ?? '';
+    go(items.length ? `/write/item/${items[0].id}` : convs.length ? `/write/${first}` : '/write');
   }
   function finish() { if (lesson) markLesson(lesson.id); go(next ? `/learn/${next.id}` : '/write'); }
 </script>
@@ -61,7 +71,7 @@
       <span class="stamp-at" aria-hidden="true"><Stamp text="Example" tone="violet" rot={7} size={.85} /></span>
       <p class="slip" aria-hidden="true">Requisition · one working example</p>
       <h3>Try it</h3>
-      <p>Adds this lesson’s example to your mod and opens it. Press <b>Play</b> on the right to read it, then change anything you like.</p>
+      <p>Adds this lesson’s example to your mod and opens it. Look at it in the preview on the right, then change anything you like.</p>
       <button class="primary" onclick={tryIt} disabled={!app.index}>{lesson.tryIt.label}</button>
       {#if !app.index}<p class="hint">Connect your game first, in <a href="#/setup">Set up</a>.</p>{/if}
     </div>

@@ -31,6 +31,8 @@ import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
 import { MAP_PREFIX, autoNeighbours, boardWar, newMapTile } from '../src/lib/types/warmap.ts';
 import { sampleStory } from './sample-story.ts';
+import { LESSONS } from '../src/lib/lessons.ts';
+import { newMod } from '../src/lib/model.ts';
 import { recountOf } from '../src/lib/types/lasting.ts';
 import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 
@@ -974,6 +976,25 @@ if (process.env.MODKIT_DX) {
   const endD = nw.find(i => i.type === 'decision' && i.title.startsWith('The End'))!;
   ok(endD.options[0].cond.endsWith('_Score >= 3') && endD.options[0].effects.includes('EnableNews('), 'narrative war: the end decision checks the score');
   ok(planNarrativeWar(sampleMod(), ix, { name: 'W', enemy: 'X', declare: 5, fronts: [3], end: 2, win: 0 }).problems.length >= 3, 'narrative war: impossible answers are refused');
+}
+
+// Lessons: every "Try it" example compiles in a fresh Rizia mod without errors.
+{
+  const ids = new Set<string>();
+  for (const l of LESSONS) {
+    ok(!ids.has(l.id), `lesson ids are unique (${l.id})`); ids.add(l.id);
+    if (!l.tryIt) continue;
+    const m = { ...newMod(), id: 'lesson-test', name: 'Lesson Test', pack: 'StoryPack_Rizia' };
+    if (l.tryIt.make) m.conversations.push(l.tryIt.make(m));
+    const b = l.tryIt.build?.(m);
+    if (b) { m.conversations.push(...(b.conversations ?? [])); m.items.push(...(b.items ?? [])); }
+    // Without a dialogue index (the editor has one once set up), only the epilogue may ask for it.
+    const o = compile(m, ix), errs = o.errors.filter(e => !e.startsWith('Connect the dialogue index'));
+    ok(errs.length === 0, `lesson “${l.title}”: its example compiles: ` + errs.join(' / ') + (o.problems.length ? ` (warnings: ${o.problems.filter(p => p.level === 'warning').map(p => p.text).join(' / ')})` : ''));
+  }
+  ok(['decision', 'bill', 'choicepanel', 'decree', 'news', 'newspaper', 'report', 'codex', 'mapplace', 'mapstatus', 'situation', 'resource', 'lasting', 'relation', 'ending', 'warop', 'warmap', 'objective', 'unittype', 'convedit', 'textedit', 'decreeedit']
+    .every(t => TYPES.some(x => x.id === t)) && TYPES.every(t => LESSONS.some(l => l.id === t.id || (t.id === 'situation' && l.id === 'situation') || (t.id === 'newspaper' && l.id === 'pictures'))),
+    'every content type has a lesson');
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

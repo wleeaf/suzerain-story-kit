@@ -1,5 +1,6 @@
 // The lessons. Text uses **bold** and `code`; scenes are small mock-ups of how something looks in the game.
-import { type Conversation, type Mod, type Block, keyFor, newConversation, uid, modSet } from './model.ts';
+import { type Conversation, type Item, type Mod, type Block, keyFor, newConversation, uid, modSet } from './model.ts';
+import { MORE_LESSONS } from './lessons-more.ts';
 
 export type SceneLine = { who: string; text: string } | { choices: string[]; picked?: number } | { note: string };
 export type LBlock =
@@ -17,8 +18,9 @@ export interface Lesson {
   minutes: number;
   summary: string;
   body: LBlock[];
-  /** Adds a finished example of the lesson to the mod; returns the conversation's position. */
-  tryIt?: { label: string; make: (mod: Mod) => Conversation; also?: (mod: Mod) => void };
+  /** Adds a finished example of the lesson to the mod: a conversation (`make`), or conversations and items (`build`,
+   *  which may also add memory items to the mod). The first thing made is opened. */
+  tryIt?: { label: string; make?: (mod: Mod) => Conversation; build?: (mod: Mod) => { conversations?: Conversation[]; items?: Item[] } };
 }
 
 // --- helpers for examples (Rizia: Hugo Toras, Porte Drazon, turn 1) ---
@@ -50,7 +52,7 @@ export const LESSONS: Lesson[] = [
     minutes: 3,
     summary: 'What a mod is, where it lives, and the few words you need.',
     body: [
-      { p: 'Suzerain tells its story through **conversations**, **decisions** and **news**. A story mod adds new pieces to that story. With this kit you can add **conversations**: scenes where characters talk and the player answers.' },
+      { p: 'Suzerain tells its story through **conversations**, **decisions**, **news** and more. A story mod adds new pieces to that story, and can change the game’s own. With this kit you can add conversations, decisions, bills, decrees, news, reports, codex entries, places on the map, wars and endings. The first lessons teach conversations; then there is one lesson for each kind of content.' },
       { p: 'Your mod is just a **folder**. You make it here, download it, and put it in the game’s `StoryMods` folder. Every time the game starts, the Story Kit runtime reads that folder and adds your pieces to the story, as if they had always been there.' },
       { tip: '**Nothing in the game itself is changed.** To remove a mod, delete its folder from `StoryMods`. The game is back to normal the next time it starts.' },
       { h: 'Words you will see' },
@@ -314,29 +316,37 @@ export const LESSONS: Lesson[] = [
     id: 'limits',
     title: 'What you can make today',
     minutes: 2,
-    summary: 'What the kit supports now, and what is coming.',
+    summary: 'What the kit supports, and what it can’t do.',
     body: [
       { h: 'You can' },
       { steps: [
-        'Write new conversations with any character, and the Narrator.',
-        'Give the player choices, including question menus.',
-        'Remember choices in your own memory items.',
-        'Show different lines or options based on memory or the game’s state.',
-        'Change the game’s numbers, such as Authority, Budget and Energy in Rizia.',
-        'Place conversations in any turn and on the map.',
+        'Write conversations with any character and the Narrator, with choices, question menus, memory and rules.',
+        'Add decisions, bills, choice panels, decrees, news articles, newspapers, reports and letters.',
+        'Add codex entries, situations and policies, resource lines and lasting changes.',
+        'Add places to the map and statuses on them, and change how foreign countries feel about you.',
+        'Put your scenes anywhere in the turns, and in order within a step.',
+        'Change the game’s own conversations, texts and decrees, without copying them.',
+        'Write wars: on the war table (with your own units and maps) or told in decisions.',
+        'Add endings: a last scene, epilogue lines with pictures, and summary lines.',
+        'Use your own pictures.',
       ] },
       { h: 'Not yet' },
       { steps: [
-        'New decisions, bills and news articles.',
-        'New characters, portraits and pictures.',
-        'New places on the map.',
-        'Whole new stories or wars.',
+        'New characters with portraits and voices.',
+        'Whole new stories with their own map.',
+        'New kinds of panels or buttons the game doesn’t have.',
       ] },
-      { p: 'These are planned. Mods you make today keep working as the kit grows.' },
+      { p: 'Mods you make today keep working as the kit grows.' },
       { tip: 'For experienced modders: every rule and change can also be written as code, using the game’s own notation and its functions. Click **Write as code** in a rule or change.' },
     ],
   },
 ];
+
+// The lessons for every other kind of content come after the conversation lessons, before testing and limits.
+{
+  const at = LESSONS.findIndex(l => l.id === 'testing');
+  LESSONS.splice(at, 0, ...MORE_LESSONS);
+}
 
 export const lessonById = (id: string) => LESSONS.find(l => l.id === id);
 

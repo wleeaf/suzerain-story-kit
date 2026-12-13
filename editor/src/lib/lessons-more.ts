@@ -1,0 +1,639 @@
+// The lessons for every kind of content besides conversations: one lesson per type, each building a small working
+// example in Rizia and saying how to see it in the game. Listed after the conversation lessons (lessons.ts).
+import type { Lesson } from './lessons.ts';
+import { type Item, type Mod, modSet, newConversation, keyFor, uid } from './model.ts';
+import { newItem, typeById } from './types/index.ts';
+
+/** A new item of a type with these fields, added to nothing yet. */
+function made(mod: Mod, type: string, title: string, fields: Record<string, any>, also: Item[] = []): Item {
+  const scratch = { ...mod, items: [...mod.items, ...also] };
+  return Object.assign(newItem(scratch, typeById(type)!, title), fields);
+}
+/** A memory item of the mod, made once. */
+function memory(mod: Mod, short: string, type: 'Boolean' | 'Integer', description: string): string {
+  const name = `${modSet(mod)}.${short}`;
+  if (!mod.variables.some(v => v.name === name)) mod.variables.push({ name, type, value: type === 'Boolean' ? 'False' : '0', description });
+  return name;
+}
+const TURN1 = { mode: 'with' as const, fragment: 'Turn01_A_TorasPoliticalOverview' };
+const HAVAS = 'Rizia_City_Havas', CAPITAL = 'Rizia_City_PorteDrazon';
+/** The steps every lesson ends with, to see the example in the game. */
+const PLAY = (what: string): string[] => [
+  'Fix anything red under **Problems**.',
+  'On **Test in game**, download your mod and unzip it into `Suzerain/StoryMods`.',
+  'Start the game and begin a **new campaign** of Rizia.',
+  what,
+];
+
+export const MORE_LESSONS: Lesson[] = [
+  {
+    id: 'decision',
+    title: 'Offer a decision',
+    minutes: 5,
+    summary: 'A card on the map with a few options, each with its own rule and changes.',
+    body: [
+      { p: 'A **decision** is a card that waits on a place of the map. The player opens it, reads a short text and picks **one option**. Each option can have a rule (it only shows while the rule is true) and changes (what happens when it is picked).' },
+      { h: 'Make one' },
+      { steps: [
+        'In **Write**, under **Decisions**, click **+ New decision** and give it a title, such as “Repair the Old Road”.',
+        'Write the text the player reads under **Text of the decision**.',
+        'Add two options: “Pay for the repairs” and “Leave it for now”.',
+        'On the first option, add the rule **Budget is at least 2**, and the change **Budget subtract 2**.',
+        'Under **When and where**, pick a moment such as “Toras Political Overview” (turn 1), and the place **Havas**.',
+      ] },
+      { scene: [{ note: 'Decision · Havas' }, { who: 'Repair the Old Road', text: 'The road to Havas is full of holes. The merchants ask the Crown to repair it.' }, { choices: ['Pay for the repairs  (costs 2 Budget)', 'Leave it for now'] }] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('In turn 1, a decision icon appears on Havas. Click it, then the decision, and pick an option. The Budget at the top changes.') },
+      { tip: 'A decision can also stay unplaced and be offered by a change elsewhere: **Offer decision** (it joins the current step) or **Start decision at once** (it opens right away).' },
+    ],
+    tryIt: {
+      label: 'Add this decision to my mod',
+      build: mod => ({ items: [made(mod, 'decision', 'Repair the Old Road', {
+        description: 'The road to Havas is full of holes. The merchants ask the Crown to repair it.', hubDescription: 'The merchants of Havas wait for an answer.',
+        options: [{ text: 'Pay for the repairs', cond: 'RiziaDLC.Resources_Budget >= 2', effects: 'RiziaDLC.Resources_Budget -= 2;\nRiziaDLC.Resources_Authority += 1;' }, { text: 'Leave it for now', cond: '', effects: '' }],
+        placement: TURN1, token: HAVAS,
+      })] }),
+    },
+  },
+  {
+    id: 'news',
+    title: 'Publish a news article',
+    minutes: 4,
+    summary: 'An article in one of the story’s newspapers, published by a change or by a rule.',
+    body: [
+      { p: 'A **news article** appears in a newspaper in the turn it is published. The player reads it in the news panel (the **News** button on the right of the map).' },
+      { p: 'An article is published in one of two ways:' },
+      { terms: [
+        ['By a change', 'Some change in your mod publishes it, for example a decision option with the change **Publish news article**.'],
+        ['By a rule', 'It is published by itself, at the end of the first step in which its rule is true.'],
+      ] },
+      { h: 'Make one' },
+      { steps: [
+        'Under **News articles**, click **+ New news article**. Title it “Road to Havas Repaired”.',
+        'Write the article. A blank line starts a new paragraph.',
+        'Pick a newspaper, such as the **Royal Herald**.',
+        'Leave **Published** on “By a change”. Then open a decision, and on an option add the change **Publish news article** and pick your article.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Pick the option that publishes the article, then open the **News** panel: your article is in the Royal Herald.') },
+    ],
+    tryIt: {
+      label: 'Add a decision and its article',
+      build: mod => {
+        const news = made(mod, 'news', 'Road to Havas Repaired', { text: 'Workers finished the road to Havas this week.\n\nMerchants say the trip now takes half a day less.', newspaper: 'Newspaper_RoyalHerald', publish: 'change' });
+        const d = made(mod, 'decision', 'The Havas Road', {
+          description: 'The road to Havas needs repairs.', options: [{ text: 'Repair it', cond: '', effects: `RiziaDLC.Resources_Budget -= 1;\nEnableNews("${news.key}");` }, { text: 'Not now', cond: '', effects: '' }],
+          placement: TURN1, token: HAVAS,
+        }, [news]);
+        return { items: [d, news] };
+      },
+    },
+  },
+  {
+    id: 'pictures',
+    title: 'Your own pictures and a newspaper',
+    minutes: 5,
+    summary: 'Upload pictures, see the size the game shows them at, and make a newspaper of your own.',
+    body: [
+      { p: 'Many things can show a **picture** of yours: a news article, a map place, a codex entry, an epilogue line, a newspaper’s masthead, a unit, a war map. Every picture field has an **Upload a PNG…** button. The picture is kept in your mod and travels with it.' },
+      { p: 'Under each picture field the editor says the size the game shows it at, for example “Shown at 1600×285”. A picture of another shape is stretched or squeezed, so the editor warns you when the shape is far off.' },
+      { warn: 'Use only pictures you made or may share. Never copy the game’s own pictures into a mod.' },
+      { h: 'Make a newspaper' },
+      { steps: [
+        'Under **Newspapers**, click **+ New newspaper** and name it, such as “The Havas Courier”.',
+        'Upload a **masthead**: black letters on a clear background, about 1600×285 pixels.',
+        'Upload a **button**, about 220×74 pixels, and if you like a second one for when its page is open.',
+        'Make a news article and pick your newspaper as its newspaper.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Once one of its articles is published, open the **News** panel: your newspaper has its own button and page.') },
+    ],
+  },
+  {
+    id: 'report',
+    title: 'Send a report or a letter',
+    minutes: 3,
+    summary: 'A short text pinned to a place of the map, listed with the turn’s reports.',
+    body: [
+      { p: 'A **report** tells the player what happened somewhere. It is pinned to a place on the map and listed with the turn’s reports. A **letter** is the same, written to the player, on lined paper.' },
+      { steps: [
+        'Under **Reports**, click **+ New report**. Title it “The Bridge Is Busy”.',
+        'Write the text, pick **Report** or **Letter**, and a place such as **Havas**.',
+        'Under **Shown**, pick “By a rule” and write a rule, or leave “By a change” and show it from an option with **Show report**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('When it is shown, a report icon appears on its place. Click it to read it.') },
+    ],
+    tryIt: {
+      label: 'Add this report to my mod',
+      build: mod => ({ items: [made(mod, 'report', 'Merchants of Havas', {
+        text: 'The merchants of Havas thank the Crown for its attention. They hope to see the King at the spring fair.', kind: 'Letter', token: HAVAS, show: 'rule', rule: 'RiziaDLC.Resources_Budget >= 0',
+      })] }),
+    },
+  },
+  {
+    id: 'decree',
+    title: 'Add a royal decree',
+    minutes: 6,
+    summary: 'A card on the decree panel with a cost, rules, the councillors’ reactions and its effect.',
+    body: [
+      { p: 'A **decree** waits on the decree panel until the player enacts it. It shows a cost text and how each councillor feels about it. Enacting it runs its changes.' },
+      { steps: [
+        'Under **Decrees**, click **+ New decree**. Title it “Fund the Havas Fair”.',
+        'Pick a **category** (the tab it is listed under) and write its description.',
+        'Write the **cost text**, one line each, such as “-1 Budget”. This is only shown: put the real cost under **When enacted**, for example **Budget subtract 1**.',
+        'Under **How each councillor reacts**, pick who likes it and who doesn’t. A reaction can depend on a rule.',
+        'Choose when it is available: from the start, from a turn, or once a change makes it available.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the decree panel (the scroll button on the right) and find your decree in its category. Enact it and watch the numbers change.') },
+    ],
+    tryIt: {
+      label: 'Add this decree to my mod',
+      build: mod => ({ items: [made(mod, 'decree', 'Fund the Havas Fair', {
+        description: 'The Crown pays for the spring fair in Havas, to win the merchants’ goodwill.', category: 'Economy', cost: '-1 Budget\n+1 Authority',
+        onEnact: 'RiziaDLC.Resources_Budget -= 1;\nRiziaDLC.Resources_Authority += 1;',
+        reactions: [{ councillor: 'DecreeApproval_HugoToras', approval: 1, rule: '', otherwise: 0 }],
+      })] }),
+    },
+  },
+  {
+    id: 'situation',
+    title: 'Show a situation or a policy',
+    minutes: 3,
+    summary: 'A card in the overview panel, shown while a yes/no memory item is yes.',
+    body: [
+      { p: 'The **overview** panel lists what is going on in the country. A **situation** (with a severity) or a **policy** (a standing decision) is a card there. It shows while a yes/no memory item is yes, and your changes set that item.' },
+      { steps: [
+        'Under **Situations and policies**, click **+ New situation or policy**. Title it “Havas Fair Season”.',
+        'Pick a category and a severity, and write a few sentences.',
+        'Under **Shown while**, click **Make a new one**: the editor makes a memory item for it.',
+        'In a decision or conversation, add the change: that memory item **set to yes**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('After the change runs, open the overview panel: your card is in its category.') },
+    ],
+    tryIt: {
+      label: 'Add a situation and a decision that starts it',
+      build: mod => {
+        const flag = memory(mod, 'FairSeason', 'Boolean', 'The Havas fair season is on.');
+        const s = made(mod, 'situation', 'Havas Fair Season', { kind: 'situation', description: 'Traders from all over Rizia fill the streets of Havas.', category: 'Economy', severity: 'Low', shownWhile: flag });
+        const d = made(mod, 'decision', 'Open the Fair', { description: 'Havas asks the King to open its fair.', options: [{ text: 'Open it', cond: '', effects: `${flag} = true;` }, { text: 'Not this year', cond: '', effects: '' }], placement: TURN1, token: HAVAS }, [s]);
+        return { items: [s, d] };
+      },
+    },
+  },
+  {
+    id: 'resource',
+    title: 'Change a resource every turn',
+    minutes: 3,
+    summary: 'A line under Budget, Authority or Energy that adds or takes some every turn.',
+    body: [
+      { p: 'A **resource line** changes a resource at the end of every turn while its rule is true. Pointing at the resource on the top bar lists the lines, with your reason.' },
+      { steps: [
+        'Under **Resource lines**, click **+ New resource line**.',
+        'Pick the resource, such as **Budget**, and the amount per turn, such as 1 or -1.',
+        'Write the reason shown in the list, for example “{amount} per turn from the Havas fair”.',
+        'Add a rule, so it only counts while something is true.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Point at the resource on the top bar: your line is listed. End the turn and watch the number change.') },
+    ],
+    tryIt: {
+      label: 'Add this resource line',
+      build: mod => ({ items: [made(mod, 'resource', 'Havas fair income', { stat: 'Rizia_HUDStat_Budget', amount: 1, rule: '', reason: '{amount} per turn from the Havas fair' })] }),
+    },
+  },
+  {
+    id: 'lasting',
+    title: 'Make a lasting change',
+    minutes: 4,
+    summary: 'Keep a number higher or lower for as long as a rule holds, even one the game counts again and again.',
+    body: [
+      { p: 'Some numbers are **worked out again** by the game after every scene, from all their causes. In Rizia, the opinions of the three royal houses are like this. If you just add 2 to House Azaro, the game’s next count wipes it out.' },
+      { p: 'A **lasting change** becomes one of the causes. It counts every time the game works the number out, as long as its rule is true. For a number the game never recounts, it is added when the rule becomes true and taken back when the rule stops being true.' },
+      { steps: [
+        'Under **Lasting changes**, click **+ New lasting change**.',
+        'Pick the number, such as **Country House Azaro**, and the amount, such as 2.',
+        'Add the rule: while it is true, the change counts.',
+      ] },
+      { p: 'The preview says which kind of number you picked: “one more cause in the game’s own count”, or “changed when the rule becomes true”.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make the rule true (for example with a decision), then open the houses’ opinions: the house likes you 2 more, and still does after the next scenes.') },
+      { tip: 'For a resource that should change **every turn**, use a resource line instead.' },
+    ],
+    tryIt: {
+      label: 'Add this lasting change',
+      build: mod => {
+        const flag = memory(mod, 'AzaroFavour', 'Boolean', 'The King favoured House Azaro.');
+        const l = made(mod, 'lasting', 'House Azaro remembers the favour', { value: 'RiziaDLC.Country_HouseAzaro', amount: 2, rule: `${flag} == true` });
+        const d = made(mod, 'decision', 'A Favour for Azaro', { description: 'House Azaro asks for a seat at the fair.', options: [{ text: 'Grant it', cond: '', effects: `${flag} = true;` }, { text: 'Refuse', cond: '', effects: '' }], placement: TURN1, token: CAPITAL }, [l]);
+        return { items: [l, d] };
+      },
+    },
+  },
+  {
+    id: 'mapplace',
+    title: 'Add a place to the map',
+    minutes: 5,
+    summary: 'A new marker on the national map, with its own picture and description.',
+    body: [
+      { p: 'A **map place** is a marker on the map. It looks like one of the game’s places (it starts as a copy), stands where you move it, and has its own name, picture and description. Your decisions, reports and conversations can be put on it.' },
+      { steps: [
+        'Under **Map places**, click **+ New map place**. Name it “The Old Bridge”.',
+        'Under **Copy of**, pick a game place near where it should stand, such as **Havas**.',
+        'Move it with **East** and **North** (small numbers such as 0.04).',
+        'Pick its **kind**. The kind names its button: an Event place has **Open Event Information**.',
+        'Upload a picture and write a description.',
+        'Leave it shown from the start, or hide it and show it later with the change **Show map place**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Find your marker near its place. Click it, then the information button, to see its picture and text.') },
+    ],
+    tryIt: {
+      label: 'Add this map place',
+      build: mod => ({ items: [made(mod, 'mapplace', 'The Old Bridge', {
+        base: HAVAS, east: 0.04, north: -0.03, kind: 'Event', subtitle: 'Havas', description: 'Three stone arches over the river.\n\nCarts and barges meet here every market day.', shown: true,
+      })] }),
+    },
+  },
+  {
+    id: 'mapstatus',
+    title: 'Put a status on a place',
+    minutes: 4,
+    summary: 'A small badge on a map place, with an icon, a colour and maybe a progress bar.',
+    body: [
+      { p: 'A **status** is a badge on a place of the map: a building site, a strike, a closed port. Pointing at it shows its title and text. It can have a **progress bar** that fills over a few turns, with changes when it is full.' },
+      { steps: [
+        'Under **Map place statuses**, click **+ New map place status**. Title it “Bridge Under Construction”.',
+        'Pick the place (such as **Havas**), an icon (such as **construction**) and a colour.',
+        'Choose when it is shown: from the start, or while a rule holds.',
+        'Under **Progress bar**, answer yes, pick 2 turns, and add a change for when it is full.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Look at Havas on the map: the badge is on it. Click the place to see the status with its bar.') },
+    ],
+    tryIt: {
+      label: 'Add this status',
+      build: mod => {
+        const done = memory(mod, 'BridgeDone', 'Boolean', 'The bridge at Havas is finished.');
+        return { items: [made(mod, 'mapstatus', 'Bridge Under Construction', { place: HAVAS, text: 'Engineers are building a new bridge over the river.', icon: 'Icons/ui_icon_construction', color: 'OrangeMild', show: 'start', progress: true, turns: 2, onFull: `${done} = true;` })] };
+      },
+    },
+  },
+  {
+    id: 'bill',
+    title: 'Send a bill to sign',
+    minutes: 4,
+    summary: 'A law that reaches the player’s desk, to sign or veto.',
+    body: [
+      { p: 'A **bill** waits on a place of the map like a decision. The player reads it and **signs** or **vetoes** it, and each answer has its own changes. A rule can lock the veto, so the player must sign.' },
+      { steps: [
+        'Under **Bills**, click **+ New bill**. Title it “The Havas Bridge Act”.',
+        'Write the text of the bill.',
+        'Add the changes for **When signed** and **When vetoed**.',
+        'Under **When and where**, pick a moment and a place. Or leave it unplaced and send it with the change **Send bill**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('In its step, open the bill from its place, then sign or veto it.') },
+    ],
+    tryIt: {
+      label: 'Add this bill',
+      build: mod => ({ items: [made(mod, 'bill', 'The Havas Bridge Act', {
+        description: 'The Assembly asks the Crown to fund a bridge over the river at Havas.', hubDescription: 'The Assembly awaits your signature.',
+        onSign: 'RiziaDLC.Resources_Budget -= 1;\nRiziaDLC.Resources_Authority += 1;', onVeto: 'RiziaDLC.Resources_Authority -= 1;', placement: TURN1, token: HAVAS,
+      })] }),
+    },
+  },
+  {
+    id: 'choicepanel',
+    title: 'Ask questions on a choice panel',
+    minutes: 6,
+    summary: 'A form of several pages: tick options, pick one, or turn through pictures, with a bar that adds them up.',
+    body: [
+      { p: 'A **choice panel** is a form the player fills in: a treaty, a budget, a list of promises. It has pages. On each page the player ticks options, picks one, or turns through options one at a time (a carousel, with a picture).' },
+      { p: 'A **bar** and a **counter** can show how the choices add up while the player chooses. Each option moves them by a number you choose.' },
+      { steps: [
+        'Under **Choice panels**, click **+ New choice panel**. Title it “Terms of the Treaty”.',
+        'Add pages, choose each page’s kind, and add options to each.',
+        'Give options their changes (they happen when the player finishes) and bar or counter moves.',
+        'Name the bar and click **Make a new one** to give it a memory item.',
+        'A panel opens from a change: on a decision option, add **Open choice panel** and pick it.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Pick the option that opens the panel. Go through its pages and press **Finish**.') },
+    ],
+    tryIt: {
+      label: 'Add a panel and a decision that opens it',
+      build: mod => {
+        const bar = memory(mod, 'FairGoodwill', 'Integer', 'Goodwill of the merchants of Havas.');
+        const p = made(mod, 'choicepanel', 'Plans for the Fair', {
+          description: 'Choose what the Crown offers the fair.',
+          pages: [
+            { kind: 'one', title: 'Who pays', subtitle: 'Who pays for the fair?', min: 0, max: null, picture: '', options: [
+              { title: 'The Crown', description: '', cond: '', effects: 'RiziaDLC.Resources_Budget -= 1;', bar: 2, counter: 0 },
+              { title: 'The merchants', description: '', cond: '', effects: '', bar: -1, counter: 0 }] },
+            { kind: 'many', title: 'Extras', subtitle: 'Add anything else?', min: 0, max: null, picture: '', options: [
+              { title: 'Fireworks', description: '', cond: '', effects: '', bar: 1, counter: 0 },
+              { title: 'A royal visit', description: '', cond: '', effects: 'RiziaDLC.Resources_Authority += 1;', bar: 2, counter: 0 }] },
+          ],
+          barText: 'Goodwill of the merchants', barVar: bar, barMin: -5, barMax: 5,
+        });
+        const d = made(mod, 'decision', 'The Havas Fair', { description: 'The merchants of Havas want to plan the fair with the Crown.', options: [{ text: 'Make the plans', cond: '', effects: `ShowPagedDecisionsPanel("${p.key}");` }, { text: 'Not now', cond: '', effects: '' }], placement: TURN1, token: HAVAS }, [p]);
+        return { items: [p, d] };
+      },
+    },
+  },
+  {
+    id: 'codex',
+    title: 'Write a codex entry',
+    minutes: 4,
+    summary: 'A page of the game’s encyclopedia, unlocked when you choose.',
+    body: [
+      { p: 'The **codex** is the game’s encyclopedia. A new entry has a title, a topic (which decides its category), a picture and its text. Words you list as **keywords** become links to it in other texts.' },
+      { steps: [
+        'Under **Codex entries**, click **+ New codex entry**. Title it “The Havas Fair”.',
+        'Pick a topic, such as **Important Events**.',
+        'Upload a picture and write the text.',
+        'Choose when it is unlocked: from the start, by a change (**Unlock codex entry**), or by a rule.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Once it is unlocked, open the codex (the book button on the right) and find it under its topic.') },
+    ],
+    tryIt: {
+      label: 'Add this codex entry',
+      build: mod => ({ items: [made(mod, 'codex', 'The Havas Fair', {
+        topic: 'CodexTopic_History_ImportantEvents', text: 'Every spring, traders from all over Rizia meet in Havas for a week of trade and music.\n\nThe fair is older than the kingdom itself.', keywords: 'Havas Fair', unlock: 'start',
+      })] }),
+    },
+  },
+  {
+    id: 'relation',
+    title: 'Change how a country feels about you',
+    minutes: 4,
+    summary: 'Set a foreign country’s relation while a rule holds, or move its standing.',
+    body: [
+      { p: 'Foreign countries are **allied**, **friendly**, **neutral**, **unfriendly** or **hostile**, or **at war**. The game works this out after every scene from each country’s **standing**, a number that your choices raise and lower.' },
+      { p: 'A **foreign relation** can:' },
+      { terms: [
+        ['Set the relation', 'While a rule is true, the country is (for example) friendly, whatever the game would say.'],
+        ['Shift the standing', 'Once, when a rule becomes true, the standing goes up or down.'],
+        ['Hold the standing', 'Never below a floor, or above a ceiling, while a rule is true.'],
+      ] },
+      { steps: [
+        'Under **Foreign relations**, click **+ New foreign relation**. Pick a country, such as **Wehlen**.',
+        'Add a row: **Friendly** while a rule of yours is true.',
+        'Or shift the standing by 2, the first time a rule is true.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make the rule true, then open the diplomacy view of the map: the country shows its new relation.') },
+    ],
+    tryIt: {
+      label: 'Add this relation and a decision for it',
+      build: mod => {
+        const flag = memory(mod, 'WelcomedWehlen', 'Boolean', 'The King welcomed Wehlen’s traders at the fair.');
+        const r = made(mod, 'relation', 'Wehlen remembers the fair', { country: 'Rizia_Country_Wehlen', levels: [{ rule: `${flag} == true`, level: 'Friendly' }], shift: 1, shiftRule: `${flag} == true` });
+        const d = made(mod, 'decision', 'Traders from Wehlen', { description: 'Traders from Wehlen ask to come to the Havas fair.', options: [{ text: 'Welcome them', cond: '', effects: `${flag} = true;` }, { text: 'Keep the fair Rizian', cond: '', effects: '' }], placement: TURN1, token: HAVAS }, [r]);
+        return { items: [r, d] };
+      },
+    },
+  },
+  {
+    id: 'ending',
+    title: 'Write an ending',
+    minutes: 6,
+    summary: 'A last scene, epilogue lines with pictures, and lines on the summary page, for players whose story went your way.',
+    body: [
+      { p: 'When the story ends, the narrator reads the **epilogue**, and then the **summary** page sums up the reign. An **ending** adds to both, and can add a **last scene**, but only for players for whom its rule is true.' },
+      { terms: [
+        ['Last scene', 'One of your conversations. It comes up with the game’s own closing scenes, in the story’s last step.'],
+        ['Epilogue lines', 'Lines the narrator reads, each over a picture of yours if you like, before the game’s epilogue, or instead of it.'],
+        ['Summary lines', 'Lines on the summary page, each with an extra rule if you like.'],
+      ] },
+      { steps: [
+        'Under **Endings**, click **+ New ending**. Write its rule, such as “your memory item **Bridge built** is yes”.',
+        'Optional: pick one of your conversations as its last scene. Leave that conversation’s **When and where** empty.',
+        'Add epilogue lines. Upload a picture for the first one (1920×1080, the size of the screen).',
+        'Add a summary line or two.',
+      ] },
+      { warn: 'Epilogue lines need the **dialogue index** of the story (Set up, step 4), because they are added to the game’s own epilogue.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to the end of the story with the rule true. Your lines come in the epilogue, and on the summary page that follows.') },
+    ],
+    tryIt: {
+      label: 'Add this ending',
+      build: mod => {
+        const flag = memory(mod, 'FairForever', 'Boolean', 'The Havas fair became a royal fair.');
+        return { items: [made(mod, 'ending', 'The Fair King', {
+          rule: `${flag} == true`, scene: '', epilogueMode: 'before',
+          slides: [{ picture: '', text: 'Long after your reign, Havas still held its spring fair in your name.' }],
+          summary: [{ text: 'You made the Havas fair a royal fair, held every spring.', rule: '' }],
+        })] };
+      },
+    },
+  },
+  {
+    id: 'order',
+    title: 'Put scenes in order within a step',
+    minutes: 5,
+    summary: 'Make a scene wait for another, and keep the war table or the end of the turn waiting for it.',
+    body: [
+      { p: 'A **step** can open several scenes at once, and the player picks the order. Sometimes the order matters: a phone call must come before the meeting it prepares. Under **When and where**, open **In its step…**:' },
+      { terms: [
+        ['Opens only after', 'It stays hidden until that scene is done.'],
+        ['Comes before', 'That scene stays hidden until this one is done.'],
+        ['The war table waits', 'During a war, the war map can’t be opened until this is done.'],
+        ['Can’t end the turn', 'The end-turn button is hidden until this is done.'],
+      ] },
+      { h: 'A call scheduler' },
+      { p: 'Calls can be queued across steps: a first call before the game’s meeting in step 3, a second call after the first, a third before the council in step 4. The example adds two calls in a set order.' },
+      { steps: [
+        'Place two conversations at the same time as the same game scene.',
+        'On the second, open **In its step…** and pick the first under **Opens only after**.',
+        'On the first, tick **Can’t end the turn until it is done**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('In that step only the first call is on the map. When it is done, the second appears.') },
+    ],
+    tryIt: {
+      label: 'Add two calls in order',
+      build: mod => {
+        const mk = (title: string, text: string) => {
+          const c = newConversation(keyFor(mod, title));
+          c.title = title; c.subtitle = 'A telephone call'; c.type = 'Diplomacy'; c.token = CAPITAL; c.placement = { ...TURN1 };
+          c.body = [{ t: 'line', id: uid(), speaker: 'Hugo Toras', text }];
+          return c;
+        };
+        const a = mk('A Call from Havas', '“The mayor of Havas is on the line, Romus. He wants the fair to open early.”');
+        const b = mk('A Second Call', '“Now the merchants are calling. They heard about the mayor’s call.”');
+        a.order = { after: '', before: '', blocksWar: false, blocksTurnEnd: true };
+        b.order = { after: a.key, before: '', blocksWar: false, blocksTurnEnd: false };
+        return { conversations: [a, b] };
+      },
+    },
+  },
+  {
+    id: 'convedit',
+    title: 'Change the game’s own conversations',
+    minutes: 6,
+    summary: 'Add lines, options and scenes to a game conversation, or show, hide and replace its lines.',
+    body: [
+      { p: 'A **game conversation edit** changes one of the game’s conversations without copying it. You see the conversation as a script; click a line to attach an edit to it.' },
+      { terms: [
+        ['Add lines after', 'New lines play right after the line.'],
+        ['Add an option', 'A new answer in the same menu.'],
+        ['Add a scene', 'A whole new scene, with its own lines and choices, after the line.'],
+        ['Only if / hide', 'The line plays only while a rule is true, or is skipped while it is true.'],
+        ['Replace the text', 'The line says something else.'],
+      ] },
+      { steps: [
+        'Connect the dialogue index first (Set up, step 4).',
+        'Under **Game conversation edits**, click **+ New game conversation edit** and pick a conversation.',
+        'Click a line, choose an edit, and write it.',
+      ] },
+      { tip: 'Each edit remembers the line it is attached to. If a game update changes that line, the game skips your edit and the load report says so, instead of breaking the scene.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to that conversation: your lines and options are in it.') },
+    ],
+  },
+  {
+    id: 'textedit',
+    title: 'Rewrite the game’s texts',
+    minutes: 3,
+    summary: 'Change or add to the title or text of the game’s news, reports, decisions and more.',
+    body: [
+      { p: 'A **game text edit** rewrites one text of the game: a news article, a report, a decision, a situation, a codex entry. You can replace it or add to its end, always or only while a rule holds.' },
+      { steps: [
+        'Under **Game text edits**, click **+ New game text edit**.',
+        'Pick the record and the text (title or description). The preview shows the game’s text.',
+        'Write your text, and choose replace or add.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Find that text in the game: it reads as you wrote it.') },
+    ],
+  },
+  {
+    id: 'decreeedit',
+    title: 'Change the game’s own decrees',
+    minutes: 4,
+    summary: 'A decree’s name, text, cost, category, availability, effect and the councillors’ reactions.',
+    body: [
+      { p: 'A **game decree edit** changes a decree of the game. Every field left empty keeps the game’s. You can also add a reason it is blocked, add changes when it is enacted, or change how a councillor reacts.' },
+      { steps: [
+        'Under **Game decree edits**, click **+ New game decree edit** and pick a decree.',
+        'Change what you like. The preview shows the decree as it will look.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the decree panel and find the decree.') },
+    ],
+  },
+  {
+    id: 'warwizard',
+    title: 'Write a war on the war map',
+    minutes: 5,
+    summary: 'A whole war from a few answers: phases, a decision to declare it, reports and news.',
+    body: [
+      { p: 'In Rizia, wars are fought on the **war table**: a board of tiles and units. The **war wizard** writes a whole war from a few answers.' },
+      { steps: [
+        'Connect the war index (Set up).',
+        'Under **War operations**, click **+ New war (wizard)**.',
+        'Name the operation and the enemy, pick the turns of its phases, and say what winning means.',
+        'Click **Write the war**. It writes the operation, a decision that declares the war, the reports for winning and losing, and news of the outcome.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Declare the war with the decision. In the phase’s turn, open the war map from the war’s place, and fight.') },
+    ],
+  },
+  {
+    id: 'warop',
+    title: 'Set up a war operation',
+    minutes: 8,
+    summary: 'The board, the phases, events during the battle, objectives and what winning means.',
+    body: [
+      { p: 'A **war operation** is one battle on the war table. Its **phases** come up in the story like decisions; each opens the war map with the **board** you set up.' },
+      { terms: [
+        ['Board', 'Which tiles are in play, who holds them, forts, supply lines and the enemy’s units. Start from one of the game’s operations and change it, or from your own war map.'],
+        ['Events', 'Something that happens on a war turn, such as a message or reinforcements.'],
+        ['Objectives', 'Tiles the player is asked to take.'],
+        ['Result', 'A rule that says whether the operation was won, and the reports for winning and losing.'],
+      ] },
+      { steps: [
+        'Open an operation (or write one with the wizard).',
+        'Click tiles on the board to change who holds them, add forts and units.',
+        'Add an event on war turn 2: “Our scouts see the enemy’s reserves.”',
+        'Check the result rule.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the phase from the war’s place on the map: the war table shows your board.') },
+    ],
+  },
+  {
+    id: 'objective',
+    title: 'Give the player a war objective',
+    minutes: 3,
+    summary: 'A tile to take, listed on the war map, with changes when it starts and when it is done.',
+    body: [
+      { p: 'A **war objective** asks the player to take one tile. It is listed on the war map while it runs, and done when the tile is taken.' },
+      { steps: [
+        'Under **War objectives**, click **+ New war objective**, and write its title and text.',
+        'Pick the tile.',
+        'Start it from an operation (under its **Objectives**) or from a change with **Start war objective**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('In the war, the objective is listed on the map. Take the tile and it is marked done.') },
+    ],
+  },
+  {
+    id: 'unittype',
+    title: 'Make a new kind of unit',
+    minutes: 5,
+    summary: 'A unit that starts as a copy of a game unit, with its own name, strength and pictures.',
+    body: [
+      { p: 'A **unit type** is a new kind of unit for the war map. It starts as a copy of one of the game’s units (its model and sounds) and you change its name, side, strength, abilities, costs and pictures.' },
+      { steps: [
+        'Under **Unit types**, click **+ New unit type**. Name it “Royal Guard”.',
+        'Pick the unit it copies, such as **Infantry**.',
+        'Change its attack, defence and organization.',
+        'Upload its picture (512×512) and its small icon (128×128).',
+        'Place it on a board, as an enemy unit or a city, or let the player deploy it.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open a war that uses it. Click the unit to see its card.') },
+    ],
+  },
+  {
+    id: 'warmap',
+    title: 'Draw your own war map',
+    minutes: 8,
+    summary: 'A picture of yours with tiles drawn on it, to fight on instead of the Pales map.',
+    body: [
+      { p: 'A **war map** is a picture you upload, with **tiles** you draw on it. The game shows your picture on its war table and makes a tile for every tile you draw.' },
+      { steps: [
+        'Under **War maps**, click **+ New war map** and upload its picture.',
+        'Draw tiles: click to place the corners of a tile, close it, and name it.',
+        'Mark sea tiles, and let the editor find each tile’s neighbours.',
+        'In an operation, under its board, choose **Starts from** your map.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the operation: the war table shows your picture and tiles.') },
+    ],
+  },
+  {
+    id: 'narrativewar',
+    title: 'Write a war told in decisions',
+    minutes: 5,
+    summary: 'A war without a war map: news from the front, orders in decisions, and a score that decides how it ends.',
+    body: [
+      { p: 'Not every war needs a board. Some are told: news comes from the front, the player gives orders in decisions, and a **war score** decides how it ends. The wizard writes it from a few answers, in any story.' },
+      { steps: [
+        'Under **Decisions**, click **+ New war told in decisions**.',
+        'Name the war and the enemy, the turn it can be declared, the turns of its fronts, the turn it ends, and the score to win.',
+        'Click **Write the war**. It writes a decision to declare it, one decision per front (attack +2, hold +1, fall back +0), a card in the overview while it lasts, the decision that ends it, news of victory and of peace, and the enemy country’s relation (at war) when it is on the map.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Declare the war in its turn. Give orders at each front, then see how it ends.') },
+    ],
+  },
+];
+
+export type { Item };

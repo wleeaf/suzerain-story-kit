@@ -12,7 +12,7 @@ export const EPILOGUE_MODES: [string, string][] = [['before', 'Before the gameâ€
 export const newSlide = () => ({ picture: '', text: '' });
 export const newSummaryLine = () => ({ text: '', rule: '' });
 /** The epilogue's slides fill the screen. */
-const SLIDE_FIT = { w: 16, h: 9, what: 'the screen (16:9)' };
+const SLIDE_FIT = { w: 1920, h: 1080, what: 'the screen' };
 export const epilogueName = (pack: string) => `$epilogue:${pack}`;
 
 export const ending: ContentType = {
