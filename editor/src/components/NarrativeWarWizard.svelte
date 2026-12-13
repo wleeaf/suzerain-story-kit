@@ -51,8 +51,10 @@
         <ol class="turns">
           {#each fronts as _, i}
             <li>Front {i + 1} comes up in
-              <select bind:value={fronts[i]} aria-label="Turn of front {i + 1}">{#each turnList as [n, label]}<option value={n}>{label}</option>{/each}</select>
-              {#if fronts.length > 1}<button class="ghost small" aria-label="Remove front {i + 1}" onclick={() => fronts.splice(i, 1)}>✕</button>{/if}
+              <span class="inline">
+                <select bind:value={fronts[i]} aria-label="Turn of front {i + 1}">{#each turnList as [n, label]}<option value={n}>{label}</option>{/each}</select>
+                {#if fronts.length > 1}<button class="ghost small" aria-label="Remove front {i + 1}" onclick={() => fronts.splice(i, 1)}>✕</button>{/if}
+              </span>
             </li>
           {/each}
         </ol>
@@ -80,6 +82,8 @@
 
 <style>
   .turns { margin: .2rem 0 .4rem; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .3rem; }
+  .inline { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; }
+  .inline select { flex: 1; min-width: 0; }
   .plan { margin: 0 0 1rem; padding-left: 1.2rem; }
   .bad { color: var(--bad); }
   .row { margin-top: 1rem; }

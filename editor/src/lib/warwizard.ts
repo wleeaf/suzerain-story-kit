@@ -24,7 +24,9 @@ export const WIN_KINDS: [WinKind, string][] = [['cities', 'Take a number of citi
 /** The turns of the story's schedule, for the wizard's pickers: [turn number, label]. */
 export function storyTurns(ix: GameIndex | null, pack: string): [number, string][] {
   const s = ix && scheduleOf(ix, pack);
-  return (s?.Turns ?? []).map((t, i) => [i + 1, `Turn ${i + 1}${t.TransitionTitle ? ' · ' + t.TransitionTitle : ''}`]);
+  // Turn titles carry the game's line breaks ("Chapter II:<br>Between-Seas").
+  const plain = (x: string) => x.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  return (s?.Turns ?? []).map((t, i) => [i + 1, `Turn ${i + 1}${t.TransitionTitle ? ' · ' + plain(t.TransitionTitle) : ''}`]);
 }
 /** The first fragment of a turn, to place something at the same time. */
 function anchorAt(ix: GameIndex, pack: string, turn: number): Anchor | null {

@@ -10,7 +10,7 @@ export interface Variable {
 }
 
 export type Block =
-  | { t: 'line'; id: string; speaker: string; text: string; stage?: string }
+  | { t: 'line'; id: string; speaker: string; text: string; stage?: string; /** a heading only the prologue and epilogue show ("1958|Porte Drazon") */ menu?: string }
   | { t: 'choice'; id: string; options: ChoiceOption[]; repeat?: boolean }
   | { t: 'if'; id: string; cond: string; then: Block[]; else: Block[] }
   | { t: 'set'; id: string; code: string }

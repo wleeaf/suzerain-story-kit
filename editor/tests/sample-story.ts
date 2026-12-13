@@ -104,8 +104,8 @@ export function sampleStory(ix: GameIndex): Mod {
         id: 'en1', type: 'ending', key: `${S}_TheBridgeBuilder`, autoKey: false, title: 'The Bridge Builder',
         rule: `${S}.Signed == true`, scene: `${S}_LastWord`, epilogueMode: 'before',
         slides: [
-          { picture: 'havas_dusk', text: 'Years later, the lamps of the Havas bridge still burned every evening.', answer: 'You remembered the day it opened.' },
-          { picture: '', text: 'Carts from Wehlen and Rizia crossed it side by side, and the town grew around it.', answer: '' },
+          { picture: 'havas_dusk', year: '1964', place: 'Havas', text: 'Years later, the lamps of the Havas bridge still burned every evening.', answer: 'You remembered the day it opened.' },
+          { picture: '', year: '1964', place: 'Havas', text: 'Carts from Wehlen and Rizia crossed it side by side, and the town grew around it.', answer: '' },
         ],
         summary: [
           { text: 'You signed the Havas Treaty with Wehlen and built a bridge over the river.', rule: '' },

@@ -961,6 +961,7 @@ if (process.env.MODKIT_DX) {
   const epLines = ep?.nodes.filter((n: any) => n.$type === 'FlowDialogueFragment' && n.Speaker === narrator.id);
   const epAnswers = ep?.nodes.filter((n: any) => n.$type === 'FlowDialogueFragment' && n.Speaker !== narrator.id);
   ok(epAnswers?.length === 2 && epAnswers.every((n: any) => n.MenuText), 'ending: each epilogue line has an answer to click (the epilogue has no Continue button): ' + JSON.stringify(epAnswers?.map((n: any) => n.MenuText)));
+  ok(epLines?.every((n: any) => n.MenuText === '1964|Havas'), 'ending: an epilogue line\'s year and place go where the game keeps them (the line\'s menu text, "1958|Porte Drazon")');
   ok(ep?.op === 'insertAfter' && ep.anchor === 'E1' && epLines.length === 2
     && ep.nodes.some((n: any) => n.$type === 'FlowInstruction' && n.Expression.includes('PrologueImage("mod:havas-treaty/havas_dusk");')), 'ending: epilogue lines by the narrator, with a picture, after the epilogue\'s start');
   const g = dxGraph(edx, edx.conversations[0]);

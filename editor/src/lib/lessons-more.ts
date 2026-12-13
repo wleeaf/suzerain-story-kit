@@ -413,7 +413,7 @@ export const MORE_LESSONS: Lesson[] = [
       { steps: [
         'Under **Endings**, click **+ New ending**. Write its rule, such as “your memory item **Bridge built** is yes”.',
         'Optional: pick one of your conversations as its last scene. Leave that conversation’s **When and where** empty.',
-        'Add epilogue lines. Upload a picture for the first one (1920×1080, the size of the screen).',
+        'Add epilogue lines. Upload a picture for the first one (1920×1080, the size of the screen). A year and a place, such as “1960” and “Havas”, show above the text, as in the game’s own epilogue.',
         'Give each line an answer the player clicks to go on, such as “You smiled at the thought.” The epilogue has no **Continue** button, so without one the editor uses “Continue.”',
         'Add a summary line or two.',
       ] },

@@ -68,7 +68,7 @@
     else if (open > i) goNow(`/write/${open - 1}`, true);
   }
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
-  $effect(() => { if (sub && sub !== 'memory' && sub !== 'war' && !conv && !item) goNow('/write', true); });
+  $effect(() => { if (sub && sub !== 'memory' && sub !== 'war' && sub !== 'narrativewar' && !conv && !item) goNow('/write', true); });
   const isProject = (m: any) => m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? []) && Array.isArray(m.items ?? [])
     && ['id', 'name', 'version', 'description', 'pack', 'idSeed'].every(k => m[k] === undefined || typeof m[k] === 'string')
     && m.conversations.every((c: any) => c && typeof c.key === 'string' && Array.isArray(c.body))

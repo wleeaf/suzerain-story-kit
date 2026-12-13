@@ -91,9 +91,10 @@
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .back { text-decoration: none; font: 700 1rem/1 var(--caps); letter-spacing: .04em; display: inline-flex; padding: .3rem .1rem; transition: transform .2s var(--ease); }
   .back:hover { transform: translateX(-3px); text-decoration: underline; }
-  .dots { display: flex; gap: 0; border: 1px solid var(--rule); }
+  /* a grid that wraps onto a second row when there are more lessons than fit across the sheet */
+  .dots { display: flex; flex-wrap: wrap; gap: 0; padding: 0 1px 1px 0; }
   .dots a { width: 1.7rem; height: 1.7rem; display: grid; place-items: center; font: 700 .78rem/1 var(--caps); color: var(--form); text-decoration: none; transition: background-color .15s; }
-  .dots a + a { border-left: 1px solid var(--rule-2); }
+  .dots a { border: 1px solid var(--rule); margin: 0 -1px -1px 0; }
   .dots a.read { background: #16625b1f; }
   .dots a.on { background: var(--form); color: var(--paper); }
   .dots a:hover:not(.on) { background: #ffffffd0; }

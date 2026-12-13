@@ -177,7 +177,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           else if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) warn(`A line is spoken by “${b.speaker}”, the player of another story. Pick ${player ? `“${player.name}”` : 'this story’s player'} instead.`);
           if (!b.text.trim()) warn('A line is empty.');
           checkExpr('The stage directions of a line', b.stage ?? '', 'instruction');
-          return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
+          return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: b.menu ?? '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
         }
         case 'set':
           checkExpr('A “change memory” step', b.code, 'instruction');

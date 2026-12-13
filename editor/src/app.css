@@ -337,7 +337,7 @@ details > summary:focus-visible { outline-offset: 2px; }
 .telex .tx-note { font: 700 .72rem/1.4 var(--type); letter-spacing: .1em; text-transform: uppercase; color: #6d6a5e; border-top: 1px dashed #8d8a7c; padding-top: .45rem; margin: .2rem 0 .7rem; }
 
 /* ---------- the record forms: parts, sentence rows and clause bands (shared by every content form) ---------- */
-h3.part { display: flex; align-items: baseline; gap: .8rem; margin: 0 0 .9rem; padding-bottom: .35rem; border-bottom: 2px solid var(--form);
+h2.part, h3.part { display: flex; align-items: baseline; gap: .8rem; margin: 0 0 .9rem; padding-bottom: .35rem; border-bottom: 2px solid var(--form);
           font: 800 1.6rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; color: var(--form-2); }
 .pn { font: 700 .78rem/1 var(--caps); letter-spacing: .16em; color: var(--c-white); background: var(--form); padding: .28rem .45rem .22rem; translate: 0 -.2rem; text-transform: uppercase; }
 /* a grid of sentence rows: a printed caption on the left, what was typed in on the right */
