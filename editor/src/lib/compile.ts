@@ -9,6 +9,7 @@ import type { WarIndex } from './warindex.ts';
 import { ACTIONS } from './rules.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
+import { placeholders, variantFields, variantMemory, withVariants, type TextVariant } from './textvariants.ts';
 import { allOf } from './types/schema.ts';
 
 /** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
@@ -132,7 +133,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const player = playerOf(ix, mod.pack);
   const actor = actionPlayerOf(ix, mod.pack);
   // Memory items the editor makes for items (a news article's flag, a resource line's amount, ...).
-  const madeVars = mod.items.flatMap(it => typeById(it.type)?.memory?.(it, mod) ?? []);
+  const madeVars = mod.items.flatMap(it => { const ty = typeById(it.type); return ty ? [...(ty.memory?.(it, mod) ?? []), ...variantMemory(mod, it, ty)] : []; });
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name), ...madeVars.map(v => v.name)]);
   // A value set belongs to the story whose set name it starts with (longest match); others are shared.
   const setOwner = (set: string) => {
@@ -236,6 +237,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           if (!ch) err(b.speaker ? `A line is spoken by “${b.speaker}”, who isn't a character in the game. Pick a speaker from the list.` : 'A line has no speaker. Pick who says it.');
           else if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) warn(`A line is spoken by “${b.speaker}”, the player of another story. Pick ${player ? `“${player.name}”` : 'this story’s player'} instead.`);
           if (!b.text.trim()) warn('A line is empty.');
+          for (const name of placeholders(b.text)) if (!knownVars.has(name)) warn(`A line shows {${name}}, which is neither in the game nor in your story memory, so it stays empty.`);
           checkExpr('The stage directions of a line', b.stage ?? '', 'instruction');
           return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: b.menu ?? '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
         }
@@ -464,7 +466,26 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     if (keys.has(it.key)) err(`Two parts of your mod have the same internal name “${it.key}”. Change one of them under Advanced.`);
     if (existing.has(it.key)) err(`The game already has something called “${it.key}”. Change the internal name under Advanced.`);
     keys.add(it.key);
-    try { ty.check(it, ctx); ty.compile(it, ctx); }
+    // Texts: the values they show must exist; versions need a rule each.
+    const longs = ty.parts.flatMap(p => p.fields).filter(f => f.kind === 'longtext');
+    for (const f of longs) {
+      const versions: TextVariant[] = variantFields(it, ty).includes(f.key) ? it.variants[f.key] : [];
+      for (const [i, text] of [String(it[f.key] ?? ''), ...versions.map(v => v.text)].entries()) {
+        const what = i === 0 ? `The text “${f.label}”` : `Version ${i} of “${f.label}”`;
+        for (const name of placeholders(text)) if (!knownVars.has(name)) warn(`${what} shows {${name}}, which is neither in the game nor in your story memory, so it stays empty.`);
+      }
+      versions.forEach((v, i) => {
+        if (!v.rule.trim()) err(`Version ${i + 1} of “${f.label}” has no rule, so it is never shown. Give it one, or remove it.`);
+        else checkExpr(`The rule of version ${i + 1} of “${f.label}”`, v.rule, 'condition');
+      });
+    }
+    const shown = withVariants(it, ty, mod, (key, rows) => add('ConditionalInstructionData', ctx.entity(key, {
+      ConditionalInstructionProperties: {
+        IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
+        CheckPerStoryFragment: true, ConditionalInstructions: rows,
+      },
+    }, `${ctx.prefix}/Conditional Instructions/${mod.name}`)));
+    try { ty.check(it, ctx); ty.compile(shown, ctx); }
     catch (e: any) { err(`It couldn’t be read (${e?.message ?? e}). Was it made with a newer editor?`); }
     // Picture fields: of about the shape the game shows them at (ctx.image reports one that isn't uploaded).
     // Lists (an ending's epilogue lines, a choice panel's pages) are checked row by row.

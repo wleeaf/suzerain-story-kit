@@ -13,6 +13,7 @@
   import WarBoard from './WarBoard.svelte';
   import WarMapEditor from './WarMapEditor.svelte';
   import ImageField from './ImageField.svelte';
+  import TextVersions from './TextVersions.svelte';
   import { app, dxFor, warNow } from '../lib/state.svelte.ts';
   import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord, sources } from '../lib/types/schema.ts';
@@ -21,7 +22,7 @@
   import type { Field } from '../lib/types/schema.ts';
   import { typeById } from '../lib/types/index.ts';
 
-  let { field: f, item = $bindable(), n = '' }: { field: Field; item: Item; n?: string | number } = $props();
+  let { field: f, item = $bindable(), n = '', top = false }: { field: Field; item: Item; n?: string | number; /** a field of the item itself (not of a list row) */ top?: boolean } = $props();
   const uid = $props.id();
   const options = $derived.by(() => {
     if (f.kind === 'pick') { void dxFor(app.mod.pack); void warNow(); return f.source(app.index, app.mod, item); }
@@ -112,7 +113,8 @@
       {#if f.kind === 'text'}
         <input id="{uid}-in" bind:value={item[f.key]} placeholder={f.placeholder} />
       {:else if f.kind === 'longtext'}
-        <textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>
+        <div class="grow"><textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>
+          {#if top}<TextVersions bind:item key={f.key} label={f.label} />{/if}</div>
       {:else if f.kind === 'number'}
         <input id="{uid}-in" class="num" type="number" min={f.min} max={f.max} placeholder={f.placeholder}
           bind:value={() => item[f.key] ?? null, v => (item[f.key] = v == null || (v as any) === '' ? (f.blank ? null : 0) : Number(v))} />

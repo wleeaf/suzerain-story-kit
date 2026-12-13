@@ -195,6 +195,34 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   ok(compile(bad2, ix).errors.some(e => e.includes('holds a test')), 'a test inside an if\'s changes is an error');
 }
 
+// Text built from the story's state: values in a text, and versions of a text shown while a rule holds.
+{
+  const tm = sampleMod();
+  const d = tm.items.find(i => i.type === 'decision')!;
+  d.description = 'The engineers want {RiziaDLC.Resources_Budget} guilders.';
+  d.variants = { description: [
+    { id: 'v1', rule: 'BridgeMod.Tolls == true', text: 'The toll keepers "insist"; budget {RiziaDLC.Resources_Budget}.\nSecond paragraph.' },
+    { id: 'v2', rule: 'BridgeMod.BridgeBuilt == true', text: 'The bridge stands.' },
+  ] };
+  const to = compile(tm, ix);
+  ok(to.errors.length === 0, 'versions compile: ' + to.errors.join('; '));
+  const slot = 'BridgeMod.Text_BridgeMod_ABridgeForHavas_description';
+  ok(JSON.stringify(to.files.DecisionData.items).includes(`{${slot}}`) && !JSON.stringify(to.files.DecisionData.items).includes('The bridge stands.'), 'the description reads the version memory item');
+  ok(to.files._Variables.items.some((v: any) => v.name === slot && v.type === 'String'), 'the version memory item is made');
+  const ci = to.files.ConditionalInstructionData.items.find((c: any) => c.NameInDatabase === 'BridgeMod_ABridgeForHavas_Text_description');
+  const rows = ci?.ConditionalInstructionProperties?.ConditionalInstructions ?? [];
+  ok(rows.length === 3 && ci.ConditionalInstructionProperties.CheckPerStep && ci.ConditionalInstructionProperties.CheckPerStoryFragment, 'one row per version and one for the text, checked every step and scene');
+  ok(rows[1].Condition === '(BridgeMod.BridgeBuilt == true) && !(BridgeMod.Tolls == true)' && rows[2].Condition === '!(BridgeMod.Tolls == true) && !(BridgeMod.BridgeBuilt == true)', 'the first version that holds wins: ' + rows.map((r: any) => r.Condition).join(' | '));
+  ok(rows[0].Instruction === `Variable["${slot}"] = "The toll keepers \\"insist\\"; budget " .. tostring(Variable["RiziaDLC.Resources_Budget"]) .. ".\\nSecond paragraph."`, 'a version is written in Lua with its values joined on: ' + rows[0].Instruction);
+  ok(rows[2].Instruction.endsWith('"The engineers want " .. tostring(Variable["RiziaDLC.Resources_Budget"]) .. " guilders."'), 'the text itself is the last row');
+  const plain = sampleMod(); plain.items.find(i => i.type === 'decision')!.description = 'Budget: {RiziaDLC.Resources_Budget}, {BridgeMod.Nope}.';
+  const po = compile(plain, ix);
+  ok(JSON.stringify(po.files.DecisionData.items).includes('Budget: {RiziaDLC.Resources_Budget}'), 'a text without versions keeps its values for the game to fill in');
+  ok(po.warnings.some(w => w.includes('{BridgeMod.Nope}')) && !po.warnings.some(w => w.includes('{RiziaDLC.Resources_Budget}')), 'a value that names no memory item is a warning');
+  const norule = structuredClone(tm); norule.items.find(i => i.type === 'decision')!.variants.description[1].rule = '';
+  ok(compile(norule, ix).errors.some(e => e.includes('has no rule')), 'a version without a rule is an error');
+}
+
 // An action option is said by the story's italic player character, and the preview marks it.
 {
   const am = structuredClone(menuMod); (am.conversations[0].body[1] as any).options[2].action = true;

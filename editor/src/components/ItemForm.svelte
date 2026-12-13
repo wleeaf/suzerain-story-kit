@@ -45,11 +45,11 @@
     <section class="part">
       <h3 class="part"><span class="pn" aria-hidden="true">Part {letter(k)}</span>{p.title}</h3>
       {#if p.fields.length === 1 && (p.fields[0].kind === 'placement' || p.fields[0].kind === 'list' || p.fields[0].kind === 'reactions' || p.fields[0].kind === 'convedits' || p.fields[0].kind === 'warboard' || p.fields[0].kind === 'warmap')}
-        <div class="solo"><FormField field={p.fields[0]} bind:item n={numbers[i][0]} /></div>
+        <div class="solo"><FormField field={p.fields[0]} bind:item n={numbers[i][0]} top /></div>
       {:else}
         <div class="srows">
           {#each p.fields as f, fi}
-            {#if visible(f)}<FormField field={f} bind:item n={numbers[i][fi]} />{/if}
+            {#if visible(f)}<FormField field={f} bind:item n={numbers[i][fi]} top />{/if}
           {/each}
         </div>
       {/if}
@@ -60,7 +60,7 @@
     <summary><span class="pn" aria-hidden="true">Part {letter(main.length)}</span>Advanced</summary>
     <div class="inner">
       {#each adv as { p }}
-        <div class="srows">{#each p.fields as f}{#if visible(f)}<FormField field={f} bind:item />{/if}{/each}</div>
+        <div class="srows">{#each p.fields as f}{#if visible(f)}<FormField field={f} bind:item top />{/if}{/each}</div>
       {/each}
       <label class="box keybox"><span>Internal name</span>
         <input value={item.key} spellcheck="false" oninput={e => { item.key = (e.target as HTMLInputElement).value; item.autoKey = false; }} />

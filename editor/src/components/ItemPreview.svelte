@@ -7,6 +7,7 @@
   import { fieldLabel } from '../lib/types/textedit.ts';
   import { gameReactions } from '../lib/types/decreeedit.ts';
   import { DEFAULT_ANSWER } from '../lib/types/ending.ts';
+  import type { TextVariant } from '../lib/textvariants.ts';
   import { ACTIONS, describeCondition, describeChanges, type ActionId } from '../lib/rules.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { friendly } from '../lib/vars.svelte.ts';
@@ -269,6 +270,12 @@
       <p class="foot">{item.rule.trim() ? `While ${rule(item.rule)}` : 'Every turn'}</p>
     </div>
   {/if}
+  {#each Object.entries((item.variants ?? {}) as Record<string, TextVariant[]>) as [k, list]}
+    {#each list as v, i}
+      <div class="card version"><p class="foot">Version {i + 1} of {k}, shown while {v.rule.trim() ? rule(v.rule) : '(no rule yet)'}</p>
+        {#each paras(v.text) as p}<p class="txt">{p}</p>{/each}</div>
+    {/each}
+  {/each}
 </div>
 
 <style>
@@ -299,6 +306,7 @@
   .foot { margin: .4rem 0 0; padding-top: .4rem; border-top: 1px dashed var(--rule-2); font: 600 .72rem/1.35 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .letter { background-image: var(--grain), repeating-linear-gradient(#0000 0 1.45rem, #6f9fc233 1.45rem calc(1.45rem + 1px)); }
   .overview { border-left: 5px solid var(--form); }
+  .version { margin-top: .6rem; border-left: 3px dashed var(--rule-2); }
   .sev { position: absolute; right: .7rem; top: .6rem; }
   .hud { background: var(--desk-3); color: var(--desk-text); }
   .stat { display: flex; justify-content: space-between; align-items: baseline; font: 800 1.1rem/1 var(--display); text-transform: uppercase; letter-spacing: .04em; }
