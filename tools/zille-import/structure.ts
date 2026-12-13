@@ -1,0 +1,149 @@
+// A 3.1 dialogue graph (nodes with links, as Talk built them) as the kit's block tree (lines, ifs, choices, question
+// menus, changes, ends). The 3.1 rules (Pixel Crushers): from a node, the first child spoken by a non-player whose
+// condition holds is taken; when none holds, the player's children whose conditions hold are offered as a menu; with
+// neither, the conversation ends. Branches meet again at the node every path from the branch passes through (its
+// immediate post-dominator); a node reached from several branches before that is written out once per branch. A menu
+// that options lead back to becomes a question menu. Links into the game's own conversations cannot be written as
+// blocks and are reported.
+import { type Block, type ChoiceOption, uid } from '../../editor/src/lib/model.ts';
+import { luaCondition, luaScript } from './lua.ts';
+import { ROMUS, ROMUS_ACTION, type Sel, type TNode } from './zille31.ts';
+
+export interface StructResult { body: Block[]; problems: string[]; copies: number; actions: number }
+
+const EXIT = '$exit';
+
+export function structure(nodes: TNode[], start: string, vars: Map<string, string>): StructResult {
+  const byName = new Map(nodes.map(n => [n.name, n]));
+  const problems: string[] = [];
+  const note = (n: TNode | undefined, what: string) => problems.push(n ? `${n.name} (${n.file}:${n.line}): ${what}` : what);
+  const succ = (n: TNode): string[] => {
+    if (n.kind === 'end') return [EXIT];
+    const out = n.next.map(s => s.sel === 'name' && byName.has(s.name) ? s.name : EXIT);
+    return out.length ? out : [EXIT];
+  };
+
+  // ---- post-dominators over the reachable graph ----
+  const reach: string[] = [];
+  const seen = new Set<string>();
+  const walk = (k: string) => { if (seen.has(k) || k === EXIT) return; seen.add(k); reach.push(k); for (const s of succ(byName.get(k)!)) walk(s); };
+  walk(start);
+  const pdom = new Map<string, Set<string>>();
+  const all = new Set([...reach, EXIT]);
+  for (const k of reach) pdom.set(k, new Set(all));
+  pdom.set(EXIT, new Set([EXIT]));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const k of [...reach].reverse()) {
+      const ss = succ(byName.get(k)!);
+      let inter: Set<string> | null = null;
+      for (const s of ss) { const p = pdom.get(s)!; inter = inter ? new Set([...inter].filter(x => p.has(x))) : new Set(p); }
+      inter!.add(k);
+      if (inter!.size !== pdom.get(k)!.size) { pdom.set(k, inter!); changed = true; }
+    }
+  }
+  /** The nearest node every path from k passes through (not k itself). */
+  const ipdom = (k: string): string => {
+    const cands = [...pdom.get(k)!].filter(x => x !== k);
+    // the immediate one is post-dominated by all the others
+    return cands.find(c => cands.every(o => o === c || pdom.get(c)!.has(o))) ?? EXIT;
+  };
+
+  const conv = (s: string) => { const r = luaCondition(s, vars); for (const p of r.problems) problems.push(p); return r.code; };
+  const fx = (s: string) => { const r = luaScript(s, vars); for (const p of r.problems) problems.push(p); return r.code; };
+  let copies = 0, actions = 0;
+  const emitted = new Map<string, number>();
+  const isPlayer = (n: TNode) => n.kind === 'choice' || n.speaker === ROMUS || n.speaker === ROMUS_ACTION;
+
+  /** Blocks for the path from node k until one of `stops`; `loops` are menus the path may return to. */
+  const emit = (k: string, stops: Set<string>, loops: Set<string>, depth: number): Block[] => {
+    if (k === EXIT || stops.has(k)) return [];
+    const n = byName.get(k)!;
+    if (depth > 200) { note(n, 'the conversation nests too deep to write as blocks'); return [{ t: 'end', id: uid() }]; }
+    if (loops.has(k)) { note(n, 'a link back to an earlier point that is not a question menu (written as the end)'); return [{ t: 'end', id: uid() }]; }
+    const times = (emitted.get(k) ?? 0) + 1;
+    emitted.set(k, times);
+    if (times === 2) copies++;
+    const out: Block[] = [];
+    const script = n.kind === 'end' ? n.script.replace(/\bEnd\(\);?/, '') : n.script;
+    if (n.sequence.trim()) note(n, `a sequence the kit has no field for: ${n.sequence.trim()}`);
+    const code = fx(script);
+    if (code) out.push({ t: 'set', id: uid(), code });
+    if (n.kind === 'end') { out.push({ t: 'end', id: uid() }); return out; }
+    if (n.kind === 'line') out.push({ t: 'line', id: uid(), speaker: n.speaker, text: n.text });
+    for (const s of n.next) if (!(s.sel === 'name' && byName.has(s.name))) note(n, `links into the game's own content (${selText(s)}), which blocks cannot do`);
+    out.push(...children(n, stops, loops, depth));
+    return out;
+  };
+
+  /** What follows node n: its children by the 3.1 rules, then whatever comes after their join. */
+  const children = (n: TNode, stops: Set<string>, loops: Set<string>, depth: number): Block[] => {
+    const kids = n.next.filter(s => s.sel === 'name' && byName.has(s.name)).map(s => byName.get((s as any).name)!);
+    if (kids.length === 0) return n.next.length ? [{ t: 'end', id: uid() }] : [];
+    const join = ipdom(n.name);
+    // A menu node the options come back to: a question menu that ends where the leaving options meet.
+    const backTo = kids.filter(isPlayer).some(c => reaches(c.name, n.name, new Set([join])));
+    const inner = new Set([...stops, join]);
+    const innerLoops = backTo ? new Set([...loops, n.name]) : loops;
+    const npcs = kids.filter(c => !isPlayer(c)), players = kids.filter(isPlayer);
+    let menu: Block[] = [];
+    if (players.length) menu = [menuBlock(n, players, inner, innerLoops, backTo, depth)];
+    else if (npcs.every(c => c.cond.trim())) menu = [];
+    // first valid non-player child, else the menu
+    let chain: Block[] = menu;
+    let unconditional: TNode | undefined;
+    for (const c of npcs) if (!c.cond.trim()) { unconditional = c; break; }
+    const conds = unconditional ? npcs.slice(0, npcs.indexOf(unconditional)) : npcs;
+    if (unconditional) {
+      if (npcs.indexOf(unconditional) < npcs.length - 1) note(n, 'children after one without a rule can never be taken (left out)');
+      if (players.length) note(n, 'player options beside a line without a rule are never offered (left out)');
+      chain = emit(unconditional.name, inner, innerLoops, depth + 1);
+    }
+    for (const c of [...conds].reverse()) {
+      const body = emit(c.name, inner, innerLoops, depth + 1);
+      const cond = conv(c.cond);
+      chain = [{ t: 'if', id: uid(), cond, then: body, else: chain }];
+    }
+    const out = [...chain];
+    if (join !== EXIT && !stops.has(join)) out.push(...emit(join, stops, loops, depth + 1));
+    return out;
+  };
+
+  const menuBlock = (n: TNode, players: TNode[], stops: Set<string>, loops: Set<string>, repeat: boolean, depth: number): Block => {
+    const options: ChoiceOption[] = players.map(p => {
+      if (p.speaker === ROMUS_ACTION) actions++;
+      const leave = !reaches(p.name, n.name, stops);
+      const body: Block[] = [];
+      // the option's own children (its node is the option)
+      const kidsBlocks = children({ ...p, next: p.next }, repeat ? new Set([...stops, n.name]) : stops, loops, depth + 1);
+      body.push(...kidsBlocks);
+      const opt: ChoiceOption = { id: uid(), menu: p.menu || p.text, text: p.menu ? p.text : p.text, cond: conv(p.cond), effects: fx(p.script), body };
+      if (repeat) opt.leave = leave;
+      if (p.speaker === ROMUS_ACTION) (opt as any).action = true;
+      if (p.sequence.trim()) note(p, `a sequence the kit has no field for: ${p.sequence.trim()}`);
+      return opt;
+    });
+    const b: Block = { t: 'choice', id: uid(), options };
+    if (repeat) (b as any).repeat = true;
+    return b;
+  };
+
+  /** Whether a path from k comes back to target without passing a stop. */
+  const reaches = (k: string, target: string, stops: Set<string>): boolean => {
+    const seen = new Set<string>();
+    const go = (x: string): boolean => {
+      if (x === target) return true;
+      if (x === EXIT || stops.has(x) || seen.has(x)) return false;
+      seen.add(x);
+      return succ(byName.get(x)!).some(go);
+    };
+    return succ(byName.get(k)!).some(go);
+  };
+
+  const body = emit(start, new Set(), new Set(), 0);
+  return { body, problems, copies, actions };
+}
+
+export function selText(s: Sel): string {
+  return s.sel === 'name' ? s.name : s.sel === 'entry' ? `entry ${s.id}${s.conv ? ' of ' + s.conv : ''}` : s.sel === 'articy' ? `node ${s.id}` : `the start of ${s.conv}`;
+}
