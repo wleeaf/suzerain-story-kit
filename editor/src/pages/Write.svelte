@@ -214,7 +214,15 @@
     {/key}
   </main>
 
-  {#if item}
+  {#if item && item.type === 'convedit'}
+    <aside class="side">
+      <h4><span>Try it</span><small aria-hidden="true">The game’s conversation with your edits</small></h4>
+      {#if build.out?.graphs[`edit:${item.key}`]}<PreviewPanel convKey={`edit:${item.key}`} />
+      {:else}<p class="side-none">Pick a conversation and connect the dialogue index to play it here.</p>{/if}
+      <h4><span>Problems in these edits</span></h4>
+      <div class="probs"><Problems item={item.id} compact /></div>
+    </aside>
+  {:else if item}
     <aside class="side">
       <h4><span>Preview</span><small aria-hidden="true">As the game shows it, roughly</small></h4>
       <ItemPreview {item} />
@@ -322,6 +330,7 @@
   h4 small { font: 600 .66rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--desk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .side h4:not(:first-child) { margin-top: .9rem; }
   .probs { flex: none; }
+  .side-none { margin: .3rem .2rem; color: var(--desk-muted, #888); font-size: .9rem; }
 
   @media (max-width: 1400px) {
     .ws { grid-template-columns: 14rem minmax(0, 1fr); }

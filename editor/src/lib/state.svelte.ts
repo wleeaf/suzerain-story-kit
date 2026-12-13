@@ -84,3 +84,21 @@ export function setIndex(ix: GameIndex) {
 // The mod compiled for the game, kept current by App (problems, preview and export read it).
 import type { Compiled } from './compile.ts';
 export const build = $state<{ out: Compiled | null }>({ out: null });
+
+// --- The dialogue indexes (one per story; lib/dialogue.ts). The files are large, so they live outside the reactive
+// state, in dxFiles; dx.version changes whenever one is added, so what reads them can depend on it. ---
+import { dxFiles, loadAllDx, saveDx, checkDx, type DxFile } from './dialogue.ts';
+export const dx = $state<{ version: number; packs: { pack: string; stamp: string; conversations: number }[] }>({ version: 0, packs: [] });
+function refreshDx() {
+  dx.packs = Object.values(dxFiles).map(f => ({ pack: f.pack, stamp: f.stamp, conversations: f.conversations.length })).sort((a, b) => a.pack.localeCompare(b.pack));
+  dx.version++;
+}
+export function setDx(file: unknown) {
+  const f = checkDx(file);
+  dxFiles[f.pack] = f;
+  refreshDx();
+  saveDx(f).catch(e => { app.status = 'The dialogue index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+}
+/** The dialogue index of a story (reading dx.version, so it updates when one is connected). */
+export function dxFor(pack: string): DxFile | null { void dx.version; return dxFiles[pack] ?? null; }
+loadAllDx().then(list => { for (const f of list) if (!dxFiles[f.pack]) dxFiles[f.pack] = f; refreshDx(); }).catch(() => {});

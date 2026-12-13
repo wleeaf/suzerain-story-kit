@@ -1,6 +1,6 @@
 <script lang="ts">
   // Plays the conversation the way the game does, in a panel that looks like the game's.
-  import { Preview, type Step } from '../lib/preview.ts';
+  import { Preview, GamePreview, type Step } from '../lib/preview.ts';
   import { app, build } from '../lib/state.svelte.ts';
   import { parseDefault, type Value } from '../lib/expr.ts';
   import { friendly } from '../lib/vars.svelte.ts';
@@ -9,7 +9,7 @@
 
   let { convKey }: { convKey: string } = $props();
   let log = $state<Step[]>([]);
-  let p: Preview | null = null;
+  let p: Preview | GamePreview | null = null;
   let waiting = $state<'continue' | 'choice' | 'done' | 'idle'>('idle');
   let overrides = $state<Record<string, string | number | null>>({});
   const numeric = (t: string) => t === 'Integer' || t === 'Float' || t === 'Number';
@@ -18,7 +18,8 @@
 
   const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'YOU' : (c.title || c.name)])));
   const graph = $derived(build.out?.graphs[convKey]);
-  const blocked = $derived((build.out?.problems ?? []).some(p => p.level === 'error' && p.conv === app.mod.conversations.findIndex(c => c.key === convKey)));
+  // A game conversation after a mod's edits always plays (an edit that doesn't fit is left out, as in the game).
+  const blocked = $derived(!convKey.startsWith('edit:') && (build.out?.problems ?? []).some(p => p.level === 'error' && p.conv === app.mod.conversations.findIndex(c => c.key === convKey)));
   const reads = $derived.by(() => {
     const s = new Set<string>();
     for (const n of Object.values(graph?.nodes ?? {})) for (const m of (n.Expression ?? '').matchAll(/[A-Za-z_]\w*\.[A-Za-z_]\w*/g)) s.add(m[0]);
@@ -37,7 +38,8 @@
     const ov: Record<string, Value> = {};
     // empty means the normal starting value; a number field holds a number (or null when emptied)
     for (const [k, v] of Object.entries(overrides)) if (v !== '' && v !== null && !(numeric(typeOf(k)) && isNaN(Number(v)))) ov[k] = parseDefault(typeOf(k), String(v));
-    p = new Preview(structuredClone($state.snapshot(graph)) as any, defaults, id => names.get(id) ?? '?', ov);
+    const g = structuredClone($state.snapshot(graph)) as any;
+    p = g.players ? new GamePreview(g, defaults, id => names.get(id) ?? '?', ov) : new Preview(g, defaults, id => names.get(id) ?? '?', ov);
     log = []; delays = []; run++;
     push(p.advance());
   }

@@ -1,0 +1,233 @@
+// Edits to the game's own conversations, as the runtime applies them (runtime/ConversationEdits.cs; the op format is
+// in the README). The editor compiles a "game conversation edit" into these ops, and runs them here on the outline from
+// the dialogue index: to show the conversation after the edits, to play it, and to find the edits the game no longer
+// fits, with the same reasons the runtime's load report gives. Keep this in step with ConversationEdits.cs.
+import type { FlowGraph, FlowNode } from './compile.ts';
+import { fpNode } from './fingerprint.ts';
+
+export type EditOpName = 'insertAfter' | 'addScene' | 'addChanges' | 'redirect' | 'addOption' | 'gate' | 'hide' | 'replaceText';
+export const EDIT_OPS: EditOpName[] = ['insertAfter', 'addScene', 'addChanges', 'redirect', 'addOption', 'gate', 'hide', 'replaceText'];
+
+/** One edit, as written to data/_ConversationEdits.json. */
+export interface EditOp {
+  id: string; op: EditOpName; conversation: string; anchor: string; expect: string;
+  pin?: number; entry?: string; nodes?: any[]; to?: { id: string; expect: string };
+  text?: string; menuText?: string; speaker?: string;
+}
+export interface EditResult { id: string; op: string; applied: boolean; reason: string; nodes: string[] }
+
+/** What the engine needs to know about characters. */
+export interface Speakers {
+  /** The story's player character ("$player"). */
+  player: string;
+  /** null when the speaker is fine; else why not. */
+  check: (id: string) => string | null;
+}
+
+class Failed extends Error {}
+const NEW_TYPES = ['FlowDialogueFragment', 'FlowCondition', 'FlowInstruction', 'FlowHub', 'FlowFragment'];
+
+/** The fingerprint of a node as it is now (the index's, unless an edit changed the node). */
+export function nodeFp(n: FlowNode): string {
+  return n.f ?? fpNode(n.type, n.Speaker, n.Text, n.MenuText, n.Expression);
+}
+
+/**
+ * Applies edits to a graph, in place, in order; each edit is applied whole or not at all. `changedBy` notes which mod
+ * replaced a line's text (and the line's fingerprint before), so later edits can be checked against what they saw.
+ */
+export function applyEdits(g: FlowGraph, ops: EditOp[], speakers: Speakers, changedBy: Map<string, { mod: string; before: string }> = new Map(), mod = 'this mod'): EditResult[] {
+  const results: EditResult[] = [];
+  for (const e of ops) {
+    const r: EditResult = { id: e.id, op: e.op, applied: false, reason: '', nodes: [] };
+    results.push(r);
+    // Every check comes before the first change to the graph, so a failed edit leaves it as it was.
+    try {
+      one(g, e, r, speakers, changedBy, mod);
+      r.applied = true;
+    } catch (x: any) {
+      if (!(x instanceof Failed)) throw x;
+      r.reason = x.message;
+    }
+  }
+  return results;
+}
+
+function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changedBy: Map<string, { mod: string; before: string }>, mod: string) {
+  const N = g.nodes;
+  if (!EDIT_OPS.includes(e.op)) throw new Failed(`“${e.op}” is not an edit the runtime knows`);
+  const anchor = e.anchor ? N[e.anchor] : undefined;
+  if (!anchor || e.anchor === g.dialogueId) throw new Failed(`the line it edits (${e.anchor || 'no anchor given'}) is not in the game any more`);
+  expect(N, e.anchor, e.expect, 'line', changedBy, mod);
+  const parent = anchor.Parent;
+  const pin = e.pin ?? 0;
+
+  let to: string | undefined;
+  if (e.to) {
+    to = e.to.id;
+    if (!to || !N[to]) throw new Failed(`the line it continues to (${to || 'none'}) is not in the game any more`);
+    if (N[to].Parent !== parent) throw new Failed(`the line it continues to (${to}) is not in the same part of the conversation as ${e.anchor}`);
+    expect(N, to, e.to.expect, 'line it continues to', changedBy, mod);
+  } else if (e.op === 'redirect') throw new Failed('a redirect needs “to”: the line to continue at');
+
+  // New nodes, completed.
+  const created: FlowNode[] = [];
+  const seen = new Set<string>();
+  const containers = new Set((e.nodes ?? []).filter(n => n?.$type === 'FlowFragment').map(n => n.Id));
+  for (const src of e.nodes ?? []) {
+    const type = src?.$type ?? '';
+    if (!NEW_TYPES.includes(type)) throw new Failed(`a new node has “$type” '${type}'; use one of ${NEW_TYPES.join(', ')}`);
+    if (!src.Id) throw new Failed('a new node has no Id');
+    if (seen.has(src.Id) || N[src.Id]) throw new Failed(`the new node ${src.Id} has an Id the game (or a mod) already uses`);
+    seen.add(src.Id);
+    const copy = src.$copyOf === '$anchor';
+    if (copy && anchor.type !== type) throw new Failed(`a copy of the anchor must have its type (${anchor.type})`);
+    const base: any = copy ? { ...structuredClone(anchor), IsStartNode: false, f: undefined } : {};
+    for (const [k, v] of Object.entries(src)) if (k !== '$type') base[k] = structuredClone(v);
+    if (!base.Parent || base.Parent === '$parent') base.Parent = parent;
+    if (base.Parent !== parent && !containers.has(base.Parent)) throw new Failed(`the new node ${src.Id} is placed in ${base.Parent}, outside the conversation part it edits`);
+    if (type === 'FlowDialogueFragment') {
+      if (base.Speaker === '$player') base.Speaker = speakers.player;
+      const why = speakers.check(base.Speaker ?? '');
+      if (why) throw new Failed(`the new line ${src.Id} ${why}`);
+    }
+    const pins = Array.isArray(base.OutputPins) ? base.OutputPins.map((p: any) => ({ NextNodeIds: [...(p?.NextNodeIds ?? [])] })) : [];
+    while (pins.length < (type === 'FlowCondition' ? 2 : 1)) pins.push({ NextNodeIds: [] });
+    const ap = anchor.Position ?? { x: 0, y: 0 };
+    created.push({
+      ...base, Id: src.Id, type, Parent: base.Parent, OutputPins: pins, IsStartNode: !!base.IsStartNode, IsExitNode: !!base.IsExitNode,
+      Position: base.Position && !copy && base.Parent !== parent ? base.Position : { x: ap.x + 40 + (base.Position?.x ?? 0) * 0.25, y: ap.y + 260 + (base.Position?.y ?? 0) * 0.25 },
+    });
+  }
+  const ids = new Set(created.map(c => c.Id));
+  const entry = e.entry;
+  if (entry !== undefined && !ids.has(entry) && !(e.op === 'redirect' && entry === to)) throw new Failed(`its entry ${entry} is not one of its new nodes`);
+  if (entry === undefined && e.op !== 'replaceText' && !(e.op === 'redirect' && created.length === 0)) throw new Failed('it has no “entry” (the first new node)');
+  if (e.op === 'addScene' && created.find(c => c.Id === entry)?.type !== 'FlowFragment') throw new Failed('a scene’s entry must be its FlowFragment');
+  const option = created.find(c => (c as any).$option === true);
+  if (e.op === 'addOption' && !option) throw new Failed('an added option needs one new line marked “$option”: true');
+
+  const outs = (n: FlowNode, p = 0) => [...(n.OutputPins[p]?.NextNodeIds ?? [])];
+  const fill = (next: string[], exit: boolean) => {
+    for (const n of created)
+      for (const p of n.OutputPins) {
+        const res: string[] = [];
+        let hadNext = false;
+        for (const id of p.NextNodeIds) {
+          if (id === '$next') { res.push(...next); hadNext = true; }
+          else if (id === '$anchor') res.push(e.anchor);
+          else if (id === '$to') { if (!to) throw new Failed('a new node links to “$to”, but the edit has no “to”'); res.push(to); }
+          else if (id.startsWith('$')) throw new Failed(`a new node links to '${id}', which the runtime doesn't know`);
+          else res.push(id);
+        }
+        p.NextNodeIds = [...new Set(res)];
+        if (exit && hadNext && n.type !== 'FlowFragment') n.IsExitNode = true;
+      }
+  };
+
+  switch (e.op) {
+    case 'insertAfter': case 'addScene': case 'addChanges': case 'redirect': {
+      if (anchor.type === 'FlowJump') throw new Failed('lines can’t be added after a jump');
+      const exit = anchor.IsExitNode;
+      const next = exit ? [] : to && e.op !== 'redirect' ? [to] : outs(anchor, pin);
+      fill(next, exit);
+      if ((to && e.op !== 'redirect') || (e.op === 'redirect' && created.length === 0)) pinStarts(g, parent);
+      while (anchor.OutputPins.length <= pin) anchor.OutputPins.push({ NextNodeIds: [] });
+      if (exit) anchor.IsExitNode = false;
+      anchor.OutputPins[pin].NextNodeIds = [e.op === 'redirect' && created.length === 0 ? to! : entry!];
+      break;
+    }
+    case 'addOption': {
+      const menu = menuOf(g, e.anchor);
+      if (!menu) throw new Failed('the option it is added beside is no longer in a menu');
+      fill(to ? [to] : outs(anchor), false);
+      const opts = gather(g, menu.id, menu.pin);
+      if (opts.length) {
+        const last = opts.map(id => N[id].Position).sort((a, b) => a.y - b.y || a.x - b.x).at(-1)!;
+        option!.Position = { x: last.x, y: last.y + 1 };
+      }
+      N[menu.id].OutputPins[menu.pin].NextNodeIds.push(entry!);
+      break;
+    }
+    case 'gate': case 'hide': case 'replaceText':
+      if (created.length > 0) {
+        fill(outs(anchor), false);
+        const target = created.find(c => c.Id === entry)!;
+        for (const n of Object.values(N)) {
+          if (n.Parent === parent) for (const p of n.OutputPins) p.NextNodeIds = [...new Set(p.NextNodeIds.map(x => x === e.anchor ? entry! : x))];
+          if (n.type === 'FlowJump' && n.Target === e.anchor) n.Target = entry;
+        }
+        if (anchor.IsStartNode) { anchor.IsStartNode = false; target.IsStartNode = true; }
+        break;
+      }
+      if (e.text === undefined && e.menuText === undefined) throw new Failed('a replaceText needs “text” or “menuText” (or new nodes and a rule)');
+      if (e.speaker !== undefined) {
+        const sp = e.speaker === '$player' ? speakers.player : e.speaker;
+        const why = speakers.check(sp);
+        if (why) throw new Failed(`the replaced line ${why}`);
+        anchor.Speaker = sp;
+      }
+      if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, before: nodeFp(anchor) });
+      if (e.text !== undefined) anchor.Text = e.text;
+      if (e.menuText !== undefined) anchor.MenuText = e.menuText;
+      anchor.f = undefined;
+      break;
+  }
+  for (const n of created) { delete (n as any).$option; delete (n as any).$copyOf; N[n.Id] = n; r.nodes.push(n.Id); }
+}
+
+/** The node is as the edit saw it: as the game has it, or as it was before this same mod replaced its text. */
+function expect(N: Record<string, FlowNode>, id: string, want: string, what: string, changedBy: Map<string, { mod: string; before: string }>, mod: string) {
+  if (!want) throw new Failed(`it has no fingerprint for the ${what} (${id}), so the runtime can't tell whether the game changed it`);
+  if (nodeFp(N[id]) === want) return;
+  const c = changedBy.get(id);
+  if (c && c.mod === mod && c.before === want) return;
+  throw new Failed(c && c.mod !== mod ? `mod '${c.mod}' (loaded earlier) changed the ${what} (${id}), so this edit no longer fits it` : `the game changed the ${what} (${id}) since the edit was written`);
+}
+
+/** Marks a container's start nodes, when it has none marked, before a link in it is dropped. */
+function pinStarts(g: FlowGraph, parent: string) {
+  const kids = Object.values(g.nodes).filter(n => n.Parent === parent && n.Id !== parent && n.type !== 'FlowComment');
+  if (kids.some(n => n.IsStartNode)) return;
+  const linked = new Set(kids.flatMap(n => n.OutputPins.flatMap(p => p.NextNodeIds)));
+  for (const n of kids) if (!linked.has(n.Id)) n.IsStartNode = true;
+}
+
+/** The menu an option is listed in: the nearest node above it that is not a condition (the first by id). */
+export function menuOf(g: FlowGraph, option: string): { id: string; pin: number } | null {
+  const parent = g.nodes[option]?.Parent;
+  const seen = new Set<string>(), queue = [option], found: { id: string; pin: number }[] = [];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    const holders: { id: string; pin: number }[] = [];
+    for (const n of Object.values(g.nodes)) {
+      if (n.Parent !== parent) continue;
+      n.OutputPins.forEach((p, i) => { if (p.NextNodeIds.includes(cur)) holders.push({ id: n.Id, pin: i }); });
+    }
+    holders.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    for (const h of holders) (g.nodes[h.id].type === 'FlowCondition' ? queue.push(h.id) : found.push(h));
+  }
+  found.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return found[0] ?? null;
+}
+
+/** The lines reachable from a pin through conditions (both ways), hubs, instructions, links and jumps. */
+export function gather(g: FlowGraph, from: string, pin: number): string[] {
+  const res: string[] = [], seen = new Set<string>();
+  const walk = (ids: string[], depth: number) => {
+    if (depth > 12) return;
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const n = g.nodes[id];
+      if (!n) continue;
+      if (n.type === 'FlowDialogueFragment') res.push(id);
+      else if (n.type === 'FlowJump') { if (n.Target) walk([n.Target], depth + 1); }
+      else if (['FlowCondition', 'FlowHub', 'FlowInstruction', 'FlowConnector'].includes(n.type)) walk(n.OutputPins.flatMap(p => p.NextNodeIds), depth + 1);
+    }
+  };
+  walk(g.nodes[from]?.OutputPins[pin]?.NextNodeIds ?? [], 0);
+  return res;
+}

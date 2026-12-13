@@ -1,0 +1,135 @@
+// The dialogue index: an outline of the game's own conversations, one file per story, that the runtime writes next to
+// game-index.json from the player's own game (StoryMods/dialogue-index-<story>.json; runtime/DialogueIndex.cs). The
+// editor reads it to show a game conversation as a script, to attach edits to its lines, to check that the game has
+// not changed them since, and to play the edited conversation. It stays on the player's computer and in this browser.
+import type { FlowGraph, FlowNode } from './compile.ts';
+
+/** A node of the outline. Keys are short: the files hold about 100,000 nodes per story. */
+export interface DxNode {
+  id: string;
+  /** line, if (condition), do (instruction), hub, jump, link (connector), box (dialogue or fragment) */
+  k: 'line' | 'if' | 'do' | 'hub' | 'jump' | 'link' | 'box';
+  /** The container, when it is not the conversation's dialogue itself. */
+  p?: string;
+  s?: string; r?: 1; t?: string; m?: string; sd?: string;
+  x?: string; j?: string; n?: string;
+  o: string[][];
+  st?: 1; ex?: 1;
+  /** Canvas position of a player's line (the game orders a menu by it). */
+  pos?: [number, number];
+  /** Fingerprint (lib/fingerprint.ts). */
+  f: string;
+}
+export interface DxConversation {
+  name: string; kind: 'conversation' | 'narration'; title: string; subtitle: string; token: string; dialogue: string; root: string;
+}
+export interface DxEntity { file: string; name: string; fields: Record<string, unknown> }
+export interface DxFile {
+  stamp: string; format: number; pack: string; players: string[];
+  conversations: DxConversation[];
+  dialogues: { root: string; nodes: DxNode[] }[];
+  entities: DxEntity[];
+}
+
+export const DX_PREFIX = 'dialogue-index-';
+
+/** The dialogue indexes the editor has, by story (filled by the Setup page and at start; not reactive, see dxState). */
+export const dxFiles: Record<string, DxFile> = {};
+export const isDialogueIndex = (name: string) => name.startsWith(DX_PREFIX) && name.endsWith('.json');
+
+export function checkDx(v: any): DxFile {
+  if (!v || typeof v !== 'object' || typeof v.pack !== 'string' || !Array.isArray(v.conversations) || !Array.isArray(v.dialogues))
+    throw new Error('That file isn’t a dialogue index. Pick the files called dialogue-index-….json in the StoryMods folder.');
+  if (!Array.isArray(v.entities)) v.entities = [];
+  if (!Array.isArray(v.players)) v.players = [];
+  return v as DxFile;
+}
+
+/** Nodes of a conversation's dialogue by id (cached per file). */
+const nodeCache = new WeakMap<DxFile, Map<string, Map<string, DxNode>>>();
+export function dxNodes(dx: DxFile, root: string): Map<string, DxNode> {
+  let byRoot = nodeCache.get(dx);
+  if (!byRoot) nodeCache.set(dx, byRoot = new Map());
+  let m = byRoot.get(root);
+  if (!m) {
+    m = new Map((dx.dialogues.find(d => d.root === root)?.nodes ?? []).map(n => [n.id, n]));
+    byRoot.set(root, m);
+  }
+  return m;
+}
+export const dxConversation = (dx: DxFile | null | undefined, name: string) => dx?.conversations.find(c => c.name === name);
+export const dxEntity = (dx: DxFile | null | undefined, file: string, name: string) => dx?.entities.find(e => e.file === file && e.name === name);
+
+const TYPE: Record<DxNode['k'], string> = {
+  line: 'FlowDialogueFragment', if: 'FlowCondition', do: 'FlowInstruction', hub: 'FlowHub', jump: 'FlowJump', link: 'FlowConnector', box: 'FlowFragment',
+};
+
+/** A conversation as a flow graph for the preview and for applying edits: the dialogue and every node inside it. */
+export function dxGraph(dx: DxFile, conv: DxConversation): FlowGraph {
+  const nodes: Record<string, FlowNode> = {};
+  nodes[conv.root] = { Id: conv.root, type: 'FlowDialogue', Parent: '', IsStartNode: false, IsExitNode: false, OutputPins: [{ NextNodeIds: [] }], Position: { x: 0, y: 0 } };
+  for (const n of dxNodes(dx, conv.root).values()) {
+    nodes[n.id] = {
+      Id: n.id, type: TYPE[n.k], Parent: n.p ?? conv.root, IsStartNode: !!n.st, IsExitNode: !!n.ex,
+      OutputPins: n.o.map(ids => ({ NextNodeIds: [...ids] })), Position: { x: n.pos?.[0] ?? 0, y: n.pos?.[1] ?? 0 },
+      ...(n.k === 'line' ? { Text: n.t ?? '', MenuText: n.m ?? '', Speaker: n.s ?? '', StageDirections: n.sd ?? '' } : {}),
+      ...(n.k === 'if' || n.k === 'do' ? { Expression: n.x ?? '' } : {}),
+      ...(n.k === 'jump' ? { Target: n.j ?? '' } : {}),
+      ...(n.n ? { DisplayName: n.n } : {}),
+      f: n.f,
+    } as FlowNode;
+  }
+  return { dialogueId: conv.root, start: conv.root, nodes, players: dx.players };
+}
+
+/** Nodes of a container, as the game lists its children. */
+export function childrenOf(g: FlowGraph, parent: string): FlowNode[] {
+  return Object.values(g.nodes).filter(n => n.Parent === parent && n.Id !== parent);
+}
+
+/**
+ * Where the game starts a container (FlowRunner.FindStartNodes): its nodes marked as start, or else the nodes no
+ * sibling links to; the first by canvas position (top to bottom, then left to right).
+ */
+export function startOf(g: FlowGraph, container: string): string | undefined {
+  const kids = childrenOf(g, container);
+  let starts = kids.filter(n => n.IsStartNode);
+  if (starts.length === 0) {
+    const linked = new Set(kids.flatMap(n => n.OutputPins.flatMap(p => p.NextNodeIds)));
+    starts = kids.filter(n => !linked.has(n.Id));
+  }
+  return starts.sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x)[0]?.Id;
+}
+
+/** The nodes that hold a link to `id` (beside it), with the pin. */
+export function holdersOf(g: FlowGraph, id: string): { id: string; pin: number }[] {
+  const parent = g.nodes[id]?.Parent;
+  const out: { id: string; pin: number }[] = [];
+  for (const n of Object.values(g.nodes)) {
+    if (n.Parent !== parent) continue;
+    n.OutputPins.forEach((p, i) => { if (p.NextNodeIds.includes(id)) out.push({ id: n.Id, pin: i }); });
+  }
+  return out;
+}
+
+// ---- Kept in this browser (IndexedDB, next to the game index). Not reactive: the files are large. ----
+
+function db(): Promise<IDBDatabase> {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('modkit-dialogue', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('dx');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  const d = await db();
+  return new Promise<T>((res, rej) => {
+    const t = d.transaction('dx', mode);
+    const req = f(t.objectStore('dx'));
+    t.oncomplete = () => res(req.result as T);
+    t.onabort = t.onerror = () => rej(t.error ?? req.error);
+  }).finally(() => d.close());
+}
+export const saveDx = (dx: DxFile) => tx('readwrite', s => s.put(dx, dx.pack));
+export const loadAllDx = () => tx<DxFile[]>('readonly', s => s.getAll()).then(l => (l ?? []).filter(x => x && typeof x.pack === 'string'));

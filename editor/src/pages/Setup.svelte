@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app, saveSetup, setIndex, saveHandle } from '../lib/state.svelte.ts';
+  import { app, saveSetup, setIndex, saveHandle, setDx, dx } from '../lib/state.svelte.ts';
+  import { isDialogueIndex } from '../lib/dialogue.ts';
   import DocHead from '../components/DocHead.svelte';
   import Stamp from '../components/Stamp.svelte';
 
@@ -13,22 +14,35 @@
 
   function tick(k: 'melon' | 'runtime' | 'started', v: boolean) { app.setup[k] = v; saveSetup(); }
   let err = $state('');
+  let loading = $state('');
+  /** Reads the dialogue indexes among some files (one per story); the game index first when it is there. */
+  async function readFiles(files: { name: string; file: () => Promise<File> }[]) {
+    const ixFile = files.find(f => f.name === 'game-index.json');
+    const dxs = files.filter(f => isDialogueIndex(f.name));
+    if (!ixFile && !dxs.length) throw new Error('Pick game-index.json, and the dialogue-index-….json files next to it, from the StoryMods folder.');
+    if (ixFile) { setIndex(JSON.parse(await (await ixFile.file()).text())); tick('started', true); }
+    for (const f of dxs) { loading = `Reading ${f.name}…`; setDx(JSON.parse(await (await f.file()).text())); }
+    loading = '';
+  }
   async function pickFile(e: Event) {
-    const input = e.target as HTMLInputElement, f = input.files?.[0];
+    const input = e.target as HTMLInputElement, list = [...(input.files ?? [])];
     input.value = ''; // so the same file can be chosen again, e.g. after the game was updated
-    if (!f) return;
-    try { setIndex(JSON.parse(await f.text())); err = ''; tick('started', true); }
-    catch (x: any) { err = x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message; }
+    if (!list.length) return;
+    try { await readFiles(list.map(f => ({ name: f.name, file: async () => f }))); err = ''; }
+    catch (x: any) { loading = ''; err = x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message; }
   }
   const hasFS = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
   async function pickFolder() {
     try {
       const dir: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ id: 'storymods', mode: 'readwrite' });
-      const f = await (await dir.getFileHandle('game-index.json')).getFile();
-      setIndex(JSON.parse(await f.text()));
+      await dir.getFileHandle('game-index.json');   // NotFoundError when it is the wrong folder
+      const files: { name: string; file: () => Promise<File> }[] = [];
+      for await (const [name, h] of (dir as any).entries()) if (h.kind === 'file' && (name === 'game-index.json' || isDialogueIndex(name))) files.push({ name, file: () => h.getFile() });
+      await readFiles(files);
       await saveHandle(dir);
-      err = ''; tick('started', true);
+      err = '';
     } catch (x: any) {
+      loading = '';
       if (x.name === 'AbortError') return;
       err = x.name === 'NotFoundError' || x.name === 'TypeMismatchError' ? 'There is no game-index.json in that folder. Pick the StoryMods folder inside the game folder. If it isn’t there, do step 3 again.'
         : x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message;
@@ -116,15 +130,23 @@
         <div class="callout good"><b>Connected.</b> Suzerain {app.index.gameVersion}: {(app.index.entities.CharacterData ?? []).length} characters,
           {(app.index.entities.MapTokenData ?? []).length} map places, {app.index.variables.length.toLocaleString()} game values.</div>
         <p>If you update the game, start it once more and connect again here.</p>
+        {#if dx.packs.length}
+          <div class="callout good"><b>Dialogue index connected</b> for {dx.packs.map(p => `${app.index?.storypacks.find(s => s.NameInDatabase === p.pack)?.DisplayName ?? p.pack} (${p.conversations} conversations)`).join(', ')}.
+            {#if dx.packs.some(p => p.stamp !== app.index?.stamp)}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+        {:else}
+          <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the StoryMods folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
+        {/if}
       {:else}
         <p>Give the editor the <code>game-index.json</code> file from step 3:</p>
         <span class="path">{gameDir}{sep}StoryMods{sep}game-index.json</span>
       {/if}
       <div class="row">
         {#if hasFS}<button class="primary" onclick={pickFolder}>Choose the StoryMods folder</button>{/if}
-        <label class="btn" class:primary={!hasFS && !app.index}>Choose game-index.json…<input type="file" accept=".json,application/json" class="vh" onchange={pickFile} /></label>
+        <label class="btn" class:primary={!hasFS && !app.index}>Choose game-index.json…<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
       </div>
       {#if hasFS}<p class="hint">With the folder, the editor can also save your mod straight into the game later.</p>{/if}
+      <p class="hint">Next to the game index, the runtime also writes one <b>dialogue index</b> per story (<code>dialogue-index-StoryPack_Rizia.json</code>, …): the game’s own conversations, news, reports and decrees, as your copy of the game has them. The editor uses them to show you what you change, and to notice when a game update changes it. Like the game index, they stay on your computer; your mod never contains the game’s text.</p>
+      {#if loading}<p class="hint">{loading}</p>{/if}
       {#if os === 'linux'}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>{/if}
       {#if err}<div class="callout bad">{err}</div>{/if}
     </div>

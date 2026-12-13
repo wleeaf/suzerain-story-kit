@@ -1,5 +1,6 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Anchor, type Block, type Mod, migrateMod, modSet, decreeFlag } from './model.ts';
+import { type Anchor, type Block, type ChoiceOption, type Mod, migrateMod, modSet, decreeFlag } from './model.ts';
+import type { DxFile } from './dialogue.ts';
 import { type GameIndex, packDef, packRoot, playerOf, scheduleOf } from './gameindex.ts';
 import { parse } from './expr.ts';
 import { typeById } from './types/index.ts';
@@ -15,15 +16,32 @@ export interface Compiled {
   problems: Problem[];
   errors: string[];
   warnings: string[];
-  /** Flow graph per conversation key, for the preview. */
+  /** Flow graph per conversation key, for the preview; "edit:<key>" is a game conversation after a mod's edits. */
   graphs: Record<string, FlowGraph>;
 }
 export interface FlowNode {
   Id: string; type: string; Parent: string; DisplayName?: string; Text?: string; MenuText?: string; Speaker?: string;
   Expression?: string; IsStartNode: boolean; IsExitNode: boolean; OutputPins: { NextNodeIds: string[] }[];
   Position: { x: number; y: number };
+  StageDirections?: string;
+  /** A jump's target. */
+  Target?: string;
+  /** A game node's fingerprint, from the dialogue index (gone once an edit changes the node). */
+  f?: string;
 }
-export interface FlowGraph { dialogueId: string; start: string; nodes: Record<string, FlowNode> }
+/**
+ * A conversation's flow. With `players` (a game conversation from the dialogue index), the preview follows the game's
+ * own rules: a line by a player character is a response, containers are entered and left, jumps are followed.
+ */
+export interface FlowGraph {
+  dialogueId: string; start: string; nodes: Record<string, FlowNode>; players?: string[];
+  /** For a game conversation after a mod's edits: the nodes an edit added or is attached to → the edit's number. */
+  edited?: Record<string, number>;
+}
+/** Makes one flow node: its type, id, output pins, fields, and its column (for the canvas position). */
+export type MakeNode = (type: string, id: string, pins: string[][], extra: any, depth: number) => string;
+/** Compiles a list of blocks (lines, choices, rules, changes, ends) in front of `next`; returns the entry ids. */
+export type BlockSeq = (blocks: Block[], next: string[], depth: number, path: string) => string[];
 
 // Deterministic ids: "0x" + 4 hex digits of the mod's seed + 12 hex digits hashed from a stable path.
 function hash48(s: string): string {
@@ -42,7 +60,7 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
   FlowFragment: { r: 0.5, g: 0.5, b: 0.5 },
 };
 
-export function compile(source: Mod, ix: GameIndex): Compiled {
+export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
   const mod = migrateMod(JSON.parse(JSON.stringify(source)));
   const problems: Problem[] = [];
@@ -129,6 +147,73 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
     } catch (e: any) { err(`${where} can't be read: ${e.message}.`); }
   };
 
+  // Continuation passing: compile a block list in front of `next` (entry ids), return this list's entry ids. Used for
+  // the mod's conversations and for the lines an edit adds to a game conversation. `key` names the "only once" flags.
+  function blocks(key: string, where: string, mk: MakeNode, end: () => string): BlockSeq {
+    const seq: BlockSeq = (list, next, depth, path) => {
+      let cur = next;
+      for (let i = list.length - 1; i >= 0; i--) cur = one(list[i], cur, depth + i, `${path}/${list[i].id}`);
+      return cur;
+    };
+    const one = (b: Block, next: string[], depth: number, path: string): string[] => {
+      const w = where;
+      switch (b.t) {
+        case 'line': {
+          const ch = charByName.get(b.speaker);
+          if (!ch) err(b.speaker ? `A line is spoken by “${b.speaker}”, who isn't a character in the game. Pick a speaker from the list.` : 'A line has no speaker. Pick who says it.');
+          else if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) warn(`A line is spoken by “${b.speaker}”, the player of another story. Pick ${player ? `“${player.name}”` : 'this story’s player'} instead.`);
+          if (!b.text.trim()) warn('A line is empty.');
+          checkExpr('The stage directions of a line', b.stage ?? '', 'instruction');
+          return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
+        }
+        case 'set':
+          checkExpr('A “change memory” step', b.code, 'instruction');
+          return [mk('FlowInstruction', id(path), [next], { DisplayName: b.code.slice(0, 40), Expression: b.code }, depth)];
+        case 'end':
+          return [end()];
+        case 'if': {
+          checkExpr('An “only if” rule', b.cond, 'condition');
+          const yes = seq(b.then, next, depth + 1, path + '/then'), no = seq(b.else, next, depth + 1, path + '/else');
+          return [mk('FlowCondition', id(path), [yes, no], { DisplayName: b.cond.slice(0, 40), Expression: b.cond }, depth)];
+        }
+        case 'choice': {
+          if (b.options.length === 0) err('A choice has no options.');
+          if (!player) err(`The game data has no player character for this story, so choices can't be shown.`);
+          if (b.repeat && !b.options.some(o => o.leave)) err('A question menu needs at least one option that leaves it, or the player gets stuck in it.');
+          else if (b.repeat && !b.options.some(o => o.leave && !o.once && !o.cond.trim()))
+            warn('Every way out of a question menu is “only once” or has a rule. When none of them shows, the player is stuck in the menu.');
+          const hub = b.repeat ? id(path + '/menu') : '';
+          const entries: string[] = [];
+          b.options.forEach(o => {
+            const op = `${path}/${o.id}`;
+            if (!o.menu.trim()) err('A choice option has no text.');
+            checkExpr(`The rule on the option “${o.menu}”`, o.cond, 'condition');
+            checkExpr(`The change on the option “${o.menu}”`, o.effects, 'instruction');
+            let cond = o.cond.trim(), effects = o.effects.trim();
+            if (o.once) {
+              const flag = `${modSet(mod)}.${key}_${hash48(op).slice(0, 6)}`;
+              hidden.push(flag);
+              cond = cond ? `(${cond}) && ${flag} == false` : `${flag} == false`;
+              effects = `${flag} = true;${effects ? '\n' + effects : ''}`;
+            }
+            const back = b.repeat && !o.leave ? [hub] : next;
+            let after = seq(o.body, back, depth + 2, op);
+            if (effects) after = [mk('FlowInstruction', id(op + '/fx'), [after], { DisplayName: effects.slice(0, 40), Expression: effects }, depth + 1)];
+            const frag = mk('FlowDialogueFragment', id(op), [after], { Text: o.text.trim() || o.menu, MenuText: o.menu, StageDirections: '', Speaker: player?.id ?? '' }, depth);
+            entries.push(cond ? mk('FlowCondition', id(op + '/if'), [[frag], []], { DisplayName: cond.slice(0, 40), Expression: cond }, depth) : frag);
+          });
+          if (!b.repeat) return entries;
+          mk('FlowHub', hub, [entries], { DisplayName: 'Menu' }, depth);
+          return [hub];
+        }
+        default:
+          err('A step of a kind this editor doesn’t know was skipped. Was the project made with a newer editor?');
+          return next;
+      }
+    };
+    return seq;
+  }
+
   // Variables
   const gameVars = new Map(ix.variables.map(v => [v.name, v]));
   const varNames = new Set<string>();
@@ -183,68 +268,7 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
     const endId = mk('FlowInstruction', id(`conv/${c.key}/end`), [[]], { DisplayName: 'End();', Expression: 'End();\n' }, 60);
     nodes[endId].IsExitNode = true;
 
-    // Continuation passing: compile a block list in front of `next` (entry ids), return this list's entry ids.
-    const seq = (blocks: Block[], next: string[], depth: number, path: string): string[] => {
-      let cur = next;
-      for (let i = blocks.length - 1; i >= 0; i--) cur = one(blocks[i], cur, depth + i, `${path}/${blocks[i].id}`);
-      return cur;
-    };
-    const one = (b: Block, next: string[], depth: number, path: string): string[] => {
-      const w = where;
-      switch (b.t) {
-        case 'line': {
-          const ch = charByName.get(b.speaker);
-          if (!ch) err(b.speaker ? `A line is spoken by “${b.speaker}”, who isn't a character in the game. Pick a speaker from the list.` : 'A line has no speaker. Pick who says it.');
-          else if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) warn(`A line is spoken by “${b.speaker}”, the player of another story. Pick ${player ? `“${player.name}”` : 'this story’s player'} instead.`);
-          if (!b.text.trim()) warn('A line is empty.');
-          checkExpr('The stage directions of a line', b.stage ?? '', 'instruction');
-          return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
-        }
-        case 'set':
-          checkExpr('A “change memory” step', b.code, 'instruction');
-          return [mk('FlowInstruction', id(path), [next], { DisplayName: b.code.slice(0, 40), Expression: b.code }, depth)];
-        case 'end':
-          return [endId];
-        case 'if': {
-          checkExpr('An “only if” rule', b.cond, 'condition');
-          const yes = seq(b.then, next, depth + 1, path + '/then'), no = seq(b.else, next, depth + 1, path + '/else');
-          return [mk('FlowCondition', id(path), [yes, no], { DisplayName: b.cond.slice(0, 40), Expression: b.cond }, depth)];
-        }
-        case 'choice': {
-          if (b.options.length === 0) err('A choice has no options.');
-          if (!player) err(`The game data has no player character for this story, so choices can't be shown.`);
-          if (b.repeat && !b.options.some(o => o.leave)) err('A question menu needs at least one option that leaves it, or the player gets stuck in it.');
-          else if (b.repeat && !b.options.some(o => o.leave && !o.once && !o.cond.trim()))
-            warn('Every way out of a question menu is “only once” or has a rule. When none of them shows, the player is stuck in the menu.');
-          const hub = b.repeat ? id(path + '/menu') : '';
-          const entries: string[] = [];
-          b.options.forEach(o => {
-            const op = `${path}/${o.id}`;
-            if (!o.menu.trim()) err('A choice option has no text.');
-            checkExpr(`The rule on the option “${o.menu}”`, o.cond, 'condition');
-            checkExpr(`The change on the option “${o.menu}”`, o.effects, 'instruction');
-            let cond = o.cond.trim(), effects = o.effects.trim();
-            if (o.once) {
-              const flag = `${modSet(mod)}.${c.key}_${hash48(op).slice(0, 6)}`;
-              hidden.push(flag);
-              cond = cond ? `(${cond}) && ${flag} == false` : `${flag} == false`;
-              effects = `${flag} = true;${effects ? '\n' + effects : ''}`;
-            }
-            const back = b.repeat && !o.leave ? [hub] : next;
-            let after = seq(o.body, back, depth + 2, op);
-            if (effects) after = [mk('FlowInstruction', id(op + '/fx'), [after], { DisplayName: effects.slice(0, 40), Expression: effects }, depth + 1)];
-            const frag = mk('FlowDialogueFragment', id(op), [after], { Text: o.text.trim() || o.menu, MenuText: o.menu, StageDirections: '', Speaker: player?.id ?? '' }, depth);
-            entries.push(cond ? mk('FlowCondition', id(op + '/if'), [[frag], []], { DisplayName: cond.slice(0, 40), Expression: cond }, depth) : frag);
-          });
-          if (!b.repeat) return entries;
-          mk('FlowHub', hub, [entries], { DisplayName: 'Menu' }, depth);
-          return [hub];
-        }
-        default:
-          err('A step of a kind this editor doesn’t know was skipped. Was the project made with a newer editor?');
-          return next;
-      }
-    };
+    const seq = blocks(c.key, where, mk, () => endId);
 
     if (c.body.length === 0) err('The conversation is empty. Add a line.');
     let start = seq(c.body, [endId], 1, `conv/${c.key}`);
@@ -275,6 +299,15 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   const def = packDef(ix, mod.pack);
   const ctx: Ctx = {
     mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, add, err, warn, checkExpr, opened,
+    dx: dx && dx.pack === mod.pack ? dx : null, player,
+    blocks: (key, mk, end) => blocks(key, 'This edit', mk, end),
+    speakerProblem: sp => {
+      const ch = (ix.entities.CharacterData ?? []).find(c => c.id === sp);
+      if (!ch) return `is spoken by '${sp}', who is not a character of the game`;
+      if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) return `is spoken by ${ch.name}, the player of another story`;
+      return null;
+    },
+    graph: (key, g) => { graphs[key] = g; },
     append: (file, name, group, field, values) => {
       const k = [file, name, group, field].join('\0');
       const a = appends.get(k) ?? { file, name, group, field, values: [] };
@@ -311,7 +344,8 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   for (const v of madeVars) {
     if (varNames.has(v.name) || gameVars.has(v.name)) { err(`The editor needs a memory item called “${v.name}”, but one already exists. Rename yours, or change the internal name of the item.`); continue; }
     varNames.add(v.name);
-    add('_Variables', { id: id('var/' + v.name).slice(2).toLowerCase(), name: v.name, type: v.type, enumName: '', value: v.value, description: v.description });
+    add('_Variables', { id: id('var/' + v.name).slice(2).toLowerCase(), name: v.name, type: v.type, enumName: '', value: v.value, description: v.description,
+      ...(v.from ? { $valueFrom: v.from } : {}) });
   }
   if (madeVars.length) sets.push(modSet(mod));
 

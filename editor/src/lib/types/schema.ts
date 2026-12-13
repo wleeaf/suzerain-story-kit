@@ -4,6 +4,8 @@
 // list, search and the project file all read the schemas, so a new type is one new file in this folder.
 import type { GameIndex, IndexEntity } from '../gameindex.ts';
 import type { Anchor, Item, Mod, VarType } from '../model.ts';
+import type { BlockSeq, FlowGraph, MakeNode } from '../compile.ts';
+import { dxFiles, type DxEntity, type DxFile } from '../dialogue.ts';
 
 export interface Option { value: string; label?: string; detail?: string }
 /** Choices for a picker, from the game index and the mod. */
@@ -32,7 +34,14 @@ export type Field =
   /** "When and where": the moment in the turn schedule (or "opened by a change"), the map place and a rule. */
   | FieldBase & { kind: 'placement'; openedBy?: string }
   /** The decree panel's councillors, one row each. */
-  | FieldBase & { kind: 'reactions' };
+  | FieldBase & { kind: 'reactions' }
+  /** A game conversation as a script, with the edits attached to its lines (game conversation edits). */
+  | FieldBase & { kind: 'convedits' }
+  /** One of the game's own records (from the dialogue index), of the files given; picking it notes the fingerprints
+   *  of its texts in item.expects. */
+  | FieldBase & { kind: 'gamepick'; files: string[]; placeholder?: string }
+  /** The game's own value of a field of the picked record, shown as the game has it (never copied into the mod). */
+  | FieldBase & { kind: 'original'; path: (item: Item) => string };
 
 export interface Part { title: string; fields: Field[]; advanced?: boolean }
 
@@ -50,14 +59,17 @@ export interface ContentType {
   parts: Part[];
   /** Every field besides id, type, key and title, with its starting value. */
   defaults: () => Record<string, any>;
-  /** Memory items the editor makes for an item (its "published" flag, its amount, ...). */
-  memory?: (item: Item, mod: Mod) => { name: string; type: VarType; value: string; description: string }[];
+  /** Memory items the editor makes for an item (its "published" flag, its amount, ...). `from` starts one with a text
+   *  of the game's (the runtime's "$valueFrom"), so the mod never holds a copy of it. */
+  memory?: (item: Item, mod: Mod) => { name: string; type: VarType; value: string; description: string; from?: { file: string; name: string; field: string; expect?: string } }[];
   check: (item: Item, ctx: Ctx) => void;
   compile: (item: Item, ctx: Ctx) => void;
   /** A short line for the overview list. */
   summary?: (item: Item, ix: GameIndex | null, mod: Mod) => string;
   /** Can be placed in the turn schedule (other items can be placed next to it). */
   placeable?: boolean;
+  /** Brings an item saved by an older editor up to date, after the defaults are filled in. */
+  migrate?: (item: any) => void;
 }
 
 /** What a type's check and compiler get: the mod, the game, and ways to write records and report problems. */
@@ -86,6 +98,16 @@ export interface Ctx {
   autoRun: (name: string, rule: string, instruction: string) => void;
   /** Internal names that some change in the mod opens, publishes or makes available. */
   opened: Set<string>;
+  /** The dialogue index of the mod's story (lib/dialogue.ts), or null when it isn't connected. */
+  dx: DxFile | null;
+  /** The block compiler of conversations, for lines an edit adds to a game conversation. */
+  blocks: (key: string, mk: MakeNode, end: () => string) => BlockSeq;
+  /** The story's player character. */
+  player: IndexEntity | undefined;
+  /** Why a character can't speak a new line in this story (null when it can). */
+  speakerProblem: (id: string) => string | null;
+  /** Keeps a flow graph for the preview ("edit:<key>"). */
+  graph: (key: string, g: FlowGraph) => void;
 }
 
 // --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---
@@ -108,6 +130,27 @@ export function readable(name: string): string {
 }
 const lastPart = (path?: string) => path?.split('/').at(-1) ?? '';
 
+/** The dialogue index the editor has for a story (loaded by the Setup page; empty in tests). */
+export const dxOf = (pack: string): DxFile | null => dxFiles[pack] ?? null;
+/** A game record from the dialogue index, by "File/Name". */
+export function gameRecord(dx: DxFile | null, ref: string): DxEntity | undefined {
+  const i = ref.indexOf('/');
+  return i < 0 ? undefined : dx?.entities.find(e => e.file === ref.slice(0, i) && e.name === ref.slice(i + 1));
+}
+/** What the game's files are called in plain words. */
+export const GAME_FILES: Record<string, string> = {
+  NewsData: 'News article', ReportData: 'Report', DecisionData: 'Decision', SituationData: 'Situation', PolicyData: 'Policy',
+  JournalEntryData: 'Journal entry', CodexEntryData: 'Codex entry', DecreeData: 'Decree', DecreeApprovalData: 'Councillor reaction',
+};
+/** A game record's title for lists: its title or text, shortened. */
+export function recordTitle(e: DxEntity): string {
+  const f = e.fields;
+  const t = Object.entries(f).find(([k, v]) => /\.Title$/.test(k) && typeof v === 'string' && v.trim())?.[1] as string | undefined
+    ?? Object.entries(f).find(([k, v]) => /\.Description$/.test(k) && typeof v === 'string' && v.trim())?.[1] as string | undefined;
+  const one = (t ?? '').replace(/\{[^}]*\}/g, '…').replace(/\s+/g, ' ').trim();
+  return one.length > 70 ? one.slice(0, 68) + '…' : one || readable(e.name);
+}
+
 export const sources = {
   places: ((ix, mod) => ofStory(ix, 'MapTokenData', mod.pack)
     .map(t => ({ value: t.name, label: t.title ?? t.name, detail: t.path?.split('/').slice(1).join(' › ') }))) as Source,
@@ -117,6 +160,10 @@ export const sources = {
     .map(p => ({ value: p.name, label: p.title ?? p.name, detail: p.path }))) as Source,
   stats: ((ix, mod) => ofStory(ix, 'HUDStatData', mod.pack)
     .map(s => ({ value: s.name, label: s.title ?? s.name, detail: s.statVariable ? `Changes ${s.statVariable}` : s.path }))) as Source,
+  /** The game's own records of some files, from the dialogue index: "File/Name". */
+  gameRecords: (files: string[]): Source => (_ix, mod) => (dxOf(mod.pack)?.entities ?? [])
+    .filter(e => files.includes(e.file))
+    .map(e => ({ value: `${e.file}/${e.name}`, label: recordTitle(e), detail: `${GAME_FILES[e.file] ?? e.file} · ${e.name}` })),
 };
 
 /** The councillors who react to decrees in a story, with their character's name. */

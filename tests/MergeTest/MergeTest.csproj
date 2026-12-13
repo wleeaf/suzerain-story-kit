@@ -13,5 +13,8 @@
     <Compile Include="../../runtime/GameFlowOps.cs" />
     <Compile Include="../../runtime/StoryMod.cs" />
     <Compile Include="../../runtime/DatabaseMerger.cs" />
+    <Compile Include="../../runtime/FlowData.cs" />
+    <Compile Include="../../runtime/DialogueIndex.cs" />
+    <Compile Include="../../runtime/ConversationEdits.cs" />
   </ItemGroup>
 </Project>

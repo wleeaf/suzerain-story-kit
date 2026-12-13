@@ -1,0 +1,228 @@
+// A game conversation edit: changes to one of the game's own conversations, attached to its lines. Each edit becomes
+// one op of data/_ConversationEdits.json, which the runtime applies to the game's flow graph as the game has it when it
+// loads (runtime/ConversationEdits.cs, lib/edits.ts). An edit stores the line's id and fingerprint, never its text.
+import { type Block, type ChoiceOption, newOption, uid } from '../model.ts';
+import type { FlowNode } from '../compile.ts';
+import { dxConversation, dxGraph, dxNodes, type DxFile } from '../dialogue.ts';
+import { applyEdits, type EditOp } from '../edits.ts';
+import type { ContentType, Ctx } from './schema.ts';
+
+export type ConvEditOp = 'after' | 'option' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene';
+export interface ConvEdit {
+  id: string;
+  op: ConvEditOp;
+  /** The game node it is attached to, and that node's fingerprint when the edit was written. */
+  anchor: string;
+  expect: string;
+  /** What the anchor is: a line, a player's option (a line in a menu), or something else. */
+  anchorKind: 'line' | 'option' | 'other';
+  /** "Show only if", "Hide only if", "Replace only if", "Continue there only if" (empty: always). */
+  rule: string;
+  /** Lines to add (after, scene). */
+  body: Block[];
+  /** The option to add. */
+  option: ChoiceOption;
+  /** Replacement text (and button text for an option). */
+  text: string;
+  menu: string;
+  /** Changes to add. */
+  code: string;
+  /** After the added lines or option: go on as before, end the conversation, or continue at another line. */
+  then: 'same' | 'end' | 'goto';
+  target: string;
+  targetExpect: string;
+}
+
+export const EDIT_LABELS: Record<ConvEditOp, string> = {
+  after: 'Add lines after this', option: 'Add an option to this menu', only: 'Show only if…', text: 'Replace the text',
+  changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
+};
+/** The actions offered for a line or option. */
+export function actionsFor(kind: ConvEdit['anchorKind']): ConvEditOp[] {
+  return kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
+    : kind === 'line' ? ['after', 'only', 'text', 'changes', 'hide', 'goto', 'scene'] : [];
+}
+
+export function newEdit(op: ConvEditOp, anchor: string, expect: string, anchorKind: ConvEdit['anchorKind']): ConvEdit {
+  return {
+    id: uid(), op, anchor, expect, anchorKind, rule: '', body: op === 'after' || op === 'scene' ? [{ t: 'line', id: uid(), speaker: '', text: '' }] : [],
+    option: newOption(), text: '', menu: '', code: '', then: 'same', target: '', targetExpect: '',
+  };
+}
+
+/** Fills the fields an edit saved by an older editor lacks. */
+export function fillEdit(e: any) {
+  const d = newEdit('after', '', '', 'line');
+  for (const [k, v] of Object.entries(d)) if (e[k] === undefined || typeof e[k] !== typeof v || Array.isArray(v) !== Array.isArray(e[k])) e[k] = k === 'id' ? uid() : structuredClone(v);
+  if (!e.option || typeof e.option !== 'object') e.option = newOption();
+  for (const k of ['menu', 'text', 'cond', 'effects']) if (typeof e.option[k] !== 'string') e.option[k] = '';
+  if (!Array.isArray(e.option.body)) e.option.body = [];
+  if (typeof e.option.id !== 'string') e.option.id = uid();
+}
+
+/** The kind of a game node for edits. */
+export function kindOf(dx: DxFile | null, root: string, id: string): ConvEdit['anchorKind'] {
+  const n = dx ? dxNodes(dx, root).get(id) : undefined;
+  return !n ? 'other' : n.k === 'line' ? (n.r ? 'option' : 'line') : 'other';
+}
+
+/** Compiles an item's edits into ops (and checks them). Returns the ops, in order. */
+export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
+  const ops: EditOp[] = [];
+  const conv = item.conversation as string;
+  (item.edits as ConvEdit[]).forEach((e, i) => {
+    const where = `Edit ${i + 1} (${EDIT_LABELS[e.op]?.replace('…', '') ?? e.op})`;
+    const err = (t: string) => report && ctx.err(`${where}: ${t}`);
+    const P = `edit/${item.key}/${e.id}`;
+    const nodes: any[] = [];
+    let parent: string | undefined;
+    const lanes = new Map<number, number>();
+    const mk = (type: string, nid: string, pins: string[][], extra: any, depth: number): string => {
+      const lane = lanes.get(depth) ?? 0; lanes.set(depth, lane + 1);
+      nodes.push({ $type: type, Id: nid, ...(parent ? { Parent: parent } : {}), Position: { x: depth * 320, y: lane * 220 }, OutputPins: pins.map(p => ({ NextNodeIds: p })), ...extra });
+      return nid;
+    };
+    let endId = '';
+    const end = () => endId || (endId = mk('FlowInstruction', ctx.id(P + '/end'), [[]], { DisplayName: 'End();', Expression: 'End();\n', IsExitNode: true }, 60));
+    const seq = ctx.blocks(item.key, mk, end);
+    const op: EditOp = { id: `${item.key}/${i + 1}`, op: 'insertAfter', conversation: conv, anchor: e.anchor, expect: e.expect };
+    const next = () => (e.then === 'end' ? [end()] : ['$next']);
+    if (e.then === 'goto' && ['after', 'option', 'scene'].includes(e.op)) {
+      if (!e.target) err('it continues at another line, but none is picked. Click “Pick the line”.');
+      op.to = { id: e.target, expect: e.targetExpect };
+    }
+    const entryOf = (entries: string[], path: string) => entries.length === 1 ? entries[0] : mk('FlowHub', ctx.id(path), [entries], { DisplayName: 'Start' }, 0);
+    const lineOnly = () => { if (e.anchorKind === 'other') err('it can only be attached to a line or an option.'); };
+    switch (e.op) {
+      case 'after': {
+        lineOnly();
+        if (e.body.length === 0) err('it adds no lines. Add a line, or remove the edit.');
+        op.op = 'insertAfter';
+        op.entry = entryOf(seq(e.body, next(), 1, P), P + '/start');
+        break;
+      }
+      case 'scene': {
+        lineOnly();
+        if (e.body.length === 0) err('the scene is empty. Add a line, or remove the edit.');
+        op.op = 'addScene';
+        const scene = ctx.id(P + '/scene');
+        parent = scene;
+        const entries = seq(e.body, e.then === 'end' ? [end()] : [], 1, P);
+        const start = entryOf(entries, P + '/start');
+        const first = nodes.find(n => n.Id === start);
+        if (first) first.IsStartNode = true;
+        parent = undefined;
+        mk('FlowFragment', scene, [['$next']], { DisplayName: `${item.title || 'Mod'}: scene ${i + 1}` }, 0);
+        op.entry = scene;
+        break;
+      }
+      case 'option': {
+        if (e.anchorKind !== 'option') err('options can only be added beside another option of a menu.');
+        op.op = 'addOption';
+        const entries = seq([{ t: 'choice', id: 'c', options: [e.option] }], next(), 1, P);
+        const opt = nodes.find(n => n.Id === ctx.id(`${P}/c/${e.option.id}`));
+        if (opt) { opt.Speaker = '$player'; opt.$option = true; }
+        op.entry = entries[0];
+        break;
+      }
+      case 'only':
+      case 'hide': {
+        lineOnly();
+        if (e.op === 'only' && !e.rule.trim()) err('it has no rule. Say when the line shows.');
+        ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
+        op.op = e.op === 'only' ? 'gate' : 'hide';
+        const expr = e.op === 'only' ? e.rule.trim() : e.rule.trim() ? `!(${e.rule.trim()})` : 'false';
+        op.entry = mk('FlowCondition', ctx.id(P + '/if'), [['$anchor'], e.anchorKind === 'option' ? [] : ['$next']], { DisplayName: expr.slice(0, 40), Expression: expr }, 0);
+        break;
+      }
+      case 'text': {
+        lineOnly();
+        if (!e.text.trim() && !e.menu.trim()) err('it has no new text.');
+        if (e.menu.trim() && e.anchorKind !== 'option') err('only an option has a button text.');
+        op.op = 'replaceText';
+        if (e.rule.trim()) {
+          ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
+          const copy = ctx.id(P + '/text');
+          nodes.push({ $type: 'FlowDialogueFragment', $copyOf: '$anchor', Id: copy, ...(e.text.trim() ? { Text: e.text } : {}), ...(e.menu.trim() ? { MenuText: e.menu } : {}), OutputPins: [{ NextNodeIds: ['$next'] }] });
+          op.entry = mk('FlowCondition', ctx.id(P + '/if'), [[copy], ['$anchor']], { DisplayName: e.rule.trim().slice(0, 40), Expression: e.rule.trim() }, 0);
+        } else {
+          if (e.text.trim()) op.text = e.text;
+          if (e.menu.trim()) op.menuText = e.menu;
+        }
+        break;
+      }
+      case 'changes': {
+        lineOnly();
+        if (!e.code.trim()) err('it has no changes.');
+        ctx.checkExpr(`${where}: the changes`, e.code, 'instruction');
+        op.op = 'addChanges';
+        op.entry = mk('FlowInstruction', ctx.id(P + '/do'), [['$next']], { DisplayName: e.code.trim().slice(0, 40), Expression: e.code.trim() }, 0);
+        break;
+      }
+      case 'goto': {
+        lineOnly();
+        if (!e.target) err('no line to continue at is picked. Click “Pick the line”.');
+        op.op = 'redirect';
+        op.to = { id: e.target, expect: e.targetExpect };
+        if (e.rule.trim()) {
+          ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
+          op.entry = mk('FlowCondition', ctx.id(P + '/if'), [['$to'], ['$next']], { DisplayName: e.rule.trim().slice(0, 40), Expression: e.rule.trim() }, 0);
+        }
+        break;
+      }
+      default:
+        err('it is a kind of edit this editor doesn’t know.');
+        return;
+    }
+    if (!e.anchor) err('it isn’t attached to a line.');
+    if (nodes.length) op.nodes = nodes;
+    ops.push(op);
+  });
+  return ops;
+}
+
+export const convedit: ContentType = {
+  id: 'convedit', label: 'game conversation edit', plural: 'Game conversation edits', icon: 'Ǝ', formNo: '5C', formName: 'Amendment to a conversation',
+  help: 'Change one of the game’s own conversations: add lines, options and scenes, show or hide lines, replace what they say. The game’s text is never copied into your mod; each edit remembers the line it is attached to, and the game skips the edit (and says so) if an update changes that line.',
+  title: { label: 'Name of these changes', hint: 'For you and the load report only.', placeholder: 'e.g. Hugo remembers the bridge', fresh: 'Changes to a game conversation' },
+  keyWord: 'Edit',
+  parts: [
+    { title: 'The conversation and your edits', fields: [
+      { key: 'edits', kind: 'convedits', label: 'Your edits', hint: 'Click a line of the conversation, then what to do with it.' },
+    ] },
+  ],
+  defaults: () => ({ conversation: '', edits: [] as ConvEdit[] }),
+  summary: it => `${it.conversation || 'no conversation picked'} · ${it.edits.length} edit${it.edits.length === 1 ? '' : 's'}`,
+
+  migrate: it => { it.edits = (Array.isArray(it.edits) ? it.edits : []).filter((e: any) => e && typeof e === 'object'); it.edits.forEach(fillEdit); },
+
+  check(it, ctx) {
+    if (!it.conversation) { ctx.err('Pick the game conversation to edit.'); return; }
+    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 4) to check these edits against your game.`); return; }
+    const conv = dxConversation(ctx.dx, it.conversation);
+    if (!conv) ctx.err(`${ctx.storyName} has no conversation “${it.conversation}” in your game.`);
+    else if (!conv.root) ctx.err(`The game has no script for “${conv.title || it.conversation}”.`);
+    if (it.edits.length === 0) ctx.warn('It has no edits yet. Click a line of the conversation to add one.');
+  },
+
+  compile(it, ctx) {
+    const ops = compileEdits(it, ctx);
+    for (const op of ops) ctx.add('_ConversationEdits', op);
+    // Run the edits on the game's conversation, as the runtime will: what doesn't fit is a problem here already.
+    const conv = ctx.dx && dxConversation(ctx.dx, it.conversation);
+    if (!ctx.dx || !conv?.root) return;
+    const g = dxGraph(ctx.dx, conv);
+    const results = applyEdits(g, ops, { player: ctx.player?.id ?? '', check: sp => ctx.speakerProblem(sp) });
+    results.forEach((r, i) => {
+      if (r.applied) return;
+      const e = (it.edits as ConvEdit[])[i];
+      const changed = /the game changed/.test(r.reason);
+      ctx.err(`Edit ${i + 1} (${EDIT_LABELS[e.op]?.replace('…', '') ?? e.op}) won’t be applied: ${r.reason}.${changed ? ' Look at the line again; if your edit still fits, click “It still fits”.' : ''}`);
+    });
+    // The edited conversation, for the preview and the "after your edits" script.
+    g.edited = Object.fromEntries(results.flatMap((r, i) => r.applied ? [[(it.edits as ConvEdit[])[i].anchor, i], ...r.nodes.map(n => [n, i] as [string, number])] : []));
+    ctx.graph(`edit:${it.key}`, g);
+  },
+};
+
+export type { FlowNode };

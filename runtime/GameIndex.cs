@@ -10,12 +10,14 @@ namespace ModKit.Runtime;
 /// (story packs, characters, variables, enums, the turn schedule, every entity's name and title, the Lua functions).
 /// Built from the vanilla database just before mods are merged, so it never contains mod content. Rewritten when the
 /// game version or the runtime changes. Nothing here leaves the player's computer.
+/// Next to it go the dialogue indexes, one per story pack (<see cref="DialogueIndex"/>), with the same stamp; the game
+/// index lists them under "dialogueIndexes".
 /// </summary>
 public static class GameIndex
 {
     static JsonObject _pending;
     static string IndexPath => Path.Combine(Plugin.ModsDir, "game-index.json");
-    const int IndexFormat = 4;   // 4: character, statVariable, logo and panel on the entities that have them
+    const int IndexFormat = 5;   // 4: character, statVariable, logo and panel on the entities that have them; 5: dialogueIndexes
     /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
     /// update that keeps the game's version number.</summary>
     static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)
@@ -37,11 +39,23 @@ public static class GameIndex
             {
                 using var old = JsonDocument.Parse(File.ReadAllText(IndexPath));
                 if (old.RootElement.ValueKind == JsonValueKind.Object && old.RootElement.TryGetProperty("stamp", out var st)
-                    && st.ValueKind == JsonValueKind.String && st.GetString() == stamp) return;
+                    && st.ValueKind == JsonValueKind.String && st.GetString() == stamp && DialogueIndexesFresh(old.RootElement, stamp)) return;
             }
             catch { }
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var written = new JsonArray();
+        try
+        {
+            foreach (var (pack, text) in DialogueIndex.Build(new GameDatabaseTexts(db), stamp))
+            {
+                var name = DialogueIndex.FilePrefix + pack + ".json";
+                Files.WriteAtomic(Path.Combine(Plugin.ModsDir, name), text);
+                written.Add(name);
+            }
+            log.Msg($"Dialogue index written for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} in {sw.ElapsedMilliseconds} ms.");
+        }
+        catch (Exception e) { log.Warning("Dialogue index failed: " + e.Message); }
         var root = new JsonObject { ["stamp"] = stamp, ["gameVersion"] = UnityEngine.Application.version, ["format"] = IndexFormat };
         var entities = new JsonObject();
         var names = new List<string>();
@@ -91,6 +105,7 @@ public static class GameIndex
         }
         catch (Exception e) { log.Warning("Game index: flow roots unavailable: " + e.Message); }
         root["flowRoots"] = top;
+        root["dialogueIndexes"] = written;
         root["entities"] = entities;
         _pending = root;
         log.Msg($"Game index collected in {sw.ElapsedMilliseconds} ms ({entities.Count} entity types).");
@@ -144,6 +159,24 @@ public static class GameIndex
         _pending = null;
         Files.WriteAtomic(IndexPath, text);
         log.Msg($"Game index written to {IndexPath} ({fns.Count} Lua functions).");
+    }
+
+    /// <summary>Every dialogue index the game index lists is there and carries the same stamp (read from its start only:
+    /// the files are tens of megabytes).</summary>
+    static bool DialogueIndexesFresh(JsonElement index, string stamp)
+    {
+        if (!index.TryGetProperty("dialogueIndexes", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0) return false;
+        foreach (var f in list.EnumerateArray())
+        {
+            var path = Path.Combine(Plugin.ModsDir, f.GetString() ?? "");
+            if (!File.Exists(path)) return false;
+            var head = new char[Math.Min(4096, stamp.Length * 2 + 64)];
+            using var r = new StreamReader(path);
+            var n = r.ReadBlock(head, 0, head.Length);
+            var sb = new System.Text.StringBuilder("{\"stamp\":"); JsonText.String(sb, stamp);
+            if (!new string(head, 0, n).StartsWith(sb.ToString(), StringComparison.Ordinal)) return false;
+        }
+        return true;
     }
 
     static JsonArray Map(JsonElement items, Func<JsonElement, JsonObject> f)

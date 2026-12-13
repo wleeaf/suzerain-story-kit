@@ -1,0 +1,667 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace ModKit.Runtime;
+
+/// <summary>What happened to one conversation edit, for the load report.</summary>
+public class EditResult
+{
+    public string Id, Op, Conversation, Anchor;
+    public bool Applied;
+    /// <summary>Why it was not applied, in plain words (empty when applied).</summary>
+    public string Reason = "";
+    /// <summary>Other mods (loaded earlier) that edited the same line.</summary>
+    public List<string> AlsoEditedBy = new();
+    /// <summary>The flow nodes the edit added, and the expressions of its new conditions (checked in the game).</summary>
+    public List<string> Nodes = new();
+    public List<(string id, string expr)> Conditions = new();
+}
+
+/// <summary>
+/// Edits to the game's own conversations: data/_ConversationEdits.json, {"items": [edit, ...]}. Applied by the runtime
+/// to the game's flow graph as it is when the game loads (after the mod's other files are merged, before the game parses
+/// anything), so a game update never silently breaks a mod: every edit names its anchor node by Id with a fingerprint
+/// of its type, speaker and text (<see cref="Fingerprint.Node(string, string, string, string, string)"/>), and an edit
+/// whose anchor is gone or changed is not applied and is reported.
+///
+/// An edit: {"id": "unique, for the report", "op": ..., "conversation": "ConversationData NameInDatabase",
+///   "anchor": "0x…", "expect": "fingerprint", "pin": 0, "nodes": [new nodes], "entry": "0x…",
+///   "to": {"id": "0x…", "expect": "fingerprint"}, "text": …, "menuText": …, "speaker": …}
+/// Ops (what the writer asked for → how the graph changes):
+///   insertAfter, addScene, addChanges: the anchor's output pin goes to "entry"; "$next" in the new nodes stands for
+///       what followed the anchor before (or for "to" when given). An addScene's entry is a FlowFragment holding the
+///       scene; its last nodes leave the fragment through its own output pin.
+///   redirect: the anchor's output pin goes to "to" (or to "entry", a new condition that picks "$to" or "$next").
+///   addOption: the anchor is an option; "entry" joins the menu that lists it (the nearest node above it that is not a
+///       condition), after its other options. "$next" is what follows the anchor option (or "to").
+///   gate, hide, replaceText with a rule: every link to the anchor (and a jump's target, and its start flag) goes to
+///       "entry" instead; "$anchor" in the new nodes stands for the anchor, "$next" for what followed it.
+///   replaceText without nodes: the anchor's Text (and "menuText", "speaker" when given) change in place.
+/// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment);
+/// a missing Parent (or "$parent") is the anchor's container. "$copyOf": "$anchor" starts a node as a copy of the
+/// anchor. Speaker "$player" is the story's player character. "$option": true marks the new option of an addOption.
+/// Links never cross containers in the game's graph, so every new node lives beside the anchor (or in a new scene).
+/// Edits from several mods apply in load order; a later edit to the same line sees the earlier ones.
+/// </summary>
+public static class ConversationEdits
+{
+    public const string FileName = "_ConversationEdits";
+    static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText" };
+    static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment" };
+
+    /// <summary>Shared by every mod of one load: which mods edited which nodes, for the report.</summary>
+    public sealed class Shared
+    {
+        public readonly Dictionary<string, List<string>> EditedBy = new(StringComparer.Ordinal);
+        /// <summary>Nodes whose text a mod replaced: the first mod that did, and the node's fingerprint before (so a
+        /// later edit of the same mod still fits, and one of a later mod can name who changed it).</summary>
+        public readonly Dictionary<string, (string mod, string before)> TextChangedBy = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>Applies one mod's edits. Throws only when the file itself is unusable; each edit that cannot be applied
+    /// is skipped and described in <paramref name="rec"/>.</summary>
+    public static void Apply(IDatabaseTexts db, JsonElement root, MergeRecord rec, Shared shared, Action<string, string> setFile)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+            throw new FormatException("the file must be {\"items\": [edits]}");
+        rec.Edits = new List<EditResult>();
+        if (items.GetArrayLength() == 0) return;
+        var store = new FlowStore(db);
+        var world = new World(db, store);
+        int n = 0;
+        foreach (var e in items.EnumerateArray())
+        {
+            n++;
+            var r = new EditResult { Id = Str(e, "id") ?? $"edit {n}", Op = Str(e, "op") ?? "", Conversation = Str(e, "conversation") ?? "", Anchor = Str(e, "anchor") ?? "" };
+            rec.Edits.Add(r);
+            rec.Items.Add(e.Clone()); rec.ItemKeys.Add(("id", r.Id));
+            var mark = store.Mark();
+            try
+            {
+                if (e.ValueKind != JsonValueKind.Object) throw new EditFailed("it is not an object");
+                One(e, r, store, world, rec.ModId, shared);
+                r.Applied = true;
+                foreach (var m in shared.EditedBy.TryGetValue(r.Anchor, out var l) ? l : new()) if (m != rec.ModId && !r.AlsoEditedBy.Contains(m)) r.AlsoEditedBy.Add(m);
+                (shared.EditedBy.TryGetValue(r.Anchor, out var list) ? list : shared.EditedBy[r.Anchor] = new()).Add(rec.ModId);
+                rec.Placed.Add($"{r.Id}: {r.Op} in {r.Conversation} at {r.Anchor}" + (r.AlsoEditedBy.Count > 0 ? $" (also edited by {string.Join(", ", r.AlsoEditedBy)})" : ""));
+            }
+            catch (EditFailed f)
+            {
+                store.Rollback(mark);
+                r.Reason = f.Message;
+                rec.NotPlaced.Add($"{r.Id}: {r.Op} in {(r.Conversation.Length > 0 ? r.Conversation : "?")} not applied: {f.Message}");
+            }
+            catch (Exception x)
+            {
+                store.Rollback(mark);
+                r.Reason = "the runtime could not apply it: " + x.Message;
+                rec.NotPlaced.Add($"{r.Id}: {r.Op} not applied: {r.Reason}");
+            }
+        }
+        store.Commit(setFile);
+    }
+
+    sealed class EditFailed : Exception { public EditFailed(string m) : base(m) { } }
+
+    static void One(JsonElement e, EditResult r, FlowStore store, World world, string modId, Shared shared)
+    {
+        if (!Ops.Contains(r.Op)) throw new EditFailed($"\"{r.Op}\" is not an edit the runtime knows ({string.Join(", ", Ops)})");
+        if (r.Conversation.Length == 0) throw new EditFailed("it names no conversation");
+        var conv = world.Conversation(r.Conversation) ?? throw new EditFailed($"the game has no conversation '{r.Conversation}'");
+        if (conv.root == null) throw new EditFailed($"the dialogue of '{r.Conversation}' ('{conv.dialogue}') is not in the game");
+        var anchor = r.Anchor.Length > 0 ? store.Get(r.Anchor) : null;
+        if (anchor == null) throw new EditFailed($"the line it edits ({(r.Anchor.Length > 0 ? r.Anchor : "no anchor given")}) is not in the game any more");
+        if (!store.IsInside(r.Anchor, conv.root)) throw new EditFailed($"the line it edits ({r.Anchor}) is no longer part of '{r.Conversation}'");
+        Expect(store, r.Anchor, Str(e, "expect"), "line", shared, modId);
+        var parent = Str(anchor, "Parent") ?? "";
+        int pin = e.TryGetProperty("pin", out var pv) && pv.ValueKind == JsonValueKind.Number && pv.TryGetInt32(out var pi) ? pi : 0;
+
+        // The target of "to", if any: beside the anchor and unchanged.
+        string to = null;
+        if (e.TryGetProperty("to", out var toEl) && toEl.ValueKind == JsonValueKind.Object)
+        {
+            to = Str(toEl, "id");
+            if (to == null || store.Get(to) == null) throw new EditFailed($"the line it continues to ({to ?? "none"}) is not in the game any more");
+            if ((Str(store.Get(to), "Parent") ?? "") != parent) throw new EditFailed($"the line it continues to ({to}) is not in the same part of the conversation as {r.Anchor}");
+            Expect(store, to, Str(toEl, "expect"), "line it continues to", shared, modId);
+        }
+        else if (r.Op == "redirect") throw new EditFailed("a redirect needs \"to\": the line to continue at");
+
+        var created = NewNodes(e, r, store, world, conv, anchor, parent);
+        var ids = new HashSet<string>(created.Select(c => Str(c.node, "Id")), StringComparer.Ordinal);
+        string entry = Str(e, "entry");
+        if (entry != null && !ids.Contains(entry) && !(r.Op == "redirect" && entry == to)) throw new EditFailed($"its entry {entry} is not one of its new nodes");
+        if (entry == null && r.Op != "replaceText" && !(r.Op == "redirect" && created.Count == 0)) throw new EditFailed("it has no \"entry\" (the first new node)");
+        if (r.Op == "addScene" && created.FirstOrDefault(c => Str(c.node, "Id") == entry).type != "FlowFragment") throw new EditFailed("a scene's entry must be its FlowFragment");
+        if (r.Op == "addOption" && !created.Any(c => c.node["$option"] is JsonValue ov && ov.TryGetValue<bool>(out var ob) && ob))
+            throw new EditFailed("an added option needs one new line marked \"$option\": true");
+
+        switch (r.Op)
+        {
+            case "insertAfter":
+            case "addScene":
+            case "addChanges":
+            case "redirect":
+            {
+                if (store.TypeOf(r.Anchor) == "FlowJump") throw new EditFailed("lines can't be added after a jump");
+                var pins = Pins(anchor);
+                var orig = pin < pins.Count ? Ids(pins[pin] as JsonObject) : new List<string>();
+                bool exit = Bool(anchor, "IsExitNode");
+                var next = exit ? new List<string>() : to != null && r.Op != "redirect" ? new List<string> { to } : orig;
+                Fill(created, r.Anchor, next, to, exit);
+                // Everything is checked; now change the game's nodes.
+                if (to != null && r.Op != "redirect" || r.Op == "redirect" && created.Count == 0) store.PinStarts(parent);
+                var a = store.Edit(r.Anchor);
+                pins = Pins(a);
+                while (pins.Count <= pin) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
+                if (exit) a["IsExitNode"] = false;
+                SetIds(pins[pin], new List<string> { r.Op == "redirect" && created.Count == 0 ? to : entry });
+                break;
+            }
+            case "addOption":
+            {
+                var (menu, menuPin) = MenuOf(store, r.Anchor, parent) ?? throw new EditFailed("the option it is added beside is no longer in a menu");
+                var next = to != null ? new List<string> { to } : Ids(Pins(anchor).FirstOrDefault() as JsonObject);
+                Fill(created, r.Anchor, next, to, false);
+                // The game orders a menu by canvas position (top to bottom, then left to right): put the new option last.
+                var options = store.Gather(menu, menuPin);
+                var opt = created.First(c => c.node["$option"] is JsonValue ov && ov.TryGetValue<bool>(out var ob) && ob).node;
+                if (options.Count > 0)
+                {
+                    var (x, y) = options.Select(store.PositionOf).OrderBy(p => p.y).ThenBy(p => p.x).Last();
+                    opt["Position"] = new JsonObject { ["x"] = x, ["y"] = y + 1 };
+                }
+                var mp = Pins(store.Edit(menu));
+                var list = Ids(mp[menuPin] as JsonObject); list.Add(entry); SetIds(mp[menuPin], list);
+                break;
+            }
+            case "gate":
+            case "hide":
+            case "replaceText" when created.Count > 0:
+            {
+                var next = Ids(Pins(anchor).FirstOrDefault() as JsonObject);
+                Fill(created, r.Anchor, next, to, false);
+                store.Relink(r.Anchor, entry, parent, created.First(c => Str(c.node, "Id") == entry).node);
+                break;
+            }
+            case "replaceText":
+            {
+                var text = Str(e, "text");
+                if (text == null && Str(e, "menuText") == null) throw new EditFailed("a replaceText needs \"text\" or \"menuText\" (or new nodes and a rule)");
+                var speaker = Str(e, "speaker") is string sp ? world.Speaker(sp, conv, "the replaced line") : null;
+                var a = store.Edit(r.Anchor);
+                shared.TextChangedBy.TryAdd(r.Anchor, (modId, Fingerprint.Node(store.TypeOf(r.Anchor), a)));
+                if (text != null) a["Text"] = text;
+                if (Str(e, "menuText") is string mt) a["MenuText"] = mt;
+                if (speaker != null) a["Speaker"] = speaker;
+                break;
+            }
+        }
+        foreach (var (type, node) in created)
+        {
+            foreach (var k in node.Select(p => p.Key).Where(k => k.StartsWith("$", StringComparison.Ordinal)).ToList()) node.Remove(k);
+            store.Add(type, node);
+            var id = Str(node, "Id");
+            r.Nodes.Add(id);
+            if (type == "FlowCondition") r.Conditions.Add((id, Str(node, "Expression") ?? ""));
+        }
+    }
+
+    /// <summary>The node is as the edit saw it: as the game has it, or as it was before this same mod replaced its text.</summary>
+    static void Expect(FlowStore store, string id, string expect, string what, Shared shared, string modId)
+    {
+        if (string.IsNullOrEmpty(expect)) throw new EditFailed($"it has no fingerprint for the {what} ({id}), so the runtime can't tell whether the game changed it");
+        var node = store.Get(id);
+        var actual = Fingerprint.Node(store.TypeOf(id), node);
+        if (actual == expect) return;
+        var changed = shared.TextChangedBy.TryGetValue(id, out var c);
+        if (changed && c.mod == modId && c.before == expect) return;
+        throw new EditFailed(changed && c.mod != modId
+            ? $"mod '{c.mod}' (loaded earlier) changed the {what} ({id}), so this edit no longer fits it"
+            : $"the game changed the {what} ({id}) since the edit was written");
+    }
+
+    /// <summary>The edit's new nodes, completed: every field the game reads, in the game's order.</summary>
+    static List<(string type, JsonObject node)> NewNodes(JsonElement e, EditResult r, FlowStore store, World world, World.Conv conv, JsonObject anchor, string parent)
+    {
+        var list = new List<(string, JsonObject)>();
+        if (!e.TryGetProperty("nodes", out var nodes)) return list;
+        if (nodes.ValueKind != JsonValueKind.Array) throw new EditFailed("\"nodes\" must be a list");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var ax = store.PositionOf(r.Anchor);
+        foreach (var raw in nodes.EnumerateArray())
+        {
+            if (raw.ValueKind != JsonValueKind.Object) throw new EditFailed("a new node is not an object");
+            var src = JsonNode.Parse(raw.GetRawText())!.AsObject();
+            var type = Str(src, "$type") ?? "";
+            if (!NewTypes.Contains(type)) throw new EditFailed($"a new node has \"$type\" '{type}'; use one of {string.Join(", ", NewTypes)}");
+            var id = Str(src, "Id");
+            if (string.IsNullOrEmpty(id)) throw new EditFailed("a new node has no Id");
+            if (!seen.Add(id) || store.Get(id) != null) throw new EditFailed($"the new node {id} has an Id the game (or a mod) already uses");
+            JsonObject baseNode = Str(src, "$copyOf") == "$anchor" ? JsonNode.Parse(anchor.ToJsonString())!.AsObject() : new JsonObject();
+            if (Str(src, "$copyOf") == "$anchor")
+            {
+                if (store.TypeOf(r.Anchor) != type) throw new EditFailed($"a copy of the anchor must have its type ({store.TypeOf(r.Anchor)})");
+                baseNode.Remove("$type"); baseNode["IsStartNode"] = false;
+            }
+            foreach (var (k, v) in src) baseNode[k] = v == null ? null : JsonNode.Parse(v.ToJsonString());
+            var p = Str(baseNode, "Parent");
+            bool beside = string.IsNullOrEmpty(p) || p == "$parent";
+            if (beside) baseNode["Parent"] = parent;
+            // Beside the anchor, new nodes sit just below it on the canvas (only a menu's order depends on positions).
+            if (beside || baseNode["Position"] is not JsonObject)
+            {
+                var (dx, dy) = baseNode["Position"] is JsonObject po ? (Num(po, "x"), Num(po, "y")) : (0, 0);
+                baseNode["Position"] = new JsonObject { ["x"] = ax.x + 40 + dx * 0.25, ["y"] = ax.y + 260 + dy * 0.25 };
+            }
+            if (type == "FlowDialogueFragment")
+            {
+                var sp = Str(baseNode, "Speaker") ?? "";
+                baseNode["Speaker"] = world.Speaker(sp, conv, $"the new line {id}");
+            }
+            list.Add((type, Complete(type, baseNode)));
+        }
+        // Parents must be the anchor's container or one of the new containers.
+        var newContainers = new HashSet<string>(list.Where(x => x.Item1 == "FlowFragment").Select(x => Str(x.Item2, "Id")), StringComparer.Ordinal);
+        foreach (var (_, node) in list)
+        {
+            var p = Str(node, "Parent");
+            if (p != parent && !newContainers.Contains(p)) throw new EditFailed($"the new node {Str(node, "Id")} is placed in {p}, outside the conversation part it edits");
+        }
+        return list;
+    }
+
+    /// <summary>A node with every field the game's record has, in its order; given values win.</summary>
+    static JsonObject Complete(string type, JsonObject n)
+    {
+        var o = new JsonObject
+        {
+            ["$type"] = type, ["Id"] = Str(n, "Id"), ["Parent"] = Str(n, "Parent"), ["ZIndex"] = Clone(n["ZIndex"]) ?? JsonValue.Create(0),
+            ["Color"] = Clone(n["Color"]) ?? Color(type), ["Text"] = Str(n, "Text") ?? "",
+            ["Position"] = Clone(n["Position"]), ["Size"] = Clone(n["Size"]) ?? new JsonObject { ["w"] = 225, ["h"] = 150 },
+            ["OutputPins"] = Clone(n["OutputPins"]) ?? new JsonArray(),
+            ["IsStartNode"] = Bool(n, "IsStartNode"), ["IsExitNode"] = Bool(n, "IsExitNode"),
+        };
+        switch (type)
+        {
+            case "FlowDialogueFragment":
+                o["MenuText"] = Str(n, "MenuText") ?? ""; o["StageDirections"] = Str(n, "StageDirections") ?? ""; o["Speaker"] = Str(n, "Speaker") ?? "";
+                break;
+            case "FlowCondition":
+            case "FlowInstruction":
+                o["DisplayName"] = Str(n, "DisplayName") ?? (Str(n, "Expression") ?? "").Split('\n')[0];
+                o["Expression"] = Str(n, "Expression") ?? "";
+                break;
+            default:
+                o["DisplayName"] = Str(n, "DisplayName") ?? "";
+                break;
+        }
+        int want = type == "FlowCondition" ? 2 : 1;
+        var pins = (JsonArray)o["OutputPins"];
+        while (pins.Count < want) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
+        foreach (var pin in pins) if (pin is JsonObject po && po["NextNodeIds"] is not JsonArray) po["NextNodeIds"] = new JsonArray();
+        foreach (var (k, v) in n) if (k.StartsWith("$", StringComparison.Ordinal) && k != "$type") o[k] = Clone(v);
+        return o;
+    }
+
+    static JsonObject Color(string type) => type switch
+    {
+        "FlowCondition" => new JsonObject { ["r"] = 1, ["g"] = 0.75, ["b"] = 0 },
+        "FlowInstruction" => new JsonObject { ["r"] = 0.6, ["g"] = 0.8, ["b"] = 0.6 },
+        "FlowHub" => new JsonObject { ["r"] = 0, ["g"] = 0, ["b"] = 0 },
+        "FlowFragment" => new JsonObject { ["r"] = 0.5, ["g"] = 0.5, ["b"] = 0.5 },
+        _ => new JsonObject { ["r"] = 0.78, ["g"] = 0.89, ["b"] = 0.91 },
+    };
+
+    /// <summary>Replaces the placeholders in the new nodes' links: "$next" (the old continuation), "$anchor", "$to".
+    /// With <paramref name="exit"/>, the nodes that end the inserted part take over the anchor's exit flag.</summary>
+    static void Fill(List<(string type, JsonObject node)> created, string anchor, List<string> next, string to, bool exit)
+    {
+        foreach (var (type, node) in created)
+            foreach (var pin in Pins(node))
+            {
+                var ids = Ids(pin as JsonObject);
+                var res = new List<string>();
+                bool hadNext = false;
+                foreach (var id in ids)
+                {
+                    if (id == "$next") { res.AddRange(next); hadNext = true; }
+                    else if (id == "$anchor") res.Add(anchor);
+                    else if (id == "$to") res.Add(to ?? throw new EditFailed("a new node links to \"$to\", but the edit has no \"to\""));
+                    else if (id.StartsWith("$", StringComparison.Ordinal)) throw new EditFailed($"a new node links to '{id}', which the runtime doesn't know");
+                    else res.Add(id);
+                }
+                SetIds((JsonObject)pin, res.Distinct(StringComparer.Ordinal).ToList());
+                if (exit && hadNext && type != "FlowFragment") node["IsExitNode"] = true;
+            }
+    }
+
+    /// <summary>The menu an option belongs to: the nearest node above it that is not a condition, and the pin of that
+    /// node the option hangs from. The first such node by id when there are several.</summary>
+    static (string menu, int pin)? MenuOf(FlowStore store, string option, string parent)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new List<string> { option };
+        var found = new List<(string, int)>();
+        while (queue.Count > 0)
+        {
+            var cur = queue[0]; queue.RemoveAt(0);
+            if (!seen.Add(cur)) continue;
+            foreach (var (holder, pin) in store.Holders(cur, parent).OrderBy(h => h.id, StringComparer.Ordinal))
+            {
+                if (store.TypeOf(holder) == "FlowCondition") queue.Add(holder);
+                else found.Add((holder, pin));
+            }
+        }
+        return found.Count == 0 ? null : found.OrderBy(f => f.Item1, StringComparer.Ordinal).First();
+    }
+
+    static JsonNode Clone(JsonNode n) => n == null ? null : JsonNode.Parse(n.ToJsonString());
+
+    internal static JsonArray Pins(JsonObject n)
+    {
+        if (n["OutputPins"] is not JsonArray a) n["OutputPins"] = a = new JsonArray();
+        return a;
+    }
+    static List<string> PinIds(JsonNode pin) => Ids(pin as JsonObject);
+    internal static List<string> Ids(JsonObject pin)
+    {
+        var l = new List<string>();
+        if (pin?["NextNodeIds"] is JsonArray a) foreach (var x in a) if (x is JsonValue v && v.TryGetValue<string>(out var s)) l.Add(s);
+        return l;
+    }
+    internal static void SetIds(JsonNode pin, List<string> ids)
+    {
+        var a = new JsonArray(); foreach (var i in ids) a.Add(i);
+        ((JsonObject)pin)["NextNodeIds"] = a;
+    }
+    internal static string Str(JsonObject o, string k) => o?[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+    static string Str(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    internal static bool Bool(JsonObject o, string k) => o?[k] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    internal static double Num(JsonObject o, string k) => o?[k] is JsonValue v && v.TryGetValue<double>(out var d) ? d : 0;
+
+    /// <summary>Conversations and characters, read from the (small) entity files.</summary>
+    sealed class World
+    {
+        public sealed class Conv { public string name, dialogue, root; public List<string> packs = new(); }
+        readonly Dictionary<string, Conv> _convs = new(StringComparer.Ordinal);
+        readonly Dictionary<string, (string name, bool player, List<string> packs)> _chars = new(StringComparer.Ordinal);
+
+        public World(IDatabaseTexts db, FlowStore store)
+        {
+            var paths = store.DialoguePaths();
+            foreach (var (file, group) in new[] { ("ConversationData", "ConversationProperties"), ("NarrationData", "NarrationProperties") })
+                if (db.Has(file))
+                    FlowItems.Each(db.Get(file), x =>
+                    {
+                        var name = FlowItems.Str(x, "NameInDatabase"); if (name == null) return;
+                        var c = new Conv { name = name, dialogue = x.TryGetProperty(group, out var g) ? FlowItems.Str(g, "Dialogue") ?? "" : "" };
+                        if (x.TryGetProperty("StoryPacks", out var sp) && sp.ValueKind == JsonValueKind.Array)
+                            foreach (var p in sp.EnumerateArray()) if (p.ValueKind == JsonValueKind.String) c.packs.Add(p.GetString());
+                        c.root = paths.byPath.TryGetValue(c.dialogue, out var r) ? r : paths.byName.TryGetValue(c.dialogue, out var r2) ? r2 : null;
+                        _convs.TryAdd(name, c);
+                    });
+            if (db.Has("CharacterData"))
+                FlowItems.Each(db.Get("CharacterData"), x =>
+                {
+                    var id = FlowItems.Str(x, "Id"); if (id == null) return;
+                    var packs = new List<string>();
+                    if (x.TryGetProperty("StoryPacks", out var sp) && sp.ValueKind == JsonValueKind.Array)
+                        foreach (var p in sp.EnumerateArray()) if (p.ValueKind == JsonValueKind.String) packs.Add(p.GetString());
+                    bool player = x.TryGetProperty("CharacterProperties", out var cp) && FlowItems.True(cp, "IsPlayer");
+                    _chars[id] = (FlowItems.Str(x, "NameInDatabase") ?? id, player, packs);
+                });
+        }
+
+        public Conv Conversation(string name) => _convs.TryGetValue(name, out var c) ? c : null;
+
+        /// <summary>The speaker id for a new line: "$player" is the story's player character; a player character of
+        /// another story is refused (the game would never make the option clickable).</summary>
+        public string Speaker(string speaker, Conv conv, string what)
+        {
+            if (speaker == "$player")
+            {
+                var ps = _chars.Where(c => c.Value.player && (c.Value.packs.Count == 0 || c.Value.packs.Any(conv.packs.Contains))).ToList();
+                var pick = ps.Where(c => !c.Value.name.Contains("Italic", StringComparison.OrdinalIgnoreCase)).OrderBy(c => c.Value.name.Length).ThenBy(c => c.Key, StringComparer.Ordinal).FirstOrDefault();
+                if (pick.Key == null) pick = ps.OrderBy(c => c.Key, StringComparer.Ordinal).FirstOrDefault();
+                return pick.Key ?? throw new EditFailed($"'{conv.name}' belongs to no story with a player character");
+            }
+            if (!_chars.TryGetValue(speaker, out var ch)) throw new EditFailed($"{what} is spoken by '{speaker}', who is not a character of the game");
+            if (ch.player && ch.packs.Count > 0 && !ch.packs.Any(conv.packs.Contains))
+                throw new EditFailed($"{what} is spoken by {ch.name}, the player of another story; use {string.Join(" or ", _chars.Where(c => c.Value.player && c.Value.packs.Any(conv.packs.Contains)).Select(c => c.Value.name))}");
+            return speaker;
+        }
+    }
+
+    /// <summary>The game's flow node files, indexed by Id and Parent; nodes are parsed only when an edit needs them.</summary>
+    sealed class FlowStore
+    {
+        readonly IDatabaseTexts _db;
+        readonly Dictionary<string, (byte[] bytes, int start, int end, List<(int start, int end, List<string> keys)> elems)> _files = new(StringComparer.Ordinal);
+        readonly Dictionary<string, (string file, int index)> _byId = new(StringComparer.Ordinal);
+        readonly Dictionary<string, List<string>> _children = new(StringComparer.Ordinal);
+        readonly Dictionary<string, List<string>> _jumpsTo = new(StringComparer.Ordinal);
+        readonly Dictionary<string, JsonObject> _loaded = new(StringComparer.Ordinal);
+        readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
+        readonly List<(string type, JsonObject node)> _added = new();
+        readonly Dictionary<string, (string type, JsonObject node)> _addedById = new(StringComparer.Ordinal);
+        // Undo log for one edit: original JSON of nodes touched, and how many nodes were added before it.
+        Dictionary<string, string> _undo;
+
+        public FlowStore(IDatabaseTexts db)
+        {
+            _db = db;
+            var keys = new[] { "Id", "Parent", "Target" };
+            foreach (var file in FlowItems.NodeFiles)
+            {
+                if (!db.Has(file)) continue;
+                var bytes = Encoding.UTF8.GetBytes(db.Get(file).TrimStart('﻿'));
+                var (s, en, elems) = JsonMerge.ScanItems(bytes, keys);
+                _files[file] = (bytes, s, en, elems);
+                for (int i = 0; i < elems.Count; i++)
+                {
+                    string id = null, parent = null, target = null;
+                    foreach (var k in elems[i].keys)
+                    {
+                        var v = k[(k.IndexOf('\0') + 1)..];
+                        if (k.StartsWith("Id\0", StringComparison.Ordinal)) id = v;
+                        else if (k.StartsWith("Parent\0", StringComparison.Ordinal)) parent = v;
+                        else target = v;
+                    }
+                    if (id == null) continue;
+                    _byId.TryAdd(id, (file, i));
+                    (_children.TryGetValue(parent ?? "", out var l) ? l : _children[parent ?? ""] = new()).Add(id);
+                    if (target != null) (_jumpsTo.TryGetValue(target, out var j) ? j : _jumpsTo[target] = new()).Add(id);
+                }
+            }
+        }
+
+        public JsonObject Get(string id)
+        {
+            if (id == null) return null;
+            if (_addedById.TryGetValue(id, out var a)) return a.node;
+            if (_loaded.TryGetValue(id, out var n)) return n;
+            if (!_byId.TryGetValue(id, out var at)) return null;
+            var f = _files[at.file];
+            var (s, e, _) = f.elems[at.index];
+            n = JsonNode.Parse(Encoding.UTF8.GetString(f.bytes, s, e - s)) as JsonObject;
+            if (n == null) return null;
+            n["$type"] = FlowItems.TypeOf(at.file);
+            return _loaded[id] = n;
+        }
+
+        public string TypeOf(string id) => _addedById.TryGetValue(id, out var a) ? a.type : _byId.TryGetValue(id, out var at) ? FlowItems.TypeOf(at.file) : "";
+
+        /// <summary>A node about to be changed: kept for undo, and written back on commit.</summary>
+        public JsonObject Edit(string id)
+        {
+            var n = Get(id) ?? throw new EditFailed($"node {id} is gone");
+            if (_undo != null && !_undo.ContainsKey(id)) _undo[id] = n.ToJsonString();
+            if (!_addedById.ContainsKey(id)) _dirty.Add(id);
+            return n;
+        }
+
+        public int Mark() { _undo = new(StringComparer.Ordinal); return _added.Count; }
+        public void Rollback(int added)
+        {
+            foreach (var (id, json) in _undo ?? new())
+            {
+                var n = JsonNode.Parse(json)!.AsObject();
+                if (_addedById.ContainsKey(id)) _addedById[id] = (_addedById[id].type, n);
+                else _loaded[id] = n;
+            }
+            for (int i = _added.Count - 1; i >= added; i--) { _addedById.Remove(Str(_added[i].node, "Id")); _added.RemoveAt(i); }
+            _undo = null;
+        }
+
+        public void Add(string type, JsonObject node)
+        {
+            var id = Str(node, "Id");
+            _added.Add((type, node)); _addedById[id] = (type, node);
+            var p = Str(node, "Parent") ?? "";
+            (_children.TryGetValue(p, out var l) ? l : _children[p] = new()).Add(id);
+        }
+
+        /// <summary>Nodes of a container (the game's and new ones).</summary>
+        public IEnumerable<string> Children(string parent) => _children.TryGetValue(parent, out var l) ? l.Where(id => Get(id) != null).ToList() : new List<string>();
+
+        public bool IsInside(string id, string root)
+        {
+            var cur = Str(Get(id), "Parent");
+            for (int guard = 0; guard < 64 && !string.IsNullOrEmpty(cur); guard++)
+            {
+                if (cur == root) return true;
+                cur = Str(Get(cur), "Parent");
+            }
+            return false;
+        }
+
+        /// <summary>Nodes beside <paramref name="id"/> that link to it, with the pin.</summary>
+        public List<(string id, int pin)> Holders(string id, string parent)
+        {
+            var res = new List<(string, int)>();
+            foreach (var c in Children(parent))
+            {
+                var pins = Pins(Get(c));
+                for (int p = 0; p < pins.Count; p++) if (Ids(pins[p] as JsonObject).Contains(id)) res.Add((c, p));
+            }
+            return res;
+        }
+
+        /// <summary>Every link to <paramref name="from"/> (beside it, jumps from anywhere, its start flag) goes to
+        /// <paramref name="to"/> instead (a new node, not yet in the store).</summary>
+        public void Relink(string from, string to, string parent, JsonObject toNode)
+        {
+            foreach (var (h, p) in Holders(from, parent))
+            {
+                if (h == to) continue;
+                var pin = Pins(Edit(h))[p];
+                SetIds(pin, Ids(pin as JsonObject).Select(x => x == from ? to : x).Distinct(StringComparer.Ordinal).ToList());
+            }
+            if (_jumpsTo.TryGetValue(from, out var jumps))
+                foreach (var j in jumps) Edit(j)["Target"] = to;
+            var anchor = Get(from);
+            if (Bool(anchor, "IsStartNode")) { Edit(from)["IsStartNode"] = false; toNode["IsStartNode"] = true; }
+        }
+
+        /// <summary>Before a link is dropped: if the container has no start node of its own, the game starts it at the
+        /// nodes nothing links to; mark those as start nodes, so a node an edit cuts off can't become one.</summary>
+        public void PinStarts(string parent)
+        {
+            var kids = Children(parent).Where(id => TypeOf(id) != "FlowComment").ToList();
+            if (kids.Any(id => Bool(Get(id), "IsStartNode"))) return;
+            var linked = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var id in kids) foreach (var pin in Pins(Get(id))) linked.UnionWith(PinIds(pin));
+            foreach (var id in kids.Where(id => !linked.Contains(id)).ToList()) Edit(id)["IsStartNode"] = true;
+        }
+
+        /// <summary>The lines a menu shows from a node's pin: through conditions (both ways), hubs, instructions,
+        /// links and jumps, stopping at lines.</summary>
+        public List<string> Gather(string from, int pin)
+        {
+            var res = new List<string>(); var seen = new HashSet<string>(StringComparer.Ordinal);
+            void Walk(IEnumerable<string> ids, int depth)
+            {
+                if (depth > 12) return;
+                foreach (var id in ids)
+                {
+                    if (!seen.Add(id)) continue;
+                    var n = Get(id); if (n == null) continue;
+                    var t = TypeOf(id);
+                    if (t == "FlowDialogueFragment") res.Add(id);
+                    else if (t == "FlowJump") { if (Str(n, "Target") is string tg) Walk(new[] { tg }, depth + 1); }
+                    else if (t is "FlowCondition" or "FlowHub" or "FlowInstruction" or "FlowConnector") Walk(Pins(n).SelectMany(PinIds), depth + 1);
+                }
+            }
+            var pins = Pins(Get(from));
+            if (pin < pins.Count) Walk(Ids(pins[pin] as JsonObject), 0);
+            return res;
+        }
+
+        public (double x, double y) PositionOf(string id) => Get(id)?["Position"] is JsonObject p ? (Num(p, "x"), Num(p, "y")) : (0, 0);
+
+        /// <summary>Dialogue keys (display names below the root joined by "/", and plain names) → dialogue id.</summary>
+        public (Dictionary<string, string> byPath, Dictionary<string, string> byName) DialoguePaths()
+        {
+            var byPath = new Dictionary<string, string>(StringComparer.Ordinal);
+            var byName = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!_files.TryGetValue("FlowDialogueData", out var f)) return (byPath, byName);
+            foreach (var el in f.elems)
+            {
+                var idKey = el.keys.FirstOrDefault(k => k.StartsWith("Id\0", StringComparison.Ordinal));
+                if (idKey == null) continue;
+                var id = idKey[3..];
+                var parts = new List<string>();
+                var cur = id;
+                for (int guard = 0; guard < 64; guard++)
+                {
+                    var n = Get(cur); var p = Str(n, "Parent");
+                    if (n == null || string.IsNullOrEmpty(p) || Get(p) == null) break;
+                    parts.Add(Str(n, "DisplayName") ?? ""); cur = p;
+                }
+                parts.Reverse();
+                byPath.TryAdd(string.Join("/", parts), id);
+                byName.TryAdd(Str(Get(id), "DisplayName") ?? "", id);
+            }
+            return (byPath, byName);
+        }
+
+        public void Commit(Action<string, string> setFile)
+        {
+            var byFile = new Dictionary<string, Dictionary<int, string>>(StringComparer.Ordinal);
+            foreach (var id in _dirty)
+            {
+                var at = _byId[id];
+                var n = JsonNode.Parse(_loaded[id].ToJsonString())!.AsObject();
+                n.Remove("$type");
+                (byFile.TryGetValue(at.file, out var d) ? d : byFile[at.file] = new())[at.index] = n.ToJsonString(Files.Json);
+            }
+            var adds = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var (type, node) in _added)
+            {
+                var file = type + "Data";
+                (adds.TryGetValue(file, out var l) ? l : adds[file] = new()).Add(node.ToJsonString(Files.Json));
+                if (!byFile.ContainsKey(file)) byFile[file] = new();
+            }
+            foreach (var (file, repl) in byFile)
+            {
+                if (!_files.TryGetValue(file, out var f)) throw new FormatException($"the game has no {file}");
+                using var ms = new MemoryStream(f.bytes.Length + 4096);
+                ms.Write(f.bytes, 0, f.start);
+                bool first = true;
+                void Sep() { if (!first) ms.WriteByte((byte)','); first = false; }
+                for (int i = 0; i < f.elems.Count; i++)
+                {
+                    Sep();
+                    if (repl.TryGetValue(i, out var r)) { var b = Encoding.UTF8.GetBytes(r); ms.Write(b, 0, b.Length); }
+                    else ms.Write(f.bytes, f.elems[i].start, f.elems[i].end - f.elems[i].start);
+                }
+                if (adds.TryGetValue(file, out var al)) foreach (var a in al) { Sep(); var b = Encoding.UTF8.GetBytes(a); ms.Write(b, 0, b.Length); }
+                ms.Write(f.bytes, f.end, f.bytes.Length - f.end);
+                setFile(file, Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
+            }
+        }
+    }
+}

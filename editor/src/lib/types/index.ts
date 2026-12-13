@@ -7,8 +7,11 @@ import { news } from './news.ts';
 import { report } from './report.ts';
 import { situation } from './situation.ts';
 import { resource } from './resource.ts';
+import { convedit } from './convedit.ts';
+import { textedit } from './textedit.ts';
+import { decreeedit } from './decreeedit.ts';
 
-export const TYPES: ContentType[] = [decision, decree, news, report, situation, resource];
+export const TYPES: ContentType[] = [decision, decree, news, report, situation, resource, convedit, textedit, decreeedit];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** A new item of a type, with its defaults and a unique internal name. */
@@ -30,7 +33,7 @@ function fill(item: any, fields: Field[], defaults: Record<string, any>) {
     item[f.key] = item[f.key].filter((r: any) => r && typeof r === 'object');
   }
 }
-for (const ty of TYPES) itemMigrators[ty.id] = it => fill(it, ty.parts.flatMap(p => p.fields), ty.defaults());
+for (const ty of TYPES) itemMigrators[ty.id] = it => { fill(it, ty.parts.flatMap(p => p.fields), ty.defaults()); ty.migrate?.(it); };
 
 /** The words of an item a search can find: its title, its internal name and every text it holds. */
 export function searchText(item: Item): string {

@@ -9,7 +9,9 @@ namespace ModKit.Runtime;
 /// conditions compile. Writes StoryMods/load-report.json for tools and a summary to the log.
 /// Each file entry: mod, file, items, found, missing, conditionErrors (every problem found, merge problems included,
 /// so tools that only read this list still see them), added, replaced, patched, removed, notFound, dialogues,
-/// placed, notPlaced, problems (merge only), error (set when nothing of the file reached the game).
+/// placed, notPlaced, problems (merge only), notChanged ("$expect" patches left out because the game changed what they
+/// edit), edits (for data/_ConversationEdits.json: id, op, conversation, anchor, applied, reason, alsoEditedBy,
+/// nodes), error (set when nothing of the file reached the game).
 /// Folder and mod.json problems appear as a file entry "mod.json", and their mod in "mods" with loaded: false.</summary>
 public static class LoadReport
 {
@@ -24,7 +26,7 @@ public static class LoadReport
                 mod = p.Mod, file = string.IsNullOrEmpty(p.File) ? "runtime" : p.File, items = 0, found = 0, missing = new List<string>(),
                 conditionErrors = new List<string> { p.Message }, added = new List<string>(), replaced = new List<string>(), patched = new List<string>(),
                 removed = new List<string>(), notFound = new List<string>(), dialogues = (List<string>)null, placed = new List<string>(),
-                notPlaced = new List<string>(), problems = new List<string> { p.Message }, error = p.Message,
+                notPlaced = new List<string>(), problems = new List<string> { p.Message }, notChanged = new List<string>(), edits = (List<object>)null, error = p.Message,
             });
         }
         // Story packs each mod's conversations belong to, for the response speaker check.
@@ -44,8 +46,11 @@ public static class LoadReport
                 catch (Exception e) { badExpr.Add("the runtime could not check this file in the game: " + e.Message); }
             }
             badExpr.AddRange(rec.Problems);
-            badExpr.AddRange(rec.NotPlaced.Select(x => "not placed: " + x));
-            var line = rec.Error != null ? rec.ToString() : $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
+            badExpr.AddRange(rec.NotPlaced.Select(x => (rec.File == ConversationEdits.FileName ? "edit " : "not placed: ") + x));
+            badExpr.AddRange(rec.NotExpected.Select(x => "not changed: " + x));
+            var line = rec.Error != null ? rec.ToString() : rec.Edits != null
+                ? $"{rec.ModId} → conversation edits: {rec.Edits.Count(e => e.Applied)}/{rec.Edits.Count} applied, {found} in the running game"
+                : $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
             if (rec.Error == null)
             {
                 if (lost.Count > 0) line += $"; missing {string.Join(", ", lost.Take(8))}";
@@ -57,7 +62,9 @@ public static class LoadReport
             {
                 mod = rec.ModId, file = rec.File, items = rec.Items.Count, found, missing = lost, conditionErrors = badExpr,
                 added = rec.Added, replaced = rec.Replaced, patched = rec.Patched, removed = rec.Removed, notFound = rec.Missing, dialogues = modDialogues,
-                placed = rec.Placed, notPlaced = rec.NotPlaced, problems = rec.Problems, error = rec.Error,
+                placed = rec.Placed, notPlaced = rec.NotPlaced, problems = rec.Problems, notChanged = rec.NotExpected,
+                edits = rec.Edits?.Select(e => new { id = e.Id, op = e.Op, conversation = e.Conversation, anchor = e.Anchor, applied = e.Applied, reason = e.Reason, alsoEditedBy = e.AlsoEditedBy, nodes = e.Nodes }).ToList(),
+                error = rec.Error,
             });
         }
         var modList = mods.Select(m => (object)new { m.Id, m.Name, m.Version, loaded = !merges.Any(r => r.ModId == m.Id && r.ModLeftOut) })
@@ -85,6 +92,23 @@ public static class LoadReport
         var dialogues = VeinsRuntimeManager.DialoguesByName;
         var entities = VeinsRuntimeManager.Entities;
         modDialogues = null;
+        if (rec.File == ConversationEdits.FileName)
+        {
+            // Applied edits: their new nodes must be in the running game, and their conditions must compile.
+            foreach (var e in rec.Edits ?? new())
+            {
+                if (!e.Applied) continue;
+                var gone = e.Nodes.Where(id => nodes == null || !nodes.ContainsKey(id)).ToList();
+                if (gone.Count == 0) found++; else lost.Add($"{e.Id} ({string.Join(", ", gone.Take(3))})");
+                foreach (var (id, expr) in e.Conditions)
+                {
+                    if (expr.Trim().Length == 0) continue;
+                    try { VeinsRuntimeManager.Lua.EvalBool(expr); }
+                    catch (Exception x) { badExpr.Add($"{e.Id} {id}: {x.Message.Split('\n')[0]}"); }
+                }
+            }
+            return;
+        }
         for (int n = 0; n < rec.Items.Count; n++)
         {
             var item = rec.Items[n]; var (field, key) = rec.ItemKeys[n];

@@ -8,16 +8,34 @@
   import VarPicker from './VarPicker.svelte';
   import WhenWhere from './WhenWhere.svelte';
   import Reactions from './Reactions.svelte';
-  import { app } from '../lib/state.svelte.ts';
+  import ConvEditView from './ConvEditView.svelte';
+  import GameOriginal from './GameOriginal.svelte';
+  import { app, dxFor } from '../lib/state.svelte.ts';
+  import { fpValue } from '../lib/fingerprint.ts';
+  import { gameRecord, sources } from '../lib/types/schema.ts';
+  import { decreeExpects } from '../lib/types/decreeedit.ts';
   import type { Item } from '../lib/model.ts';
   import type { Field } from '../lib/types/schema.ts';
   import { typeById } from '../lib/types/index.ts';
 
   let { field: f, item = $bindable(), n = '' }: { field: Field; item: Item; n?: string | number } = $props();
   const uid = $props.id();
-  const options = $derived(f.kind === 'pick' ? f.source(app.index, app.mod, item) : []);
+  const options = $derived.by(() => {
+    if (f.kind === 'pick') { void dxFor(app.mod.pack); return f.source(app.index, app.mod, item); }
+    if (f.kind === 'gamepick') { void dxFor(app.mod.pack); return sources.gameRecords(f.files)(app.index, app.mod, item); }
+    return [];
+  });
+  /** Picking a game record notes the fingerprints of its fields, so the editor and the runtime can tell when the game changes it. */
+  function pickRecord(ref: string) {
+    if (f.kind !== 'gamepick' || ref === item[f.key]) return;
+    const dx = dxFor(app.mod.pack);
+    item[f.key] = ref;
+    const rec = gameRecord(dx, ref);
+    item.expects = !rec ? {} : rec.file === 'DecreeData' ? decreeExpects(dx, ref) : Object.fromEntries(Object.entries(rec.fields).map(([k, v]) => [k, fpValue(v)]));
+    if ('field' in item) item.field = '';
+  }
   const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select'].includes(f.kind));
-  const unknownPick = $derived(f.kind === 'pick' && !!item[f.key] && !options.some(o => o.value === item[f.key]));
+  const unknownPick = $derived((f.kind === 'pick' || f.kind === 'gamepick') && !!item[f.key] && options.length > 0 && !options.some(o => o.value === item[f.key]));
 
   function makeMemory() {
     if (f.kind !== 'memory') return;
@@ -61,6 +79,13 @@
     </ol>
     <button class="small add" onclick={() => item[f.key].push(f.make())}>{f.addLabel}</button>
   </div>
+{:else if f.kind === 'convedits'}
+  <ConvEditView bind:item />
+{:else if f.kind === 'original'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <GameOriginal bind:item paths={f.path(item).split('|')} />
+  </div>
 {:else if f.kind === 'reactions'}
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
@@ -84,6 +109,8 @@
         <select id="{uid}-in" bind:value={item[f.key]}>{#each f.options as [v, l]}<option value={v}>{l}</option>{/each}</select>
       {:else if f.kind === 'pick'}
         <div class="grow"><Typeahead bind:value={item[f.key]} {options} placeholder={f.placeholder} /></div>
+      {:else if f.kind === 'gamepick'}
+        <div class="grow"><Typeahead value={item[f.key]} {options} placeholder={dxFor(app.mod.pack) ? f.placeholder : 'Connect the dialogue index first (Set up, step 4)'} onpick={o => pickRecord(o.value)} /></div>
       {:else if f.kind === 'rule'}
         <div class="grow"><RuleEditor bind:value={item[f.key]} empty={f.empty} /></div>
       {:else if f.kind === 'changes'}

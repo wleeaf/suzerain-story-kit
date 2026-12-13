@@ -4,6 +4,8 @@
 //       writes the changed files to <out dir>, so the merge can be checked without launching the game.
 //   MergeTest --selftest
 //       runs the built-in cases on small made-up data (no game files needed); the exit code is the failure count.
+//   MergeTest --dialogue-index <game json dir> <out dir> [stamp]
+//       writes dialogue-index-<pack>.json as the runtime does (compare with tools/dialogue-index.py).
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +13,20 @@ using System.Text.Json.Nodes;
 using ModKit.Runtime;
 
 if (args.Length == 1 && args[0] == "--selftest") return SelfTest.Run();
+if (args.Length >= 3 && args[0] == "--dialogue-index")
+{
+    var dsw = System.Diagnostics.Stopwatch.StartNew();
+    var files = DialogueIndex.Build(new FolderDb(args[1]), args.Length > 3 ? args[3] : "offline");
+    Directory.CreateDirectory(args[2]);
+    foreach (var (pack, text) in files)
+    {
+        var path = Path.Combine(args[2], DialogueIndex.FilePrefix + pack + ".json");
+        Files.WriteAtomic(path, text);
+        Console.WriteLine($"{path}: {Encoding.UTF8.GetByteCount(text) / 1e6:0.0} MB");
+    }
+    Console.WriteLine($"built in {dsw.ElapsedMilliseconds} ms");
+    return 0;
+}
 if (args.Length != 3) { Console.Error.WriteLine("usage: MergeTest <game json dir> <mod dir | StoryMods dir> <out dir> | --selftest"); return 2; }
 
 var (gameDir, modDir, outDir) = (args[0], args[1], args[2]);
@@ -148,6 +164,8 @@ static class SelfTest
             MergeSemantics();
             Steps();
             AtomicWrite();
+            ConversationEditCases();
+            ExpectCases();
         }
         catch (Exception e) { _fail++; Console.WriteLine($"  FAIL [{_case}] threw {e}"); }
         finally { try { Directory.Delete(_root, true); } catch { } }
@@ -412,6 +430,286 @@ static class SelfTest
             Ok(threw, "a read-only folder throws an IO error for the caller to catch (no crash, no partial file)");
             Ok(Directory.GetFiles(ro).Length == 0, "nothing left in the read-only folder");
             Chmod("755", ro);
+        }
+    }
+
+    // ---- Conversation edits on a small made-up graph ----
+
+    const string P = "FlowDialogueFragment";
+    static string FpLine(string speaker, string text, string menu = "") => Fingerprint.Node(P, speaker, text, menu, "");
+
+    /// <summary>Top / X / A (the conversation Conv_A, story StoryPack_X) and Top / X / B, which has a jump into A.
+    /// A: L1 (start) → L2 → menu [O1 "Yes", C1(Set.A) → O2 "No"]; O1 → L3 → L5; O2 → L4 → L5; L5 ends A.</summary>
+    static MemDb Graph()
+    {
+        string Line(string id, string sp, string text, string outs, string extra = "", string parent = "0xA0", int y = 0) =>
+            $$"""{"Id": "{{id}}", "Parent": "{{parent}}", "Text": "{{text}}", "MenuText": "", "StageDirections": "", "Speaker": "{{sp}}", "Position": {"x": 10, "y": {{y}}}, "OutputPins": [{"NextNodeIds": [{{outs}}]}]{{extra}}}""";
+        var db = Game();
+        db.T["CharacterData"] = """
+            {"items": [
+              {"Id": "0xC1", "NameInDatabase": "Player_X", "StoryPacks": ["StoryPack_X"], "CharacterProperties": {"IsPlayer": true}},
+              {"Id": "0xC2", "NameInDatabase": "Player_X_Italic", "StoryPacks": ["StoryPack_X"], "CharacterProperties": {"IsPlayer": true}},
+              {"Id": "0xC3", "NameInDatabase": "Player_Y", "StoryPacks": ["StoryPack_Y"], "CharacterProperties": {"IsPlayer": true}},
+              {"Id": "0xC4", "NameInDatabase": "Minister", "StoryPacks": [], "CharacterProperties": {"IsPlayer": false}}
+            ]}
+            """;
+        db.T["FlowDialogueData"] = """
+            {"items": [
+              {"Id": "0xT0", "Parent": "", "DisplayName": "Top", "OutputPins": []},
+              {"Id": "0xX0", "Parent": "0xT0", "DisplayName": "X", "OutputPins": []},
+              {"Id": "0xA0", "Parent": "0xX0", "DisplayName": "A", "OutputPins": []},
+              {"Id": "0xB0", "Parent": "0xX0", "DisplayName": "B", "OutputPins": []}
+            ]}
+            """;
+        db.T["FlowDialogueFragmentData"] = "{\"items\": [" + string.Join(",\n",
+            Line("0xL1", "0xC4", "Hello", "\"0xL2\"", ", \"IsStartNode\": true"),
+            Line("0xL2", "0xC4", "Question?", "\"0xO1\", \"0xK1\""),
+            Line("0xO1", "0xC1", "Yes", "\"0xL3\"", y: 100),
+            Line("0xO2", "0xC1", "No", "\"0xL4\"", y: 200),
+            Line("0xL3", "0xC4", "Good", "\"0xL5\""),
+            Line("0xL4", "0xC4", "Bad", "\"0xL5\""),
+            Line("0xL5", "0xC4", "Bye", "", ", \"IsExitNode\": true"),
+            Line("0xM1", "0xC4", "Elsewhere", "\"0xJ1\"", ", \"IsStartNode\": true", parent: "0xB0")) + "]}";
+        db.T["FlowConditionData"] = """{"items": [{"Id": "0xK1", "Parent": "0xA0", "Expression": "Set.A", "OutputPins": [{"NextNodeIds": ["0xO2"]}, {"NextNodeIds": []}]}]}""";
+        db.T["FlowJumpData"] = """{"items": [{"Id": "0xJ1", "Parent": "0xB0", "Target": "0xL3", "OutputPins": []}]}""";
+        db.T["FlowInstructionData"] = """{"items": []}""";
+        db.T["FlowHubData"] = """{"items": []}""";
+        db.T["FlowFragmentData"] = """{"items": []}""";
+        db.T["ConversationData"] = """{"items": [{"Id": "0x01", "NameInDatabase": "Conv_A", "StoryPacks": ["StoryPack_X"], "ConversationProperties": {"Title": "A", "Dialogue": "X/A"}}]}""";
+        return db;
+    }
+
+    static string EditFile(params string[] edits) => "{\"items\": [" + string.Join(",\n", edits) + "]}";
+    static string Edit(string id, string op, string anchor, string expect, string rest = "") =>
+        $$"""{"id": "{{id}}", "op": "{{op}}", "conversation": "Conv_A", "anchor": "{{anchor}}", "expect": "{{expect}}"{{rest}}}""";
+    static JsonObject Node(MemDb db, string id)
+    {
+        foreach (var f in FlowItems.NodeFiles)
+            if (db.T.TryGetValue(f, out var t))
+                foreach (var it in JsonNode.Parse(t)!["items"]!.AsArray().OfType<JsonObject>())
+                    if (it["Id"]?.GetValue<string>() == id) { it["$file"] = f; return it; }
+        return null;
+    }
+    static List<string> Out(MemDb db, string id, int pin = 0) =>
+        Node(db, id)?["OutputPins"]?[pin]?["NextNodeIds"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? new();
+    static string Outs(MemDb db, string id, int pin = 0) => string.Join(",", Out(db, id, pin));
+    static (MemDb db, MergeRecord rec, List<MergeRecord> recs) RunEdits(string name, params (string mod, string file)[] mods)
+    {
+        var sm = NewStoryMods(name);
+        int n = 0;
+        foreach (var (mod, file) in mods) Mod(sm, $"{++n:00}_{mod}", M(mod), ("_ConversationEdits.json", file));
+        var (db, recs, problems) = Load(sm, Graph());
+        foreach (var p in problems) Console.WriteLine("  problem: " + p.Message);
+        return (db, recs.LastOrDefault(), recs);
+    }
+    static string L(string sp, string text, string outs, string id) =>
+        $$"""{"$type": "FlowDialogueFragment", "Id": "{{id}}", "Speaker": "{{sp}}", "Text": "{{text}}", "OutputPins": [{"NextNodeIds": [{{outs}}]}]}""";
+    static string Cond(string id, string expr, string yes, string no) =>
+        $$"""{"$type": "FlowCondition", "Id": "{{id}}", "Expression": "{{expr}}", "OutputPins": [{"NextNodeIds": [{{yes}}]}, {"NextNodeIds": [{{no}}]}]}""";
+
+    static void ConversationEditCases()
+    {
+        var fL1 = FpLine("0xC4", "Hello"); var fL3 = FpLine("0xC4", "Good"); var fL4 = FpLine("0xC4", "Bad");
+        var fL5 = FpLine("0xC4", "Bye"); var fO1 = FpLine("0xC1", "Yes"); var fO2 = FpLine("0xC1", "No");
+
+        Case("conversation edit: insert lines after a line");
+        {
+            var (db, rec, _) = RunEdits("ce-insert", ("m1", EditFile(Edit("e1", "insertAfter", "0xL1", fL1,
+                $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "New one", "\"0xN2\"", "0xN1")}}, {{L("0xC4", "New two", "\"$next\"", "0xN2")}}]"""))));
+            Ok(rec.Edits?.Count == 1 && rec.Edits[0].Applied, "applied: " + rec);
+            Ok(Outs(db, "0xL1") == "0xN1" && Outs(db, "0xN1") == "0xN2" && Outs(db, "0xN2") == "0xL2", $"L1→N1→N2→L2, got {Outs(db, "0xL1")} / {Outs(db, "0xN2")}");
+            var n1 = Node(db, "0xN1");
+            Ok(n1?["Parent"]?.GetValue<string>() == "0xA0" && n1["StageDirections"]?.GetValue<string>() == "" && n1["IsStartNode"]?.GetValue<bool>() == false, "new node completed, beside the anchor");
+            Ok(!n1!.ContainsKey("$type") || n1["$type"]?.GetValue<string>() == null, "no $type written into the game file");
+            Ok(Node(db, "0xL1")!["IsStartNode"]!.GetValue<bool>(), "start flag kept");
+        }
+
+        Case("conversation edit: a missing anchor or a changed line is reported, not applied");
+        {
+            var (db, rec, _) = RunEdits("ce-missing", ("m1", EditFile(
+                Edit("gone", "insertAfter", "0xNOPE", fL1, $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN1")}}]"""),
+                Edit("changed", "insertAfter", "0xL1", "deadbeef", $$""", "entry": "0xN2", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN2")}}]"""),
+                Edit("ok", "insertAfter", "0xL3", fL3, $$""", "entry": "0xN3", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN3")}}]"""))));
+            Ok(rec.Edits.Count == 3 && !rec.Edits[0].Applied && rec.Edits[0].Reason.Contains("not in the game any more"), "missing anchor: " + rec.Edits[0].Reason);
+            Ok(!rec.Edits[1].Applied && rec.Edits[1].Reason.Contains("the game changed the line"), "changed: " + rec.Edits[1].Reason);
+            Ok(rec.Edits[2].Applied && Outs(db, "0xL3") == "0xN3", "the other edit of the mod still applies");
+            Ok(Node(db, "0xN1") == null && Node(db, "0xN2") == null && Outs(db, "0xL1") == "0xL2", "nothing of the skipped edits is in the game");
+            Ok(rec.Error == null && rec.NotPlaced.Count == 2 && rec.NotPlaced[1].Contains("changed"), "the report names them: " + string.Join(" | ", rec.NotPlaced));
+            var noFp = RunEdits("ce-nofp", ("m1", EditFile(Edit("nofp", "insertAfter", "0xL1", "", $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN1")}}]""")))).rec;
+            Ok(!noFp.Edits[0].Applied && noFp.Edits[0].Reason.Contains("no fingerprint"), "an edit without a fingerprint is refused");
+            var other = RunEdits("ce-otherconv", ("m1", EditFile(Edit("wrongconv", "insertAfter", "0xM1", FpLine("0xC4", "Elsewhere"), $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN1")}}]""")))).rec;
+            Ok(!other.Edits[0].Applied && other.Edits[0].Reason.Contains("no longer part of 'Conv_A'"), "an anchor outside the conversation is refused: " + other.Edits[0].Reason);
+            var dup = RunEdits("ce-dupid", ("m1", EditFile(Edit("dup", "insertAfter", "0xL1", fL1, $$""", "entry": "0xL2", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xL2")}}]""")))).rec;
+            Ok(!dup.Edits[0].Applied && dup.Edits[0].Reason.Contains("already uses"), "a new node may not reuse a game id");
+        }
+
+        Case("conversation edit: add an option uses the story's player and goes last in the menu");
+        {
+            var (db, rec, _) = RunEdits("ce-option", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1,
+                $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.B > 0", "\"0xQ1\"", "")}}, {"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$player", "Text": "Maybe", "OutputPins": [{"NextNodeIds": ["0xQ2"]}]}, {{L("0xC4", "Hm.", "\"$next\"", "0xQ2")}}]"""))));
+            Ok(rec.Edits[0].Applied, "applied: " + rec.Edits[0].Reason);
+            Ok(Outs(db, "0xL2") == "0xO1,0xK1,0xG1", "the menu gets the new option: " + Outs(db, "0xL2"));
+            var q = Node(db, "0xQ1");
+            Ok(q?["Speaker"]?.GetValue<string>() == "0xC1", "speaker is the story's (non-italic) player: " + q?["Speaker"]);
+            Ok(q?["Position"]?["y"]?.GetValue<double>() == 201, "placed below the last option: " + q?["Position"]);
+            Ok(Outs(db, "0xQ2") == "0xL3", "after the option it goes on as the option it was added beside");
+            Ok(Outs(db, "0xG1", 1) == "", "a gated option is dropped when its rule fails");
+            var bad = RunEdits("ce-option-bad", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1,
+                $$""", "entry": "0xQ1", "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "0xC3", "Text": "Maybe", "OutputPins": [{"NextNodeIds": ["$next"]}]}]""")))).rec;
+            Ok(!bad.Edits[0].Applied && bad.Edits[0].Reason.Contains("player of another story"), "another story's player is refused: " + bad.Edits[0].Reason);
+            var gated = RunEdits("ce-option-gated", ("m1", EditFile(Edit("opt", "addOption", "0xO2", fO2,
+                $$""", "entry": "0xQ1", "to": {"id": "0xL5", "expect": "{{fL5}}"}, "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$player", "Text": "Leave", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""))));
+            Ok(gated.rec.Edits[0].Applied && Outs(gated.db, "0xL2") == "0xO1,0xK1,0xQ1" && Outs(gated.db, "0xQ1") == "0xL5", "beside a gated option, the menu is found through the condition; \"to\" sets where it goes: " + Outs(gated.db, "0xL2"));
+        }
+
+        Case("conversation edit: show only if, and hide (line and option)");
+        {
+            var (db, rec, _) = RunEdits("ce-gate", ("m1", EditFile(
+                Edit("onlyif", "gate", "0xL3", fL3, $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.A", "\"$anchor\"", "\"$next\"")}}]"""),
+                Edit("hideopt", "hide", "0xO2", fO2, $$""", "entry": "0xG2", "nodes": [{{Cond("0xG2", "false", "\"$anchor\"", "")}}]"""))));
+            Ok(rec.Edits.All(e => e.Applied), "applied: " + string.Join(" | ", rec.Edits.Select(e => e.Reason)));
+            Ok(Outs(db, "0xO1") == "0xG1" && Outs(db, "0xG1") == "0xL3" && Outs(db, "0xG1", 1) == "0xL5", "a hidden line is skipped: O1→G1[L3 | L5]");
+            Ok(Node(db, "0xJ1")!["Target"]!.GetValue<string>() == "0xG1", "a jump to the line goes through the rule too");
+            Ok(Outs(db, "0xK1") == "0xG2" && Outs(db, "0xG2") == "0xO2" && Outs(db, "0xG2", 1) == "", "a hidden option is dropped from its menu");
+            var st = RunEdits("ce-gate-start", ("m1", EditFile(Edit("onlyif", "gate", "0xL1", fL1, $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.A", "\"$anchor\"", "\"$next\"")}}]""")))).db;
+            Ok(Node(st, "0xG1")!["IsStartNode"]!.GetValue<bool>() && !Node(st, "0xL1")!["IsStartNode"]!.GetValue<bool>(), "gating the first line moves the start flag to the rule");
+        }
+
+        Case("conversation edit: replace text (always, and only if a rule holds)");
+        {
+            var (db, rec, _) = RunEdits("ce-text", ("m1", EditFile(
+                Edit("always", "replaceText", "0xL4", fL4, """, "text": "Worse" """),
+                Edit("ifrule", "replaceText", "0xL3", fL3, $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.A", "\"0xR1\"", "\"$anchor\"")}}, {"$type": "FlowDialogueFragment", "$copyOf": "$anchor", "Id": "0xR1", "Text": "Very good", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""))));
+            Ok(rec.Edits.All(e => e.Applied), "applied: " + string.Join(" | ", rec.Edits.Select(e => e.Reason)));
+            Ok(Node(db, "0xL4")!["Text"]!.GetValue<string>() == "Worse", "text replaced in place");
+            var r1 = Node(db, "0xR1");
+            Ok(r1?["Speaker"]?.GetValue<string>() == "0xC4" && r1["Text"]!.GetValue<string>() == "Very good" && Outs(db, "0xR1") == "0xL5", "the rule's version copies the line with the new text");
+            Ok(Outs(db, "0xO1") == "0xG1" && Outs(db, "0xG1", 1) == "0xL3", "and the original stays for when the rule fails");
+        }
+
+        Case("conversation edit: add changes, continue to, add a scene, after the last line");
+        {
+            var (db, rec, _) = RunEdits("ce-misc", ("m1", EditFile(
+                Edit("changes", "addChanges", "0xL3", fL3, """, "entry": "0xI1", "nodes": [{"$type": "FlowInstruction", "Id": "0xI1", "Expression": "Set.B += 1;", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""),
+                Edit("goto", "redirect", "0xO1", fO1, $$""", "to": {"id": "0xL4", "expect": "{{fL4}}"}"""),
+                Edit("gotoif", "redirect", "0xO2", fO2, $$""", "to": {"id": "0xL3", "expect": "{{fL3}}"}, "entry": "0xG3", "nodes": [{{Cond("0xG3", "Set.A", "\"$to\"", "\"$next\"")}}]"""),
+                Edit("scene", "addScene", "0xL5", fL5, """, "entry": "0xS0", "nodes": [{"$type": "FlowFragment", "Id": "0xS0", "DisplayName": "Mod scene", "OutputPins": [{"NextNodeIds": ["$next"]}]}, {"$type": "FlowDialogueFragment", "Id": "0xS1", "Parent": "0xS0", "IsStartNode": true, "Speaker": "0xC4", "Text": "Epilogue", "OutputPins": [{"NextNodeIds": []}]}]"""))));
+            Ok(rec.Edits.All(e => e.Applied), "applied: " + string.Join(" | ", rec.Edits.Select(e => e.Id + ": " + e.Reason)));
+            Ok(Outs(db, "0xL3") == "0xI1" && Outs(db, "0xI1") == "0xL5" && Node(db, "0xI1")!["$file"]!.GetValue<string>() == "FlowInstructionData", "changes: L3→I1→L5");
+            Ok(Outs(db, "0xO1") == "0xL4", "continue to: O1→L4");
+            Ok(Outs(db, "0xO2") == "0xG3" && Outs(db, "0xG3") == "0xL3" && Outs(db, "0xG3", 1) == "0xL4", "continue to, if: O2→G3[L3 | L4]");
+            var l5 = Node(db, "0xL5")!; var s0 = Node(db, "0xS0")!;
+            Ok(!l5["IsExitNode"]!.GetValue<bool>() && Outs(db, "0xL5") == "0xS0" && Out(db, "0xS0").Count == 0, "the scene comes after the last line, which no longer ends the dialogue");
+            Ok(s0["$file"]!.GetValue<string>() == "FlowFragmentData" && Node(db, "0xS1")!["Parent"]!.GetValue<string>() == "0xS0", "the scene is its own fragment");
+        }
+
+        Case("conversation edit: an unconditional redirect pins the start nodes of a container without one");
+        {
+            var db0 = Graph();
+            // Without IsStartNode on L1, the game starts A at the nodes nothing links to: L1 only.
+            db0.T["FlowDialogueFragmentData"] = db0.T["FlowDialogueFragmentData"].Replace(", \"IsStartNode\": true", "");
+            var sm = NewStoryMods("ce-pinstart");
+            Mod(sm, "01_m1", M("m1"), ("_ConversationEdits.json", EditFile(Edit("goto", "redirect", "0xL2", FpLine("0xC4", "Question?"), $$""", "to": {"id": "0xL5", "expect": "{{fL5}}"}"""))));
+            var (db, recs, _) = Load(sm, db0);
+            Ok(recs[0].Edits[0].Applied && Node(db, "0xL1")!["IsStartNode"]?.GetValue<bool>() == true, "L1 is marked as the start before the menu is cut off");
+            Ok(Node(db, "0xO1")!["IsStartNode"]?.GetValue<bool>() != true, "the cut-off options do not become starts");
+        }
+
+        Case("conversation edit: two mods on one line apply in load order and are reported");
+        {
+            var (db, rec, recs) = RunEdits("ce-two",
+                ("m1", EditFile(Edit("a", "insertAfter", "0xL1", fL1, $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "From m1", "\"$next\"", "0xN1")}}]"""),
+                                Edit("t", "replaceText", "0xL4", fL4, """, "text": "m1 text" """))),
+                ("m2", EditFile(Edit("b", "insertAfter", "0xL1", fL1, $$""", "entry": "0xN2", "nodes": [{{L("0xC4", "From m2", "\"$next\"", "0xN2")}}]"""),
+                                Edit("t2", "replaceText", "0xL4", fL4, """, "text": "m2 text" """))));
+            Ok(Outs(db, "0xL1") == "0xN2" && Outs(db, "0xN2") == "0xN1" && Outs(db, "0xN1") == "0xL2", "both inserted, the later mod's right after the line: " + Outs(db, "0xL1"));
+            Ok(rec.Edits[0].Applied && rec.Edits[0].AlsoEditedBy.SequenceEqual(new[] { "m1" }) && rec.Placed[0].Contains("also edited by m1"), "m2's report names m1");
+            Ok(!rec.Edits[1].Applied && rec.Edits[1].Reason.Contains("mod 'm1' (loaded earlier) changed"), "a text m1 replaced no longer fits m2's edit: " + rec.Edits[1].Reason);
+            Ok(Node(db, "0xL4")!["Text"]!.GetValue<string>() == "m1 text", "m1's text stays");
+        }
+        {
+            var (db, rec, _) = RunEdits("ce-same", ("m1", EditFile(Edit("t", "replaceText", "0xL4", fL4, """, "text": "m1 text" """),
+                Edit("after", "insertAfter", "0xL4", fL4, $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN1")}}]"""))));
+            Ok(rec.Edits.All(e => e.Applied) && Outs(db, "0xL4") == "0xN1", "a mod's later edit still fits a line it rewrote itself: " + string.Join(" | ", rec.Edits.Select(e => e.Reason)));
+        }
+
+        Case("conversation edit: a broken edits file leaves out the mod; an old-style file is not a game file");
+        {
+            var sm = NewStoryMods("ce-broken");
+            Mod(sm, "01_m1", M("m1"), ("_ConversationEdits.json", "{\"items\": 5}"), ("NewsData.json", """{"items": [{"NameInDatabase": "News_M1", "NewsProperties": {"Title": "t"}}]}"""));
+            var (db, recs, _) = Load(sm, Graph());
+            Ok(recs.Any(r => r.File == "_ConversationEdits" && r.Error != null), "error reported");
+            Ok(!db.T.ContainsKey("NewsData") || !db.T["NewsData"].Contains("News_M1"), "the mod's other files are rolled back");
+        }
+    }
+
+    static void ExpectCases()
+    {
+        static MemDb Db()
+        {
+            var db = Game();
+            db.T["NewsData"] = """{"items": [{"Id": "0x70", "NameInDatabase": "News_A", "NewsProperties": {"Title": "Old title", "Description": "Old text", "Tags": [{"T": "a"}]}}]}""";
+            return db;
+        }
+        var fT = Fingerprint.Text("Old title"); var fD = Fingerprint.Text("Old text");
+
+        Case("$expect: a patch applies only to the text it was written for");
+        {
+            var sm = NewStoryMods("ex-1");
+            Mod(sm, "01_m1", M("m1"), ("NewsData.json", $$$"""
+{"items": [
+                {"NameInDatabase": "News_A", "$patch": true, "$expect": {"NewsProperties.Title": "{{{fT}}}"}, "NewsProperties": {"Title": "New title"}},
+                {"NameInDatabase": "News_A", "$patch": true, "$expect": {"NewsProperties.Description": "0badf00d"}, "NewsProperties": {"Description": "lost"}}
+            ]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var p = ItemBy(db, "NewsData", "NameInDatabase", "News_A")!["NewsProperties"]!;
+            Ok(p["Title"]!.GetValue<string>() == "New title" && p["Description"]!.GetValue<string>() == "Old text", "matching patch applied, mismatching left out: " + p.ToJsonString());
+            Ok(recs[0].NotExpected.Count == 1 && recs[0].NotExpected[0].Contains("game changed NewsProperties.Description") && recs[0].ToString().Contains("NOT changed"), "reported: " + recs[0]);
+            Ok(!p.AsObject().ContainsKey("$expect") && !ItemBy(db, "NewsData", "NameInDatabase", "News_A")!.ContainsKey("$expect"), "$expect is not written to the game");
+        }
+
+        Case("$expect: checked against the game's own text; a change by an earlier mod is applied on top and reported");
+        {
+            var sm = NewStoryMods("ex-2");
+            Mod(sm, "01_m1", M("m1"), ("NewsData.json", """{"items": [{"NameInDatabase": "News_A", "$patch": true, "NewsProperties": {"Title": "m1 title"}}]}"""));
+            Mod(sm, "02_m2", M("m2"), ("NewsData.json", $$$"""{"items": [{"NameInDatabase": "News_A", "$patch": true, "$expect": {"NewsProperties.Title": "{{{fT}}}"}, "$appendText": {"NewsProperties.Title": " (m2)"}}]}"""));
+            var (db, recs, _) = Load(sm, Db());
+            Ok(ItemBy(db, "NewsData", "NameInDatabase", "News_A")!["NewsProperties"]!["Title"]!.GetValue<string>() == "m1 title (m2)", "applied on top of m1");
+            Ok(recs[1].Problems.Any(x => x.Contains("already changed by mod 'm1'")), "clash reported: " + string.Join(" | ", recs[1].Problems));
+        }
+
+        Case("$appendText / $prependText, paths into lists, non-text fingerprints");
+        {
+            var sm = NewStoryMods("ex-3");
+            var fTags = Fingerprint.Value(JsonNode.Parse("""[{"T": "a"}]"""));
+            Mod(sm, "01_m1", M("m1"), ("NewsData.json", $$$"""
+{"items": [{"NameInDatabase": "News_A", "$patch": true,
+                "$expect": {"NewsProperties.Description": "{{{fD}}}", "NewsProperties.Tags": "{{{fTags}}}", "NewsProperties.Tags.0.T": "{{{Fingerprint.Text("a")}}}"},
+                "$appendText": {"NewsProperties.Description": "\n\n{ModText.T1}", "NewsProperties.Tags.0.T": "b"},
+                "$prependText": {"NewsProperties.Title": "Breaking: "}}]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var p = ItemBy(db, "NewsData", "NameInDatabase", "News_A")!["NewsProperties"]!;
+            Ok(p["Description"]!.GetValue<string>() == "Old text\n\n{ModText.T1}" && p["Title"]!.GetValue<string>() == "Breaking: Old title" && p["Tags"]![0]!["T"]!.GetValue<string>() == "ab",
+                "texts joined: " + p.ToJsonString());
+            Ok(recs[0].Problems.Count == 0 && recs[0].NotExpected.Count == 0, "no problems: " + recs[0]);
+        }
+
+        Case("$valueFrom: a variable starts with a game text, without copying it");
+        {
+            var sm = NewStoryMods("ex-4");
+            Mod(sm, "01_m1", M("m1"), ("_Variables.json", $$$"""
+{"items": [
+                {"id": "mt1", "name": "ModText.T1", "type": "String", "$valueFrom": {"file": "NewsData", "name": "News_A", "field": "NewsProperties.Description", "expect": "{{{fD}}}"}},
+                {"id": "mt2", "name": "ModText.T2", "type": "String", "$valueFrom": {"file": "NewsData", "name": "News_A", "field": "NewsProperties.Description", "expect": "00000000"}}
+            ]}
+"""), ("NewsData.json", """{"items": [{"NameInDatabase": "News_A", "$patch": true, "NewsProperties": {"Description": "{ModText.T1}"}}]}"""));
+            var (db, recs, _) = Load(sm, Db());
+            var vars = Items(db, "_Variables").OfType<JsonObject>().ToDictionary(v => v["name"]!.GetValue<string>());
+            Ok(vars["ModText.T1"]["value"]!.GetValue<string>() == "Old text" && !vars["ModText.T1"].ContainsKey("$valueFrom"), "value from the game's own text (before the mod's patch)");
+            Ok(vars["ModText.T2"]["value"]!.GetValue<string>() == "", "a changed source leaves it empty");
+            Ok(recs.Any(r => r.Problems.Any(x => x.Contains("game changed NewsData/News_A"))), "and is reported");
         }
     }
 

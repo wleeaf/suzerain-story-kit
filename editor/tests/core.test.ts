@@ -11,6 +11,15 @@ import { normalizeIndex } from '../src/lib/gameindex.ts';
 import { sampleMod } from './sample-mod.ts';
 import { TYPES, newItem } from '../src/lib/types/index.ts';
 import { councillors } from '../src/lib/types/schema.ts';
+import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
+import { dxGraph, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
+import { applyEdits } from '../src/lib/edits.ts';
+import { GamePreview } from '../src/lib/preview.ts';
+import { scriptRows } from '../src/lib/script.ts';
+import { newEdit, type ConvEdit } from '../src/lib/types/convedit.ts';
+import { decreeExpects } from '../src/lib/types/decreeedit.ts';
+import { playerOf } from '../src/lib/gameindex.ts';
+import { sampleEdits } from './sample-edits.ts';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
@@ -410,6 +419,135 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
   const before = compile(noItems, ix);
   ok(Array.isArray(migrateMod(structuredClone(noItems)).items) && before.errors.length === 0 && JSON.stringify(before.files) === JSON.stringify(compile(mod, ix).files), 'a project from before items opens and compiles the same');
   ok(!('FlowFragmentData' in compile({ ...sampleMod(), conversations: [] }, ix).files), 'a mod without conversations has no dialogue folder');
+}
+
+// Edits to the game's own content, on a small made-up dialogue index (no game files needed).
+{
+  // The same fingerprints as the runtime and tools/dialogue-index.py.
+  ok(fpNode('FlowDialogueFragment', '0xC4', 'Hello', '', '') === '23446242' && fpText('  Ünïcode \r\nline\n') === '75eba2db' && fpText('') === '811c9dc5', 'fingerprints match the runtime\'s');
+  ok(fpValue([{ b: 1, a: 'x' }]) === fpText('[{"a":"x","b":1}]'), 'a non-text value is fingerprinted as sorted, compact JSON');
+
+  const P = playerOf(ix, 'StoryPack_Rizia')!.id, H = hugo.id;
+  const ln = (id: string, s: string, t: string, o: string[][], more: Partial<DxNode> = {}): DxNode =>
+    ({ id, k: 'line', s, ...(s === P ? { r: 1 as const } : {}), t, o, f: fpNode('FlowDialogueFragment', s, t, '', ''), ...more });
+  const dxf: DxFile = {
+    stamp: 'test', format: 1, pack: 'StoryPack_Rizia', players: [P],
+    conversations: [{ name: 'Test_Conv', kind: 'conversation', title: 'Test', subtitle: '', token: '', dialogue: 'X/Test', root: 'R' }],
+    dialogues: [{ root: 'R', nodes: [
+      ln('L1', H, 'Hello', [['L2']], { st: 1 }), ln('L2', H, 'Question?', [['O1', 'K1']]),
+      ln('O1', P, 'Yes', [['L3']], { pos: [10, 100] }), ln('O2', P, 'No', [['L4']], { pos: [10, 200] }),
+      { id: 'K1', k: 'if', x: 'RiziaDLC.Resources_Budget > 0', o: [['O2'], []], f: fpNode('FlowCondition', '', '', '', 'RiziaDLC.Resources_Budget > 0') },
+      ln('L3', H, 'Good', [['L5']]), ln('L4', H, 'Bad', [['L5']]), ln('L5', H, 'Bye', [[]], { ex: 1 }),
+    ] }],
+    entities: [
+      { file: 'NewsData', name: 'News_A', fields: { 'NewsProperties.Title': 'Old title', 'NewsProperties.Description': 'Old text' } },
+      { file: 'DecreeData', name: 'Decree_A', fields: { 'DecreeProperties.Title': 'A decree', 'DecreeProperties.IsEnabled': 'RiziaDLC.Resources_Budget > 1', 'DecreeProperties.OnDecreeEnact': 'RiziaDLC.Resources_Budget -= 1;', 'DecreeProperties.DecreeApprovals': ['AP_Hugo_A', 'AP_Angelica_Shared'] } },
+      { file: 'DecreeData', name: 'Decree_B', fields: { 'DecreeProperties.Title': 'B decree', 'DecreeProperties.IsEnabled': '', 'DecreeProperties.DecreeApprovals': ['AP_Angelica_Shared'] } },
+      { file: 'DecreeApprovalData', name: 'AP_Hugo_A', fields: { 'DecreeApprovalProperties.DecreeApprovalCharacter': 'DecreeApproval_HugoToras', 'DecreeApprovalProperties.DecreeApprovalConditions': [{ Approval: 1, Condition: '' }] } },
+      { file: 'DecreeApprovalData', name: 'AP_Angelica_Shared', fields: { 'DecreeApprovalProperties.DecreeApprovalCharacter': 'DecreeApproval_AngelicaSazon', 'DecreeApprovalProperties.DecreeApprovalConditions': [{ Approval: 0, Condition: '' }] } },
+    ],
+  };
+  const nodeOf = (id: string) => dxf.dialogues[0].nodes.find(n => n.id === id)!;
+  const at = (op: ConvEdit['op'], id: string, more: Partial<ConvEdit> = {}): ConvEdit => ({ ...newEdit(op, id, nodeOf(id).f, nodeOf(id).r ? 'option' : 'line'), ...more });
+  const editMod = (edits: ConvEdit[], items: any[] = []): Mod => ({ ...structuredClone(mod), conversations: [], variables: mod.variables, id: 'edit-test', idSeed: 'ED17',
+    items: [{ id: 'ce', type: 'convedit', key: 'EditTest_Conv', autoKey: false, title: 'Changes', conversation: 'Test_Conv', edits }, ...items] });
+  const all = [
+    at('after', 'L1', { id: 'a', body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'Added.' }] }),
+    at('option', 'O1', { id: 'o', option: { id: 'q', menu: 'Maybe.', text: '', cond: 'TestMod.Met == true', effects: '', once: false, body: [] } }),
+    at('only', 'L3', { id: 'g', rule: 'TestMod.Met == true' }),
+    at('hide', 'O2', { id: 'h', rule: 'TestMod.Count > 2' }),
+    at('text', 'L4', { id: 't', text: 'Worse.' }),
+    at('text', 'L5', { id: 'tr', text: 'Bye for now.', rule: 'TestMod.Met == true' }),
+    at('changes', 'L2', { id: 'c', code: 'TestMod.Count += 1;' }),
+    at('goto', 'L3', { id: 'go', target: 'L4', targetExpect: nodeOf('L4').f, rule: 'TestMod.Count > 5' }),
+    at('scene', 'L4', { id: 's', body: [{ t: 'line', id: 's1', speaker: 'Hugo Toras', text: 'A scene.' }], then: 'end' }),
+  ];
+  const co = compile(editMod(all), ix, dxf);
+  ok(co.errors.length === 0, 'game conversation edits compile without errors: ' + co.errors.join(' / '));
+  const ops = co.files._ConversationEdits?.items ?? [];
+  ok(ops.map(o => o.op).join() === 'insertAfter,addOption,gate,hide,replaceText,replaceText,addChanges,redirect,addScene', 'one op per edit, in order: ' + ops.map(o => o.op).join());
+  ok(ops.every(o => o.conversation === 'Test_Conv' && o.expect === nodeOf(o.anchor).f && !JSON.stringify(o).includes('Hello')), 'each op names its anchor and fingerprint, and holds no game text');
+  const [after, opt, gate, hide, txt, txtIf, chg, go, scene] = ops;
+  ok(after.nodes.length === 1 && after.entry === after.nodes[0].Id && after.nodes[0].OutputPins[0].NextNodeIds[0] === '$next' && after.nodes[0].Speaker === hugo.id, 'insertAfter: the new line goes on to "$next"');
+  const q = opt.nodes.find((n: any) => n.$option);
+  ok(q && q.Speaker === '$player' && q.MenuText === 'Maybe.' && opt.nodes.find((n: any) => n.Id === opt.entry).$type === 'FlowCondition', 'addOption: the option is the story\'s player\'s, behind its rule');
+  ok(JSON.stringify(gate.nodes[0].OutputPins) === JSON.stringify([{ NextNodeIds: ['$anchor'] }, { NextNodeIds: ['$next'] }]) && gate.nodes[0].Expression === 'TestMod.Met == true', 'gate: a line is skipped when the rule fails');
+  ok(JSON.stringify(hide.nodes[0].OutputPins) === JSON.stringify([{ NextNodeIds: ['$anchor'] }, { NextNodeIds: [] }]) && hide.nodes[0].Expression === '!(TestMod.Count > 2)', 'hide: an option is dropped while the rule holds');
+  ok(txt.text === 'Worse.' && !txt.nodes, 'replaceText: in place without a rule');
+  ok(txtIf.nodes.some((n: any) => n.$copyOf === '$anchor' && n.Text === 'Bye for now.') && txtIf.nodes.find((n: any) => n.Id === txtIf.entry).OutputPins[1].NextNodeIds[0] === '$anchor', 'replaceText with a rule: a copy with the new text, the game\'s line otherwise');
+  ok(chg.nodes[0].$type === 'FlowInstruction' && chg.nodes[0].Expression === 'TestMod.Count += 1;', 'addChanges: an instruction');
+  ok(go.to.id === 'L4' && go.to.expect === nodeOf('L4').f && JSON.stringify(go.nodes[0].OutputPins) === JSON.stringify([{ NextNodeIds: ['$to'] }, { NextNodeIds: ['$next'] }]), 'redirect with a rule');
+  const box = scene.nodes.find((n: any) => n.Id === scene.entry);
+  ok(box.$type === 'FlowFragment' && scene.nodes.filter((n: any) => n.Parent === box.Id).some((n: any) => n.IsStartNode) && scene.nodes.some((n: any) => n.IsExitNode && n.Expression?.includes('End()')), 'addScene: a fragment with its own start, ending the conversation');
+
+  // The engine (as the runtime): applied on the outline, for the preview and the "after your edits" script.
+  const g = co.graphs['edit:EditTest_Conv'];
+  ok(!!g && Object.keys(g.edited ?? {}).length > 8, 'the edited conversation is kept for the preview');
+  ok(g.nodes[chg.entry].OutputPins[0].NextNodeIds.join() === `O1,K1,${opt.entry}` && g.nodes[q.Id].Position.y === 201, 'the option joins the menu (after the changes added to its line), below the others');
+  const rows = scriptRows(g);
+  ok(rows.some(r => r.kind === 'option' && r.text === 'Maybe.' && r.edit === 1) && rows.some(r => r.kind === 'line' && r.text === 'Added.'), 'the script after the edits shows the new lines, marked');
+  const pv = new GamePreview(structuredClone(g), [...mod.variables, { name: 'TestMod.Met', type: 'Boolean', value: 'True', description: '' }], id => id);
+  let st: any[] = [];
+  for (let i = 0; i < 6 && !st.some(x => x.k === 'choices'); i++) st.push(...pv.advance());
+  const menu: any = st.find(x => x.k === 'choices');
+  ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Added.|Question?' && menu?.options.map((o: any) => o.menu).join('|') === 'Yes|Maybe.', 'the preview plays the edits by the game\'s rules: ' + JSON.stringify(st).slice(0, 200));
+  st = pv.choose(menu.options[0].id);
+  ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Yes|Good' && st.some(x => x.k === 'set'), 'a gated line shows while its rule holds; crossed changes run when the option is picked');
+
+  // A line the game changed since the edit was written, a line it no longer has, and a player of another story.
+  const stale = editMod([at('text', 'L4', { text: 'x', expect: 'deadbeef' }), at('changes', 'L2', { code: 'TestMod.Count += 1;', anchor: 'NOPE' })]);
+  const sp = compile(stale, ix, dxf).errors;
+  ok(sp.some(e => e.includes('Edit 1') && e.includes('the game changed the line')) && sp.some(e => e.includes('Edit 2') && e.includes('not in the game any more')), 'a changed or missing line is an error: ' + sp.join(' / '));
+  const otherPlayer = playerOf(ix, 'StoryPack_Main')!;
+  const r2 = applyEdits(dxGraph(dxf, dxf.conversations[0]), [{ id: 'x', op: 'addOption', conversation: 'Test_Conv', anchor: 'O1', expect: nodeOf('O1').f, entry: 'N', nodes: [{ $type: 'FlowDialogueFragment', $option: true, Id: 'N', Speaker: otherPlayer.id, Text: 'x', OutputPins: [{ NextNodeIds: ['$next'] }] }] }],
+    { player: P, check: id => id === otherPlayer.id ? 'is spoken by the player of another story' : null });
+  ok(!r2[0].applied && r2[0].reason.includes('player of another story'), 'an option spoken by another story\'s player is refused');
+  ok(compile(editMod(all), ix, null).warnings.some(w => w.includes('Connect the dialogue index')), 'without the dialogue index, edits compile and say they can\'t be checked');
+
+  // Game text edits: "$patch" + "$expect"; with a rule, a placeholder, a conditional instruction and "$valueFrom".
+  const te = (more: any) => ({ id: 'te', type: 'textedit', key: 'EditTest_News', autoKey: false, title: 'News', target: 'NewsData/News_A', field: 'NewsProperties.Description',
+    mode: 'replace', when: 'always', rule: '', text: 'New text', expects: { 'NewsProperties.Description': fpText('Old text') }, ...more });
+  const t1 = compile(editMod([], [te({})]), ix, dxf);
+  ok(JSON.stringify(t1.files.NewsData.items[0]) === JSON.stringify({ NameInDatabase: 'News_A', $patch: true, $expect: { 'NewsProperties.Description': fpText('Old text') }, NewsProperties: { Description: 'New text' } }), 'text edit: a patch with the fingerprint of the game\'s text');
+  const t2 = compile(editMod([], [te({ mode: 'append', when: 'rule', rule: 'TestMod.Met == true' })]), ix, dxf);
+  const ci = t2.files.ConditionalInstructionData.items[0].ConditionalInstructionProperties;
+  ok(t2.errors.length === 0 && t2.files.NewsData.items[0].$appendText['NewsProperties.Description'] === '{EditMod.Text_News}'.replace('EditMod', 'EditTest') && ci.IsOneTime === false && ci.ConditionalInstructions.length === 2, 'text edit while a rule holds: a placeholder and a repeating instruction: ' + t2.errors.join(' / '));
+  const t3 = compile(editMod([], [te({ when: 'rule', rule: 'TestMod.Met == true' })]), ix, dxf);
+  const vf = t3.files._Variables.items.filter((v: any) => v.$valueFrom);
+  ok(vf.length === 2 && vf.every((v: any) => v.$valueFrom.file === 'NewsData' && v.$valueFrom.expect === fpText('Old text') && v.value === ''), 'a replaced text\'s variables start from the game\'s text, never copied');
+  ok(compile(editMod([], [te({ expects: { 'NewsProperties.Description': 'deadbeef' } })]), ix, dxf).errors.some(e => e.includes('The game changed this text')), 'a text the game changed is an error');
+
+  // Game decree edits.
+  const de = (more: any) => ({ id: 'de', type: 'decreeedit', key: 'EditTest_Decree', autoKey: false, title: 'Decree', decree: 'DecreeData/Decree_A', expects: decreeExpects(dxf, 'DecreeData/Decree_A'),
+    newTitle: 'A new name', newDescription: '', newCost: '', category: '', alsoIf: 'TestMod.Met == true', fromTurn: null, fromStep: null,
+    blocked: [{ rule: 'TestMod.Count > 3', message: 'Too many' }], onEnact: 'TestMod.Count += 1;',
+    reactions: [{ councillor: 'DecreeApproval_HugoToras', approval: -1, rule: '', otherwise: 0 }, { councillor: 'DecreeApproval_AngelicaSazon', approval: 1, rule: '', otherwise: 0 }], ...more });
+  const d1 = compile(editMod([], [de({})]), ix, dxf);
+  const dd = d1.files.DecreeData.items, da = d1.files.DecreeApprovalData.items;
+  ok(d1.errors.length === 0, 'decree edit compiles: ' + d1.errors.join(' / '));
+  ok(dd[0].$expect['DecreeProperties.Title'] === fpText('A decree') && dd[0].DecreeProperties.Title === 'A new name' && dd[0].$prependText['DecreeProperties.IsEnabled'] === '(' && dd[0].$appendText['DecreeProperties.IsEnabled'] === ') && (TestMod.Met == true)', 'decree edit: new name, and its own rule kept with the new one');
+  ok(dd.some((x: any) => x.$appendText?.['DecreeProperties.OnDecreeEnact'] === '\nTestMod.Count += 1;' && !x.$expect) && dd.some((x: any) => x.DecreeProperties?.$append?.ErrorValidationDatas?.[0]?.ErrorMessage === 'Too many'), 'decree edit: more changes when enacted, another reason it is blocked');
+  ok(da.some((x: any) => x.NameInDatabase === 'AP_Hugo_A' && x.$patch && x.$expect) && da.some((x: any) => x.NameInDatabase === 'DecreeApproval_AngelicaSazon_EditTest_Decree' && !x.$patch)
+    && dd.some((x: any) => JSON.stringify(x.DecreeProperties?.DecreeApprovals) === JSON.stringify(['AP_Hugo_A', 'DecreeApproval_AngelicaSazon_EditTest_Decree']) && x.$expect), 'decree edit: a reaction record of its own changes in place; a shared one is swapped for the mod\'s own');
+  const d2 = compile(editMod([], [de({ decree: 'DecreeData/Decree_B', expects: decreeExpects(dxf, 'DecreeData/Decree_B'), reactions: [] })]), ix, dxf);
+  ok(d2.files.DecreeData.items[0].DecreeProperties.IsEnabled === 'TestMod.Met == true' && d2.files.DecreeData.items[0].$expect['DecreeProperties.IsEnabled'] === fpText(''), 'a decree with no rule of its own gets the new one');
+  ok(compile(editMod([], [de({ expects: { ...decreeExpects(dxf, 'DecreeData/Decree_A'), 'DecreeProperties.Title': 'deadbeef' } })]), ix, dxf).errors.some(e => e.includes('changed this decree')), 'a decree the game changed is an error');
+
+  // Older projects: edits and items saved before fields existed are filled in; projects from before these types open as before.
+  const oldEdits: any = editMod([{ id: 'x', op: 'only', anchor: 'L3', expect: nodeOf('L3').f, rule: 'TestMod.Met == true' } as any], [{ id: 'te', type: 'textedit', key: 'EditTest_Old', title: 'Old', target: 'NewsData/News_A', field: 'NewsProperties.Title', text: 'T' }]);
+  delete oldEdits.items[0].conversation;
+  const mo = migrateMod(structuredClone(oldEdits));
+  const e0: any = mo.items[0].edits[0];
+  ok(mo.items[0].conversation === '' && e0.anchorKind === 'line' && Array.isArray(e0.body) && e0.option && Array.isArray(e0.option.body) && e0.then === 'same' && e0.rule === 'TestMod.Met == true', 'migrateMod fills an older edit\'s missing fields and keeps its own');
+  ok(mo.items[1].mode === 'replace' && mo.items[1].when === 'always' && typeof mo.items[1].expects === 'object', 'migrateMod fills an older text edit');
+  ok(JSON.stringify(compile(sampleMod(), ix).files) === JSON.stringify(compile(sampleMod(), ix, dxf).files), 'a mod without edits compiles the same with the dialogue index connected');
+}
+
+// The sample of every edit, on the real dialogue index when it is given (MODKIT_DX=dialogue-index-StoryPack_Rizia.json).
+if (process.env.MODKIT_DX) {
+  const real = JSON.parse(readFileSync(process.env.MODKIT_DX, 'utf8'));
+  const so = compile(sampleEdits(real), ix, real);
+  ok(so.problems.length === 0, 'the sample of every edit compiles against the game without problems: ' + so.problems.map(p => p.text).join(' / '));
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

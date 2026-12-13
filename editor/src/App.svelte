@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, build, scheduleSave, loadIndex } from './lib/state.svelte.ts';
+  import { app, build, scheduleSave, loadIndex, dxFor } from './lib/state.svelte.ts';
   import { route } from './lib/router.svelte.ts';
   import { compile } from './lib/compile.ts';
   import type { Mod } from './lib/model.ts';
@@ -22,9 +22,10 @@
   $effect(() => {
     const snap = $state.snapshot(app.mod) as Mod;
     const ix = ixSnap;
+    const dialogue = dxFor(snap.pack);
     scheduleSave();
     clearTimeout(timer);
-    timer = setTimeout(() => { build.out = ix ? compile(snap, ix) : null; }, 200);
+    timer = setTimeout(() => { build.out = ix ? compile(snap, ix, dialogue) : null; }, 200);
   });
 
   const parts = $derived(route.path.split('/').filter(Boolean));

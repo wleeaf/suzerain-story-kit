@@ -128,8 +128,9 @@ features, the same for every mod:
 ## 7. To verify in the game before building on it
 
 - Whether 4.0 recomputes stats each fragment like 3.1 did (decides how Lasting change compiles).
-- Whether report and news text is evaluated when shown (decides how text variants compile).
-- Codex records in 4.0.
+- Whether report and news text is evaluated when shown (decides how text variants compile). Read from the code: yes,
+  `ToVariableFormatted` in each template; game text edits rely on it (see the README). Still to see on screen.
+- Codex records in 4.0 (`CodexEntryData`; game text edits cover them).
 - An extra phase on a game operation resuming the board.
 - Where `WarObjectiveManager` keeps loaded objectives.
 - That a cloned `WarOperation` with kit data runs end to end (first in-game proof of the war layer).

@@ -21,12 +21,16 @@ public class MergeRecord
     public bool ModLeftOut;
     /// <summary>The mod's items as merged (for the load report). Standalone copies, safe to keep.</summary>
     public List<JsonElement> Items = new();
+    /// <summary>For data/_ConversationEdits.json: what happened to each edit.</summary>
+    public List<EditResult> Edits;
+    /// <summary>Patches left out because a "$expect" fingerprint did not match (the key, and why).</summary>
+    public List<string> NotExpected = new();
 
     public void Fail(string error)
     {
         Error = error;
         ItemKeys.Clear(); Items.Clear(); Added.Clear(); Replaced.Clear(); Patched.Clear(); Removed.Clear(); Missing.Clear();
-        Placed.Clear(); NotPlaced.Clear();
+        Placed.Clear(); NotPlaced.Clear(); NotExpected.Clear(); Edits = null;
     }
 
     public override string ToString() =>
@@ -35,6 +39,7 @@ public class MergeRecord
         (Missing.Count > 0 ? $", {Missing.Count} not found ({string.Join(", ", Missing.Take(5))})" : "") +
         (Placed.Count > 0 ? $"; placed: {string.Join("; ", Placed)}" : "") +
         (NotPlaced.Count > 0 ? $"; NOT placed: {string.Join("; ", NotPlaced)}" : "") +
+        (NotExpected.Count > 0 ? $"; NOT changed (the game changed what they edit): {string.Join("; ", NotExpected.Take(5))}" : "") +
         (Problems.Count > 0 ? $"; {Problems.Count} problem(s): {string.Join(" | ", Problems.Take(5))}" : "");
 }
 
@@ -47,6 +52,12 @@ public class MergeRecord
 /// arrays included, replaces; "$append" adds to lists). A new item whose other key (a conversation's NameInDatabase,
 /// say) is already used by another item is not added: the game would hold two items under one name.
 /// Keys match exactly (case-sensitive), like the game's own lookups.
+/// A patch can guard what it changes: "$expect": {"Group.Field": "fingerprint"} (see <see cref="Fingerprint.Value"/>)
+/// leaves the whole patch out, and reports it, when the game's own value there (before any mod) no longer has that
+/// fingerprint: the game was updated since the patch was written. When only an earlier mod changed it, the patch is
+/// applied on top and the clash is reported. "$appendText" / "$prependText": {"Group.Field": "text"} add text to the end
+/// or the start of a text field (after the patch's other fields), so a mod never has to copy the game's text.
+/// Paths are dot-separated property names; a number picks an element of a list ("Group.List.0.Field").
 /// </summary>
 public static class JsonMerge
 {
@@ -63,7 +74,8 @@ public static class JsonMerge
 
     /// <param name="owners">Optional, shared across every mod file of one load: "file\0field\0key" → the mod that
     /// added or changed that item, so clashes between mods can name the other mod.</param>
-    public static string Merge(string gameJson, JsonElement modRoot, MergeRecord rec, Dictionary<string, string> owners = null)
+    /// <param name="vanilla">Optional: the game's own item for a key ("field\0value"), before any mod; for "$expect".</param>
+    public static string Merge(string gameJson, JsonElement modRoot, MergeRecord rec, Dictionary<string, string> owners = null, Func<string, JsonObject> vanilla = null)
     {
         var keyFields = KeyFieldsFor(rec.File);
         if (modRoot.ValueKind != JsonValueKind.Object)
@@ -113,7 +125,7 @@ public static class JsonMerge
             if (remove == null || patch == null) { rec.Problems.Add($"{key}: \"$remove\" and \"$patch\" must be true or false; skipped"); continue; }
             var mode = remove.Value ? Mode.Remove : patch.Value ? Mode.Patch : Mode.Put;
             if (mode == Mode.Put)
-                foreach (var ctl in new[] { "$steps", "$append" })
+                foreach (var ctl in new[] { "$steps", "$append", "$expect", "$appendText", "$prependText" })
                     if (it.TryGetProperty(ctl, out _)) rec.Problems.Add($"{key}: \"{ctl}\" only works with \"$patch\": true; it was ignored");
             try
             {
@@ -144,7 +156,9 @@ public static class JsonMerge
                         else
                         {
                             var baseJson = cur ?? Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
-                            replace[gi] = Patch(baseJson, it, rec); rec.Patched.Add(key);
+                            var why = it.TryGetProperty("$expect", out _) ? Unexpected(it, key, baseJson, vanilla?.Invoke(fieldKey), prev != null && prev != rec.ModId ? prev : null, rec) : null;
+                            if (why != null) { rec.NotExpected.Add($"{key}: {why}"); done = false; }
+                            else { replace[gi] = Patch(baseJson, it, rec); rec.Patched.Add(key); }
                         }
                     }
                     else { replace[gi] = Clean(it); rec.Replaced.Add(key); }
@@ -155,7 +169,12 @@ public static class JsonMerge
                     // An item this same file added a moment ago.
                     if (mode == Mode.Remove) { appended[ai] = null; rec.Added.Remove(key); rec.Removed.Add(key); }
                     else if (appended[ai] == null) { rec.Missing.Add(key); rec.Problems.Add($"{key}: changed after this file removed it; ignored"); done = false; }
-                    else if (mode == Mode.Patch) { appended[ai] = Patch(appended[ai], it, rec); rec.Patched.Add(key); }
+                    else if (mode == Mode.Patch)
+                    {
+                        var why = Unexpected(it, key, appended[ai], null, null, rec);
+                        if (why != null) { rec.NotExpected.Add($"{key}: {why}"); done = false; }
+                        else { appended[ai] = Patch(appended[ai], it, rec); rec.Patched.Add(key); }
+                    }
                     else { appended[ai] = Clean(it); rec.Problems.Add($"{key} is given twice in this file; the last one is used"); }
                 }
                 else if (mode == Mode.Put)
@@ -250,7 +269,86 @@ public static class JsonMerge
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
         DeepMerge(target, p, rec);
         if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
+        foreach (var (ctl, atEnd) in new[] { ("$appendText", true), ("$prependText", false) })
+        {
+            if (p[ctl] is null) continue;
+            if (p[ctl] is not JsonObject fields) { rec.Problems.Add($"\"{ctl}\" must be an object {{\"Group.Field\": \"text\"}}; ignored"); continue; }
+            foreach (var (path, v) in fields)
+            {
+                if (v is not JsonValue jv || !jv.TryGetValue<string>(out var add)) { rec.Problems.Add($"\"{ctl}\": {path} must be a text; ignored"); continue; }
+                var (parent, last) = Locate(target, path, create: true);
+                if (parent == null) { rec.Problems.Add($"\"{ctl}\": {path} is not a place in this item; ignored"); continue; }
+                var cur = Get(parent, last);
+                var s = cur is JsonValue cv && cv.TryGetValue<string>(out var cs) ? cs : cur == null ? "" : null;
+                if (s == null) { rec.Problems.Add($"\"{ctl}\": {path} is not a text; ignored"); continue; }
+                Set(parent, last, atEnd ? s + add : add + s);
+            }
+        }
         return target.ToJsonString(Files.Json);
+    }
+
+    /// <summary>Why a patch's "$expect" fails (null when it holds). Checked against the game's own item when there is
+    /// one; when only an earlier mod changed the value, the patch still applies and a problem says so.</summary>
+    static string Unexpected(JsonElement patch, string key, string currentJson, JsonObject vanilla, string earlierMod, MergeRecord rec)
+    {
+        if (!patch.TryGetProperty("$expect", out var ex)) return null;
+        if (ex.ValueKind != JsonValueKind.Object) return "\"$expect\" must be an object {\"Group.Field\": \"fingerprint\"}";
+        var current = JsonNode.Parse(currentJson) as JsonObject;
+        foreach (var p in ex.EnumerateObject())
+        {
+            if (p.Value.ValueKind != JsonValueKind.String) return $"\"$expect\": {p.Name} must be a fingerprint (text)";
+            var want = p.Value.GetString();
+            var game = vanilla ?? current;
+            var (gp, gl) = Locate(game, p.Name, create: false);
+            var gameValue = gp == null ? null : Get(gp, gl);
+            if (gp == null || (gameValue == null && !Has(gp, gl))) return $"the game has no {p.Name} here any more";
+            if (Fingerprint.Value(gameValue) != want) return $"the game changed {p.Name} since this change was written, so it was left out";
+            if (vanilla != null && current != null)
+            {
+                var (cp, cl) = Locate(current, p.Name, create: false);
+                var now = cp == null ? null : Get(cp, cl);
+                if (Fingerprint.Value(now) != want)
+                    rec.Problems.Add($"{key}: {p.Name} was already changed by {(earlierMod != null ? $"mod '{earlierMod}'" : "an earlier mod")}; this mod's change is applied on top");
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The object or list holding the last part of a dotted path, and that part.</summary>
+    static (JsonNode parent, string last) Locate(JsonNode root, string path, bool create)
+    {
+        var parts = path.Split('.');
+        var cur = root;
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            var next = Get(cur, parts[i]);
+            if (next == null)
+            {
+                if (!create || cur is not JsonObject co) return (null, null);
+                next = new JsonObject(); co[parts[i]] = next;
+            }
+            cur = next;
+        }
+        return cur is JsonObject || cur is JsonArray ? (cur, parts[^1]) : (null, null);
+    }
+    static JsonNode Get(JsonNode parent, string k) => parent switch
+    {
+        JsonObject o => o.TryGetPropertyValue(k, out var v) ? v : null,
+        JsonArray a when int.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) && i < a.Count => a[i],
+        _ => null,
+    };
+    static bool Has(JsonNode parent, string k) => parent is JsonObject o ? o.ContainsKey(k) : Get(parent, k) != null;
+    static void Set(JsonNode parent, string k, string v)
+    {
+        if (parent is JsonObject o) o[k] = v;
+        else if (parent is JsonArray a && int.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) && i < a.Count) a[i] = v;
+    }
+
+    /// <summary>A value of an item by dotted path, for "$valueFrom" and tools.</summary>
+    public static JsonNode ValueAt(JsonObject item, string path)
+    {
+        var (p, l) = Locate(item, path, create: false);
+        return p == null ? null : Get(p, l);
     }
 
     /// <summary>"$append": {"Field": [values]} adds values to the item's list fields, skipping ones already there, so

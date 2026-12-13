@@ -2,7 +2,10 @@
   // A modest preview of an item, roughly as the game shows it: a decision's options, a decree card with the
   // councillors' reactions, a newspaper clipping, a report, an overview card, a line under a resource.
   import type { Item } from '../lib/model.ts';
-  import { app } from '../lib/state.svelte.ts';
+  import { app, dxFor } from '../lib/state.svelte.ts';
+  import { gameRecord, GAME_FILES } from '../lib/types/schema.ts';
+  import { fieldLabel } from '../lib/types/textedit.ts';
+  import { gameReactions } from '../lib/types/decreeedit.ts';
   import { ACTIONS, describeCondition, parseChanges, type ActionId } from '../lib/rules.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { friendly } from '../lib/vars.svelte.ts';
@@ -32,6 +35,19 @@
   const placeName = (t: string) => sources.places(app.index, app.mod).find(p => p.value === t)?.label ?? t;
   const statName = $derived(item.type === 'resource' ? sources.stats(app.index, app.mod).find(s => s.value === item.stat)?.label ?? 'a resource' : '');
   const amount = $derived(Number(item.amount) || 0);
+  // Game text and decree edits: the game's record, from the dialogue index (shown here only, never copied).
+  const rec = $derived(item.type === 'textedit' || item.type === 'decreeedit' ? gameRecord(dxFor(app.mod.pack), item.target ?? item.decree ?? '') : undefined);
+  const gv = (k: string) => (typeof rec?.fields[k] === 'string' ? rec.fields[k] as string : '');
+  const sep = (p: string) => /Title$/.test(p) ? ' ' : '\n\n';
+  const afterText = $derived(item.type !== 'textedit' ? '' : item.mode === 'append' ? gv(item.field) + sep(item.field) + item.text : item.text);
+  const D = 'DecreeProperties.';
+  const gameApprovals = $derived(item.type === 'decreeedit' ? gameReactions(dxFor(app.mod.pack), item.decree) : []);
+  const approvalOf = (name: string) => {
+    const mine = reaction(name);
+    if (mine) return { v: Number(mine.approval), rule: mine.rule, mine: true };
+    const g = gameApprovals.find(a => a.councillor === name);
+    return g ? { v: Number(g.conditions?.[0]?.Approval ?? 0), rule: g.conditions && g.conditions.length > 1 ? 'game' : '', mine: false } : null;
+  };
 </script>
 
 <div class="pv">
@@ -91,6 +107,38 @@
       {#each paras(item.description) as p}<p class="txt">{p}</p>{/each}
       <p class="foot">Shown while {item.shownWhile ? `${friendly(item.shownWhile)} is yes` : '… (pick a memory item)'}</p>
     </div>
+  {:else if item.type === 'textedit'}
+    {#if !rec}<p class="nothing">Pick a text of the game to see it here.</p>
+    {:else}
+      <div class="card report">
+        <div class="dtop"><span class="cat">{GAME_FILES[rec.file] ?? rec.file}</span><span class="place">{fieldLabel(item.field || 'text')}</span></div>
+        {#if item.field && /Title$/.test(item.field)}<h5>{afterText || '(empty)'}</h5>{#each paras(gv(item.field.replace(/Title$/, 'Description'))) as p}<p class="txt">{p}</p>{/each}
+        {:else}<h5>{gv(item.field.replace(/Description$/, 'Title')) || rec.name}</h5>{#each paras(afterText) as p}<p class="txt">{p}</p>{/each}{/if}
+        <p class="foot">{item.when === 'rule' ? `Your ${item.mode === 'append' ? 'addition' : 'text'} while ${rule(item.rule) || '…'}; the game’s text otherwise` : item.mode === 'append' ? 'The game’s text, then yours' : 'Your text replaces the game’s'}</p>
+      </div>
+    {/if}
+  {:else if item.type === 'decreeedit'}
+    {#if !rec}<p class="nothing">Pick a decree of the game to see it here.</p>
+    {:else}
+      <div class="card decree">
+        <div class="dtop"><span class="cat">{item.category || gv(D + 'DecreeCategoryString')}</span><span class="lock">Game decree, changed</span></div>
+        <h5>{item.newTitle.trim() || gv(D + 'Title')}</h5>
+        {#each paras(item.newDescription.trim() ? item.newDescription : gv(D + 'Description')) as p}<p class="txt">{p}</p>{/each}
+        {#if (item.newCost.trim() || gv(D + 'CostText')).trim()}<ul class="cost">{#each (item.newCost.trim() || gv(D + 'CostText')).split('\n').filter((l: string) => l.trim()) as l}<li>{l}</li>{/each}</ul>{/if}
+        {#if item.alsoIf.trim()}<p class="blocked">Also only available while {rule(item.alsoIf)}</p>{/if}
+        {#each item.blocked.filter((b: any) => b.rule.trim()) as b}<p class="blocked">Also blocked: {b.message || 'no message'} <small>(while {rule(b.rule)})</small></p>{/each}
+        {#each changes(item.onEnact) as c}<p class="txt chg">+ {c}</p>{/each}
+        <ul class="council">
+          {#each councillors(app.index, app.mod.pack) as c (c.name)}
+            {@const a = approvalOf(c.name)}
+            {#if a}
+              <li class={a.v > 0 ? 'up' : a.v < 0 ? 'down' : 'flat'} class:mine={a.mine}><span class="mark" aria-hidden="true">{a.v > 0 ? '▲' : a.v < 0 ? '▼' : '●'}</span>{c.character}{#if a.rule}<sup>*</sup>{/if}</li>
+            {/if}
+          {/each}
+        </ul>
+        <div class="enact"><span>Enact</span></div>
+      </div>
+    {/if}
   {:else if item.type === 'resource'}
     <div class="card hud">
       <div class="stat"><b>{statName}</b><span class:neg={amount < 0}>{amount > 0 ? '+' : ''}{amount} / turn</span></div>
@@ -131,4 +179,6 @@
   .stat span.neg { color: #f2a59e; }
   .hud .line { margin: .6rem 0 0; font: 400 .88rem/1.4 var(--type); }
   .hud .foot { color: var(--desk-muted); border-top-color: #ffffff30; }
+  .nothing { margin: .3rem .2rem; color: var(--desk-muted, #888); font-size: .9rem; }
+  .council .mine { font-weight: 700; text-decoration: underline; text-decoration-color: var(--red); }
 </style>

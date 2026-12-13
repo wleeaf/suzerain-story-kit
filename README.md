@@ -48,6 +48,75 @@ two mods with the same id are reported.
 
 See `examples/hello` and `docs/veins-notes.md`.
 
+### Changing the game's own content
+
+A mod never copies the game's text. Each change to a game record or line carries a **fingerprint** of what it was
+written against, and the runtime skips (and reports) a change whose target has since changed.
+
+Fingerprint: FNV-1a 32-bit over UTF-8, as 8 lowercase hex digits. Text is normalised first (CRLF to LF, then spaces,
+tabs and newlines trimmed at both ends). A record field's fingerprint is that of its text; a field that is not text
+(a number, list or object) is fingerprinted as compact JSON with keys sorted. A flow node's fingerprint is that of
+`type ␟ speaker ␟ text ␟ menuText ␟ expression` (each part normalised, `␟` = U+001F, type without the `Data` suffix,
+e.g. `FlowDialogueFragment`). `runtime/FlowData.cs`, `tools/dialogue-index.py` and `editor/src/lib/fingerprint.ts`
+compute the same values.
+
+**Records** (news, reports, decisions, situations, policies, journal entries, codex entries, decrees, decree reactions):
+
+```
+{"NameInDatabase": "News_X", "$patch": true,
+ "$expect": {"NewsProperties.Description": "1a2b3c4d"},          field path -> fingerprint of the game's value
+ "NewsProperties": {"Title": "A new title"},
+ "$appendText": {"NewsProperties.Description": "\n\nMore text."}, adds to a text field ("$prependText" puts it before)
+ "DecreeProperties": {"$append": {"ErrorValidationDatas": [ ... ]}}}
+```
+
+If any `$expect` field differs from the game's value, the whole item is skipped and the report lists it under
+`notChanged` with the field. If the game's value matches but an earlier mod changed it, the item is applied and the
+report notes it. Paths are dotted and may index lists (`Group.List.0.Field`). A `_Variables` item may take its
+starting value from a game field instead of copying it: `{"name": "M.Text_X", "type": "String", "value": "",
+"$valueFrom": {"file": "NewsData", "name": "News_X", "field": "NewsProperties.Description", "expect": "1a2b3c4d"}}`.
+
+**Text that depends on a rule.** The game's news, reports, journal, codex, decisions and decree cards replace
+`{Set.Variable}` with the variable's value when they are shown (`ToVariableFormatted`); the game's own Rizia text
+changes this way through `RiziaDLCText` variables set by instructions. Text edits do the same: the field becomes (or
+gains) `{Mod.Text_X}`, and a repeating conditional instruction (checked every step and after every fragment) sets
+`Text_X` to the mod's text while the rule holds and to the game's text (`$valueFrom`) otherwise.
+
+**Game conversations**: `data/_ConversationEdits.json`, applied after every mod's data files are merged and before
+the game reads them, in load order, inside the mod's all-or-nothing load:
+
+```
+{"items": [{"id": "My_Edit/1", "op": "insertAfter", "conversation": "Turn04_X",
+            "anchor": "0x0100...", "expect": "1a2b3c4d", "entry": "0xMOD1", "nodes": [ ...flow nodes... ]}]}
+```
+
+`anchor` is the `Id` of a game node in that conversation's dialogue, `expect` its fingerprint. New nodes are written
+as the game's flow nodes (`$type` `FlowDialogueFragment`, `FlowCondition`, `FlowInstruction`, `FlowFragment`, ...;
+fields left out are filled in) with ids of the mod's own, and may use these placeholders in `NextNodeIds`:
+`$next` (where the anchor went), `$anchor`, `$to`. `Speaker: "$player"` is the story's player character.
+
+| op | fields | what it does to the graph |
+|---|---|---|
+| `insertAfter` | `entry`, `nodes` | the anchor's outputs go to `entry`; the new nodes end on `$next` |
+| `addChanges` | `entry`, `nodes` (an instruction) | the same, for a `FlowInstruction` |
+| `addOption` | `entry`, `nodes` (one with `"$option": true`), optional `to` | the menu holding the anchor option gains `entry` (an option, or a condition in front of it); the new option sits just below the last one. A speaker that is another story's player is refused |
+| `gate` | `entry`, `nodes` (a condition `$anchor` / `$next`) | every link into the anchor (and its start flag, and jumps to it) goes through the condition |
+| `hide` | as `gate`, the false pin empty | the same, for an option: it is left out of the menu while the rule holds |
+| `replaceText` | `text` and/or `menuText`; or `entry`, `nodes` with a `"$copyOf": "$anchor"` node | changes the line in place, or puts a condition in front choosing between a copy with the new text and the game's line |
+| `redirect` | `to: {"id", "expect"}`, optional `entry`, `nodes` | the anchor goes on to another line of the same dialogue (behind a condition if given) |
+| `addScene` | `entry` (a `FlowFragment`), `nodes` | a container with its own start node after the anchor; it goes on to `$next`, or ends the conversation |
+
+An op is applied whole or not at all. It is skipped, with the reason in the report's `edits`, when the conversation or
+anchor is missing, the anchor is not in that conversation, a fingerprint differs (an earlier mod's change is named),
+an id is taken, or a node is malformed. Two mods editing one anchor both apply, in load order, and the report says
+which mod's edit came after which (`alsoEditedBy`). A later edit of the same mod still fits a line it rewrote itself.
+
+**Dialogue index.** With the game index the runtime writes `StoryMods/dialogue-index-<pack>.json` per story
+(`game-index.json` lists them under `dialogueIndexes`): every conversation, its dialogue graph in a compact form, and
+the title and text fields of the records above, so the editor can show the game's script and records without
+shipping them. The files are stamped like the game index and written atomically. `tools/dialogue-index.py <game json
+dir> <out dir> [stamp]` and `MergeTest --dialogue-index` build the same files from extracted game data.
+
 After loading, the runtime writes `StoryMods/load-report.json`: per file, what was added, replaced, patched and
 removed, whether everything arrived in the running game, whether mod conditions compile, whether conversations point at
 real dialogues, and where schedule changes landed (`placed`, `notPlaced`, `problems`). It and the game index are
@@ -76,6 +145,8 @@ runs with no window.
 ```
 cd runtime && dotnet build -c Release -t:Deploy        # game closed; -p:Il2CppDir=... for other game assemblies
 cd tests/MergeTest && dotnet run -- <game json dir> <mod dir> <out dir>   # check a merge without the game
+cd tests/MergeTest && dotnet run -- --selftest                            # merge and edit cases on made-up data
+cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]
 tools/run-headless.sh                                  # run the game with no window until the load report
 cd editor && npm install && npm run dev                # the editor; npm run build for the static site
 ```
