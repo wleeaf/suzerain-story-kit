@@ -2,7 +2,7 @@
 import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, migrateMod, modSet, decreeFlag, hasOrder } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse } from './expr.ts';
+import { parse, changesHaveIf, toLua } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -99,6 +99,27 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   };
   const files: Record<string, { items: any[] }> = {};
   const add = (file: string, item: any) => (files[file] ??= { items: [] }).items.push(item);
+  // Changes with an "if … then … end": the game's conversion of articy-style changes knows no "if", but it passes any
+  // instruction holding "Variable[" to Lua untouched. Such changes are written out whole as Lua at the end.
+  const INSTRUCTION_FIELDS = new Set(['Instruction', 'Expression', 'OnStoryFragmentEndInstruction', 'OnStoryFragmentBeginInstruction',
+    'OnDecreeEnact', 'SignVariables', 'VetoVariables', 'OnAddStatusEffectInstruction', 'OnProgressCompletedInstruction',
+    'OnRemoveStatusEffectInstruction', 'OnStepStartInstruction']);
+  const enumNames = new Set((ix.enums ?? []).map(e => e.name));
+  const isEnum = (name: string) => !knownVars.has(name) && enumNames.has(name.slice(0, name.indexOf('.')));
+  const luaPass = () => {
+    const walk = (o: any) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(walk); return; }
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === 'string' && INSTRUCTION_FIELDS.has(k) && changesHaveIf(v)) o[k] = toLua(v, isEnum);
+        else if (k === '$appendText' && v && typeof v === 'object') {
+          for (const t of Object.values(v)) if (typeof t === 'string' && changesHaveIf(t))
+            problems.push({ level: 'error', text: 'Changes added to the game’s own changes can’t hold an “if”. Put the “if” in a change of your own.' });
+        } else walk(v);
+      }
+    };
+    for (const f of Object.values(files)) walk(f.items);
+  };
   const kit: Record<string, { format: 1; items: any[] }> = {};
   const graphs: Record<string, FlowGraph> = {};
   const id = (path: string) => '0x' + mod.idSeed + hash48(mod.id + '/' + path);
@@ -147,7 +168,12 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       // test, an "=" in a condition or a bare test in a change is a Lua syntax error there, not a warning.
       if (kind === 'condition' && stmts.length > 1) err(`${where} holds more than one test. Join tests with && or ||.`);
       if (kind === 'condition' && stmts.some(n => n.n === 'assign')) err(`${where} changes a value with “=”. To test a value, use “==”.`);
-      if (kind === 'instruction' && stmts.some(n => n.n !== 'assign' && n.n !== 'call')) err(`${where} holds a test, which changes nothing. To change a value, use “=”, “+=” or “-=”.`);
+      if (kind === 'condition' && stmts.some(n => n.n === 'if')) err(`${where} holds an “if … then”, which belongs in changes. A rule is one test.`);
+      const changesOnly = (list: any[]): boolean => list.every(n => n.n === 'assign' || n.n === 'call' || (n.n === 'if' && changesOnly(n.then) && changesOnly(n.else)));
+      if (kind === 'instruction' && !changesOnly(stmts)) err(`${where} holds a test, which changes nothing. To change a value, use “=”, “+=” or “-=”.`);
+      const ifTests = (list: any[]) => list.forEach(n => { if (n.n === 'if') { if (n.cond.n === 'assign') err(`${where}: the test after “if” changes a value with “=”. To test a value, use “==”.`); ifTests(n.then); ifTests(n.else); } });
+      if (kind === 'instruction') ifTests(stmts);
+      const lua = kind === 'instruction' && stmts.some(n => n.n === 'if');
       const walk = (n: any) => {
         if (!n || typeof n !== 'object') return;
         if ((n.n === 'var' || n.n === 'assign') && !knownVars.has(n.name)) warn(`${where} uses “${n.name}”, which is neither in the game nor in your story memory.`);
@@ -156,7 +182,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           if (owner && owner.NameInDatabase !== mod.pack) warn(`${where} uses “${n.name}”, which belongs to ${owner.DisplayName}. In a ${storyName} campaign it keeps its starting value.`);
         }
         // The game splits expressions at every ";" before reading them, even inside quotes.
-        if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';')) err(`${where}: a text in quotes can't contain “;” (the game splits there).`);
+        if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';') && !lua) err(`${where}: a text in quotes can't contain “;” (the game splits there).`);
         const act = n.n === 'call' ? ACTIONS.find(a => a.fn === n.fn) : undefined;
         if (act && n.args.length === 1 && n.args[0].n === 'lit' && typeof n.args[0].v === 'string') {
           const target: string = n.args[0].v;
@@ -518,6 +544,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const newSets = [...new Set(sets)].filter(s => !def?.VariableSets.includes(s) && !ix.variables.some(v => v.name.startsWith(s + '.')));
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 
+  luaPass();
   return finish(manifest);
 
   function node(type: string, nid: string, parent: string, x: number, y: number, pins: string[][], extra: any) {

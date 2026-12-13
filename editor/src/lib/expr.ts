@@ -54,7 +54,9 @@ export interface Env {
 export type Node =
   | { n: 'lit'; v: Value } | { n: 'var'; name: string } | { n: 'un'; op: string; a: Node }
   | { n: 'bin'; op: string; a: Node; b: Node } | { n: 'call'; fn: string; args: Node[] }
-  | { n: 'assign'; op: string; name: string; v: Node };
+  | { n: 'assign'; op: string; name: string; v: Node }
+  /** In changes only: "if <cond> then <changes> [elseif <cond> then <changes>] [else <changes>] end". */
+  | { n: 'if'; cond: Node; then: Node[]; else: Node[] };
 
 class Parser {
   p = 0;
@@ -72,6 +74,7 @@ class Parser {
     return out;
   }
   statement(): Node {
+    if (this.peek('if')) { this.next(); const n = this.ifRest(); this.expect('end'); return n; }
     const a = this.t[this.p], b = this.t[this.p + 1];
     if (a.k === 'id' && b.k === 'op' && (b.v === '++' || b.v === '--')) {
       this.p += 2;
@@ -82,6 +85,24 @@ class Parser {
       return { n: 'assign', op: b.v, name: a.v, v: this.expr() };
     }
     return this.expr();
+  }
+  /** After "if" (or "elseif"): the test, "then", the changes, and what follows (another "elseif", "else", or "end"). */
+  ifRest(): Node {
+    const cond = this.expr();
+    this.expect('then');
+    const then = this.block();
+    let els: Node[] = [];
+    if (this.peek('elseif')) { this.next(); els = [this.ifRest()]; }
+    else if (this.peek('else')) { this.next(); els = this.block(); }
+    return { n: 'if', cond, then, else: els };
+  }
+  block(): Node[] {
+    const out: Node[] = [];
+    while (this.t[this.p].k !== 'end' && !this.peek('elseif') && !this.peek('else') && !this.peek('end')) {
+      if (this.peek(';')) { this.p++; continue; }
+      out.push(this.statement());
+    }
+    return out;
   }
   expr(): Node { return this.or(); }
   or(): Node { let a = this.and(); while (this.peek('||') || this.peek('or')) { this.next(); a = { n: 'bin', op: '||', a, b: this.and() }; } return a; }
@@ -140,6 +161,11 @@ function ev(n: Node, env: Env): Value {
         : n.op === '*=' ? (cur ?? 0) * (v as number) : (cur ?? 0) / (v as number);
       env.set(n.name, r); return r;
     }
+    case 'if': {
+      let last: Value = undefined;
+      for (const st of truthy(ev(n.cond, env)) ? n.then : n.else) last = ev(st, env);
+      return last;
+    }
     case 'bin': {
       // Lua: "a and b" is a when a is false/nil, else b; "a or b" is a when a is true-ish, else b.
       if (n.op === '&&') { const a = ev(n.a, env); return truthy(a) ? ev(n.b, env) : a; }
@@ -182,6 +208,7 @@ export function refs(src: string): { reads: string[]; writes: string[]; calls: s
       case 'bin': walk(n.a); walk(n.b); break;
       case 'call': calls.add(n.fn); n.args.forEach(walk); break;
       case 'assign': writes.add(n.name); if (n.op !== '=') reads.add(n.name); walk(n.v); break;
+      case 'if': walk(n.cond); n.then.forEach(walk); n.else.forEach(walk); break;
     }
   };
   parse(src).forEach(walk);
@@ -193,4 +220,78 @@ export function parseDefault(type: string, value: string): Value {
   if (type === 'Boolean') return value.toLowerCase() === 'true';
   if (type === 'Integer' || type === 'Float' || type === 'Number') return Number(value || 0);
   return value;
+}
+
+// ---- Writing expressions back out ----
+
+const PREC: Record<string, number> = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 3, '>': 3, '<=': 3, '>=': 3, '+': 4, '-': 4, '*': 5, '/': 5, '%': 5 };
+
+function quote(v: string, lua: boolean): string {
+  const body = v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t');
+  return lua ? `"${body}"` : `"${body}"`;
+}
+
+/** An expression as the editor writes it (articy style), with the brackets its operators need. */
+let enumRef: (name: string) => boolean = () => false;
+
+export function show(n: Node, lua = false, prec = 0): string {
+  // In Lua an enum value ("Enum.Member") is its member's name in quotes, as the game's own conversion writes it.
+  const name = (x: string) => (!lua ? x : enumRef(x) ? quote(x.slice(x.indexOf('.') + 1), true) : `Variable[${quote(x, true)}]`);
+  switch (n.n) {
+    case 'lit': return n.v === undefined ? 'nil' : typeof n.v === 'string' ? quote(n.v, lua) : String(n.v);
+    case 'var': return name(n.name);
+    case 'un': return n.op === '!' ? (lua ? `not ${show(n.a, lua, 6)}` : `!${show(n.a, lua, 6)}`) : `-${show(n.a, lua, 6)}`;
+    case 'call': return `${lua && n.fn === 'random' ? 'math.random' : n.fn}(${n.args.map(a => show(a, lua)).join(', ')})`;
+    case 'bin': {
+      const p = PREC[n.op] ?? 3;
+      const op = lua ? ({ '&&': 'and', '||': 'or', '!=': '~=' } as Record<string, string>)[n.op] ?? n.op : n.op;
+      const s = `${show(n.a, lua, p)} ${op} ${show(n.b, lua, p + 1)}`;
+      return p < prec ? `(${s})` : s;
+    }
+    case 'assign': {
+      if (!lua) return `${n.name} ${n.op} ${show(n.v)}`;
+      const v = n.op === '=' ? show(n.v, true) : `${name(n.name)} ${n.op[0]} ${show(n.v, true, 5)}`;
+      return `${name(n.name)} = ${v}`;
+    }
+    case 'if': return showIf(n, lua, '');
+  }
+}
+
+function showIf(n: Extract<Node, { n: 'if' }>, lua: boolean, ind: string): string {
+  const body = (list: Node[]) => list.map(x => showStmt(x, lua, ind + '  ')).join('\n');
+  let s = `${ind}if ${show(n.cond, lua)} then\n${body(n.then)}`;
+  let els = n.else;
+  // "elseif" for an "else" that holds only another test
+  while (els.length === 1 && els[0].n === 'if') {
+    const e = els[0] as Extract<Node, { n: 'if' }>;
+    s += `\n${ind}elseif ${show(e.cond, lua)} then\n${body(e.then)}`;
+    els = e.else;
+  }
+  if (els.length) s += `\n${ind}else\n${body(els)}`;
+  return `${s}\n${ind}end`;
+}
+
+/** A statement on its own line(s): a change ends with ";" (articy style; Lua needs none). */
+export function showStmt(n: Node, lua = false, ind = ''): string {
+  if (n.n === 'if') return showIf(n, lua, ind);
+  return `${ind}${show(n, lua)}${lua ? '' : ';'}`;
+}
+
+/** Whether changes hold an "if … then … end". */
+export const hasIf = (stmts: Node[]): boolean => stmts.some(s => s.n === 'if');
+
+/**
+ * Changes as plain MoonSharp Lua, every memory item written Variable["Set.Name"]. The game passes an instruction that
+ * contains "Variable[" to Lua unchanged (LuaEngine.ConvertExpression returns it as it is, without splitting it at ";"),
+ * so changes with an "if" are compiled to this, whole, and the game's own conversion (which knows no "if") never sees them.
+ */
+export function toLua(src: string, isEnum: (name: string) => boolean = () => false): string {
+  enumRef = isEnum;
+  try { return parse(src).map(s => showStmt(s, true)).join('\n'); } finally { enumRef = () => false; }
+}
+
+/** Whether a change (articy style) holds an "if"; false when it can't be read. */
+export function changesHaveIf(src: string): boolean {
+  if (!/\bif\b/.test(src)) return false;
+  try { return hasIf(parse(src)); } catch { return false; }
 }

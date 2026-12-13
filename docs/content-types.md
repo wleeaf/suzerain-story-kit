@@ -32,7 +32,7 @@ These exist once in the editor and the compiler and every form reuses them:
 | Block | What the writer sees | Compiles to |
 |---|---|---|
 | Rule | rows "Budget is at least 2", or code | a condition string |
-| Changes | rows "Budget goes down by 2", or code | an instruction string |
+| Changes | rows "Budget goes down by 2", action rows, and "if *rule* then *changes* otherwise *changes*" rows; or code | an instruction string; one with an "if" is written whole as Lua (`if Variable["Set.Name"] > 3 then … end`), which the game runs as it is |
 | Lasting change | "Every turn: Budget −1 while *rule*" (a resource line), or "House Azaro +2 while *rule*" | `HUDPeriodicStatModifierData` appended to the stat; for a number the game recounts, a row `$append`ed to the recount's last bucket; otherwise an apply/reverse `ConditionalInstructionData` (see 7) |
 | Text | plain text with `{placeholders}` and optional variants "if *rule* say …" | conditional text resolved when shown (to verify, see 7) |
 | When and where | turn and step, or next to a game event, or "opened by" another item; map place | `$steps`, `AssignedToken` |

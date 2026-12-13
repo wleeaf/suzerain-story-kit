@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { compile } from '../src/lib/compile.ts';
 import { Preview } from '../src/lib/preview.ts';
-import { refs, parse, isTrue, run, tokenize, type Env, type Value } from '../src/lib/expr.ts';
+import { refs, parse, isTrue, run, tokenize, toLua, type Env, type Value } from '../src/lib/expr.ts';
 import { type Mod, keyFor, migrateMod } from '../src/lib/model.ts';
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
 import { zip } from '../src/lib/zip.ts';
@@ -163,6 +163,36 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   ok(compile(after, ix).warnings.some(w => w.includes('never play')), 'steps after a Continue at are a warning');
   const old = structuredClone(mod) as any; delete old.conversations[0].sections;
   ok(Array.isArray(migrateMod(old).conversations[0].sections), 'an older project gets an empty list of sections');
+}
+
+// Changes with "if … then … otherwise …": rows, the preview, and the Lua the game is given.
+{
+  const src = 'if RiziaDLC.Resources_Budget > 3 then RiziaDLC.Resources_Budget -= 1; elseif !BridgeMod.Tolls && RiziaDLC.Resources_Budget != 2 then BridgeMod.Tolls = true; else BridgeMod.BridgeBuilt = true; end\nEnableNews("BridgeMod_HavasBridgeOpens");';
+  const rows = parseChanges(src)!;
+  ok(!!rows && rows.length === 2 && !!rows[0].iff && rows[0].v === 'RiziaDLC.Resources_Budget > 3' && rows[1].act === 'news', 'an if reads as an if row and an action row');
+  ok(parseChanges(rows[0].iff!.else)![0].iff !== undefined, '"elseif" reads as an if row alone under "otherwise"');
+  const again = formatChanges(rows);
+  ok(JSON.stringify(parse(again)) === JSON.stringify(parse(src)), 'if rows write back the same changes: ' + again);
+  const env = (vals: Record<string, any>): Env => ({ get: k => vals[k], set: (k, v) => { vals[k] = v; }, call: () => undefined });
+  const v1: Record<string, any> = { 'RiziaDLC.Resources_Budget': 5 }; run(src, env(v1));
+  const v2: Record<string, any> = { 'RiziaDLC.Resources_Budget': 2 }; run(src, env(v2));
+  ok(v1['RiziaDLC.Resources_Budget'] === 4 && !v1['BridgeMod.Tolls'] && v2['BridgeMod.BridgeBuilt'] === true && !v2['BridgeMod.Tolls'], 'the preview runs the branch whose test holds');
+  const lua = toLua(src);
+  ok(lua.includes('if Variable["RiziaDLC.Resources_Budget"] > 3 then') && lua.includes('Variable["RiziaDLC.Resources_Budget"] = Variable["RiziaDLC.Resources_Budget"] - 1')
+    && lua.includes('elseif not Variable["BridgeMod.Tolls"] and Variable["RiziaDLC.Resources_Budget"] ~= 2 then') && lua.includes('EnableNews("BridgeMod_HavasBridgeOpens")') && !lua.includes(';'), 'Lua for the game: ' + lua.replace(/\n/g, ' | '));
+  ok(toLua('if X.Y == Rel.AtWar then X.Z = random(1, 3); end', n => n.startsWith('Rel.')) === 'if Variable["X.Y"] == "AtWar" then\n  Variable["X.Z"] = math.random(1, 3)\nend', 'enum values and random() are written as the game writes them');
+  const im = sampleMod();
+  im.items.find(i => i.type === 'decision')!.options[1].effects = src.replace('BridgeMod.Tolls = true;', 'BridgeMod.Tolls = true; BridgeMod.Note = "a; b";');
+  im.variables.push({ name: 'BridgeMod.Note', type: 'String', value: '', description: '' });
+  const io = compile(im, ix);
+  ok(io.errors.length === 0, 'changes with an if compile: ' + io.errors.join('; '));
+  const instr = JSON.stringify(io.files.DecisionData.items);
+  ok(instr.includes('if Variable[\\"RiziaDLC.Resources_Budget\\"] > 3 then') && instr.includes('= \\"a; b\\"'), 'the decision\'s option is given Lua, with ";" allowed inside quotes');
+  ok(instr.includes('RiziaDLC.Resources_Budget -= 2;'), 'changes without an if stay as they are');
+  const bad = sampleMod(); bad.items.find(i => i.type === 'decision')!.options[0].cond = 'if BridgeMod.Tolls then BridgeMod.Tolls = false; end';
+  ok(compile(bad, ix).errors.some(e => e.includes('belongs in changes')), 'an if in a rule is an error');
+  const bad2 = sampleMod(); bad2.items.find(i => i.type === 'decision')!.options[0].effects = 'if BridgeMod.Tolls then BridgeMod.Tolls == false; end';
+  ok(compile(bad2, ix).errors.some(e => e.includes('holds a test')), 'a test inside an if\'s changes is an error');
 }
 
 // An action option is said by the story's italic player character, and the preview marks it.

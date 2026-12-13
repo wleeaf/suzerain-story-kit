@@ -1,6 +1,9 @@
 <script lang="ts">
   // Changes as rows: [value] [set to / add / subtract] [amount], and action rows that trigger something
-  // ("Publish news article ▸ …"). Anything else (other game functions) stays as code.
+  // ("Publish news article ▸ …"), and "if … then … otherwise …" rows holding changes of their own. Anything else (other
+  // game functions) stays as code.
+  import ChangeEditor from './ChangeEditor.svelte';
+  import RuleEditor from './RuleEditor.svelte';
   import VarPicker from './VarPicker.svelte';
   import ExprInput from './ExprInput.svelte';
   import Typeahead from './Typeahead.svelte';
@@ -10,7 +13,7 @@
   import { decreeFlag } from '../lib/model.ts';
   import { ofStory } from '../lib/types/schema.ts';
 
-  let { value = $bindable(''), empty = 'No changes' }: { value?: string; empty?: string } = $props();
+  let { value = $bindable(''), empty = 'No changes', depth = 0 }: { value?: string; empty?: string; depth?: number } = $props();
   let rows = $state<Change[]>(parseChanges(value) ?? []);
   let code = $state(parseChanges(value) === null);
   let written = value;
@@ -62,7 +65,18 @@
     {#if rows.length === 0}<p class="none">{empty}.</p>{/if}
     {#each rows as r, i}
       {@const t = typeOf(r.v)}
-      {#if r.act}
+      {#if r.iff}
+        {@const iff = r.iff}
+        <div class="ch iff">
+          <div class="ifhead"><span class="actlab">If</span>
+            <button class="ghost small x" title="Remove this “if” and the changes in it" onclick={() => { rows.splice(i, 1); commit(); }}>✕</button></div>
+          <RuleEditor bind:value={() => r.v, v => { r.v = v; commit(); }} empty="Pick a rule" />
+          <span class="actlab">then</span>
+          <div class="nest"><ChangeEditor bind:value={() => iff.then, v => { iff.then = v; commit(); }} empty="Nothing changes" depth={depth + 1} /></div>
+          <span class="actlab">otherwise</span>
+          <div class="nest"><ChangeEditor bind:value={() => iff.else, v => { iff.else = v; commit(); }} empty="Nothing changes" depth={depth + 1} /></div>
+        </div>
+      {:else if r.act}
         <div class="ch act">
           {#if r.act === 'decision' || r.act === 'forcedecision'}
             <select class="actlab" aria-label="What to do with the decision" bind:value={r.act} onchange={commit}>
@@ -96,6 +110,7 @@
         {#each ACTIONS.filter(a => a.id !== 'forcedecision') as a}<option value={a.id}>{a.label}</option>{/each}
         <option value="decree">{DECREE_ACTION.label}</option>
       </select>
+      {#if depth < 3}<button class="small" title="Changes that happen only while a rule holds, and others when it doesn't" onclick={() => { rows.push({ v: '', op: 'set', val: '', iff: { then: '', else: '' } }); }}>+ If … then … otherwise</button>{/if}
       <button class="ghost small" onclick={() => (code = true)}>Write as code</button>
     </div>
   {/if}
@@ -112,6 +127,9 @@
   .actlab { font: 700 .8rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--k-set); white-space: nowrap; }
   select.actlab { width: auto; }
   .addact { width: auto; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
+  .iff { grid-template-columns: 1fr; gap: .3rem; border: 1px solid var(--rule-2); border-left: 3px solid var(--k-set); border-radius: 3px; margin: .1rem 0; padding: .5rem .6rem; }
+  .ifhead { display: flex; justify-content: space-between; align-items: center; }
+  .nest { padding-left: .9rem; }
   .x { padding: .5rem .55rem; color: var(--muted); }
   .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
   @container (max-width: 31rem) { .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; } .act .v { grid-column: auto; } }

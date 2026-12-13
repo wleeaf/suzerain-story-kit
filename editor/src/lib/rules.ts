@@ -1,8 +1,9 @@
 // Conditions and changes as simple rows a writer can edit without code, converted to and from the game's notation.
 //   condition:  RiziaDLC.Resources_Budget >= 3 && MyMod.MetHugo == true
 //   changes:    MyMod.MetHugo = true; RiziaDLC.Resources_Budget -= 2;
+//   if:         if RiziaDLC.Army > 3 then RiziaDLC.Army -= 1; else MyMod.Short = true; end
 // Anything more complex stays as code (parse returns null).
-import { parse, type Node } from './expr.ts';
+import { parse, showStmt, type Node } from './expr.ts';
 
 export type CondOp = 'is' | 'isnot' | 'atleast' | 'atmost' | 'over' | 'under';
 export interface Cond { v: string; op: CondOp; val: string }
@@ -14,7 +15,12 @@ export type ChangeOp = 'set' | 'add' | 'sub';
  * action, `v` is the item it names (a news article's internal name, ...), or for "make decree available" the decree's
  * flag, which the row sets to yes.
  */
-export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId }
+export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId; iff?: IfRow }
+/**
+ * An "if" row: when the rule `v` (a condition) holds, the changes `then` happen, otherwise those in `else` (both as
+ * changes in the game's notation, each its own list of rows). "Otherwise if" is an "if" row alone in `else`.
+ */
+export interface IfRow { then: string; else: string }
 
 /** Actions a change row can take, and the game's Lua function each one calls (the 4.0 names, from the game index). */
 export type ActionId = 'news' | 'report' | 'decision' | 'forcedecision' | 'bill' | 'panel' | 'codex' | 'objective' | 'showplace' | 'hideplace' | 'decree';
@@ -84,6 +90,11 @@ export function parseChanges(src: string): Change[] | null {
   try { stmts = parse(src); } catch { return null; }
   const out: Change[] = [];
   for (const s of stmts) {
+    if (s.n === 'if') {
+      const list = (l: Node[]) => l.map(x => showStmt(x)).join('\n');
+      out.push({ v: showStmt(s.cond).replace(/;$/, ''), op: 'set', val: '', iff: { then: list(s.then), else: list(s.else) } });
+      continue;
+    }
     if (s.n === 'call') {
       const a = ACTIONS.find(x => x.fn === s.fn);
       if (!a || s.args.length !== 1 || s.args[0].n !== 'lit' || typeof s.args[0].v !== 'string') return null;
@@ -103,7 +114,12 @@ export function parseChanges(src: string): Change[] | null {
 }
 
 export function formatChanges(list: Change[]): string {
-  return list.filter(c => c.v).map(c => {
+  const indent = (t: string) => t.split('\n').filter(l => l.trim()).map(l => '  ' + l).join('\n');
+  return list.filter(c => c.v || (c.iff && (c.iff.then.trim() || c.iff.else.trim()))).map(c => {
+    if (c.iff) {
+      const then = indent(c.iff.then), els = indent(c.iff.else);
+      return `if ${c.v.trim() || 'true'} then${then ? '\n' + then : ''}${els ? '\nelse\n' + els : ''}\nend`;
+    }
     if (c.act === 'decree') return `${c.v} = true;`;
     const a = c.act && ACTIONS.find(x => x.id === c.act);
     if (a) return `${a.fn}(${JSON.stringify(c.v)});`;
@@ -117,5 +133,14 @@ export function describeCondition(src: string, label: (v: string) => string): st
   if (!c) return src;
   const words: Record<CondOp, string> = { is: 'is', isnot: 'is not', atleast: 'is at least', atmost: 'is at most', over: 'is more than', under: 'is less than' };
   return c.items.map(i => `${label(i.v)} ${words[i.op]} ${showVal(i.val)}`).join(c.join === 'or' ? ', or ' : ', and ');
+}
+/** Change rows as short sentences, for summaries; an "if" row reads "if …: …; otherwise …". */
+export function describeChanges(src: string, one: (c: Change) => string, label: (v: string) => string): string[] | null {
+  const rows = parseChanges(src);
+  if (!rows) return null;
+  const inner = (t: string) => describeChanges(t, one, label)?.join('; ') ?? t.trim().replace(/\s*\n\s*/g, ' ');
+  return rows.map(r => r.iff
+    ? `if ${describeCondition(r.v, label)}: ${inner(r.iff.then) || 'nothing'}${r.iff.else.trim() ? `; otherwise ${inner(r.iff.else)}` : ''}`
+    : one(r));
 }
 export const showVal = (v: string) => (v === 'true' ? 'yes' : v === 'false' ? 'no' : v);

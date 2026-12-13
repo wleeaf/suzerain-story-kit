@@ -11,7 +11,7 @@
   import type { GameLines, Item } from '../lib/model.ts';
   import { dxConversation, dxGraph, dxNodes } from '../lib/dialogue.ts';
   import { scriptRows, type Row } from '../lib/script.ts';
-  import { describeCondition, parseChanges, ACTIONS } from '../lib/rules.ts';
+  import { describeCondition, describeChanges, ACTIONS } from '../lib/rules.ts';
   import { friendly } from '../lib/vars.svelte.ts';
   import { EDIT_LABELS, actionsFor, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
@@ -116,9 +116,9 @@
   }
   const rule = (src: string) => describeCondition(src, friendly);
   const changes = (src: string) => {
-    const r = parseChanges(src);
+    const r = describeChanges(src, c => c.act ? `${ACTIONS.find(a => a.id === c.act)?.label ?? c.act} “${c.v}”` : `${friendly(c.v)} ${c.op === 'set' ? '→' : c.op === 'add' ? '+' : '−'} ${c.val.replace(/^"|"$/g, '')}`, friendly);
     if (!r) return src.trim().replace(/\s*\n\s*/g, ' ');
-    return r.map(c => c.act ? `${ACTIONS.find(a => a.id === c.act)?.label ?? c.act} “${c.v}”` : `${friendly(c.v)} ${c.op === 'set' ? '→' : c.op === 'add' ? '+' : '−'} ${c.val.replace(/^"|"$/g, '')}`).join('; ');
+    return r.join('; ');
   };
   const short = (t?: string) => { const s = (t ?? '').replace(/\s+/g, ' ').trim(); return s.length > 80 ? s.slice(0, 78) + '…' : s; };
   const anchorText = (e: ConvEdit) => { const n = nodes?.get(e.anchor); return n ? short(n.m || n.t) : 'a line that is no longer in the game'; };
