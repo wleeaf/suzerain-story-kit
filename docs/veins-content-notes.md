@@ -303,7 +303,10 @@ are marked with `[LookupField("<Type>")]` in `Data` classes, which gives the edi
 - `DecisionData` (487): `DecisionProperties` `Title`, `Description`, `HubTitle`, `HubDescription`, `Options[]`
   (`Text`, `Condition`, `Instruction`) + story fragment and token fields. `StoryFragments.OfferedOptions` filters by
   condition, `StoryFragments.Decide` runs the instruction. Triggered by the schedule, `EnableDecision(name)`,
-  `ForceStartDecision(name)`, or war events. Data only: yes.
+  `ForceStartDecision(name)`, or war events. Data only: yes. The game's own data never calls `ForceStartDecision` from
+  a decision option, and doing so breaks: `DecisionPanel.OnFinishCoroutine` runs the option, then finishes and hides
+  the panel's *current* decision, which is by then the forced one (so the answered decision comes back and the forced
+  one is done unseen). The runtime (`ForcedDecisions.cs`) holds such a forced decision until the panel is free.
 - `PagedDecisionPanelData` (20): `Title`, `Description`, `Pages` (`MultipleChoicePageData` or `CarouselChoicePageData`),
   a bar (`PanelBarVariable`, min, max, text) and a counter (`PanelCounterVariable`, text), `ConversationOnFinish`,
   `PagedDecisionPanelOnFinish`, `PreventFinishOnNoChange`.
