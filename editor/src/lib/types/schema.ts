@@ -1,0 +1,135 @@
+// Content types. Every kind of content a mod holds besides conversations (decisions, decrees, news, ...) is defined
+// once, by a schema: its fields with their kinds (the form is drawn from them), its defaults, a check that gives
+// plain-language problems, and a compiler that writes the game's own records. The sidebar, the form, the problems
+// list, search and the project file all read the schemas, so a new type is one new file in this folder.
+import type { GameIndex, IndexEntity } from '../gameindex.ts';
+import type { Anchor, Item, Mod, VarType } from '../model.ts';
+
+export interface Option { value: string; label?: string; detail?: string }
+/** Choices for a picker, from the game index and the mod. */
+export type Source = (ix: GameIndex | null, mod: Mod, item?: Item) => Option[];
+
+interface FieldBase {
+  key: string;
+  label: string;
+  /** One line under the field, in plain words. */
+  hint: string;
+  /** Shown only when this is true (a severity only for situations, say). */
+  show?: (item: Item) => boolean;
+}
+export type Field =
+  | FieldBase & { kind: 'text' | 'longtext'; placeholder?: string; rows?: number }
+  | FieldBase & { kind: 'number'; min?: number; max?: number; placeholder?: string; blank?: boolean }
+  | FieldBase & { kind: 'yesno' }
+  | FieldBase & { kind: 'select'; options: [string, string][] }
+  | FieldBase & { kind: 'pick'; source: Source; placeholder?: string }
+  | FieldBase & { kind: 'rule'; empty?: string }
+  | FieldBase & { kind: 'changes'; empty?: string }
+  /** A memory item (of one kind) from the mod or the game, with a button that makes a new one for this item. */
+  | FieldBase & { kind: 'memory'; varType: VarType; make: (mod: Mod, item: Item) => { name: string; description: string } }
+  /** A list of sub-items, each with its own fields. */
+  | FieldBase & { kind: 'list'; fields: Field[]; addLabel: string; itemLabel: string; make: () => any; min?: number }
+  /** "When and where": the moment in the turn schedule (or "opened by a change"), the map place and a rule. */
+  | FieldBase & { kind: 'placement'; openedBy?: string }
+  /** The decree panel's councillors, one row each. */
+  | FieldBase & { kind: 'reactions' };
+
+export interface Part { title: string; fields: Field[]; advanced?: boolean }
+
+export interface ContentType {
+  id: string;
+  label: string;          // "decision"
+  plural: string;         // "Decisions"
+  icon: string;           // a short mark for the sidebar
+  formNo: string;         // the printed form number
+  formName: string;       // the printed form name
+  help: string;           // a paragraph at the top of the form
+  title: { label: string; hint: string; placeholder: string; fresh: string };
+  /** The word used in internal names when the title has none ("Decision"). */
+  keyWord: string;
+  parts: Part[];
+  /** Every field besides id, type, key and title, with its starting value. */
+  defaults: () => Record<string, any>;
+  /** Memory items the editor makes for an item (its "published" flag, its amount, ...). */
+  memory?: (item: Item, mod: Mod) => { name: string; type: VarType; value: string; description: string }[];
+  check: (item: Item, ctx: Ctx) => void;
+  compile: (item: Item, ctx: Ctx) => void;
+  /** A short line for the overview list. */
+  summary?: (item: Item, ix: GameIndex | null, mod: Mod) => string;
+  /** Can be placed in the turn schedule (other items can be placed next to it). */
+  placeable?: boolean;
+}
+
+/** What a type's check and compiler get: the mod, the game, and ways to write records and report problems. */
+export interface Ctx {
+  mod: Mod;
+  ix: GameIndex;
+  pack: string;
+  storyName: string;
+  /** The story's entity path prefix ("Rizia", "Stories/NeutralLens"). */
+  prefix: string;
+  /** The mod's own value set ("HugoVisits"). */
+  set: string;
+  /** A deterministic record id from a stable path. */
+  id: (path: string) => string;
+  add: (file: string, record: any) => void;
+  /** Adds values to a list of a game record, by "$patch" + "$append" (merged per record). */
+  append: (file: string, name: string, group: string, field: string, values: string[]) => void;
+  err: (text: string) => void;
+  warn: (text: string) => void;
+  checkExpr: (where: string, src: string, kind: 'condition' | 'instruction') => void;
+  /** The common fields of a new entity record, in the game's order. */
+  entity: (key: string, groups: Record<string, any>, path: string) => any;
+  /** Places a story fragment in the turn schedule (like a conversation). */
+  place: (key: string, anchor: Anchor | null) => void;
+  /** Runs an instruction once, at the start of the first step where the rule holds (a ConditionalInstructionData). */
+  autoRun: (name: string, rule: string, instruction: string) => void;
+  /** Internal names that some change in the mod opens, publishes or makes available. */
+  opened: Set<string>;
+}
+
+// --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---
+export const DECREE_CATEGORIES: [string, string][] = [['Order', 'Order'], ['Economy', 'Economy'], ['Welfare', 'Welfare'], ['Trade', 'Trade'], ['Construction', 'Construction'], ['Religion', 'Religion']];
+export const OVERVIEW_CATEGORIES: [string, string][] = [['Military', 'Military'], ['Law', 'Law'], ['Economy', 'Economy'], ['Welfare', 'Welfare'], ['Order', 'Order'], ['Diplomacy', 'Diplomacy']];
+export const SEVERITIES: [string, string][] = [['Low', 'Low'], ['Medium', 'Medium'], ['High', 'High']];
+export const REPORT_KINDS: [string, string][] = [['Default', 'Report'], ['Letter', 'Letter']];
+export const APPROVALS: [string, string][] = [['1', 'Approves'], ['0', 'Neutral'], ['-1', 'Disapproves']];
+
+// --- Helpers for sources and compilers ---
+
+/** Entities of a file that belong to a story (or to every story). */
+export function ofStory(ix: GameIndex | null, file: string, pack: string): IndexEntity[] {
+  return (ix?.entities[file] ?? []).filter(e => !e.wip && (!e.packs || e.packs.length === 0 || e.packs.includes(pack)));
+}
+/** "Newspaper_RoyalHerald" -> "Royal Herald"; "SharedNewspaper_Geopolitico" -> "Geopolitico". */
+export function readable(name: string): string {
+  return name.replace(/^[A-Za-z]*Newspaper_/, '').replace(/^DecreeApproval_/, '').replace(/_/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+}
+const lastPart = (path?: string) => path?.split('/').at(-1) ?? '';
+
+export const sources = {
+  places: ((ix, mod) => ofStory(ix, 'MapTokenData', mod.pack)
+    .map(t => ({ value: t.name, label: t.title ?? t.name, detail: t.path?.split('/').slice(1).join(' › ') }))) as Source,
+  newspapers: ((ix, mod) => ofStory(ix, 'NewsCategoryData', mod.pack)
+    .map(n => ({ value: n.name, label: readable(n.name), detail: n.packs && n.packs.length > 1 ? 'Shared by several stories' : 'Newspaper' }))) as Source,
+  decreePanels: ((ix, mod) => [...ofStory(ix, 'ReusableDecreesPanelData', mod.pack), ...ofStory(ix, 'OneTimeDecreesPanelData', mod.pack)]
+    .map(p => ({ value: p.name, label: p.title ?? p.name, detail: p.path }))) as Source,
+  stats: ((ix, mod) => ofStory(ix, 'HUDStatData', mod.pack)
+    .map(s => ({ value: s.name, label: s.title ?? s.name, detail: s.statVariable ? `Changes ${s.statVariable}` : s.path }))) as Source,
+};
+
+/** The councillors who react to decrees in a story, with their character's name. */
+export function councillors(ix: GameIndex | null, pack: string): { name: string; character: string; path: string }[] {
+  return ofStory(ix, 'DecreeApprovalCharacterData', pack)
+    .map(c => ({ name: c.name, character: c.character || lastPart(c.path) || readable(c.name), path: c.path ?? '' }));
+}
+
+/** The flags and amounts the editor makes for items: hidden memory items in the mod's own value set. */
+export const flagName = (set: string, kind: string, body: string) => `${set}.${kind}_${body}`;
+
+/** Joins rules with "and", keeping each one whole. */
+export function allOf(...rules: string[]): string {
+  const r = rules.map(x => x.trim()).filter(Boolean);
+  return r.length <= 1 ? (r[0] ?? '') : r.map(x => /\|\||&&/.test(x) ? `(${x})` : x).join(' && ');
+}

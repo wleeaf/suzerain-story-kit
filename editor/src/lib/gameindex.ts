@@ -3,6 +3,9 @@
 export interface IndexEntity {
   id: string; name: string; title?: string; packs?: string[]; path?: string; wip?: boolean;
   characterTitle?: string; portrait?: string; player?: boolean; token?: string; dialogue?: string;
+  /** Index format 4: a councillor's character (DecreeApprovalCharacterData), a stat's value (HUDStatData), a
+   *  newspaper's logo (NewsCategoryData), a decree's panel (DecreeData). Older indexes lack them. */
+  character?: string; statVariable?: string; logo?: string; panel?: string;
 }
 export interface GameIndex {
   stamp: string; gameVersion: string; format: number;

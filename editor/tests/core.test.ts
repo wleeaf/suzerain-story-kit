@@ -8,6 +8,9 @@ import { parseCondition, formatCondition, parseChanges, formatChanges } from '..
 import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex } from '../src/lib/gameindex.ts';
+import { sampleMod } from './sample-mod.ts';
+import { TYPES, newItem } from '../src/lib/types/index.ts';
+import { councillors } from '../src/lib/types/schema.ts';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
@@ -19,7 +22,7 @@ ok(JSON.stringify(refs('A.B >= 3 && !C.D || Fn(E.F)')) === JSON.stringify({ read
 ok(JSON.stringify(refs('X.Y += 2; Z.W = true;').writes) === '["X.Y","Z.W"]', 'writes');
 
 const mod: Mod = {
-  format: 1, id: 'test-mod', name: 'Test Mod', version: '0.1.0', description: '', pack: 'StoryPack_Rizia', idSeed: '4D4B',
+  format: 1, id: 'test-mod', name: 'Test Mod', version: '0.1.0', description: '', pack: 'StoryPack_Rizia', idSeed: '4D4B', items: [],
   variables: [{ name: 'TestMod.Met', type: 'Boolean', value: 'False', description: '' }, { name: 'TestMod.Count', type: 'Integer', value: '0', description: '' }],
   conversations: [{
     key: 'TestMod_Hello', title: 'Hello', subtitle: 'A test', type: 'Administration', token: 'Rizia_City_PorteDrazon',
@@ -236,6 +239,177 @@ const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m)
   let crashed = false;
   try { compile(mod, partial); } catch (e) { crashed = true; console.log(e); }
   ok(!crashed, 'a partial game index compiles');
+}
+
+
+// ===================== Content types (milestone 1) =====================
+// Field sets of the game's own records (Suzerain 4.0, every vanilla item of these files has exactly these).
+const KEYS: Record<string, string[]> = {
+  DecisionData: ['AssignedTokenProperties', 'DecisionProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryFragmentProperties', 'StoryPacks', 'TagsProperties'],
+  'DecisionData.DecisionProperties': ['Description', 'HubDescription', 'HubTitle', 'Options', 'Title'],
+  'DecisionData.StoryFragmentProperties': ['IsDone', 'OnStoryFragmentBeginInstruction', 'OnStoryFragmentEndInstruction', 'StoryFragmentCondition'],
+  DecreeData: ['DecreeProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'DecreeData.DecreeProperties': ['AssignedDecreePanel', 'CostText', 'DecreeApprovals', 'DecreeCategoryString', 'DecreeCounselCondition', 'DecreeCounselConfirmationText', 'DecreeCounselConversation', 'Description', 'ErrorValidationDatas', 'HiddenUntilStepNo', 'HiddenUntilTurnNo', 'IsEnabled', 'IsEnacted', 'IsNotificationActive', 'OnDecreeEnact', 'Title'],
+  DecreeApprovalData: ['DecreeApprovalProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'DecreeApprovalData.DecreeApprovalProperties': ['DecreeApprovalCharacter', 'DecreeApprovalConditions'],
+  NewsData: ['Id', 'IsWIP', 'NameInDatabase', 'NewsProperties', 'Notes', 'Path', 'StoryPacks', 'TagsProperties'],
+  'NewsData.NewsProperties': ['Description', 'Index', 'IsEnabledVariable', 'IsNotificationActive', 'IsRead', 'Newspaper', 'Title', 'TurnNo'],
+  ReportData: ['AssignedTokenProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'ReportProperties', 'StoryPacks', 'TagsProperties'],
+  'ReportData.ReportProperties': ['Description', 'IsDone', 'IsEnabledVariable', 'IsNotificationActive', 'Title', 'TurnNo', 'TypeString'],
+  PolicyData: ['Id', 'IsWIP', 'NameInDatabase', 'Notes', 'OverviewCategoryProperties', 'Path', 'PolicyProperties', 'StoryPacks', 'TagsProperties'],
+  'PolicyData.PolicyProperties': ['Description', 'IsEnabledVariable', 'IsNotificationActive', 'Title'],
+  SituationData: ['Id', 'IsWIP', 'NameInDatabase', 'Notes', 'OverviewCategoryProperties', 'Path', 'SituationProperties', 'StoryPacks', 'TagsProperties'],
+  'SituationData.SituationProperties': ['Description', 'IsEnabledVariable', 'IsNotificationActive', 'SituationSeverityString', 'Title'],
+  HUDPeriodicStatModifierData: ['HUDPeriodicStatModifierProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'HUDPeriodicStatModifierData.HUDPeriodicStatModifierProperties': ['Condition', 'Description', 'Variable'],
+  ConditionalInstructionData: ['ConditionalInstructionProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'ConditionalInstructionData.ConditionalInstructionProperties': ['CheckOnStepNo', 'CheckOnTurnNo', 'CheckPerStep', 'CheckPerStoryFragment', 'CheckPerTurn', 'ConditionalInstructions', 'IsDone', 'IsOneTime', 'Priority'],
+};
+const keysOf = (o: any) => Object.keys(o).sort().join();
+const shape = (file: string, rec: any) => {
+  const bad = [keysOf(rec) === KEYS[file].join() ? '' : `${file}: ${keysOf(rec)}`];
+  for (const [k, v] of Object.entries(KEYS)) if (k.startsWith(file + '.')) { const g = k.split('.')[1]; if (keysOf(rec[g] ?? {}) !== v.join()) bad.push(`${k}: ${keysOf(rec[g] ?? {})}`); }
+  return bad.filter(Boolean);
+};
+const sample = sampleMod();
+const so = compile(sample, ix);
+const rec = (file: string, name: string) => so.files[file]?.items.find((i: any) => i.NameInDatabase === name);
+const v = (name: string) => so.files._Variables.items.find((x: any) => x.name === name);
+console.log('sample problems', so.problems);
+ok(so.problems.length === 0, 'the sample mod with every type compiles with no problems: ' + so.problems.map(p => p.text).join(' / '));
+for (const f of ['DecisionData', 'DecreeData', 'DecreeApprovalData', 'NewsData', 'ReportData', 'PolicyData', 'SituationData', 'HUDPeriodicStatModifierData', 'ConditionalInstructionData'])
+  ok(so.files[f]?.items.length > 0 && so.files[f].items.every((r: any) => shape(f, r).length === 0) && so.files[f].items.every((r: any) => /^0xB71D[0-9A-F]{12}$/.test(r.Id) && r.IsWIP === false && r.StoryPacks.join() === 'StoryPack_Rizia'),
+    `${f}: same fields as the game's own records, ids from the seed: ` + so.files[f]?.items.flatMap((r: any) => shape(f, r)).join('; '));
+ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData.items[0].Id, 'item ids are stable');
+
+// Decision
+{
+  const d = rec('DecisionData', 'BridgeMod_ABridgeForHavas');
+  ok(d.DecisionProperties.Options.length === 2 && d.DecisionProperties.Options[0].Condition === 'RiziaDLC.Resources_Budget >= 2' &&
+    d.DecisionProperties.Options[1].Instruction === 'EnableReport("BridgeMod_BridgeWorksBegin");' && d.DecisionProperties.HubTitle === 'A Bridge for Havas' &&
+    d.AssignedTokenProperties.AssignedToken === 'Rizia_City_Havas' && d.Path === 'Rizia/Decisions/Bridge Mod', 'decision: options, hub title from the title, token, path');
+  const steps = so.files._GameFlow.items[0].$steps;
+  ok(JSON.stringify(steps) === JSON.stringify([{ add: ['BridgeMod_ABridgeForHavas'], with: 'Turn01_A_TorasPoliticalOverview' }, { add: ['BridgeMod_TheEngineer'], after: 'BridgeMod_ABridgeForHavas' }]),
+    'decision placed in the schedule; a conversation placed after it comes after it: ' + JSON.stringify(steps));
+}
+// Decree and its approvals
+{
+  const d = rec('DecreeData', 'BridgeMod_TollTheHavasBridge').DecreeProperties;
+  const council = (ix.entities.DecreeApprovalCharacterData ?? []).filter((c: any) => c.packs?.includes('StoryPack_Rizia'));
+  ok(d.IsEnabled === 'BridgeMod.DecreeAvailable_TollTheHavasBridge == true && BridgeMod.BridgeBuilt == true', 'decree: available after a change and while its rule holds: ' + d.IsEnabled);
+  ok(d.AssignedDecreePanel === 'Royal Decrees Panel' && d.DecreeCategoryString === 'Economy' && d.HiddenUntilTurnNo === 2 && d.HiddenUntilStepNo === -1, 'decree: the story\'s only panel, category, hidden until turn 2');
+  ok(d.ErrorValidationDatas.length === 1 && d.ErrorValidationDatas[0].ErrorCondition === 'RiziaDLC.Resources_Authority <= 1' && d.ErrorValidationDatas[0].ErrorMessage.startsWith('Not enough'), 'decree: blocked-if rows');
+  ok(council.length === 13 && d.DecreeApprovals.length === council.length && council.every((c: any) => d.DecreeApprovals.includes(`${c.name}_BridgeMod_TollTheHavasBridge`)),
+    'decree: one approval per councillor of the story, named like the game\'s');
+  const approvals = so.files.DecreeApprovalData.items;
+  ok(approvals.every((a: any) => council.some((c: any) => c.name === a.DecreeApprovalProperties.DecreeApprovalCharacter)), 'approvals point at the game\'s DecreeApprovalCharacterData');
+  const hugo = rec('DecreeApprovalData', 'DecreeApproval_HugoToras_BridgeMod_TollTheHavasBridge').DecreeApprovalProperties.DecreeApprovalConditions;
+  const angelica = rec('DecreeApprovalData', 'DecreeApproval_AngelicaSazon_BridgeMod_TollTheHavasBridge').DecreeApprovalProperties.DecreeApprovalConditions;
+  const axel = rec('DecreeApprovalData', 'DecreeApproval_AxelReinhart_BridgeMod_TollTheHavasBridge').DecreeApprovalProperties.DecreeApprovalConditions;
+  ok(JSON.stringify(hugo) === '[{"Approval":1,"Condition":""}]' && JSON.stringify(axel) === '[{"Approval":0,"Condition":""}]', 'approvals: set and untouched (neutral) councillors');
+  ok(JSON.stringify(angelica) === JSON.stringify([{ Approval: -1, Condition: 'RiziaDLC.Resources_Budget >= 5' }, { Approval: 1, Condition: '!(RiziaDLC.Resources_Budget >= 5)' }]), 'approvals: a reaction with a rule and an otherwise');
+  ok(rec('DecreeApprovalData', 'DecreeApproval_HugoToras_BridgeMod_TollTheHavasBridge').Path === 'Rizia/Royal Decrees Panel/Decree Approvals/Hugo Toras/Bridge Mod', 'approval path under the councillor');
+  ok(v('BridgeMod.DecreeAvailable_TollTheHavasBridge')?.value === 'False', 'the decree\'s availability flag is a memory item');
+}
+// News
+{
+  const n = rec('NewsData', 'BridgeMod_HavasBridgeOpens').NewsProperties;
+  ok(n.Newspaper === 'Newspaper_RoyalHerald' && n.IsEnabledVariable === 'BridgeMod.News_HavasBridgeOpens' && n.TurnNo === -1 && n.Index === -1 && v(n.IsEnabledVariable)?.type === 'Boolean', 'news: newspaper, its own flag, unstamped turn');
+  const ci = rec('ConditionalInstructionData', 'BridgeMod_TollsAngerMerchants_Publish').ConditionalInstructionProperties;
+  ok(ci.IsOneTime && ci.CheckPerStep && !ci.CheckPerTurn && !ci.CheckPerStoryFragment && JSON.stringify(ci.ConditionalInstructions) === JSON.stringify([{ Condition: 'BridgeMod.Tolls == true', Instruction: 'EnableNews("BridgeMod_TollsAngerMerchants");' }]),
+    'news by a rule: a one-time check-per-step instruction that publishes it');
+  ok(!rec('ConditionalInstructionData', 'BridgeMod_HavasBridgeOpens_Publish'), 'news published by a change has no automatic trigger');
+}
+// Report, situation, policy
+{
+  const r = rec('ReportData', 'BridgeMod_BridgeWorksBegin');
+  ok(r.ReportProperties.TypeString === 'Default' && r.ReportProperties.IsEnabledVariable === 'BridgeMod.Report_BridgeWorksBegin' && r.AssignedTokenProperties.AssignedToken === 'Rizia_City_Havas', 'report: kind, flag, place');
+  const s = rec('SituationData', 'BridgeMod_HavasBridgeTolls');
+  ok(s.SituationProperties.SituationSeverityString === 'Low' && s.SituationProperties.IsEnabledVariable === 'BridgeMod.Tolls' && s.OverviewCategoryProperties.OverviewCategoryString === 'Economy' && s.Path === 'Rizia/Situations/Bridge Mod', 'situation: severity, shown while, category');
+  const p = rec('PolicyData', 'BridgeMod_FreeCrossing');
+  ok(p.PolicyProperties.IsEnabledVariable === 'BridgeMod.BridgeBuilt' && p.OverviewCategoryProperties.OverviewCategoryString === 'Welfare' && !('SituationSeverityString' in p.PolicyProperties), 'policy: no severity');
+}
+// Resource line
+{
+  const m = rec('HUDPeriodicStatModifierData', 'BridgeMod_BridgeTolls').HUDPeriodicStatModifierProperties;
+  ok(m.Variable === 'BridgeMod.Modifier_BridgeTolls' && m.Condition === 'BridgeMod.Tolls == true' && m.Description === '{0} per turn from the Havas bridge tolls', 'resource line: amount variable, rule, {0} description');
+  ok(v('BridgeMod.Modifier_BridgeTolls')?.type === 'Integer' && v('BridgeMod.Modifier_BridgeTolls')?.value === '1', 'resource line: the amount is a number memory item starting at the amount');
+  ok(JSON.stringify(so.files.HUDStatData.items) === JSON.stringify([{ NameInDatabase: 'Rizia_HUDStat_Budget', $patch: true, HUDStatProperties: { $append: { Modifiers: ['BridgeMod_BridgeTolls'] } } }]), 'resource line: appended to the stat\'s Modifiers');
+  ok(rec('HUDPeriodicStatModifierData', 'BridgeMod_BridgeTolls').Path === 'Rizia/HUD Panel/Modifiers/Bridge Mod', 'resource line path under the stat');
+}
+ok(JSON.stringify(so.files._StoryPacks.items[0].$append.VariableSets) === '["BridgeMod"]', 'the mod\'s value set is saved with the story');
+
+// Validation: broken items give plain problems.
+const withItem = (f: (m: Mod) => void) => { const m = sampleMod(); f(m); return compile(m, ix); };
+const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
+{
+  const has = (o: any, lvl: 'errors' | 'warnings', s: string) => o[lvl].some((x: string) => x.includes(s));
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options = []; }), 'errors', 'no options'), 'decision without options is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[1].text = ''; }), 'errors', 'Option 2 has no text'), 'option without text is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[1].cond = 'BridgeMod.Tolls == true'; }), 'warnings', 'Every option has a rule'), 'every option with a rule is warned about');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[0].cond = 'BridgeMod.Tolls = true'; }), 'errors', '“==”'), 'option rules are checked like conversation rules');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').placement = null; }), 'warnings', 'never comes up'), 'an unplaced, never offered decision is warned about');
+  ok(!withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').placement = null; m.conversations[0].placement = null; m.conversations[0].onEnd = 'EnableDecision("BridgeMod_ABridgeForHavas");'; })
+    .problems.some(x => x.item === 'd1' && x.text.includes('never comes up')), 'a decision offered by a change is not warned about');
+  ok(has(withItem(m => { it(m, 'BridgeMod_TollTheHavasBridge').panel = 'Panel_PresidentialDecrees'; }), 'errors', 'isn’t one of Rizia’s'), 'a decree on another story\'s panel is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_TollTheHavasBridge').category = 'Cheese'; }), 'errors', 'decree category'), 'an unknown decree category is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_TollTheHavasBridge').blocked.push({ rule: '', message: 'x' }); }), 'errors', 'Block 2 has no rule'), 'a block without a rule is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[0].effects = 'RiziaDLC.Resources_Budget -= 2;'; }), 'warnings', 'no change in your mod does'), 'a decree nothing makes available is warned about');
+  ok(has(withItem(m => { it(m, 'BridgeMod_TollTheHavasBridge').reactions.push({ councillor: 'DecreeApproval_Nobody', approval: 1, rule: '', otherwise: 0 }); }), 'warnings', 'isn’t a councillor'), 'a reaction of an unknown councillor is warned about');
+  ok(has(withItem(m => { it(m, 'BridgeMod_HavasBridgeOpens').newspaper = ''; }), 'errors', 'Pick the newspaper'), 'news without a newspaper is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_HavasBridgeOpens').newspaper = 'Newspaper_HolsordPost'; }), 'errors', 'isn’t a newspaper of Rizia'), 'a Sordland newspaper in a Rizia mod is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_TollsAngerMerchants').rule = ''; }), 'errors', 'published by a rule, but has none'), 'news by a rule without a rule is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[0].effects = 'EnableNews("BridgeMod_Nothing");'; }), 'errors', 'neither in your mod nor in the game'), 'publishing a news article that doesn\'t exist is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[0].effects = 'EnableNews("BridgeMod_BridgeWorksBegin");'; }), 'errors', 'which is a report'), 'publishing a report as news is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[0].effects = 'BridgeMod.DecreeAvailable_TollTheHavasBridge = true;'; }), 'warnings', 'No change in your mod publishes it'), 'news nothing publishes is warned about');
+  ok(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[0].effects += '\nEnableNews("Floating_Decision_G_AuthorityCollapse_L3_Parade");'; }).problems.length === 0, 'publishing a game news article of the story is fine');
+  ok(has(withItem(m => { it(m, 'BridgeMod_BridgeWorksBegin').token = 'Sordland_City_Nowhere'; }), 'errors', 'isn’t a place on Rizia’s map'), 'a report at an unknown place is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_HavasBridgeTolls').shownWhile = ''; }), 'errors', 'Choose the memory item'), 'a situation without a memory item is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_HavasBridgeTolls').shownWhile = 'RiziaDLC.Resources_Budget'; }), 'errors', 'Pick a yes/no memory item'), 'a situation shown while a number is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_HavasBridgeTolls').shownWhile = 'BaseGame.Agnolia_Alliance'; }), 'warnings', 'belongs to Sordland'), 'a situation shown while another story\'s value is warned about');
+  ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').amount = 'lots'; }), 'errors', 'whole number'), 'a resource line without a whole number is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').stat = 'Sordland_HUDStat_GovernmentBudget'; }), 'errors', 'isn’t a resource of Rizia'), 'a resource of another story is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').key = 'BridgeMod_HavasBridgeTolls'; }), 'errors', 'same internal name'), 'two items with one internal name is an error');
+  ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').key = 'Rizia_HUDStat_Budget'; }), 'errors', 'already has something called'), 'an item with a game name is an error');
+  ok(has(withItem(m => { m.items.push({ id: 'x', type: 'warmachine', key: 'BridgeMod_X', title: 'X' }); }), 'errors', 'doesn’t know'), 'an item of an unknown type is an error, not a crash');
+  const p = withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options = []; }).problems.find(x => x.text.includes('no options'));
+  ok(p?.item === 'd1' && p.conv === undefined, 'item problems name the item');
+}
+
+// gameindex 4: councillors carry their character; an older index falls back to the folder name.
+{
+  const ix4 = structuredClone(ix);
+  for (const c of ix4.entities.DecreeApprovalCharacterData) { delete c.character; }
+  const old = councillors(ix4, 'StoryPack_Rizia');
+  for (const c of ix4.entities.DecreeApprovalCharacterData) c.character = c.name === 'DecreeApproval_RustyMontoro' ? 'Russello Montoro' : 'X';
+  ok(old.find(c => c.name === 'DecreeApproval_HugoToras')?.character === 'Hugo Toras' && councillors(ix4, 'StoryPack_Rizia').find(c => c.name === 'DecreeApproval_RustyMontoro')?.character === 'Russello Montoro',
+    'councillor names come from the index (format 4) or the folder name (older)');
+}
+
+// Action rows: change rows that trigger things, to and from the game's notation.
+{
+  const src = 'EnableNews("A_B");\nEnableReport("C");\nEnableDecision("D");\nForceStartDecision("E");\nX.DecreeAvailable_F = true;\nX.Y += 2;';
+  const rows = parseChanges(src);
+  ok(!!rows && rows.map(r => r.act ?? '-').join() === 'news,report,decision,forcedecision,decree,-' && rows[0].v === 'A_B' && rows[4].v === 'X.DecreeAvailable_F', 'action rows read back: ' + JSON.stringify(rows));
+  ok(formatChanges(rows!) === src, 'action rows write the game\'s Lua functions');
+  ok(parseChanges('EnableNews(X.Y);') === null && parseChanges('AddNews("x");') === null, 'other calls stay code');
+}
+
+// New items and older projects.
+{
+  const m = sampleMod();
+  const fresh = TYPES.map(t => newItem(m, t));
+  ok(fresh.every((f, i) => f.type === TYPES[i].id && f.key && f.autoKey && Object.keys(TYPES[i].defaults()).every(k => k in f)), 'every type makes a new item with its defaults');
+  const twice = newItem({ ...m, items: [...m.items, newItem(m, TYPES[0])] }, TYPES[0]);
+  ok(twice.title === 'New decision 2' && twice.key !== fresh[0].key, 'a second new item gets its own title and key');
+  const old: any = sampleMod();
+  delete old.items[0].hubDescription; delete old.items[0].options[0].cond; old.items[1].reactions = undefined; delete old.items[7].reason; delete old.items[0].id;
+  const mg = migrateMod(old);
+  ok(mg.items[0].hubDescription === '' && mg.items[0].options[0].cond === '' && Array.isArray(mg.items[1].reactions) && mg.items[7].reason === '' && typeof mg.items[0].id === 'string', 'migrateMod fills an item\'s missing fields from its type');
+  const noItems: any = structuredClone(mod); delete noItems.items;
+  const before = compile(noItems, ix);
+  ok(Array.isArray(migrateMod(structuredClone(noItems)).items) && before.errors.length === 0 && JSON.stringify(before.files) === JSON.stringify(compile(mod, ix).files), 'a project from before items opens and compiles the same');
+  ok(!('FlowFragmentData' in compile({ ...sampleMod(), conversations: [] }, ix).files), 'a mod without conversations has no dialogue folder');
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

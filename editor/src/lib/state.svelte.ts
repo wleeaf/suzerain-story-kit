@@ -1,5 +1,6 @@
 // Editor state, kept in the browser (IndexedDB for the game index, localStorage for the mod being edited).
 import { type Mod, migrateMod, newMod } from './model.ts';
+import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
 
 const MOD_KEY = 'modkit.mod';

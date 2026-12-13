@@ -9,7 +9,24 @@ export interface Cond { v: string; op: CondOp; val: string }
 export interface CondSet { join: 'and' | 'or'; items: Cond[] }
 
 export type ChangeOp = 'set' | 'add' | 'sub';
-export interface Change { v: string; op: ChangeOp; val: string }
+/**
+ * A change row: a memory item set, raised or lowered, or (with `act`) an action that triggers something. For an
+ * action, `v` is the item it names (a news article's internal name, ...), or for "make decree available" the decree's
+ * flag, which the row sets to yes.
+ */
+export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId }
+
+/** Actions a change row can take, and the game's Lua function each one calls (the 4.0 names, from the game index). */
+export type ActionId = 'news' | 'report' | 'decision' | 'forcedecision' | 'decree';
+export const ACTIONS: { id: ActionId; fn: string; type: string; file: string; label: string; hint: string }[] = [
+  { id: 'news', fn: 'EnableNews', type: 'news', file: 'NewsData', label: 'Publish news article', hint: 'It appears in this turn’s news.' },
+  { id: 'report', fn: 'EnableReport', type: 'report', file: 'ReportData', label: 'Show report', hint: 'It is added to this turn’s reports.' },
+  { id: 'decision', fn: 'EnableDecision', type: 'decision', file: 'DecisionData', label: 'Offer decision', hint: 'It is added to the current step, on its place on the map.' },
+  { id: 'forcedecision', fn: 'ForceStartDecision', type: 'decision', file: 'DecisionData', label: 'Start decision at once', hint: 'It opens right away, without waiting for the player.' },
+];
+/** "Make decree available": sets the decree's flag (see decreeFlag in model.ts) to yes. */
+export const DECREE_ACTION = { id: 'decree' as const, label: 'Make decree available', hint: 'It is listed on the decree panel from now on.' };
+export const isDecreeFlag = (name: string) => /^[A-Za-z_]\w*\.DecreeAvailable_\w+$/.test(name);
 
 const SYM: Record<CondOp, string> = { is: '==', isnot: '!=', atleast: '>=', atmost: '<=', over: '>', under: '<' };
 const FROM: Record<string, CondOp> = { '==': 'is', '!=': 'isnot', '>=': 'atleast', '<=': 'atmost', '>': 'over', '<': 'under' };
@@ -61,10 +78,17 @@ export function parseChanges(src: string): Change[] | null {
   try { stmts = parse(src); } catch { return null; }
   const out: Change[] = [];
   for (const s of stmts) {
+    if (s.n === 'call') {
+      const a = ACTIONS.find(x => x.fn === s.fn);
+      if (!a || s.args.length !== 1 || s.args[0].n !== 'lit' || typeof s.args[0].v !== 'string') return null;
+      out.push({ act: a.id, v: s.args[0].v, op: 'set', val: '' });
+      continue;
+    }
     if (s.n !== 'assign') return null;
     const v = lit(s.v);
     if (v === null) return null;
-    if (s.op === '=') out.push({ v: s.name, op: 'set', val: v });
+    if (s.op === '=' && v === 'true' && isDecreeFlag(s.name)) out.push({ act: 'decree', v: s.name, op: 'set', val: 'true' });
+    else if (s.op === '=') out.push({ v: s.name, op: 'set', val: v });
     else if (s.op === '+=') out.push({ v: s.name, op: 'add', val: v });
     else if (s.op === '-=') out.push({ v: s.name, op: 'sub', val: v });
     else return null;
@@ -73,7 +97,12 @@ export function parseChanges(src: string): Change[] | null {
 }
 
 export function formatChanges(list: Change[]): string {
-  return list.filter(c => c.v).map(c => `${c.v} ${c.op === 'set' ? '=' : c.op === 'add' ? '+=' : '-='} ${c.val || '0'};`).join('\n');
+  return list.filter(c => c.v).map(c => {
+    if (c.act === 'decree') return `${c.v} = true;`;
+    const a = c.act && ACTIONS.find(x => x.id === c.act);
+    if (a) return `${a.fn}(${JSON.stringify(c.v)});`;
+    return `${c.v} ${c.op === 'set' ? '=' : c.op === 'add' ? '+=' : '-='} ${c.val || '0'};`;
+  }).join('\n');
 }
 
 /** A short, readable sentence for a condition or a change list, for summaries. */

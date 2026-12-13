@@ -1,9 +1,13 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Block, type Mod, migrateMod, modSet } from './model.ts';
-import { type GameIndex, packRoot, playerOf, scheduleOf } from './gameindex.ts';
+import { type Anchor, type Block, type Mod, migrateMod, modSet, decreeFlag } from './model.ts';
+import { type GameIndex, packDef, packRoot, playerOf, scheduleOf } from './gameindex.ts';
 import { parse } from './expr.ts';
+import { typeById } from './types/index.ts';
+import type { Ctx } from './types/schema.ts';
+import { ACTIONS } from './rules.ts';
 
-export interface Problem { level: 'error' | 'warning'; text: string; conv?: number }
+/** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
+export interface Problem { level: 'error' | 'warning'; text: string; conv?: number; item?: string }
 export interface Compiled {
   files: Record<string, { items: any[] }>;
   manifest: any;
@@ -42,12 +46,12 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
   const mod = migrateMod(JSON.parse(JSON.stringify(source)));
   const problems: Problem[] = [];
-  let at: number | undefined;   // the conversation being checked
-  const err = (text: string) => problems.push({ level: 'error', text, conv: at });
-  const warn = (text: string) => problems.push({ level: 'warning', text, conv: at });
+  let at: { conv?: number; item?: string } = {};   // what is being checked
+  const err = (text: string) => problems.push({ level: 'error', text, ...at });
+  const warn = (text: string) => problems.push({ level: 'warning', text, ...at });
   const finish = (manifest: any): Compiled => {
     const seen = new Set<string>();
-    const uniq = problems.filter(p => { const k = p.level + p.text + p.conv; if (seen.has(k)) return false; seen.add(k); return true; });
+    const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
     return { files, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
       warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs };
   };
@@ -62,7 +66,9 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   // Any character may speak (the Narrator belongs to Sordland but speaks in every story).
   const charByName = new Map((ix.entities.CharacterData ?? []).map(c => [c.name, c]));
   const player = playerOf(ix, mod.pack);
-  const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name)]);
+  // Memory items the editor makes for items (a news article's flag, a resource line's amount, ...).
+  const madeVars = mod.items.flatMap(it => typeById(it.type)?.memory?.(it, mod) ?? []);
+  const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name), ...madeVars.map(v => v.name)]);
   // A value set belongs to the story whose set name it starts with (longest match); others are shared.
   const setOwner = (set: string) => {
     let best: { NameInDatabase: string; DisplayName: string } | null = null, len = 0;
@@ -74,7 +80,19 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   const keys = new Set<string>();
   const hidden: string[] = [];   // flags the editor makes for "only once" options
   const existing = new Set(Object.values(ix.entities).flat().map(e => e.name));
-  const placements: { ci: number; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
+  const placements: { at: typeof at; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
+  const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
+  // What changes in the mod open, publish or make available (EnableNews("X"), ..., a decree's flag set to true).
+  const opened = new Set<string>();
+  const decreeByFlag = new Map(mod.items.filter(i => i.type === 'decree').map(i => [decreeFlag(mod, i.key), i.key]));
+  {
+    const texts: string[] = [];
+    const walk = (v: unknown) => { if (typeof v === 'string') texts.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+    walk(mod.conversations); walk(mod.items);
+    const all = texts.join('\n');
+    for (const m of all.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTIONS.some(a => a.fn === m[1])) opened.add(m[2]);
+    for (const m of all.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) { const d = decreeByFlag.get(m[1]); if (d) opened.add(d); }
+  }
 
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
     if (!src.trim()) return;
@@ -94,6 +112,15 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
         }
         // The game splits expressions at every ";" before reading them, even inside quotes.
         if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';')) err(`${where}: a text in quotes can't contain “;” (the game splits there).`);
+        const act = n.n === 'call' ? ACTIONS.find(a => a.fn === n.fn) : undefined;
+        if (act && n.args.length === 1 && n.args[0].n === 'lit' && typeof n.args[0].v === 'string') {
+          const target: string = n.args[0].v;
+          const mine = mod.items.find(i => i.key === target);
+          const game = (ix.entities[act.file] ?? []).find(e => e.name === target);
+          if (mine && mine.type !== act.type) err(`${where}: “${act.label}” names “${mine.title}”, which is a ${typeById(mine.type)?.label ?? mine.type}, not a ${typeById(act.type)!.label}.`);
+          else if (!mine && !game) err(`${where}: “${act.label}” names “${target}”, which is neither in your mod nor in the game.`);
+          else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);
+        }
         if (n.n === 'call' && !fnArity.has(n.fn)) warn(`${where} uses ${n.fn}(), which the game doesn't have.`);
         else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warn(`${where}: ${n.fn}() needs ${fnArity.get(n.fn)} value(s), but gets ${n.args.length}.`);
         Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(walk) : walk(v));
@@ -127,12 +154,12 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   }
   const sets = [...new Set(mod.variables.map(v => v.name.split('.')[0]))];
 
-  // A folder for the mod under the pack's flow root.
+  // A folder for the mod's dialogues under the pack's flow root.
   const folderId = id('folder');
-  add('FlowFragmentData', node('FlowFragment', folderId, root.id, 0, 0, [[]], { DisplayName: mod.name, Text: '' }));
+  if (mod.conversations.length) add('FlowFragmentData', node('FlowFragment', folderId, root.id, 0, 0, [[]], { DisplayName: mod.name, Text: '' }));
 
   mod.conversations.forEach((c, ci) => {
-    at = ci;
+    at = { conv: ci };
     const where = 'This conversation';
     if (!/^[A-Za-z0-9_]+$/.test(c.key)) err('The internal name (under Advanced) may only use letters, digits and _.');
     if (keys.has(c.key)) err(`Two conversations have the same internal name “${c.key}”. Change one of them under Advanced.`);
@@ -239,9 +266,54 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
       StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: c.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
       Path: `${root.name}/Conversations/${mod.name}`,
     });
-    if (c.placement?.fragment) placements.push({ ci, key: c.key, mode: c.placement.mode, anchor: c.placement.fragment });
-    else warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
+    if (c.placement?.fragment) placements.push({ at, key: c.key, mode: c.placement.mode, anchor: c.placement.fragment });
+    else if (!opened.has(c.key)) warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
   });
+
+  // Every other content type, through its schema.
+  const appends = new Map<string, { file: string; name: string; group: string; field: string; values: string[] }>();
+  const def = packDef(ix, mod.pack);
+  const ctx: Ctx = {
+    mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, add, err, warn, checkExpr, opened,
+    append: (file, name, group, field, values) => {
+      const k = [file, name, group, field].join('\0');
+      const a = appends.get(k) ?? { file, name, group, field, values: [] };
+      a.values.push(...values); appends.set(k, a);
+    },
+    entity: (key, groups, path) => ({ Id: id(`entity/${key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: key, ...groups, Path: path }),
+    place: (key: string, anchor: Anchor | null) => { if (anchor?.fragment) placements.push({ at, key, mode: anchor.mode, anchor: anchor.fragment }); },
+    autoRun: (name, rule, instruction) => {
+      if (existing.has(name)) err(`The game already has something called “${name}”. Change the internal name under Advanced.`);
+      add('ConditionalInstructionData', ctx.entity(name, {
+        ConditionalInstructionProperties: {
+          IsDone: false, Priority: 0, IsOneTime: true, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
+          CheckPerStoryFragment: false, ConditionalInstructions: [{ Condition: rule, Instruction: instruction }],
+        },
+      }, `${ctx.prefix}/Conditional Instructions/${mod.name}`));
+    },
+  };
+  for (const it of mod.items) {
+    at = { item: it.id };
+    const ty = typeById(it.type);
+    if (!ty) { err(`It is a “${it.type}”, a kind of content this editor doesn’t know. Was the project made with a newer editor?`); continue; }
+    if (!it.title.trim()) err('It has no title.');
+    if (!/^[A-Za-z0-9_]+$/.test(it.key)) err('The internal name (under Advanced) may only use letters, digits and _.');
+    if (keys.has(it.key)) err(`Two parts of your mod have the same internal name “${it.key}”. Change one of them under Advanced.`);
+    if (existing.has(it.key)) err(`The game already has something called “${it.key}”. Change the internal name under Advanced.`);
+    keys.add(it.key);
+    try { ty.check(it, ctx); ty.compile(it, ctx); }
+    catch (e: any) { err(`It couldn’t be read (${e?.message ?? e}). Was it made with a newer editor?`); }
+  }
+  at = {};
+  for (const a of appends.values()) add(a.file, { NameInDatabase: a.name, $patch: true, [a.group]: { $append: { [a.field]: [...new Set(a.values)] } } });
+
+  // The memory items made for items (flags and amounts): new variables in the mod's own set.
+  for (const v of madeVars) {
+    if (varNames.has(v.name) || gameVars.has(v.name)) { err(`The editor needs a memory item called “${v.name}”, but one already exists. Rename yours, or change the internal name of the item.`); continue; }
+    varNames.add(v.name);
+    add('_Variables', { id: id('var/' + v.name).slice(2).toLowerCase(), name: v.name, type: v.type, enumName: '', value: v.value, description: v.description });
+  }
+  if (madeVars.length) sets.push(modSet(mod));
 
   // Turn schedule. The runtime applies the $steps in order and finds an anchor in the story's live schedule, so an
   // anchor must be in this story's schedule or be one of this mod's conversations placed earlier in the list.
@@ -250,13 +322,13 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
     const fragsOf = (g: GameIndex['gameflow'][number] | undefined) => new Set(g?.Turns.flatMap(t => t.Steps.flatMap(s => s.Fragments)) ?? []);
     const inSchedule = fragsOf(sched);
     const byKey = new Map(placements.map(p => [p.key, p]));
-    const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || k;
+    const mine = new Set([...mod.conversations.map(c => c.key), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
     for (const p of placements) {
-      at = p.ci;
+      at = p.at;
       if (!sched) err(`${storyName} has no turn schedule in your game data, so the conversation can't be placed.`);
       else if (p.anchor === p.key) err('It is placed next to itself. Choose another moment under “When and where”.');
       else if (inSchedule.has(p.anchor) || byKey.has(p.anchor)) continue;
-      else if (mod.conversations.some(c => c.key === p.anchor)) err(`It is placed next to “${titleOf(p.anchor)}”, which isn’t placed in the story itself.`);
+      else if (mine.has(p.anchor)) err(`It is placed next to “${titleOf(p.anchor)}”, which isn’t placed in the story itself.`);
       else {
         const other = ix.gameflow.find(g => g.StoryPack !== mod.pack && fragsOf(g).has(p.anchor));
         const otherName = other && (ix.storypacks.find(sp => sp.NameInDatabase === other.StoryPack)?.DisplayName ?? other.StoryPack);
@@ -268,7 +340,7 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
     const steps: any[] = [], state = new Map<string, 'busy' | 'done'>();
     const visit = (p: typeof placements[number]) => {
       if (state.get(p.key) === 'done') return;
-      if (state.get(p.key) === 'busy') { at = p.ci; err('Conversations are placed next to each other in a circle, so none of them can be placed.'); return; }
+      if (state.get(p.key) === 'busy') { at = p.at; err('Parts of your mod are placed next to each other in a circle, so none of them can be placed.'); return; }
       state.set(p.key, 'busy');
       const dep = byKey.get(p.anchor);
       if (dep && dep !== p) visit(dep);
@@ -282,9 +354,8 @@ export function compile(source: Mod, ix: GameIndex): Compiled {
   for (const h of hidden) add('_Variables', { id: id('var/' + h).slice(2).toLowerCase(), name: h, type: 'Boolean', enumName: '', value: 'False', description: 'Made by the editor: an option was picked.' });
   if (hidden.length) sets.push(modSet(mod));
 
-  at = undefined;
+  at = {};
   // New variable sets must be saved with the story pack.
-  const def = ix.storypacks.find(p => p.NameInDatabase === mod.pack);
   const newSets = [...new Set(sets)].filter(s => !def?.VariableSets.includes(s) && !ix.variables.some(v => v.name.startsWith(s + '.')));
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 

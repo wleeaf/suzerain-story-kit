@@ -43,6 +43,19 @@ export interface Conversation {
   body: Block[];
 }
 
+/**
+ * Any content other than a conversation: a decision, decree, news article, ... Its fields depend on its type, and the
+ * type's schema (lib/types) lists them, makes new ones, checks and compiles them.
+ */
+export interface Item {
+  id: string;            // stable, for links in the editor; never shown or compiled
+  type: string;          // the schema's id: "decision", "decree", ...
+  key: string;           // NameInDatabase, unique in the game
+  autoKey?: boolean;     // the internal name follows the title until the writer edits it
+  title: string;
+  [field: string]: any;
+}
+
 export interface Mod {
   format: 1;
   id: string;
@@ -53,6 +66,7 @@ export interface Mod {
   idSeed: string;        // 4 hex digits that start every generated node id
   variables: Variable[];
   conversations: Conversation[];
+  items: Item[];
 }
 
 /** The variable set a mod's own variables live in, from its id: "hugo-visits" -> "HugoVisits". */
@@ -71,15 +85,39 @@ export function newMod(pack = 'StoryPack_Rizia'): Mod {
   const seed = Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0');
   return {
     format: 1, id: 'my-mod', name: 'My mod', version: '0.1.0', description: '', pack, idSeed: seed,
-    variables: [], conversations: [],
+    variables: [], conversations: [], items: [],
   };
 }
 
 /** An internal name from a title: "An Evening Visit" in mod "hugo-visits" -> "HugoVisits_AnEveningVisit". */
-export function keyFor(mod: { id: string }, title: string): string {
+export function keyFor(mod: { id: string }, title: string, fallback = 'Conversation'): string {
   const words = title.normalize('NFKD').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
-  const body = words.map(w => w[0].toUpperCase() + w.slice(1)).join('') || 'Conversation';
+  const body = words.map(w => w[0].toUpperCase() + w.slice(1)).join('') || fallback;
   return `${modSet(mod)}_${body}`.slice(0, 80);
+}
+
+/** The part of an internal name after the mod's prefix: "HugoVisits_BuildRoads" -> "BuildRoads". */
+export function keyBody(mod: { id: string }, key: string): string {
+  const p = modSet(mod) + '_';
+  return key.startsWith(p) && key.length > p.length ? key.slice(p.length) : key;
+}
+
+/** The yes/no memory item that makes a decree available ("made available by a change elsewhere"). */
+export function decreeFlag(mod: { id: string }, key: string): string {
+  return `${modSet(mod)}.DecreeAvailable_${keyBody(mod, key)}`;
+}
+
+/** Every internal name the mod uses (conversations and items), so a new one can be kept unique. */
+export function usedKeys(mod: Mod, except?: object): Set<string> {
+  return new Set([...mod.conversations.filter(c => c !== except).map(c => c.key), ...mod.items.filter(i => i !== except).map(i => i.key)]);
+}
+
+/** A unique internal name for a title, numbered when another conversation or item already has it. */
+export function uniqueKey(mod: Mod, title: string, fallback: string, except?: object): string {
+  const used = usedKeys(mod, except), base = keyFor(mod, title, fallback);
+  let key = base, n = 2;
+  while (used.has(key)) key = base + n++;
+  return key;
 }
 
 export function newConversation(key: string): Conversation {
@@ -96,6 +134,9 @@ export const newOption = (): ChoiceOption => ({ id: uid(), menu: '', text: '', c
 export const newIf = (): Block => ({ t: 'if', id: uid(), cond: '', then: [], else: [] });
 export const newSet = (): Block => ({ t: 'set', id: uid(), code: '' });
 export const newEnd = (): Block => ({ t: 'end', id: uid() });
+
+/** Fills an item's missing fields with its type's defaults; registered by lib/types for each type. */
+export const itemMigrators: Record<string, (item: any) => void> = {};
 
 /**
  * Brings a project saved or exported by an older editor up to the current shape, in place: fills fields added
@@ -128,6 +169,13 @@ export function migrateMod(m: any): Mod {
       }
     }
   };
+  // Items of every other type; each type fills in its own fields (lib/types). Unknown types are kept as they are.
+  m.items = list(m, 'items').filter((it: any) => it && typeof it === 'object');
+  for (const it of m.items) {
+    str(it, 'id', uid()); str(it, 'type'); str(it, 'key'); str(it, 'title');
+    if (typeof it.autoKey !== 'boolean') it.autoKey = false;
+    itemMigrators[it.type]?.(it);
+  }
   for (const c of list(m, 'conversations')) {
     for (const k of ['key', 'title', 'subtitle', 'token', 'condition', 'onBegin', 'onEnd']) str(c, k);
     str(c, 'type', 'Administration');
