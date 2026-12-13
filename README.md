@@ -26,7 +26,9 @@ not reuse a name the game (or an earlier mod) already uses under another key; it
 are not objects or lack a key are skipped one by one.
 `"$patch": true` changes only the fields given; `"$remove": true` deletes the game item. Inside a patch,
 `"$append": {"Field": [...]}` adds to a list without dropping what other mods added (used for a story pack's
-`VariableSets`), and on `_GameFlow` items `"$steps"` places story fragments in the turn schedule:
+`VariableSets`). `$append` also works inside a property group, e.g.
+`{"NameInDatabase": "Rizia_HUDStat_Budget", "$patch": true, "HUDStatProperties": {"$append": {"Modifiers": ["MyLine"]}}}`
+adds a resource line to a stat. On `_GameFlow` items `"$steps"` places story fragments in the turn schedule:
 
 ```
 {"StoryPack": "StoryPack_Rizia", "$patch": true, "$steps": [

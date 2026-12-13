@@ -15,7 +15,7 @@ public static class GameIndex
 {
     static JsonObject _pending;
     static string IndexPath => Path.Combine(Plugin.ModsDir, "game-index.json");
-    const int IndexFormat = 3;
+    const int IndexFormat = 4;   // 4: character, statVariable, logo and panel on the entities that have them
     /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
     /// update that keeps the game's version number.</summary>
     static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)
@@ -175,6 +175,11 @@ public static class GameIndex
             }
             if (p.Name == "AssignedTokenProperties") o["token"] = S(p.Value, "AssignedToken");
             if (p.Name == "ConversationProperties" || p.Name == "NarrationProperties") o["dialogue"] = S(p.Value, "Dialogue");
+            // What the editor's content forms need besides names and titles (index format 4).
+            if (p.Name == "DecreeApprovalCharacterProperties") o["character"] = S(p.Value, "Character");
+            if (p.Name == "HUDStatProperties") o["statVariable"] = S(p.Value, "StatVariable");
+            if (p.Name == "NewsCategoryProperties") o["logo"] = S(p.Value, "NewspaperLogoImagePath");
+            if (p.Name == "DecreeProperties") o["panel"] = S(p.Value, "AssignedDecreePanel");
         }
         return o;
     }

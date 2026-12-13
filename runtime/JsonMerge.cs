@@ -231,11 +231,16 @@ public static class JsonMerge
         };
     }
 
-    /// <summary>The item without our "$" control fields.</summary>
+    /// <summary>The item without our "$" control fields (at any depth).</summary>
     static string Clean(JsonElement item)
     {
         var node = JsonNode.Parse(item.GetRawText())!.AsObject();
-        foreach (var k in node.Select(p => p.Key).Where(k => k.StartsWith("$", StringComparison.Ordinal)).ToList()) node.Remove(k);
+        void Strip(JsonObject o)
+        {
+            foreach (var k in o.Select(p => p.Key).Where(k => k.StartsWith("$", StringComparison.Ordinal)).ToList()) o.Remove(k);
+            foreach (var (_, v) in o) if (v is JsonObject c) Strip(c);
+        }
+        Strip(node);
         return node.ToJsonString(Files.Json);
     }
 
@@ -243,34 +248,31 @@ public static class JsonMerge
     {
         var target = JsonNode.Parse(baseJson) as JsonObject ?? throw new FormatException("the item to patch is not an object");
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
-        DeepMerge(target, p);
-        if (patch.TryGetProperty("$append", out var app))
-        {
-            if (app.ValueKind == JsonValueKind.Object) Append(target, app, rec);
-            else rec.Problems.Add("\"$append\" must be an object {\"Field\": [values]}; ignored");
-        }
+        DeepMerge(target, p, rec);
         if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
         return target.ToJsonString(Files.Json);
     }
 
     /// <summary>"$append": {"Field": [values]} adds values to the item's list fields, skipping ones already there, so
     /// several mods can extend the same list (a story pack's VariableSets, say). Values compare as JSON, so spacing and
-    /// escapes do not matter.</summary>
-    static void Append(JsonObject target, JsonElement app, MergeRecord rec)
+    /// escapes do not matter. It works at any depth: inside a property group it extends that group's lists
+    /// ({"HUDStatProperties": {"$append": {"Modifiers": [...]}}}).</summary>
+    static void Append(JsonObject target, JsonNode app, MergeRecord rec)
     {
-        foreach (var f in app.EnumerateObject())
+        if (app is not JsonObject fields) { rec.Problems.Add("\"$append\" must be an object {\"Field\": [values]}; ignored"); return; }
+        foreach (var (name, value) in fields)
         {
-            if (f.Value.ValueKind != JsonValueKind.Array) { rec.Problems.Add($"\"$append\": {f.Name} must be a list; ignored"); continue; }
-            if (target[f.Name] is not JsonArray arr)
+            if (value is not JsonArray add) { rec.Problems.Add($"\"$append\": {name} must be a list; ignored"); continue; }
+            if (target[name] is not JsonArray arr)
             {
-                if (target[f.Name] != null) rec.Problems.Add($"\"$append\": {f.Name} was not a list; it is now one");
-                arr = new JsonArray(); target[f.Name] = arr;
+                if (target[name] != null) rec.Problems.Add($"\"$append\": {name} was not a list; it is now one");
+                arr = new JsonArray(); target[name] = arr;
             }
             var have = new HashSet<string>(StringComparer.Ordinal);
             foreach (JsonNode x in arr) have.Add(Canon(x));
-            foreach (var v in f.Value.EnumerateArray())
+            foreach (var v in add)
             {
-                var node = JsonNode.Parse(v.GetRawText());
+                var node = v == null ? null : JsonNode.Parse(v.ToJsonString());
                 if (have.Add(Canon(node))) arr.Add(node);
             }
         }
@@ -278,14 +280,21 @@ public static class JsonMerge
 
     static string Canon(JsonNode x) => x?.ToJsonString(Files.Json) ?? "null";
 
-    static void DeepMerge(JsonObject target, JsonObject patch)
+    /// <summary>Objects merge field by field, everything else replaces; "$" control fields are never copied, and an
+    /// object's "$append" extends its lists.</summary>
+    static void DeepMerge(JsonObject target, JsonObject patch, MergeRecord rec)
     {
         foreach (var (k, v) in patch.ToList())
         {
             if (k.StartsWith("$", StringComparison.Ordinal)) continue;
-            if (v is JsonObject po && target[k] is JsonObject to) DeepMerge(to, po);
+            if (v is JsonObject po)
+            {
+                if (target[k] is not JsonObject to) { to = new JsonObject(); target[k] = to; }
+                DeepMerge(to, po, rec);
+            }
             else target[k] = v == null ? null : JsonNode.Parse(v.ToJsonString());
         }
+        if (patch["$append"] is JsonNode app) Append(target, app, rec);
     }
 
     /// <summary>Finds the "items" array of the root object: where its contents start and end, and each element's

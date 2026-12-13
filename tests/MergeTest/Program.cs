@@ -88,6 +88,7 @@ static class SelfTest
                 ]}]}
                 """,
             ["FlowDialogueFragmentData"] = """{"items": [{"Id": "0xF1", "Text": "hi"}]}""",
+            ["HUDStatData"] = """{"items": [{"Id": "0x50", "NameInDatabase": "Stat_Budget", "HUDStatProperties": {"Title": "Budget", "Modifiers": ["Mod_A"], "StatVariable": "Set.B"}}]}""",
         }
     };
 
@@ -315,6 +316,19 @@ static class SelfTest
         Ok(ItemBy(db, "_StoryPacks", "NameInDatabase", "StoryPack_X")!["Fresh"]!.AsArray().Count == 1, "$append creates a missing list");
         Ok(JsonNode.Parse(db.T["_StoryPacks"])!["settings"]!["x"]!.GetValue<int>() == 1, "other root fields kept");
         Ok(recs.All(r => r.Problems.Count == 0), "two mods appending to one list is not a problem");
+
+        Case("$append inside a property group");
+        sm = NewStoryMods("sem5");
+        Mod(sm, "1-a", M("a"), ("HUDStatData.json", """{"items": [{"NameInDatabase": "Stat_Budget", "$patch": true, "HUDStatProperties": {"$append": {"Modifiers": ["Mod_X", "Mod_A"]}}}]}"""));
+        Mod(sm, "2-b", M("b"), ("HUDStatData.json", """{"items": [{"NameInDatabase": "Stat_Budget", "$patch": true, "HUDStatProperties": {"$append": {"Modifiers": ["Mod_Y"]}, "Title": "Money"}, "Extra": {"$append": {"L": [1]}}}]}"""));
+        (db, recs, _) = Load(sm);
+        var stat = ItemBy(db, "HUDStatData", "NameInDatabase", "Stat_Budget")!;
+        var mods = stat["HUDStatProperties"]!["Modifiers"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+        Ok(string.Join(",", mods) == "Mod_A,Mod_X,Mod_Y", "Modifiers: " + string.Join(",", mods));
+        Ok(stat["HUDStatProperties"]!["Title"]!.GetValue<string>() == "Money" && stat["HUDStatProperties"]!["StatVariable"]!.GetValue<string>() == "Set.B", "the rest of the group merges as before");
+        Ok(stat["HUDStatProperties"]!["$append"] == null && stat["Extra"]!["$append"] == null, "no \"$append\" field is left in the item");
+        Ok(stat["Extra"]!["L"]!.AsArray().Count == 1, "$append inside a new group makes the list");
+        Ok(recs.All(r => r.Problems.Count == 0), "nested $append is not a problem: " + string.Join("; ", recs.SelectMany(r => r.Problems)));
     }
 
     static void Steps()
