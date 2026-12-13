@@ -63,10 +63,11 @@ Each type lists: the form (what a writer fills in), what it compiles to, and whe
 | Codex entry | title, topic (decides the category), picture, text, keywords, unlocked from the start / by a change / by a rule | `CodexEntryData` with its own `IsEnabledVariable`; game entries are changed by game text edits | F25 |
 | Map place status | title, subtitle, icon, colour, from/to turn, progress, on add/remove | `TokenStatusEffectData` | F26 badges |
 | Resource and HUD line | stat, per-turn amount, active while, description | `HUDPeriodicStatModifierData` + `$append` | F19 |
+| Facts | yes/no memory items, each "yes while *rule*, no otherwise" or held at yes/no while *rule*, in order | one `ConditionalInstructionData` checked every step and scene | F2 war state flags |
 | Foreign relation | country, rule → relation level, lasting floor/ceiling while a rule holds | per-fragment `ConditionalInstructionData` | F15 |
 | Ending | title, conversation, condition, epilogue lines and slides, summary rows | ending fragment, epilogue patch, `SummarySegmentData` | F21 |
 | Narrative war | name, enemy, declaration turn, front turns, end turn, score to win (a wizard) | a bundle of the types above: declaring decision, front decisions moving a score, a situation, an ending decision, victory and peace news, the enemy country's relation | Sordland-style wars |
-| Game conversation edit | pick a game conversation, then: add lines after a line, add an option to a menu, show a line only if, replace text, add changes after a line | graph rewrite ops in `data/`, applied by the runtime (to build, see 5) | F16, F24, F27 (about 1,000 edits) |
+| Game conversation edit | pick a game conversation, then: add lines after a line, add an option to a menu (or to the menus after several lines), show a line only if, replace text, add changes after a line; added lines can share sections and continue at lines of the game | graph rewrite ops in `data/`, applied by the runtime (to build, see 5) | F16, F24, F27 (about 1,000 edits) |
 | Game text edit | pick a news item, report, decision, situation or codex entry and rewrite or append, optionally only if a rule holds | `$patch` or text variants | F24 |
 
 ### Kit types (runtime bridges)
@@ -90,7 +91,7 @@ features, the same for every mod:
 
 | Zille feature | Becomes |
 |---|---|
-| F2 war state, outcome vocabulary | War operation result variables + one outcome enum in the war wizard |
+| F2 war state, outcome vocabulary | War operation result variables + Facts for the derived flags (at war, over, two wars, occupied towns) |
 | F7 carry-over between phases | built into the war operation bridge (the game already resumes from its save) |
 | F9 auto-resolve | an option of the war operation ("may be delegated", with weights and thresholds) |
 | F12 supply levers | Decision or Decree + a number memory item the operation's rules read |

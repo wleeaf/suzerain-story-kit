@@ -223,6 +223,25 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   ok(compile(norule, ix).errors.some(e => e.includes('has no rule')), 'a version without a rule is an error');
 }
 
+// Facts: yes/no memory items kept up to date from rules, in order, after every scene and step.
+{
+  const fm = sampleMod();
+  fm.variables.push({ name: 'BridgeMod.Busy', type: 'Boolean', value: 'False', description: '' });
+  fm.items.push({ ...newItem(fm, typeById('facts')!, 'Bridge state'), facts: [
+    { flag: 'BridgeMod.Busy', mode: 'mirror', rule: 'BridgeMod.BridgeBuilt == true && BridgeMod.Tolls == false' },
+    { flag: 'BridgeMod.Tolls', mode: 'no', rule: 'BridgeMod.Busy == false' },
+  ] });
+  const fo = compile(fm, ix);
+  ok(fo.errors.length === 0, 'facts compile: ' + fo.errors.join('; '));
+  const ci = fo.files.ConditionalInstructionData.items.find((c: any) => c.NameInDatabase === fm.items.at(-1)!.key)?.ConditionalInstructionProperties;
+  const rows = ci?.ConditionalInstructions ?? [];
+  ok(!!ci && ci.CheckPerStep && ci.CheckPerStoryFragment && rows.length === 3, 'one conditional instruction, checked every step and scene');
+  ok(rows[0].Instruction === 'BridgeMod.Busy = true;' && rows[1].Condition.startsWith('!(') && rows[1].Instruction === 'BridgeMod.Busy = false;' && rows[2].Condition === 'BridgeMod.Busy == false' && rows[2].Instruction === 'BridgeMod.Tolls = false;', 'a mirrored fact sets both ways, a held one only while its rule holds');
+  const bad = structuredClone(fm); (bad.items.at(-1) as any).facts.push({ flag: 'RiziaDLC.Resources_Budget', mode: 'mirror', rule: 'true' }, { flag: '', mode: 'mirror', rule: '' });
+  const be = compile(bad, ix).errors;
+  ok(be.some(e => e.includes('which is a number')) && be.some(e => e.includes('has no memory item')), 'a fact must keep a yes/no memory item: ' + be.join('; '));
+}
+
 // An action option is said by the story's italic player character, and the preview marks it.
 {
   const am = structuredClone(menuMod); (am.conversations[0].body[1] as any).options[2].action = true;

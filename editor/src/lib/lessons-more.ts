@@ -233,6 +233,33 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'facts',
+    title: 'Keep facts up to date',
+    minutes: 3,
+    summary: 'Name a state of your story once, such as “the war is on”, and let the game keep it true or false for you.',
+    body: [
+      { p: 'Rules often test the same thing in many places: the bridge is built **and** not yet tolled, the war was declared **and** is not yet won. A **fact** names such a state once. It is a yes/no memory item that the game sets from its rule after every scene and every step, so your rules can simply test the fact.' },
+      { steps: [
+        'Under **Facts**, click **+ New set of facts**.',
+        'Click **+ Add a fact**, pick or make a yes/no memory item, and write its rule.',
+        'Leave **It is** on “yes while the rule holds, no otherwise”.',
+      ] },
+      { p: 'Facts are checked in the order listed, so a fact can read the ones above it. A fact can instead be **held at yes** (or **no**) while its rule holds and left alone otherwise: use that for a value something else sets too, such as one of the game’s.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make the rule true (for example with a decision). After the next scene, a conversation or decision that tests the fact behaves as if it were true.') },
+    ],
+    tryIt: {
+      label: 'Add these facts',
+      build: mod => {
+        const built = memory(mod, 'BridgeBuilt', 'Boolean', 'The bridge was funded.');
+        const tolled = memory(mod, 'BridgeTolled', 'Boolean', 'The bridge is tolled.');
+        const busy = memory(mod, 'BridgeBusy', 'Boolean', 'The bridge is built and free to cross.');
+        const f = made(mod, 'facts', 'The state of the bridge', { facts: [{ flag: busy, mode: 'mirror', rule: `${built} == true && ${tolled} == false` }] });
+        return { items: [f] };
+      },
+    },
+  },
+  {
     id: 'mapplace',
     title: 'Add a place to the map',
     minutes: 5,
