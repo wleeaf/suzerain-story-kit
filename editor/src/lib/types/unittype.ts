@@ -86,8 +86,8 @@ export const unittype: ContentType = {
       ...COSTS.map(([k, l]) => ({ ...num(`cost_${k}`, `Training cost: ${l.toLowerCase()}`, `How much ${l.toLowerCase()} one unit costs to train.`, 999), show: (it: Item) => it.class !== 'City' && it.trainable !== 'no' })),
     ] },
     { title: 'Pictures', fields: [
-      { key: 'image', kind: 'text', label: 'Picture', hint: 'The picture in the unit’s details: a picture of your mod, or a game picture’s key. Empty: the base unit’s.', placeholder: 'As the base unit' },
-      { key: 'icon', kind: 'text', label: 'Icon', hint: 'The small picture on the deployment panel. Empty: the base unit’s.', placeholder: 'As the base unit' },
+      { key: 'image', kind: 'image', empty: 'As the base unit', label: 'Picture', hint: 'The picture in the unit’s details and on the production panel. Upload a PNG; none keeps the base unit’s.' },
+      { key: 'icon', kind: 'image', empty: 'As the base unit', label: 'Icon', hint: 'The small picture on the deployment panel. Upload a square PNG; none keeps the base unit’s.' },
       { key: 'scale', kind: 'number', min: 0, max: 5, blank: true, label: 'Model size', hint: 'The size of its model on the map (1 is normal). Empty: the base unit’s.', placeholder: 'As the base unit' },
     ] },
   ],
@@ -126,7 +126,7 @@ export const unittype: ContentType = {
       ...(Object.keys(stats).length ? { stats } : {}), ...(Object.keys(flags).length ? { flags } : {}),
       ...(trainable !== undefined ? { trainable } : {}), deployable: it.class !== 'City' && !!it.deployable,
       ...(Object.keys(costs).length ? { costs } : {}), variables: vars,
-      ...(it.image.trim() ? { image: it.image.trim() } : {}), ...(it.icon.trim() ? { icon: it.icon.trim() } : {}),
+      ...Object.fromEntries([['image', ctx.image(it.image, 'The picture')], ['icon', ctx.image(it.icon, 'The icon')]].filter(([, v]) => v)),
       ...(typeof it.scale === 'number' && it.scale > 0 ? { scale: it.scale } : {}),
     });
   },

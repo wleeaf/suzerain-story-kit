@@ -67,7 +67,11 @@ export interface Mod {
   variables: Variable[];
   conversations: Conversation[];
   items: Item[];
+  /** Uploaded PNG pictures (lib/images.ts), used by picture fields as "mod:<id>/<name>". */
+  images: ModImage[];
 }
+
+export interface ModImage { name: string; w: number; h: number; /** the PNG file, base64 */ data: string }
 
 /** The variable set a mod's own variables live in, from its id: "hugo-visits" -> "HugoVisits". */
 export function modSet(mod: { id: string }): string {
@@ -85,7 +89,7 @@ export function newMod(pack = 'StoryPack_Rizia'): Mod {
   const seed = Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0');
   return {
     format: 1, id: 'my-mod', name: 'My mod', version: '0.1.0', description: '', pack, idSeed: seed,
-    variables: [], conversations: [], items: [],
+    variables: [], conversations: [], items: [], images: [],
   };
 }
 
@@ -155,6 +159,8 @@ export function migrateMod(m: any): Mod {
   for (const k of ['id', 'name', 'version', 'description', 'pack'] as const) str(m, k, base[k]);
   if (m.format == null) m.format = 1;
   if (typeof m.idSeed !== 'string' || !/^[0-9A-Fa-f]{4}$/.test(m.idSeed)) m.idSeed = base.idSeed;
+  m.images = list(m, 'images').filter((i: any) => i && typeof i.name === 'string' && /^[A-Za-z0-9_-]+$/.test(i.name))
+    .map((i: any) => ({ name: i.name, w: Number(i.w) || 0, h: Number(i.h) || 0, data: typeof i.data === 'string' ? i.data : '' }));
   for (const v of list(m, 'variables')) {
     str(v, 'name'); str(v, 'type', 'Boolean'); str(v, 'description');
     if (v.value == null) v.value = v.type === 'Boolean' ? 'False' : v.type === 'Integer' ? '0' : '';

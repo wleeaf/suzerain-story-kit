@@ -11,6 +11,8 @@
   import ConvEditView from './ConvEditView.svelte';
   import GameOriginal from './GameOriginal.svelte';
   import WarBoard from './WarBoard.svelte';
+  import WarMapEditor from './WarMapEditor.svelte';
+  import ImageField from './ImageField.svelte';
   import { app, dxFor, warNow } from '../lib/state.svelte.ts';
   import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord, sources } from '../lib/types/schema.ts';
@@ -35,7 +37,7 @@
     item.expects = !rec ? {} : rec.file === 'DecreeData' ? decreeExpects(dx, ref) : Object.fromEntries(Object.entries(rec.fields).map(([k, v]) => [k, fpValue(v)]));
     if ('field' in item) item.field = '';
   }
-  const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select'].includes(f.kind));
+  const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select', 'image'].includes(f.kind));
   const unknownPick = $derived((f.kind === 'pick' || f.kind === 'gamepick') && !!item[f.key] && options.length > 0 && !options.some(o => o.value === item[f.key]));
 
   function makeMemory() {
@@ -59,6 +61,11 @@
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
     <WarBoard bind:item />
+  </div>
+{:else if f.kind === 'warmap'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <WarMapEditor bind:item />
   </div>
 {:else if f.kind === 'list'}
   <div class="band">
@@ -113,6 +120,8 @@
         <select id="{uid}-in" bind:value={() => item[f.key] ? 'yes' : 'no', v => (item[f.key] = v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>
       {:else if f.kind === 'select'}
         <select id="{uid}-in" bind:value={item[f.key]}>{#each f.options as [v, l]}<option value={v}>{l}</option>{/each}</select>
+      {:else if f.kind === 'image'}
+        <ImageField id="{uid}-in" bind:value={item[f.key]} empty={f.empty} fit={f.fit} />
       {:else if f.kind === 'pick'}
         <div class="grow"><Typeahead bind:value={item[f.key]} {options} placeholder={f.placeholder} /></div>
       {:else if f.kind === 'gamepick'}

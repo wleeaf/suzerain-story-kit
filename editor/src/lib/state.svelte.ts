@@ -38,10 +38,26 @@ export function markLesson(id: string) {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+// Pictures are too large for localStorage: the mod is kept there without them, and their files in IndexedDB.
+let savedPictures = '';
 function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  store(MOD_KEY, JSON.stringify(app.mod));
+  const images = app.mod.images ?? [];
+  store(MOD_KEY, JSON.stringify({ ...app.mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) }));
+  const sig = images.map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
+  if (sig !== savedPictures && images.every(i => i.data)) {
+    savedPictures = sig;
+    kv('readwrite', st => st.put(Object.fromEntries(images.map(i => [i.name, i.data])), 'pictures'))
+      .catch(e => { savedPictures = ''; app.status = 'Your pictures could not be saved in this browser: ' + (e?.message ?? e); });
+  }
+}
+/** Puts the saved pictures' files back into the mod (once, at start). */
+export async function loadPictures() {
+  const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
+  if (!files) return;
+  for (const i of app.mod.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
+  savedPictures = (app.mod.images ?? []).map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
 }
 export function scheduleSave() {
   clearTimeout(saveTimer);

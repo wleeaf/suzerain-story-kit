@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, build, scheduleSave, loadIndex, dxFor, warNow } from './lib/state.svelte.ts';
+  import { app, build, scheduleSave, loadIndex, loadPictures, dxFor, warNow } from './lib/state.svelte.ts';
   import { route } from './lib/router.svelte.ts';
   import { compile } from './lib/compile.ts';
   import type { Mod } from './lib/model.ts';
@@ -14,6 +14,7 @@
   import Seal from './components/Seal.svelte';
 
   loadIndex().then(ix => { if (ix && !app.index) app.index = ix; }).catch(() => {});
+  loadPictures().catch(() => {});
 
   // Save the mod as it changes, and compile it for the problems list, the preview and the download.
   let timer: ReturnType<typeof setTimeout> | undefined;

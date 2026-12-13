@@ -18,6 +18,7 @@ StoryMods/<mod>/
   mod.json                 {"id": "...", "name": "...", "version": "...", "format": 1}
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
+  images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
 ```
 
 `<File>` is a game database file name: `FlowDialogueFragmentData`, `ConversationData`, `_Variables`, ... Each item is
@@ -133,7 +134,7 @@ when the game or the runtime changes.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -145,6 +146,7 @@ item only describes the board, keyed by the same operation name.
 {"format": 1, "items": [{
   "operation": "MyWar_Op",                 the OperationData's NameInDatabase (not one of the game's own)
   "template": "Operation_1",               a game operation whose board the rest starts from (default Operation_1)
+  "map": "MyWar_Valley",                   or: a war map of a mod (kit/WarMap.json), fought on in place of Pales
   "tiles": ["1", "2", "S1", ...],          tiles taking part (names as in the war index); omitted: the template's
   "supplyLines": [["1", "2", "3"], ...],   omitted: the template's
   "tileSetups": [{"when": "", "tiles": [{"tile": "2", "owner": "Enemy", "fort": 2, "defence": "City",
@@ -237,6 +239,86 @@ the deployable ones, the production panel (`WarProductionPanel.Setup`, and its e
 ones, and the war configuration's list of all unit types includes them. A saved war names its units, and the game
 loads each by name through `AssetLoader.LoadAsset<WarUnitTypeData>`; the runtime hooks that loader natively (it is a
 generic method IL2CPP shares between types, which Harmony can't patch) and answers with the mod's unit type.
+
+### Images
+
+A PNG in the mod's `images/` folder is the picture `mod:<mod id>/<name>` (the file name without `.png`; letters,
+digits, `_` and `-`; at most 4096 pixels a side and 16 MB). Any image field of the game's data can name one where it
+would name a game image key: a news article's picture (`NewsPicture`), a newspaper's logo and buttons
+(`NewsCategoryData`), a map place's picture (`MapTokenData` `ImagePath`), a unit type's picture and icon, a war map.
+Other files in `images/` are ignored with a note in the report; a mod may hold only pictures.
+
+**How it runs.** The game loads every picture through one generic method, `AssetLoader.LoadAsset<T>(key, extension)`,
+which IL2CPP shares between all `T`; the runtime hooks that shared body natively and, for a key that starts with `mod:`,
+answers with a `Sprite` (or `Texture2D`) made from the PNG (`ImageConversion.LoadImage`, kept for the session). Other
+keys go to the game as before. The report lists `kit/images` with the pictures found; the log says
+`Images: mod:x/y loaded (WxH).` the first time each is shown.
+
+### NewsPicture (format 1)
+
+The game's news articles have no picture of their own (only the newspaper's logo). A news picture adds one:
+
+```
+{"format": 1, "items": [{"name": "MyMod_BridgeOpens", "image": "mod:my-mod/bridge"}]}
+```
+
+`name` is a `NewsData` item (the mod's or the game's). When the article is drawn (`TemplateNewsArticle.Setup`), the
+runtime puts the picture at the top of its text block, as wide as the text and at most 0.6 times as tall as wide; the
+layout group of the article grows with it.
+
+### MapPlace (format 1)
+
+A new place on the national map. The place itself is a `MapTokenData` item (title, subtitle, type, picture,
+description, `IsTokenEnabled`); the map only shows places that have a token object in the scene, so the kit says where:
+
+```
+{"format": 1, "items": [{"name": "MyMod_OldBridge", "base": "Rizia_City_Havas", "east": 0.04, "north": -0.03}]}
+```
+
+The runtime copies the token object of `base` (a place of the game, whose look the new one takes) before the map's
+tokens are set up (`TokenManager.SetupAllTokens`), names it after `name` and moves it `east` and `north` map units from
+the base (up to 5; neighbouring cities are about 0.05 to 0.1 apart). Everything else is the game's own: the place shows while its `MapTokenData` is enabled
+(`EnableToken`/`DisableToken`), fragments assigned to it (`AssignedToken`) are listed when it is clicked, and its status
+effects work like any place's.
+
+### WarMap (format 1)
+
+A war map of the mod: a picture with tiles drawn on it, fought on instead of the Pales map by any `WarOperation` that
+names it in `"map"` (in place of `"template"`).
+
+```
+{"format": 1, "items": [{
+  "name": "MyWar_Valley",
+  "image": "mod:my-war/valley",            the picture (see Images); a wide one suits the war table
+  "camera": [0.1, 0.1, 0.9, 0.9],           where the camera may go: left, top, right, bottom, fractions of the picture
+  "tiles": [{
+    "name": "V1", "type": "Land",           Land or Sea
+    "ground": "Default",                    Default or Mountain
+    "shore": true, "fort": 0, "defence": "None",
+    "shape": [[0, 0], [0.25, 0], [0.24, 0.31], [0, 0.33]],   the outline, [x, y] fractions of the picture (y down)
+    "centre": [0.12, 0.15],                 where its unit stands; omitted: the deepest point inside
+    "neighbours": ["V2", "V5"]               the tiles a unit can move to (made two-way)
+  }]
+}]}
+```
+
+The map is the operation's template: its tiles take part, each set up from its own values (land is the player's, sea
+empty), and the operation's `tileSetups`, units, cities and supply lines change it like they change a game operation.
+
+**How it runs.** The game has one war table, the Pales map prefab: six picture panels and a `Tile Map` of tile objects
+the tile manager collects (active ones only) when a phase is set up. For an operation on a mod map, just before that
+the runtime hides the Pales panels and tiles, lays the mod's picture in the middle of the table (a copy of a panel,
+its texture swapped), makes a tile object for each mod tile from a copy of one of the game's (shader, collider and token
+anchor), draws the tile's mask texture from its outline the way the game's are encoded, links the neighbours, sets the
+camera bounds from `camera`, and opens the camera on the middle tile. The picture is drawn at a size that makes its land
+tiles about 1.5 times the size of a Pales tile (the units, labels and zoom are made for those), never larger than the
+Pales sheet: a map of 12 tiles is a small board in the middle of the table, a map of 100 fills it. A Pales operation on the same table puts everything back. The log says
+`War map: <mod>: <map> laid on the war table: …`.
+
+In the editor, a **war map** is drawn on its uploaded picture: click the corners of each tile (corners snap to those of
+the tiles already drawn, so borders are shared), set each tile's kind, ground, fort, defence and shore, and let
+"Work out neighbours" link the tiles whose outlines share a border (corners alone don't count); neighbours can be
+changed by hand. A war operation picks the map under its board, "Starts from".
 
 ### War index
 

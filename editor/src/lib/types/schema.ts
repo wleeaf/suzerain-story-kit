@@ -24,6 +24,8 @@ export type Field =
   | FieldBase & { kind: 'text' | 'longtext'; placeholder?: string; rows?: number }
   | FieldBase & { kind: 'number'; min?: number; max?: number; placeholder?: string; blank?: boolean }
   | FieldBase & { kind: 'yesno' }
+  /** An uploaded picture of the mod (lib/images.ts), stored by name; `fit` is the size the game shows it at. */
+  | FieldBase & { kind: 'image'; fit?: import('../images.ts').ImageFit; empty?: string }
   | FieldBase & { kind: 'select'; options: [string, string][] }
   | FieldBase & { kind: 'pick'; source: Source; placeholder?: string }
   | FieldBase & { kind: 'rule'; empty?: string }
@@ -36,6 +38,7 @@ export type Field =
   | FieldBase & { kind: 'placement'; openedBy?: string; word?: string }
   /** A war operation's board, drawn on the Pales war map from the war index (item.board). */
   | FieldBase & { kind: 'warboard' }
+  | FieldBase & { kind: 'warmap' }
   /** The decree panel's councillors, one row each. */
   | FieldBase & { kind: 'reactions' }
   /** A game conversation as a script, with the edits attached to its lines (game conversation edits). */
@@ -122,6 +125,8 @@ export interface Ctx {
   kit: (type: string, item: any) => void;
   /** Reserves an extra internal name an item makes (a war's phases): reports a clash with the game or the mod. */
   claim: (name: string) => void;
+  /** The game key ("mod:<id>/<name>") of an uploaded picture, '' for none; reports a missing one (`what` says where). */
+  image: (name: string, what: string) => string;
 }
 
 // --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---
@@ -166,10 +171,15 @@ export function recordTitle(e: DxEntity): string {
 }
 
 export const sources = {
-  places: ((ix, mod) => ofStory(ix, 'MapTokenData', mod.pack)
+  places: ((ix, mod) => [
+    ...mod.items.filter(i => i.type === 'mapplace').map(i => ({ value: i.key, label: i.title || i.key, detail: 'Your map place' })),
+    ...ofStory(ix, 'MapTokenData', mod.pack).map(t => ({ value: t.name, label: t.title ?? t.name, detail: t.path?.split('/').slice(1).join(' › ') }))]) as Source,
+  /** The game's map places only (a new map place copies one of them). */
+  gamePlaces: ((ix, mod) => ofStory(ix, 'MapTokenData', mod.pack)
     .map(t => ({ value: t.name, label: t.title ?? t.name, detail: t.path?.split('/').slice(1).join(' › ') }))) as Source,
-  newspapers: ((ix, mod) => ofStory(ix, 'NewsCategoryData', mod.pack)
-    .map(n => ({ value: n.name, label: readable(n.name), detail: n.packs && n.packs.length > 1 ? 'Shared by several stories' : 'Newspaper' }))) as Source,
+  newspapers: ((ix, mod) => [
+    ...mod.items.filter(i => i.type === 'newspaper').map(i => ({ value: i.key, label: i.title || i.key, detail: 'Your newspaper' })),
+    ...ofStory(ix, 'NewsCategoryData', mod.pack).map(n => ({ value: n.name, label: readable(n.name), detail: n.packs && n.packs.length > 1 ? 'Shared by several stories' : 'Newspaper' }))]) as Source,
   decreePanels: ((ix, mod) => [...ofStory(ix, 'ReusableDecreesPanelData', mod.pack), ...ofStory(ix, 'OneTimeDecreesPanelData', mod.pack)]
     .map(p => ({ value: p.name, label: p.title ?? p.name, detail: p.path }))) as Source,
   stats: ((ix, mod) => ofStory(ix, 'HUDStatData', mod.pack)

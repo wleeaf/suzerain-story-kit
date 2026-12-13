@@ -1,4 +1,5 @@
-// A minimal zip writer (stored, no compression): enough for a mod folder of JSON files.
+// A minimal zip writer (stored, no compression): enough for a mod folder of JSON files and PNG pictures (which are
+// compressed already).
 const table = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
@@ -10,7 +11,7 @@ function crc32(b: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-export function zip(files: Record<string, string>): Blob {
+export function zip(files: Record<string, string | Uint8Array>): Blob {
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [], central: Uint8Array[] = [];
   let offset = 0;
@@ -18,7 +19,7 @@ export function zip(files: Record<string, string>): Blob {
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
   for (const [name, text] of Object.entries(files)) {
-    const data = enc.encode(text), nm = enc.encode(name), crc = crc32(data);
+    const data = typeof text === 'string' ? enc.encode(text) : text, nm = enc.encode(name), crc = crc32(data);
     const h = new DataView(new ArrayBuffer(30));
     h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
     h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true);

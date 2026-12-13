@@ -8,7 +8,8 @@ import { parseCondition, formatCondition, parseChanges, formatChanges } from '..
 import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex } from '../src/lib/gameindex.ts';
-import { sampleMod } from './sample-mod.ts';
+import { artImage, sampleMod } from './sample-mod.ts';
+import { addImage, fromBase64, imageName, pngSize } from '../src/lib/images.ts';
 import { TYPES, newItem, typeById } from '../src/lib/types/index.ts';
 import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
@@ -27,6 +28,8 @@ import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBo
 import { phaseKey, warFacts } from '../src/lib/types/warop.ts';
 import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
+import { sampleMapWar } from './war-sample.ts';
+import { MAP_PREFIX, autoNeighbours, boardWar, newMapTile } from '../src/lib/types/warmap.ts';
 
 const ix = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 let fails = 0;
@@ -419,9 +422,10 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
   const twice = newItem({ ...m, items: [...m.items, newItem(m, TYPES[0])] }, TYPES[0]);
   ok(twice.title === 'New decision 2' && twice.key !== fresh[0].key, 'a second new item gets its own title and key');
   const old: any = sampleMod();
-  delete old.items[0].hubDescription; delete old.items[0].options[0].cond; old.items[1].reactions = undefined; delete old.items[7].reason; delete old.items[0].id;
+  const res = old.items.findIndex((i: any) => i.type === 'resource');
+  delete old.items[0].hubDescription; delete old.items[0].options[0].cond; old.items[1].reactions = undefined; delete old.items[res].reason; delete old.items[0].id;
   const mg = migrateMod(old);
-  ok(mg.items[0].hubDescription === '' && mg.items[0].options[0].cond === '' && Array.isArray(mg.items[1].reactions) && mg.items[7].reason === '' && typeof mg.items[0].id === 'string', 'migrateMod fills an item\'s missing fields from its type');
+  ok(mg.items[0].hubDescription === '' && mg.items[0].options[0].cond === '' && Array.isArray(mg.items[1].reactions) && mg.items[res].reason === '' && typeof mg.items[0].id === 'string', 'migrateMod fills an item\'s missing fields from its type');
   const noItems: any = structuredClone(mod); delete noItems.items;
   const before = compile(noItems, ix);
   ok(Array.isArray(migrateMod(structuredClone(noItems)).items) && before.errors.length === 0 && JSON.stringify(before.files) === JSON.stringify(compile(mod, ix).files), 'a project from before items opens and compiles the same');
@@ -683,7 +687,7 @@ if (process.env.MODKIT_DX) {
   ok(has(probs(m => { wop(m).board.layouts[1].units.push({ tile: '5', unit: 'LandUnit_Unicorn', side: 'Enemy' }); }), '“LandUnit_Unicorn” isn’t a unit type'), 'an unknown unit type is an error');
   ok(has(probs(m => { wop(m).board.tiles.push('77'); }), 'Tile 77 isn’t on the Pales war map'), 'a tile not on the map is an error');
   ok(has(probs(m => { wop(m).winReport = 'BridgeMod_Gone'; }), 'is neither in your mod nor in'), 'a missing report is an error');
-  ok(has(probs(m => { m.pack = 'StoryPack_Main'; }), 'which only the Rizia story has'), 'a war outside Rizia is an error, said plainly');
+  ok(has(probs(m => { m.pack = 'StoryPack_Main'; }), 'the war table of the Rizia story'), 'a war outside Rizia is an error, said plainly');
   ok(has(probs(() => {}, null), 'The war index isn’t connected'), 'without the war index the board can’t be checked (a warning)');
   ok(has(probs(m => { wop(m).events[0].on = 'turn'; wop(m).events[0].phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'an event in a phase that doesn’t exist');
   ok(has(probs(m => { m.items.push({ ...structuredClone(wop(m)), id: 'w2', key: 'BridgeMod_IronGate_Phase1', title: 'Clash' }); }), 'same internal name “BridgeMod_IronGate_Phase1”'), 'a phase’s name can clash with another item');
@@ -692,7 +696,8 @@ if (process.env.MODKIT_DX) {
     // Unit types: a copy of a game unit, placed on the board like the game's own.
     const unitMod = (f?: (m: Mod) => void) => warMod(m => {
       m.items.push({ id: 'u1', type: 'unittype', key: 'BridgeMod_RoyalGuard', title: 'Royal Guard', ...typeById('unittype')!.defaults(), base: 'LandUnit_Infantry', side: 'HouseToras',
-        description: 'Picked men.', attack: 4, defence: 3, skipMountainPenalty: 'yes', trainable: 'yes', cost_manpower: 2, count: 3, image: 'mod:bridge-mod/guard' });
+        description: 'Picked men.', attack: 4, defence: 3, skipMountainPenalty: 'yes', trainable: 'yes', cost_manpower: 2, count: 3, image: 'royal_guard' });
+      m.images.push(artImage('royal_guard'));
       wop(m).board.layouts[1].units.push({ tile: '5', unit: 'BridgeMod_RoyalGuard', side: 'Enemy' });
       f?.(m);
     });
@@ -700,7 +705,7 @@ if (process.env.MODKIT_DX) {
     ok(uo.problems.length === 0, 'a mod unit type on the board compiles with no problems: ' + uo.problems.map(p => p.text).join(' / '));
     const ku = uo.kit.UnitType?.items[0];
     ok(ku && ku.name === 'BridgeMod_RoyalGuard' && ku.base === 'LandUnit_Infantry' && ku.class === 'LandUnit' && ku.side === 'HouseToras' && JSON.stringify(ku.stats) === '{"attack":4,"defence":3}'
-      && JSON.stringify(ku.flags) === '{"skipMountainPenalty":true}' && ku.trainable === true && ku.deployable === true && JSON.stringify(ku.costs) === '{"manpower":2}' && ku.image === 'mod:bridge-mod/guard'
+      && JSON.stringify(ku.flags) === '{"skipMountainPenalty":true}' && ku.trainable === true && ku.deployable === true && JSON.stringify(ku.costs) === '{"manpower":2}' && ku.image === 'mod:bridge-mod/royal_guard' && !('icon' in ku)
       && ku.variables.total === 'BridgeMod.Unit_RoyalGuard_Total' && Object.keys(ku.variables).length === 5, 'kit/UnitType.json: only what is set, with its count memory: ' + JSON.stringify(ku));
     ok(uo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.Unit_RoyalGuard_Total' && v.value === '3' && v.type === 'Integer'), 'the player starts with the number given');
     ok(uo.kit.WarOperation.items[0].enemyUnits[1].units.some((u: any) => u.unit === 'BridgeMod_RoyalGuard'), 'the board places it like a game unit');
@@ -719,7 +724,7 @@ if (process.env.MODKIT_DX) {
   ok(has(probs(m => { obj(m).tile = '1'; }), 'which the player already holds'), 'an objective on a tile the player holds is a warning');
   ok(has(probs(m => { wop(m).events[0].tile = '1'; }), 'already holds it when the operation starts'), 'a capture event on a tile the taker holds is a warning');
   ok(has(probs(m => { obj(m).tile = ''; }), 'It has no tile'), 'an objective without a tile is an error');
-  ok(has(probs(m => { obj(m).tile = 'Z9'; }), 'Tile Z9 isn’t on the war map'), 'an objective on a tile not on the map is an error');
+  ok(has(probs(m => { obj(m).tile = 'Z9'; }), 'Tile Z9 isn’t on the Pales war map'), 'an objective on a tile not on the map is an error');
   ok(has(probs(m => { wop(m).objectives = []; }), 'No war operation starts it'), 'an objective nothing starts is a warning');
   ok(!has(probs(m => { wop(m).objectives = []; m.items.find(i => i.type === 'decision')!.options[0].effects = 'StartObjective("BridgeMod_TakeAlpha");'; }), 'No war operation starts it'),
     'started from a change, it is used');
@@ -765,6 +770,75 @@ if (process.env.MODKIT_DX) {
   ok(compile(cm, ix, null, flags3).problems.filter(p => p.level === 'error').length === 0, 'and that war compiles without errors');
   ok(migrateMod(JSON.parse(JSON.stringify({ ...wm, items: [{ ...wop2, board: undefined, events: undefined }] }))).items[0].board.template === 'Operation_1', 'migrateMod fills a war operation saved without a board');
   warStore.current = null;
+}
+
+// Pictures: uploaded PNGs, a newspaper of the mod, a picture in an article and a new map place.
+{
+  ok(typeof pngSize(new Uint8Array([1, 2, 3])) === 'string' && (pngSize(fromBase64(artImage('havas_bridge').data)) as any).w === 1024, 'pngSize reads the header and refuses what isn’t a PNG');
+  ok(imageName('Mein Bild (2).PNG') === 'Mein_Bild_2' && imageName('...png') === 'picture', 'a picture’s name from its file name');
+  const am = sampleMod();
+  const added = addImage(am, 'havas bridge.png', fromBase64(artImage('havas_bridge').data));
+  ok(added === 'havas_bridge_2' && am.images.length === 5, 'an upload with a name in use gets a free one');
+  let refused = '';
+  try { addImage(am, 'notes.png', new TextEncoder().encode('hello')); } catch (e: any) { refused = e.message; }
+  ok(refused.includes('isn’t a PNG'), 'a file that isn’t a PNG is refused: ' + refused);
+  const po = compile(sampleMod(), ix);
+  ok(po.problems.length === 0, 'the sample with pictures compiles cleanly: ' + po.problems.map(p => p.text).join(' / '));
+  const paper = po.files.NewsCategoryData.items.find((n: any) => n.NameInDatabase === 'BridgeMod_TheHavasCourier')?.NewsCategoryProperties;
+  ok(paper?.NewspaperLogoImagePath === 'mod:bridge-mod/havas_courier_logo' && paper.ButtonSelectedImagePath === 'mod:bridge-mod/havas_courier_button_selected' && paper.IsNewspaperDisabledCondition === '',
+    'a newspaper: its pictures as mod: keys');
+  ok(po.files.NewsData.items.find((n: any) => n.NameInDatabase === 'BridgeMod_FirstCartsCross').NewsProperties.Newspaper === 'BridgeMod_TheHavasCourier'
+    && JSON.stringify(po.kit.NewsPicture.items) === '[{"name":"BridgeMod_FirstCartsCross","image":"mod:bridge-mod/havas_bridge"}]', 'an article in it, with its picture in kit/NewsPicture.json');
+  const place = po.files.MapTokenData.items.find((n: any) => n.NameInDatabase === 'BridgeMod_TheOldBridge');
+  ok(place.MapTokenProperties.ImagePath === 'mod:bridge-mod/havas_bridge' && place.MapTokenProperties.IsTokenEnabled === false && place.MapTokenProperties.Type === 'Event'
+    && JSON.stringify(po.kit.MapPlace.items) === '[{"name":"BridgeMod_TheOldBridge","base":"Rizia_City_Havas","east":0.04,"north":-0.03}]', 'a map place: its record and kit/MapPlace.json');
+  ok(po.files.ConversationData.items.some((c: any) => JSON.stringify(c).includes('BridgeMod_TheOldBridge')), 'a conversation can be placed at the new place');
+  const files = modFiles(sampleMod(), po);
+  ok(files['images/havas_bridge.png'] instanceof Uint8Array && (files['images/havas_bridge.png'] as Uint8Array).length === fromBase64(artImage('havas_bridge').data).length
+    && JSON.parse(files['project.modkit.json'] as string).images.length === 4, 'the mod folder has images/*.png, and the project keeps the pictures');
+  const without = sampleMod(); without.images = without.images.filter(i => i.name !== 'havas_bridge');
+  const wo = compile(without, ix);
+  ok(wo.problems.filter(p => p.level === 'error' && p.text.includes('“havas_bridge”, which isn’t uploaded')).length === 2, 'a picture that isn’t uploaded is an error where it is used');
+  const squeezed = sampleMod(); squeezed.items.find(i => i.type === 'newspaper')!.logo = 'havas_bridge';
+  ok(compile(squeezed, ix).problems.some(p => p.level === 'warning' && p.text.includes('the masthead is 1600×285')), 'a picture of the wrong shape is a warning');
+  const far = sampleMod(); const mp = far.items.find(i => i.type === 'mapplace')!; mp.east = 0; mp.north = 0; mp.base = 'Nowhere';
+  const fo = compile(far, ix).problems.map(p => p.text).join(' / ');
+  ok(fo.includes('“Nowhere” isn’t a place') && fo.includes('right on top'), 'a map place needs a game place to copy: ' + fo);
+  const hidden = sampleMod(); hidden.items[0].options[0].effects = hidden.items[0].options[0].effects.replace('EnableToken("BridgeMod_TheOldBridge");', '');
+  ok(compile(hidden, ix).problems.some(p => p.text.includes('no change shows it')), 'a hidden place nothing shows is a warning');
+  ok(parseChanges('EnableToken("BridgeMod_TheOldBridge");')?.[0]?.act === 'showplace', 'show map place reads as a change row');
+}
+
+// War maps of the mod: neighbours from the outlines, the board on the map, the kit files.
+{
+  const sq = (x: number, y: number): [number, number][] => [[x, y], [x + 0.25, y], [x + 0.25, y + 0.5], [x, y + 0.5]];
+  const tiles = [newMapTile('A', sq(0, 0)), newMapTile('B', sq(0.25, 0)), newMapTile('C', sq(0.25, 0.5)), newMapTile('D', sq(0.75, 0.5))];
+  const nb = autoNeighbours(tiles, 1.5);
+  ok(nb.A.join() === 'B' && nb.B.join() === 'A,C' && nb.C.join() === 'B' && nb.D.join() === '', 'war map: tiles sharing a border are neighbours; a corner or a gap is not: ' + JSON.stringify(nb));
+  const wf = warFixture();
+  const v = sampleMapWar(ix, wf, true);
+  const vo = compile(v, ix, null, wf);
+  ok(vo.errors.length === 0, 'the sample war on a mod map compiles: ' + vo.errors.join(' / '));
+  const km = vo.kit.WarMap?.items?.[0], ko = vo.kit.WarOperation?.items?.[0];
+  ok(km?.name === 'IronValley_TheIronGateValley' && km.image === 'mod:iron-valley/valley_map' && km.tiles.length === 12 && !km.camera, 'the map goes to kit/WarMap.json: ' + JSON.stringify(km && { ...km, tiles: km.tiles.length }));
+  ok(km?.tiles.find((t: any) => t.name === 'V7')?.neighbours.join() === 'V11,V3,V6,V8', 'tile V7 has its four neighbours: ' + km?.tiles.find((t: any) => t.name === 'V7')?.neighbours);
+  ok(ko?.map === km?.name && !('template' in ko) && !ko.tiles, 'the operation names the map (and no game template), and takes the map\'s tiles: ' + JSON.stringify(ko && { map: ko.map, template: ko.template, tiles: ko.tiles }));
+  ok(ko?.tileSetups?.[0]?.tiles.some((t: any) => t.tile === 'V8' && t.owner === 'Enemy'), 'the enemy\'s tiles are set up on the map');
+  ok(Object.keys(modFiles(v, vo)).includes('images/valley_map.png'), 'the map picture is written to the mod');
+  const bw = boardWar(wf, v, ko ? MAP_PREFIX + km.name : '')!;
+  ok(bw.map.tiles.length === 12 && bw.operations.some(o => o.operation === MAP_PREFIX + km.name) && bw.unitTypes.length === wf.unitTypes.length, 'the board of a mod map is the map\'s tiles, with the game\'s unit types');
+  const op = v.items.find(i => i.type === 'warop')!;
+  ok(boardProblems(bw, op.board).filter(p => p.level === 'error').length === 0, 'the board on the mod map has no problems: ' + boardProblems(bw, op.board).map(p => p.text).join(' / '));
+  // Problems in plain words.
+  const broken = structuredClone(v);
+  const bm = broken.items.find(i => i.type === 'warmap')!;
+  bm.tiles[1].name = bm.tiles[0].name; bm.tiles[2].shape = [[0, 0], [0.1, 0]]; bm.tiles[3].neighbours.push('Nowhere'); bm.picture = '';
+  const bt = compile(broken, ix, null, wf).problems.map(p => p.text).join(' / ');
+  ok(bt.includes('Two tiles are called') && bt.includes('has no outline') && bt.includes('no tile Nowhere') && bt.includes('It has no picture'), 'war map problems: ' + bt);
+  const gone = structuredClone(v); gone.items = gone.items.filter(i => i.type !== 'warmap');
+  ok(compile(gone, ix, null, wf).problems.some(p => p.text.includes('isn’t in your mod any more')), 'an operation on a deleted map is an error');
+  const pick = (typeById('objective')!.parts.flatMap(p => p.fields).find(f => f.key === 'tile') as any).source(ix, v);
+  ok(pick.some((t: any) => t.value === 'V7'), 'objective tiles include the mod map\'s tiles');
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

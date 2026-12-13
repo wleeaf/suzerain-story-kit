@@ -33,9 +33,10 @@ export const objective: ContentType = {
     return `${it.tile ? `tile ${it.tile}` : 'no tile'}${n ? ` · started by ${n} operation${n === 1 ? '' : 's'}` : ''}`;
   },
   check(it, ctx) {
-    if (ctx.pack !== WAR_PACK) ctx.err(`War objectives are on the Pales war map, which only the Rizia story has. This mod is for ${ctx.storyName}.`);
+    if (ctx.pack !== WAR_PACK) ctx.err(`War objectives are on the war table of the Rizia story. This mod is for ${ctx.storyName}.`);
     if (!it.tile) ctx.err('It has no tile. Pick the tile the player has to take.');
-    else if (ctx.war && !tileOf(ctx.war, it.tile)) ctx.err(`Tile ${it.tile} isn’t on the war map. Pick another.`);
+    else if (ctx.war && !tileOf(ctx.war, it.tile) && !ctx.mod.items.some(m => m.type === 'warmap' && (m.tiles ?? []).some((t: any) => t.name === it.tile)))
+      ctx.err(`Tile ${it.tile} isn’t on the Pales war map or on a war map of your mod. Pick another.`);
     if (ctx.war?.objectives.some(o => o.name === it.key)) ctx.err(`The game already has an objective called “${it.key}”. Change the internal name under Advanced.`);
     ctx.checkExpr('The change when it starts', it.onStart, 'instruction');
     ctx.checkExpr('The change when it is done', it.onComplete, 'instruction');

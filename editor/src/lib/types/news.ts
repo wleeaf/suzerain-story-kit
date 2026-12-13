@@ -2,7 +2,7 @@
 // (EnableNews, which stamps the turn and sets its flag) or, like the game's own "check per step" articles, by a rule:
 // a one-time ConditionalInstructionData that publishes it at the start of the first step where the rule holds.
 import { keyBody, modSet } from '../model.ts';
-import { flagName, ofStory, readable, sources, type ContentType } from './schema.ts';
+import { flagName, readable, sources, type ContentType } from './schema.ts';
 
 export const PUBLISH: [string, string][] = [['change', 'By a change elsewhere (“Publish news article”)'], ['rule', 'By itself, when a rule becomes true']];
 
@@ -14,22 +14,23 @@ export const news: ContentType = {
   parts: [
     { title: 'The article', fields: [
       { key: 'text', kind: 'longtext', rows: 6, label: 'Text', hint: 'The article itself. A blank line starts a new paragraph.', placeholder: 'Write the article as the paper would print it' },
-      { key: 'newspaper', kind: 'pick', source: sources.newspapers, label: 'Newspaper', hint: 'Which of the story’s newspapers prints it.', placeholder: 'Pick a newspaper' },
+      { key: 'newspaper', kind: 'pick', source: sources.newspapers, label: 'Newspaper', hint: 'Which of the story’s newspapers prints it: one of the game’s, or one of your mod.', placeholder: 'Pick a newspaper' },
+      { key: 'picture', kind: 'image', label: 'Picture', empty: 'No picture', hint: 'A picture printed above the text, as wide as the article. Upload a PNG; a wide picture (about 16 by 9) fits best.' },
     ] },
     { title: 'When it is published', fields: [
       { key: 'publish', kind: 'select', options: PUBLISH, label: 'Published', hint: 'It shows in the news of the turn it is published in.' },
       { key: 'rule', kind: 'rule', label: 'Publish when', hint: 'Checked at the start of every step; published once, the first time it is true.', empty: 'Pick a rule', show: it => it.publish === 'rule' },
     ] },
   ],
-  defaults: () => ({ text: '', newspaper: '', publish: 'change', rule: '' }),
+  defaults: () => ({ text: '', newspaper: '', picture: '', publish: 'change', rule: '' }),
   memory: (it, mod) => [{ name: flagName(modSet(mod), 'News', keyBody(mod, it.key)), type: 'Boolean', value: 'False', description: `Made by the editor: the news article “${it.title}” is published.` }],
   summary: it => `${readable(it.newspaper || 'no newspaper')} · ${it.publish === 'rule' ? 'published by a rule' : 'published by a change'}`,
 
   check(it, ctx) {
     if (!it.text.trim()) ctx.warn('The article has no text.');
-    const papers = ofStory(ctx.ix, 'NewsCategoryData', ctx.pack);
+    const papers = sources.newspapers(ctx.ix, ctx.mod, it);
     if (!it.newspaper) ctx.err('Pick the newspaper that prints it.');
-    else if (!papers.some(p => p.name === it.newspaper)) ctx.err(`“${readable(it.newspaper)}” isn’t a newspaper of ${ctx.storyName}. Pick another.`);
+    else if (!papers.some(p => p.value === it.newspaper)) ctx.err(`“${readable(it.newspaper)}” isn’t a newspaper of ${ctx.storyName}. Pick another.`);
     if (it.publish === 'rule') {
       if (!it.rule.trim()) ctx.err('It is published by a rule, but has none. Add the rule under “When it is published”.');
       ctx.checkExpr('The “publish when” rule', it.rule, 'condition');
@@ -45,6 +46,7 @@ export const news: ContentType = {
       },
       TagsProperties: { Tags: '' },
     }, `${ctx.prefix}/News/${ctx.mod.name}`));
+    if (it.picture) { const image = ctx.image(it.picture, 'The picture'); if (image) ctx.kit('NewsPicture', { name: it.key, image }); }
     if (it.publish === 'rule' && it.rule.trim()) ctx.autoRun(`${it.key}_Publish`, it.rule.trim(), `EnableNews("${it.key}");`, flag);
   },
 };

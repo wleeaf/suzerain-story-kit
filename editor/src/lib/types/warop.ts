@@ -4,6 +4,7 @@
 // (kit/WarOperation.json) that the runtime builds the board from.
 import { keyBody, modMigrators, modSet, uid, type Item, type Mod } from '../model.ts';
 import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } from './schema.ts';
+import { MAP_PREFIX, boardWar, type MapTile } from './warmap.ts';
 import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, type Board } from '../warindex.ts';
 
 export const SIDES: [string, string][] = [['Player', 'the player'], ['Enemy', 'the enemy']];
@@ -40,10 +41,19 @@ export const newObjective = () => ({ objective: '', start: true });
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 export const roman = (n: number) => ROMAN[n - 1] ?? String(n);
 
-export const tiles: Source = () => {
+/** The board in kit form; on a mod war map, the map's name goes in "map" (the runtime uses the map as the template). */
+function kitBoard(w: Parameters<typeof boardToKit>[0], b: Board) {
+  const k = boardToKit(w, b);
+  if (!b.template.startsWith(MAP_PREFIX)) return k;
+  const { template: _t, ...rest } = k;
+  return { map: b.template.slice(MAP_PREFIX.length), ...rest };
+}
+export const tiles: Source = (_ix, mod) => {
   const w = getWar();
-  if (!w) return [];
-  return w.map.tiles.map(t => t.name).sort(compareTiles).map(n => { const t = tileOf(w, n); return { value: n, label: `Tile ${n}`, detail: t ? `${t.type === 'Sea' ? 'Sea' : t.ground === 'Mountain' ? 'Mountains' : 'Land'}${t.defence && t.defence !== 'None' ? ' · ' + t.defence.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : ''}` : '' }; });
+  const own = (mod?.items ?? []).filter(i => i.type === 'warmap').flatMap(m => ((m.tiles ?? []) as MapTile[]).map(t => ({ value: t.name, label: `Tile ${t.name}`,
+    detail: `${m.title || m.key} · ${t.type === 'Sea' ? 'Sea' : t.ground === 'Mountain' ? 'Mountains' : 'Land'}` })));
+  if (!w) return own;
+  return [...own, ...w.map.tiles.map(t => t.name).sort(compareTiles).map(n => { const t = tileOf(w, n); return { value: n, label: `Tile ${n}`, detail: t ? `${t.type === 'Sea' ? 'Sea' : t.ground === 'Mountain' ? 'Mountains' : 'Land'}${t.defence && t.defence !== 'None' ? ' · ' + t.defence.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : ''}` : '' }; })];
 };
 /** Scenes a war event can open: the mod's decisions and conversations, and the game's war decisions. */
 const scenes: Source = (ix, mod) => [
@@ -63,7 +73,7 @@ const num = (key: string, label: string, hint: string, max = 999) => ({ key, kin
 
 export const warop: ContentType = {
   id: 'warop', label: 'war operation', plural: 'War operations', icon: 'W', formNo: '7W', formName: 'Operation order',
-  help: 'A war operation is fought on the game’s Pales war map, so it belongs to the Rizia story only. It has phases that come up in the story like decisions do; each phase opens the war map with the board you set up here.',
+  help: 'A war operation is fought on the war table of the Rizia story (the game’s Pales map, or a war map of your mod), so it belongs to Rizia only. It has phases that come up in the story like decisions do; each phase opens the war map with the board you set up here.',
   title: { label: 'Name of the operation', hint: 'Shown on the war map and in the reports, e.g. “Operation: Iron Gate”.', placeholder: 'e.g. Operation: Iron Gate', fresh: 'New operation' },
   keyWord: 'Operation',
   parts: [
@@ -77,7 +87,7 @@ export const warop: ContentType = {
         ] },
     ] },
     { title: 'The board', fields: [
-      { key: 'board', kind: 'warboard', label: 'The board', hint: 'Which tiles of the Pales map take part, who holds them, the forts, the enemy’s units and the supply lines.' },
+      { key: 'board', kind: 'warboard', label: 'The board', hint: 'The map it is fought on (the Pales map or a war map of your mod), which tiles take part, who holds them, the forts, the enemy’s units and the supply lines.' },
     ] },
     { title: 'Events during the war', fields: [
       { key: 'events', kind: 'list', label: 'Events', hint: 'Things that happen on the war map: a scene at a turn, when a tile changes hands or a battle starts, or a change when a unit acts.', addLabel: '+ Add an event', itemLabel: 'Event', make: newEvent,
@@ -151,7 +161,7 @@ export const warop: ContentType = {
   summary: it => `${it.phases.length} phase${it.phases.length === 1 ? '' : 's'}${it.phases.some((p: any) => p.placement?.fragment) ? '' : ' · not placed'}`,
 
   check(it, ctx) {
-    if (ctx.pack !== WAR_PACK) ctx.err(`War operations are fought on the Pales war map, which only the Rizia story has. This mod is for ${ctx.storyName}; pick Rizia on the Overview page, or remove the operation.`);
+    if (ctx.pack !== WAR_PACK) ctx.err(`War operations are fought on the war table of the Rizia story. This mod is for ${ctx.storyName}; pick Rizia on the Overview page, or remove the operation.`);
     if (!it.phases.length) ctx.err('It has no phases, so it never comes up. Add at least one under “Phases”.');
     const places = new Set(sources.places(ctx.ix, ctx.mod).map(p => p.value));
     it.phases.forEach((p: any, i: number) => {
@@ -174,7 +184,10 @@ export const warop: ContentType = {
       else if (!reportKeys.has(it[k])) ctx.err(`The report shown when it is ${word}, “${it[k]}”, is neither in your mod nor in ${ctx.storyName}.`);
     }
 
-    const w = ctx.war;
+    const onMap = String(it.board?.template ?? '').startsWith(MAP_PREFIX);
+    if (onMap && !ctx.mod.items.some(i => i.type === 'warmap' && MAP_PREFIX + i.key === it.board.template))
+      ctx.err(`The board is on the war map “${it.board.template.slice(MAP_PREFIX.length)}”, which isn’t in your mod any more. Pick another under “The board”.`);
+    const w = boardWar(ctx.war, ctx.mod, it.board?.template);
     if (!w) ctx.warn('The war index isn’t connected, so the board can’t be checked. Connect it on the Set up page (war-index.json, next to the game index).');
     const inOp = w ? new Set(boardTiles(w, it.board)) : null;
     if (w) for (const p of boardProblems(w, it.board)) (p.level === 'error' ? ctx.err : ctx.warn)(p.text);
@@ -257,7 +270,7 @@ export const warop: ContentType = {
     if (it.musicIntro.trim()) settings.musicIntro = it.musicIntro.trim();
     if (it.musicLoop.trim()) settings.musicLoop = it.musicLoop.trim();
     ctx.kit('WarOperation', {
-      operation: it.key, ...boardToKit(ctx.war, it.board as Board),
+      operation: it.key, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
       events: it.events.map((e: any) => {
         const base = { on: e.on, ...(e.when.trim() ? { when: e.when.trim() } : {}), once: !!e.once };
         switch (e.on) {

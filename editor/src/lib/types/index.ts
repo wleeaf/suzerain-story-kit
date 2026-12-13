@@ -13,8 +13,11 @@ import { decreeedit } from './decreeedit.ts';
 import { warop } from './warop.ts';
 import { objective } from './objective.ts';
 import { unittype } from './unittype.ts';
+import { newspaper } from './newspaper.ts';
+import { mapplace } from './mapplace.ts';
+import { warmap } from './warmap.ts';
 
-export const TYPES: ContentType[] = [decision, decree, news, report, situation, resource, warop, objective, unittype, convedit, textedit, decreeedit];
+export const TYPES: ContentType[] = [decision, decree, news, newspaper, report, mapplace, situation, resource, warop, warmap, objective, unittype, convedit, textedit, decreeedit];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** A new item of a type, with its defaults and a unique internal name. */

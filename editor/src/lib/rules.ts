@@ -17,12 +17,14 @@ export type ChangeOp = 'set' | 'add' | 'sub';
 export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId }
 
 /** Actions a change row can take, and the game's Lua function each one calls (the 4.0 names, from the game index). */
-export type ActionId = 'news' | 'report' | 'decision' | 'forcedecision' | 'objective' | 'decree';
+export type ActionId = 'news' | 'report' | 'decision' | 'forcedecision' | 'objective' | 'showplace' | 'hideplace' | 'decree';
 export const ACTIONS: { id: ActionId; fn: string; type: string; file: string; label: string; hint: string }[] = [
   { id: 'news', fn: 'EnableNews', type: 'news', file: 'NewsData', label: 'Publish news article', hint: 'It appears in this turn’s news.' },
   { id: 'report', fn: 'EnableReport', type: 'report', file: 'ReportData', label: 'Show report', hint: 'It is added to this turn’s reports.' },
   { id: 'decision', fn: 'EnableDecision', type: 'decision', file: 'DecisionData', label: 'Offer decision', hint: 'It is added to the current step, on its place on the map.' },
   { id: 'forcedecision', fn: 'ForceStartDecision', type: 'decision', file: 'DecisionData', label: 'Start decision at once', hint: 'It opens right away, without waiting for the player.' },
+  { id: 'showplace', fn: 'EnableToken', type: 'mapplace', file: 'MapTokenData', label: 'Show map place', hint: 'It appears on the map from now on.' },
+  { id: 'hideplace', fn: 'DisableToken', type: 'mapplace', file: 'MapTokenData', label: 'Hide map place', hint: 'It is taken off the map.' },
   { id: 'objective', fn: 'StartObjective', type: 'objective', file: 'WarObjectiveData', label: 'Start war objective', hint: 'It shows in the list of objectives on the war map (only during a war).' },
 ];
 /** "Make decree available": sets the decree's flag (see decreeFlag in model.ts) to yes. */

@@ -498,7 +498,47 @@ leaves all of these alone and should refuse mod items in these files.
 | Ending / epilogue / summary | yes (images partly) | image hook for slides | ending fragment + condition, epilogue lines and slides, summary segment texts with conditions, timeline entries |
 | Achievement | no (left alone) | nothing; refuse mod items | none |
 
-## 7. Not verified yet
+## 7. What the M4 bridges found (Suzerain 4.0)
+
+- **Pictures.** Every picture goes through `AssetLoader.LoadAsset<T>(string key, FileExtension ext)`. It is a generic
+  method whose reference-type instantiations share one native body in IL2CPP, so Harmony can't patch it per type; the
+  runtime hooks the shared body natively (`AssetHook`, the same hook that serves mod unit types) and answers keys that
+  start with `mod:` with a `Sprite` (or `Texture2D`, told apart by the method pointer of the instantiation) built from
+  the mod's PNG with `ImageConversion.LoadImage` and `Sprite.Create`, marked `DontUnloadUnusedAsset` and cached. The
+  callers (news, newspaper logos and buttons, `TokenInformationPanel.SetupEventImage`, unit panels) never notice.
+- **News pictures.** `NewsData` has no picture field; the article template (`TemplateNewsArticle`) has a
+  `newsDescriptionContainer` (a `VerticalLayoutGroup` with a `ContentSizeFitter`, about 700 px wide) holding the
+  `News Description` text. A postfix on `TemplateNewsArticle.Setup` adds an `Image` with a `LayoutElement` as the
+  container's first child, as wide as the text and at most 0.6 times as tall as wide (taller pictures keep their
+  aspect and are letterboxed by `preserveAspect`). The panel shows only `News.OfThisTurn`, per newspaper toggle; the
+  mod's newspaper gets its own toggle from its `NewsCategoryData` (logo 1600x285, buttons 220x74).
+- **New map places.** A place on the map is a scene `Token` whose `tokenDataEntityName` names its `MapTokenData`; the
+  list is the serialized `Managers.tokens`. A prefix on `TokenManager.SetupAllTokens` clones the base place's token
+  object, renames it, offsets it (`east` is +x, `north` is +z in world units; Havas sits near (0.51, 0.33), its nearest cities 0.05 to 0.1 away) and adds it to
+  the list; `Token.Setup` then treats it like the game's own (enable state, selection, the fragments assigned to it,
+  `TokenInformationPanel`). Saves keep only `MapTokenData` state by name, so nothing extra is saved.
+- **War maps.** The war table is one prefab (`Map_…` root under `MapManager.CurrentlyLoadedMap.mapGameObject`):
+  `Pales Map_1…6` picture panels, `PalesReferenceMap`, and `Tile Map` with one `WarTile` per tile. Each tile is a quad
+  whose material reads `_Tile_Texture`, a mask: A = coverage, B = 0 inside a band around the tile (255 outside),
+  G = 255 minus the inner distance, R the same or 255 (from the 3.1 export tool: at 512 px, dilate 30, erode 24, blur
+  10; the quad is centred on the deepest interior point with side 1.55 times its farthest outline point).
+  `WarTileRaycaster.HoverRaycast` raycasts all tile colliders and keeps the hit whose mask alpha at the hit UV is set,
+  so overlapping quads work as long as the masks are right. `WarTileManager`'s setup coroutine (hooked on its
+  `MoveNext`, state 0, as IL2CPP inlines `Setup`) collects `FindObjectsOfType<WarTile>()` (active only): hiding
+  `Tile Map` and adding copies of one `WarTile` (named `Tile_<name>`, `adjacentWarTiles` relinked, a mask drawn from the
+  outline) replaces the board. The table root (`Map_Rizia_PalesWar`) is turned (90, 8.86, 0) and scaled 0.695; the six
+  panels and the tiles are unit quads (the panels 0.666 in the root, the tiles 0.122 under a `Tile Map` scaled 1.265,
+  so 0.154 in the root), the sheet spans x -0.5 to 1.5 and y -0.65 to 0.68 in the root. Measure in the root's space
+  from mesh bounds, not world boxes (the turn inflates those by about 30%). Pales land tiles have a median size
+  (square root of the area) of 0.058 root units; a mod map is drawn so its median land tile is 1.5 times that, capped at
+  the sheet. The picture is a copy of `Pales Map_1` with its large texture slots swapped and their tiling reset.
+  `SetupWarFragmentCoroutine` ends with `CameraManager.GoToWarMapCenter(operation.transform)`; even for the game's own
+  operations the deployment view opens at the west edge of the table, so for a mod map a postfix sends the camera to
+  the middle tile (`GoToWarTileCentered`). The war map's `MapConfiguration.bounds` are what the camera may look at
+  (`MapScroller.SetBounds` adds the camera's own offset); the war camera stands 0.82 high looking (0.27, -0.77, 0.58).
+  The war index is not rewritten while a mod map is on the table.
+
+## 8. Not verified yet
 
 - An extra phase appended to a vanilla operation resuming correctly (expected from `SetupFromSaveData`, untested).
 - Whether the war managers and operations are a scene instance of the operations container prefab or placed directly in

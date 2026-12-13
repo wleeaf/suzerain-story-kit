@@ -44,7 +44,7 @@
   {#each main as { p, i }, k}
     <section class="part">
       <h3 class="part"><span class="pn" aria-hidden="true">Part {letter(k)}</span>{p.title}</h3>
-      {#if p.fields.length === 1 && (p.fields[0].kind === 'placement' || p.fields[0].kind === 'list' || p.fields[0].kind === 'reactions' || p.fields[0].kind === 'convedits' || p.fields[0].kind === 'warboard')}
+      {#if p.fields.length === 1 && (p.fields[0].kind === 'placement' || p.fields[0].kind === 'list' || p.fields[0].kind === 'reactions' || p.fields[0].kind === 'convedits' || p.fields[0].kind === 'warboard' || p.fields[0].kind === 'warmap')}
         <div class="solo"><FormField field={p.fields[0]} bind:item n={numbers[i][0]} /></div>
       {:else}
         <div class="srows">

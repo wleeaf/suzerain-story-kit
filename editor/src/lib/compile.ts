@@ -7,6 +7,7 @@ import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
 import { ACTIONS } from './rules.ts';
+import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 
 /** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
@@ -22,6 +23,8 @@ export interface Compiled {
   warnings: string[];
   /** Flow graph per conversation key, for the preview; "edit:<key>" is a game conversation after a mod's edits. */
   graphs: Record<string, FlowGraph>;
+  /** The mod's pictures (images/<name>.png): name → the PNG file, base64. */
+  images: Record<string, string>;
 }
 export interface FlowNode {
   Id: string; type: string; Parent: string; DisplayName?: string; Text?: string; MenuText?: string; Speaker?: string;
@@ -66,7 +69,9 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
 
 export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, war: WarIndex | null = null): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
-  const mod = migrateMod(JSON.parse(JSON.stringify(source)));
+  // Pictures are large and never changed here: only their names and sizes are copied.
+  const mod = migrateMod(JSON.parse(JSON.stringify({ ...source, images: (source.images ?? []).map(i => ({ ...i, data: '' })) })));
+  const images: Record<string, string> = Object.fromEntries((source.images ?? []).map(i => [i.name, i.data]));
   const problems: Problem[] = [];
   let at: { conv?: number; item?: string } = {};   // what is being checked
   const err = (text: string) => problems.push({ level: 'error', text, ...at });
@@ -75,7 +80,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
     return { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
-      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs };
+      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images };
   };
   const files: Record<string, { items: any[] }> = {};
   const add = (file: string, item: any) => (files[file] ??= { items: [] }).items.push(item);
@@ -317,6 +322,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     graph: (key, g) => { graphs[key] = g; },
     war: war && typeof war === 'object' && war.map ? withModUnits(war, mod) : null,
     kit: (type, item) => { (kit[type] ??= { format: 1, items: [] }).items.push(item); },
+    image: (name, what) => {
+      if (!name) return '';
+      const img = mod.images.find(i => i.name === name);
+      if (!img) { err(`${what} uses the picture “${name}”, which isn’t uploaded in your mod. Upload it again or pick another.`); return ''; }
+      if (source.images?.find(i => i.name === name)?.data === '') warn(`The picture “${name}” has no file in this browser. Upload it again.`);
+      return imageKey(mod, name);
+    },
     claim: name => {
       if (!/^[A-Za-z0-9_]+$/.test(name)) err(`The internal name “${name}” may only use letters, digits and _.`);
       if (keys.has(name)) err(`Two parts of your mod have the same internal name “${name}”. Change one of them under Advanced.`);
@@ -353,6 +365,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     keys.add(it.key);
     try { ty.check(it, ctx); ty.compile(it, ctx); }
     catch (e: any) { err(`It couldn’t be read (${e?.message ?? e}). Was it made with a newer editor?`); }
+    // Picture fields: of about the shape the game shows them at (ctx.image reports one that isn't uploaded).
+    for (const p of ty.parts) for (const f of p.fields) {
+      if (f.kind !== 'image' || !it[f.key] || (f.show && !f.show(it))) continue;
+      const img = mod.images.find(i => i.name === it[f.key]);
+      const bad = img && fitProblem(img, f.fit);
+      if (bad) warn(bad);
+    }
   }
   at = {};
   for (const a of appends.values()) add(a.file, { NameInDatabase: a.name, $patch: true, [a.group]: { $append: { [a.field]: [...new Set(a.values)] } } });

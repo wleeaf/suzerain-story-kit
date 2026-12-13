@@ -11,10 +11,15 @@
     newBoard, tileOf, unitLabel, unitOf, type Board, type KitUnit, type TileEdit,
   } from '../lib/warindex.ts';
   import { withModUnits } from '../lib/types/unittype.ts';
+  import { MAP_PREFIX, boardWar, mapAspect, modMaps } from '../lib/types/warmap.ts';
+  import { imageUrl } from '../lib/images.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
-  const w = $derived(withModUnits(warNow(), app.mod));
   const b = $derived(item.board as Board);
+  // On a war map of the mod, the board is that map's tiles (and its picture under them).
+  const w = $derived(boardWar(withModUnits(warNow(), app.mod), app.mod, b.template));
+  const modMap = $derived(b.template.startsWith(MAP_PREFIX) ? app.mod.items.find(i => i.type === 'warmap' && MAP_PREFIX + i.key === b.template) : undefined);
+  const mapPic = $derived(modMap ? app.mod.images.find(i => i.name === modMap.picture) : undefined);
 
   type Mode = 'select' | 'take' | 'owner' | 'fort' | 'units' | 'lines';
   const MODES: [Mode, string, string][] = [
@@ -40,7 +45,8 @@
   const cities = $derived(w ? boardCities(w, b) : []);
   const lines = $derived(w ? boardLines(w, b) : []);
   const problems = $derived(w ? boardProblems(w, b) : []);
-  const ops = $derived(w?.operations ?? []);
+  const ops = $derived((w?.operations ?? []).filter(o => !o.operation.startsWith(MAP_PREFIX)));
+  const maps = $derived(modMaps(app.mod));
   const units = $derived((w?.unitTypes ?? []).filter(u => u.class === 'LandUnit' || u.class === 'NavalUnit' || u.class === 'City'));
   const unitsHere = $derived(layouts[layout]?.units ?? []);
   // Fit the view to the tiles (the map's panels reach further than the board).
@@ -149,7 +155,7 @@
   }
   function copyFirst() {
     if (!w) return;
-    const first = ops.find(o => o.operation === 'Operation_1') ?? ops[0];
+    const first = modMap ? { operation: b.template } : ops.find(o => o.operation === 'Operation_1') ?? ops[0];
     if (!first) return;
     const changed = b.tiles || b.layouts || b.cities || b.supplyLines || Object.keys(b.setup).length || b.variants.length;
     if (changed && !confirm('Replace this board with a copy of the game’s operation? Your changes to the board are lost.')) return;
@@ -182,10 +188,15 @@
   <div class="bar">
     <label class="from">Starts from
       <select bind:value={b.template} aria-label="The game operation the board starts from">
-        {#each ops as o}<option value={o.operation}>{o.operation.replace(/_/g, ' ')} ({o.tiles?.length ?? 0} tiles)</option>{/each}
+        <optgroup label="The game’s operations (Pales map)">
+          {#each ops as o}<option value={o.operation}>{o.operation.replace(/_/g, ' ')} ({o.tiles?.length ?? 0} tiles)</option>{/each}
+        </optgroup>
+        {#if maps.length}<optgroup label="Your war maps">
+          {#each maps as m}<option value={m.value}>{m.label} ({m.tiles} tiles)</option>{/each}
+        </optgroup>{/if}
       </select>
     </label>
-    <button class="small" onclick={copyFirst}>Copy the game’s first Pales operation</button>
+    <button class="small" onclick={copyFirst}>{modMap ? 'Copy the map’s tiles to change them' : 'Copy the game’s first Pales operation'}</button>
     <button class="ghost small" onclick={clearBoard}>Start again</button>
     <small class="muted">{b.tiles ? '' : 'Tiles, units and supply lines are the template’s until you change them.'}</small>
   </div>
@@ -245,8 +256,9 @@
   <div class="map">
     <!-- Keyboard: pick a tile in the field under the map, then Enter here applies the tool to it; Escape stops a line. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <svg viewBox="{view.x} {view.y} {view.w} {view.h}" role="application" aria-label="The Pales war map: click a tile" tabindex="0"
+    <svg viewBox="{view.x} {view.y} {view.w} {view.h}" role="application" aria-label="The war map: click a tile" tabindex="0"
       onclick={onBoardClick} onkeydown={onKey}>
+      {#if mapPic?.data}<image href={imageUrl(mapPic)} x="0" y="0" width={mapAspect(app.mod, modMap!)} height="1" preserveAspectRatio="none" opacity=".75" />{/if}
       {#each w.map.tiles as t (t.name)}
         {@const s = stateOf(t.name)}
         {@const on = tiles.has(t.name)}

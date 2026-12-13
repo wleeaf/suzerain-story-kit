@@ -175,7 +175,7 @@ export function boardProblems(w: WarIndex, b: Board): { level: 'error' | 'warnin
   const onMap = new Set(w.map.tiles.map(t => t.name));
   const tiles = boardTiles(w, b);
   const inOp = new Set(tiles);
-  for (const t of tiles) if (!onMap.has(t)) err(`Tile ${t} isn’t on the Pales war map.`);
+  for (const t of tiles) if (!onMap.has(t)) err(`Tile ${t} isn’t on the ${w.map.name.startsWith('mod:') ? 'war map' : 'Pales war map'}.`);
   if (!tiles.length) err('No tile of the map takes part. Click tiles on the board to add them.');
   for (const t of [...Object.keys(b.setup), ...b.variants.flatMap(v => Object.keys(v.tiles))])
     if (!inOp.has(t)) err(`Tile ${t} is set up, but doesn’t take part in the operation. Add it on the board, or clear its setup.`);

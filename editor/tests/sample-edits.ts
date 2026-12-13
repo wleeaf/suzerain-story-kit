@@ -71,7 +71,7 @@ export function sampleEdits(dx: DxFile): Mod {
     conversations: [],
     items: [
       { id: 'c1', type: 'convedit', key: 'EditMod_EstelaChanges', autoKey: false, title: 'Changes to Estela’s update', conversation: conv.name, edits },
-      text('t1', 'EditMod_NewsRewrite', news, 'NewsProperties.Description', 'replace', 'always', 'The mod rewrote this article.'),
+      text('t1', 'EditMod_NewsAddition', news, 'NewsProperties.Description', 'append', 'rule', 'Late editions add that the crowd sang the old anthem as the soldiers passed. (The mod adds this paragraph while its rule holds.)', 'EditMod.Count >= 2'),
       text('t2', 'EditMod_ReportAddition', report, 'ReportProperties.Description', 'append', 'rule', 'The mod adds this while a rule holds.', 'EditMod.Heard == true'),
       text('t3', 'EditMod_CodexWhileRule', codex, 'CodexEntryProperties.Description', 'replace', 'rule', 'The codex says this while a rule holds.', 'EditMod.Count >= 2'),
       text('t4', 'EditMod_DecisionTitle', decision, 'DecisionProperties.Title', 'append', 'always', '(amended)'),

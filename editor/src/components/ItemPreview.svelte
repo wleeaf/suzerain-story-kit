@@ -22,7 +22,7 @@
     return rows.map(r => r.act ? `${ACT_WORD[r.act]} “${actTitle(r.act, r.v)}”`
       : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`);
   };
-  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', objective: 'Starts objective', decree: 'Makes available' };
+  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', objective: 'Starts objective', showplace: 'Shows on the map', hideplace: 'Takes off the map', decree: 'Makes available' };
   /** The title of what an action names: the mod's item, or the game's. */
   function actTitle(act: ActionId, v: string) {
     if (act === 'decree') return app.mod.items.find(i => i.type === 'decree' && decreeFlag(app.mod, i.key) === v)?.title ?? v;
@@ -101,12 +101,12 @@
     </div>
   {:else if item.type === 'warop'}
     <div class="card report">
-      <div class="dtop"><span class="cat">War operation</span><span class="place">Pales war map</span></div>
+      <div class="dtop"><span class="cat">War operation</span><span class="place">{String(item.board?.template ?? '').startsWith('map:') ? (app.mod.items.find(i => 'map:' + i.key === item.board.template)?.title || 'Mod war map') : 'Pales war map'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       <ol class="txt">
         {#each item.phases as ph, i}<li><b>{ph.title || `Phase ${i + 1}`}</b>{ph.subtitle ? ` · ${ph.subtitle}` : ''}<br /><small>{placeName(ph.token) || 'no place yet'}{ph.placement?.fragment ? '' : ' · not placed'}</small></li>{/each}
       </ol>
-      <p class="txt">{item.board?.tiles ? `${item.board.tiles.length} tiles` : `The board of ${String(item.board?.template ?? 'Operation_1').replace(/_/g, ' ')}`}{item.events.length ? ` · ${item.events.length} event${item.events.length === 1 ? '' : 's'}` : ''}{item.objectives.length ? ` · ${item.objectives.length} objective${item.objectives.length === 1 ? '' : 's'}` : ''}</p>
+      <p class="txt">{item.board?.tiles ? `${item.board.tiles.length} tiles` : (String(item.board?.template ?? '').startsWith('map:') ? 'Every tile of the map' : `The board of ${String(item.board?.template ?? 'Operation_1').replace(/_/g, ' ')}`)}{item.events.length ? ` · ${item.events.length} event${item.events.length === 1 ? '' : 's'}` : ''}{item.objectives.length ? ` · ${item.objectives.length} objective${item.objectives.length === 1 ? '' : 's'}` : ''}</p>
       <p class="foot">{item.resultRule ? `Won if ${rule(item.resultRule)}` : 'No rule for winning yet'}</p>
     </div>
   {:else if item.type === 'situation'}
