@@ -41,7 +41,7 @@ public class EditResult
 ///   replaceText without nodes: the anchor's Text (and "menuText", "speaker" when given) change in place.
 /// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment);
 /// a missing Parent (or "$parent") is the anchor's container. "$copyOf": "$anchor" starts a node as a copy of the
-/// anchor. Speaker "$player" is the story's player character. "$option": true marks the new option of an addOption.
+/// anchor. Speaker "$player" is the story's player character, "$action" its player character for actions (italic). "$option": true marks the new option of an addOption.
 /// Links never cross containers in the game's graph, so every new node lives beside the anchor (or in a new scene).
 /// Edits from several mods apply in load order; a later edit to the same line sees the earlier ones.
 /// </summary>
@@ -425,6 +425,14 @@ public static class ConversationEdits
         /// another story is refused (the game would never make the option clickable).</summary>
         public string Speaker(string speaker, Conv conv, string what)
         {
+            if (speaker == "$action")
+            {
+                // The story's player character for actions (Player_Romus_Italic): the italic twin of "$player".
+                string main = Speaker("$player", conv, what);
+                var italic = _chars.Where(c => c.Value.player && c.Value.name.Contains("Italic", StringComparison.OrdinalIgnoreCase) && (c.Value.packs.Count == 0 || c.Value.packs.Any(conv.packs.Contains)))
+                    .OrderBy(c => c.Value.name.StartsWith(_chars[main].name, StringComparison.Ordinal) ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal).FirstOrDefault();
+                return italic.Key ?? main;
+            }
             if (speaker == "$player")
             {
                 var ps = _chars.Where(c => c.Value.player && (c.Value.packs.Count == 0 || c.Value.packs.Any(conv.packs.Contains))).ToList();

@@ -120,6 +120,7 @@
                 <span class="num" aria-hidden="true">{LETTER(oi)}</span>
                 <input class="menu" bind:value={o.menu} placeholder="What the player can choose" aria-label="Option {LETTER(oi)}" />
                 {#if o.once}<span class="pill">only once</span>{/if}
+                {#if o.action}<span class="pill">action</span>{/if}
                 {#if b.repeat && o.leave}<span class="pill red">leaves</span>{/if}
                 <button class="ghost small x" title="Delete this option" aria-label="Delete this option" onclick={() => removeOption(b, oi)}>✕</button>
               </div>
@@ -131,6 +132,7 @@
                     <textarea bind:value={o.text} rows="2" placeholder="Leave empty to use the option text"></textarea></label>
                   <div class="field"><span>Show this option only if</span><RuleEditor bind:value={o.cond} empty="Always shown" /></div>
                   <div class="field"><span>When picked, change memory</span><ChangeEditor bind:value={o.effects} /></div>
+                  <label class="check"><input type="checkbox" bind:checked={o.action} /> An action, not words: shown in italics, like “Say nothing.”</label>
                   <label class="check"><input type="checkbox" bind:checked={o.once} /> Only once: hide it after it has been picked</label>
                   {#if b.repeat}<label class="check"><input type="checkbox" bind:checked={o.leave} /> Leaves the menu and goes on with the conversation</label>{/if}
                 </div>

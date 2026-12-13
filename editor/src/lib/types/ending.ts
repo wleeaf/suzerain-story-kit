@@ -121,6 +121,6 @@ function epilogueEdit(it: any, ctx: Ctx) {
   if (instead) op.to = { id: exit!.id, expect: exit!.f };
   ctx.add('_ConversationEdits', op);
   // Applied here as the runtime will, so a problem shows in the editor already.
-  const [r] = applyEdits(dxGraph(ctx.dx, conv), [op], { player: ctx.player?.id ?? '', check: sp => ctx.speakerProblem(sp) });
+  const [r] = applyEdits(dxGraph(ctx.dx, conv), [op], { player: ctx.player?.id ?? '', action: ctx.actor?.id, check: sp => ctx.speakerProblem(sp) });
   if (r && !r.applied) ctx.err(`The epilogue lines can’t be added: ${r.reason}.`);
 }

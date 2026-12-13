@@ -1,7 +1,7 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
 import { type Anchor, type Block, type ChoiceOption, type Mod, migrateMod, modSet, decreeFlag, hasOrder } from './model.ts';
 import type { DxFile } from './dialogue.ts';
-import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, scheduleOf } from './gameindex.ts';
+import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
 import { parse } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
@@ -95,6 +95,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   // Any character may speak (the Narrator belongs to Sordland but speaks in every story).
   const charByName = new Map((ix.entities.CharacterData ?? []).map(c => [c.name, c]));
   const player = playerOf(ix, mod.pack);
+  const actor = actionPlayerOf(ix, mod.pack);
   // Memory items the editor makes for items (a news article's flag, a resource line's amount, ...).
   const madeVars = mod.items.flatMap(it => typeById(it.type)?.memory?.(it, mod) ?? []);
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name), ...madeVars.map(v => v.name)]);
@@ -200,6 +201,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           b.options.forEach(o => {
             const op = `${path}/${o.id}`;
             if (!o.menu.trim()) err('A choice option has no text.');
+            if (o.action && !actor) warn(`The option “${o.menu}” is an action, but ${storyName} has no player character for actions; it is said as words.`);
             checkExpr(`The rule on the option “${o.menu}”`, o.cond, 'condition');
             checkExpr(`The change on the option “${o.menu}”`, o.effects, 'instruction');
             let cond = o.cond.trim(), effects = o.effects.trim();
@@ -212,7 +214,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
             const back = b.repeat && !o.leave ? [hub] : next;
             let after = seq(o.body, back, depth + 2, op);
             if (effects) after = [mk('FlowInstruction', id(op + '/fx'), [after], { DisplayName: effects.slice(0, 40), Expression: effects }, depth + 1)];
-            const frag = mk('FlowDialogueFragment', id(op), [after], { Text: o.text.trim() || o.menu, MenuText: o.menu, StageDirections: '', Speaker: player?.id ?? '' }, depth);
+            const frag = mk('FlowDialogueFragment', id(op), [after], { Text: o.text.trim() || o.menu, MenuText: o.menu, StageDirections: '', Speaker: (o.action && actor ? actor : player)?.id ?? '' }, depth);
             entries.push(cond ? mk('FlowCondition', id(op + '/if'), [[frag], []], { DisplayName: cond.slice(0, 40), Expression: cond }, depth) : frag);
           });
           if (!b.repeat) return entries;
@@ -321,7 +323,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const def = packDef(ix, mod.pack);
   const ctx: Ctx = {
     mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, add, err, warn, checkExpr, opened,
-    dx: dx && dx.pack === mod.pack ? dx : null, player,
+    dx: dx && dx.pack === mod.pack ? dx : null, player, actor,
     blocks: (key, mk, end) => blocks(key, 'This edit', mk, end),
     speakerProblem: sp => {
       const ch = (ix.entities.CharacterData ?? []).find(c => c.id === sp);

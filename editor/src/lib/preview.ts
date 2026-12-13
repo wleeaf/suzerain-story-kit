@@ -7,7 +7,7 @@ import { type Env, type Value, isTrue, parseDefault, run } from './expr.ts';
 
 export type Step =
   | { k: 'line'; speaker: string; text: string; stage?: string }
-  | { k: 'choices'; options: { id: string; menu: string }[] }
+  | { k: 'choices'; options: { id: string; menu: string; action?: boolean }[] }
   | { k: 'set'; code: string; changes: string[] }
   | { k: 'call'; text: string }
   | { k: 'end'; reason: string }
@@ -21,11 +21,14 @@ export class Preview {
   private guard = 0;
   private g: FlowGraph;
   private speakerName: (id: string) => string;
+  /** An action player character (its options are shown in italics). */
+  private isAction: (id: string) => boolean;
 
   constructor(g: FlowGraph, defaults: { name: string; type: string; value: string }[],
-              speakerName: (id: string) => string, overrides: Record<string, Value> = {}) {
+              speakerName: (id: string) => string, overrides: Record<string, Value> = {}, isAction: (id: string) => boolean = () => false) {
     this.g = g;
     this.speakerName = speakerName;
+    this.isAction = isAction;
     for (const v of defaults) this.vars.set(v.name, parseDefault(v.type, v.value));
     for (const [k, v] of Object.entries(overrides)) this.vars.set(k, v);
     this.next = [g.start];
@@ -69,7 +72,7 @@ export class Preview {
       if (live.length === 0) return this.stop(out, { k: 'end', reason: 'nothing follows here' });
       if (live.every(id => this.isResponse(id))) {
         this.next = [];
-        out.push({ k: 'choices', options: live.map(id => ({ id, menu: this.n(id)!.MenuText! })) });
+        out.push({ k: 'choices', options: live.map(id => ({ id, menu: this.n(id)!.MenuText!, action: this.isAction(this.n(id)!.Speaker ?? '') })) });
         return out;
       }
       // The game follows the first valid output; responses mixed with other nodes are not a menu.
@@ -134,12 +137,15 @@ export class GamePreview {
   private g: FlowGraph;
   private players: Set<string>;
   private speakerName: (id: string) => string;
+  /** An action player character (its options are shown in italics). */
+  private isAction: (id: string) => boolean;
 
   constructor(g: FlowGraph, defaults: { name: string; type: string; value: string }[],
-              speakerName: (id: string) => string, overrides: Record<string, Value> = {}) {
+              speakerName: (id: string) => string, overrides: Record<string, Value> = {}, isAction: (id: string) => boolean = () => false) {
     this.g = g;
     this.players = new Set(g.players ?? []);
     this.speakerName = speakerName;
+    this.isAction = isAction;
     for (const v of defaults) this.vars.set(v.name, parseDefault(v.type, v.value));
     for (const [k, v] of Object.entries(overrides)) this.vars.set(k, v);
     this.at = this.startOf(g.start) ?? null;
@@ -248,7 +254,7 @@ export class GamePreview {
           this.menu = opts;
           this.at = null;
           const list = [...opts.keys()].map(i => this.n(i)!).sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x);
-          out.push({ k: 'choices', options: list.map(o => ({ id: o.Id, menu: (o.MenuText ?? '').trim() ? o.MenuText! : o.Text ?? '' })) });
+          out.push({ k: 'choices', options: list.map(o => ({ id: o.Id, menu: (o.MenuText ?? '').trim() ? o.MenuText! : o.Text ?? '', action: this.isAction(o.Speaker ?? '') })) });
           return true;
         }
         this.at = this.after(id);

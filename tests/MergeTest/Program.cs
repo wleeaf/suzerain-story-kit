@@ -602,6 +602,9 @@ static class SelfTest
             var gated = RunEdits("ce-option-gated", ("m1", EditFile(Edit("opt", "addOption", "0xO2", fO2,
                 $$""", "entry": "0xQ1", "to": {"id": "0xL5", "expect": "{{fL5}}"}, "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$player", "Text": "Leave", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""))));
             Ok(gated.rec.Edits[0].Applied && Outs(gated.db, "0xL2") == "0xO1,0xK1,0xQ1" && Outs(gated.db, "0xQ1") == "0xL5", "beside a gated option, the menu is found through the condition; \"to\" sets where it goes: " + Outs(gated.db, "0xL2"));
+            var act = RunEdits("ce-option-action", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1,
+                $$""", "entry": "0xQ1", "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$action", "Text": "Nod", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""))));
+            Ok(act.rec.Edits[0].Applied && Node(act.db, "0xQ1")?["Speaker"]?.GetValue<string>() == "0xC2", "an action option is said by the story's italic player: " + Node(act.db, "0xQ1")?["Speaker"]);
         }
 
         Case("conversation edit: show only if, and hide (line and option)");

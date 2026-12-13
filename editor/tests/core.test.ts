@@ -120,6 +120,19 @@ ok(st.some(x => (x as any).text === 'Good night.'), 'leaving goes on with the st
 const bad = structuredClone(menuMod); (bad.conversations[0].body[1] as any).options[2].leave = false;
 ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a menu with no way out is an error');
 
+// An action option is said by the story's italic player character, and the preview marks it.
+{
+  const am = structuredClone(menuMod); (am.conversations[0].body[1] as any).options[2].action = true;
+  const ao = compile(am, ix);
+  const frags = ao.files.FlowDialogueFragmentData.items.map((f: any) => f.DialogueFragmentProperties ?? f);
+  const sp = (menu: string) => (frags.find((f: any) => f.MenuText === menu) ?? {}).Speaker;
+  const italic = (ix.entities.CharacterData ?? []).find(c => c.player && /italic/i.test(c.name) && c.packs?.includes('StoryPack_Rizia'));
+  ok(!!italic && sp('That is all.') === italic.id && sp('About the army?') !== italic.id, 'an action option is said by the italic player: ' + sp('That is all.'));
+  const ap = new Preview(ao.graphs.TestMod_Hello, ao.files._Variables.items, id => names.get(id) as string, {}, id => id === italic?.id);
+  const as = ap.advance();
+  ok((as.at(-1) as any).options.map((o: any) => !!o.action).join() === 'false,false,true', 'the preview marks the action option');
+}
+
 // Rules as rows.
 {
   const r = { parseCondition, formatCondition, parseChanges, formatChanges };

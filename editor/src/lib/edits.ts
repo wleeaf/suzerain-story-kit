@@ -20,6 +20,8 @@ export interface EditResult { id: string; op: string; applied: boolean; reason: 
 export interface Speakers {
   /** The story's player character ("$player"). */
   player: string;
+  /** The story's player character for actions, said in italics ("$action"; the player when the story has none). */
+  action?: string;
   /** null when the speaker is fine; else why not. */
   check: (id: string) => string | null;
 }
@@ -88,6 +90,7 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
     if (base.Parent !== parent && !containers.has(base.Parent)) throw new Failed(`the new node ${src.Id} is placed in ${base.Parent}, outside the conversation part it edits`);
     if (type === 'FlowDialogueFragment') {
       if (base.Speaker === '$player') base.Speaker = speakers.player;
+      else if (base.Speaker === '$action') base.Speaker = speakers.action || speakers.player;
       const why = speakers.check(base.Speaker ?? '');
       if (why) throw new Failed(`the new line ${src.Id} ${why}`);
     }
@@ -162,7 +165,7 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
       }
       if (e.text === undefined && e.menuText === undefined) throw new Failed('a replaceText needs “text” or “menuText” (or new nodes and a rule)');
       if (e.speaker !== undefined) {
-        const sp = e.speaker === '$player' ? speakers.player : e.speaker;
+        const sp = e.speaker === '$player' ? speakers.player : e.speaker === '$action' ? speakers.action || speakers.player : e.speaker;
         const why = speakers.check(sp);
         if (why) throw new Failed(`the replaced line ${why}`);
         anchor.Speaker = sp;

@@ -17,6 +17,8 @@
   let box: HTMLDivElement;
 
   const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'YOU' : (c.title || c.name)])));
+  // the italic player characters: what they "say" is an action
+  const actors = $derived(new Set((app.index?.entities.CharacterData ?? []).filter(c => c.player && /italic/i.test(c.name)).map(c => c.id)));
   const graph = $derived(build.out?.graphs[convKey]);
   // A game conversation after a mod's edits always plays (an edit that doesn't fit is left out, as in the game).
   const blocked = $derived(!convKey.startsWith('edit:') && (build.out?.problems ?? []).some(p => p.level === 'error' && p.conv === app.mod.conversations.findIndex(c => c.key === convKey)));
@@ -39,7 +41,8 @@
     // empty means the normal starting value; a number field holds a number (or null when emptied)
     for (const [k, v] of Object.entries(overrides)) if (v !== '' && v !== null && !(numeric(typeOf(k)) && isNaN(Number(v)))) ov[k] = parseDefault(typeOf(k), String(v));
     const g = structuredClone($state.snapshot(graph)) as any;
-    p = g.players ? new GamePreview(g, defaults, id => names.get(id) ?? '?', ov) : new Preview(g, defaults, id => names.get(id) ?? '?', ov);
+    const isAction = (id: string) => actors.has(id);
+    p = g.players ? new GamePreview(g, defaults, id => names.get(id) ?? '?', ov, isAction) : new Preview(g, defaults, id => names.get(id) ?? '?', ov, isAction);
     log = []; delays = []; run++;
     push(p.advance());
   }
@@ -99,7 +102,7 @@
           {@const live = waiting === 'choice' && s === lastChoices}
           <ol class="choices tx-ballot" class:decided={!live} style="--d: {delays[i] ?? 0}ms" onanimationend={focusPrinted}>
             {#each s.options as o}
-              <li class:picked={!live}><button disabled={waiting !== 'choice' || s !== lastChoices} onclick={() => choose(o.id)}>{o.menu}</button></li>
+              <li class:picked={!live}><button disabled={waiting !== 'choice' || s !== lastChoices} onclick={() => choose(o.id)}>{#if o.action}<em>{o.menu}</em>{:else}{o.menu}{/if}</button></li>
             {/each}
           </ol>
         {:else if s.k === 'set'}

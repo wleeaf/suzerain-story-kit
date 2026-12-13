@@ -24,6 +24,7 @@ export interface ChoiceOption {
   effects: string;       // run when chosen (optional)
   once?: boolean;        // hidden after it has been picked once
   leave?: boolean;       // in a repeating menu: goes on with the story instead of back to the menu
+  action?: boolean;      // an action, not words: said by the story's italic player character (shown in italics)
   body: Block[];
 }
 

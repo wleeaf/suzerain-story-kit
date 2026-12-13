@@ -117,6 +117,8 @@ export interface Ctx {
   blocks: (key: string, mk: MakeNode, end: () => string) => BlockSeq;
   /** The story's player character. */
   player: IndexEntity | undefined;
+  /** The story's player character for actions (said in italics), when it has one. */
+  actor: IndexEntity | undefined;
   /** Why a character can't speak a new line in this story (null when it can). */
   speakerProblem: (id: string) => string | null;
   /** Keeps a flow graph for the preview ("edit:<key>"). */

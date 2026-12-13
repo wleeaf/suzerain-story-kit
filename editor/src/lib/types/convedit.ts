@@ -121,7 +121,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         op.op = 'addOption';
         const entries = seq([{ t: 'choice', id: 'c', options: [e.option] }], next(), 1, P);
         const opt = nodes.find(n => n.Id === ctx.id(`${P}/c/${e.option.id}`));
-        if (opt) { opt.Speaker = '$player'; opt.$option = true; }
+        if (opt) { opt.Speaker = e.option.action ? '$action' : '$player'; opt.$option = true; }
         op.entry = entries[0];
         break;
       }
@@ -212,7 +212,7 @@ export const convedit: ContentType = {
     const conv = ctx.dx && dxConversation(ctx.dx, it.conversation);
     if (!ctx.dx || !conv?.root) return;
     const g = dxGraph(ctx.dx, conv);
-    const results = applyEdits(g, ops, { player: ctx.player?.id ?? '', check: sp => ctx.speakerProblem(sp) });
+    const results = applyEdits(g, ops, { player: ctx.player?.id ?? '', action: ctx.actor?.id, check: sp => ctx.speakerProblem(sp) });
     results.forEach((r, i) => {
       if (r.applied) return;
       const e = (it.edits as ConvEdit[])[i];

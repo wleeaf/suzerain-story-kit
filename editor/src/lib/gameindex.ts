@@ -34,6 +34,13 @@ export function playerOf(ix: GameIndex, pack: string): IndexEntity | undefined {
   return ps.find(c => !/italic/i.test(c.name) && c.name !== 'Player') ?? ps.find(c => !/italic/i.test(c.name)) ?? ps[0];
 }
 
+/** The player character whose lines are actions, shown in italics (Player_Romus_Italic): the italic twin of playerOf. */
+export function actionPlayerOf(ix: GameIndex, pack: string): IndexEntity | undefined {
+  const main = playerOf(ix, pack);
+  const ps = charactersOf(ix, pack).filter(c => c.player && /italic/i.test(c.name));
+  return ps.find(c => main && c.name.startsWith(main.name)) ?? ps[0];
+}
+
 export function packDef(ix: GameIndex, pack: string) {
   return ix.storypacks.find(p => p.NameInDatabase === pack);
 }
