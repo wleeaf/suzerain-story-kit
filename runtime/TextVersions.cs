@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using HarmonyLib;
+using Il2Cpp;
+
+namespace ModKit.Runtime;
+
+/// <summary>
+/// Text versions (the editor's "other versions, shown while a rule holds"): an item's text reads one memory item,
+/// {Set.Text_...}, which a repeating conditional instruction of the mod sets to the version whose rule holds. The game
+/// runs such instructions only after a step or a scene, so a text shown in the middle of one (a decision a war event
+/// opens, say) would show the version of the last step. Here, every time the game fills a text's {…} values, each value
+/// that such an instruction keeps is brought up to date first. An instruction counts when every row of it does nothing
+/// but set the same variable (Variable["X"] = …), which is how the editor writes them.
+/// </summary>
+public static class TextVersions
+{
+    static readonly Regex Slot = new(@"^\s*Variable\[""([^""]+)""\]\s*=", RegexOptions.Compiled);
+    static readonly Regex Placeholder = new(@"\{([^{}]*)\}", RegexOptions.Compiled);
+    static Dictionary<string, ConditionalInstructionData> _byVariable;
+    static int _builtFrom = -1;
+    static bool _busy;
+
+    static Dictionary<string, ConditionalInstructionData> Map()
+    {
+        var all = EntityDataManager.ConditionalInstructionData;
+        int count = all?.Count ?? 0;
+        if (_byVariable != null && count == _builtFrom) return _byVariable;
+        var map = new Dictionary<string, ConditionalInstructionData>(StringComparer.Ordinal);
+        if (all != null)
+            foreach (var ci in all)
+            {
+                var rows = ci?.ConditionalInstructionProperties?.ConditionalInstructions;
+                if (rows == null || rows.Count == 0) continue;
+                string variable = null;
+                bool ok = true;
+                foreach (var r in rows)
+                {
+                    var m = Slot.Match(r?.Instruction ?? "");
+                    if (!m.Success || (variable != null && variable != m.Groups[1].Value)) { ok = false; break; }
+                    variable = m.Groups[1].Value;
+                }
+                if (ok && variable != null) map[variable] = ci;
+            }
+        _byVariable = map; _builtFrom = count;
+        return map;
+    }
+
+    /// <summary>Brings the versions a text shows up to date.</summary>
+    public static void Refresh(string text)
+    {
+        if (_busy || string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return;
+        _busy = true;
+        try
+        {
+            var map = Map();
+            if (map.Count == 0) return;
+            foreach (Match m in Placeholder.Matches(text))
+                if (map.TryGetValue(m.Groups[1].Value.Trim(), out var ci)) ConditionalInstructionHelper.Evaluate(ci);
+        }
+        catch (Exception e) { Plugin.Log.Warning("Text versions: " + e.Message); }
+        finally { _busy = false; }
+    }
+}
+
+[HarmonyPatch(typeof(StringExtensions), nameof(StringExtensions.ToVariableFormatted))]
+static class TextVersionsOnFormat
+{
+    static void Prefix(string text) => TextVersions.Refresh(text);
+}

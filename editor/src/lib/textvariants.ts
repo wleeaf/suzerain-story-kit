@@ -5,7 +5,8 @@
 //
 // Versions: a text may have other versions, each shown while its rule holds (the first that holds wins; with none, the
 // text itself). The text the game reads is then one placeholder, {Set.Text_<item>_<field>}, a memory item of the mod
-// that a repeating conditional instruction rewrites after every step and every scene. Because the game fills in
+// that a repeating conditional instruction rewrites after every step and every scene (and the runtime runs it again
+// just before the game fills in the text, so a text shown mid-scene is current too). Because the game fills in
 // placeholders in one pass only, a version's own {…} values are filled in by that instruction (in Lua, which the game
 // runs as it is since it names Variable["…"]), not left for the game.
 import { type Item, type Mod, modSet, uid } from './model.ts';

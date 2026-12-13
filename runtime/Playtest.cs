@@ -16,8 +16,10 @@ namespace ModKit.Runtime;
 /// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
+/// "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
+/// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
+/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
 /// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
 /// there)}], run in order
@@ -32,6 +34,8 @@ public static class Playtest
     static readonly System.Text.RegularExpressions.RegexOptions Rx =
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
     static string _pack = "StoryPack_Rizia", _target, _current, _campaign = "ModKit Playtest", _dir;
+    /// <summary>"load": the turn of the campaign's save to start from (0: a new campaign).</summary>
+    static int _loadTurn;
     static int _seed, _choice, _stage, _idle, _shot;
     static float _at, _deadline;
     static StreamWriter _tx;
@@ -51,6 +55,8 @@ public static class Playtest
         public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click;
         public List<string> Prefer = new();
         public List<string> Capture = new();
+        /// <summary>War: the enemy takes these tiles ("lose").</summary>
+        public List<string> Lose = new();
         /// <summary>War orders "A>B": the player's token on tile A does what it can to tile B (move, attack, ...).</summary>
         public List<string> Order = new();
         /// <summary>War: every player token of these unit types attacks or advances (an adjacent enemy first).</summary>
@@ -90,6 +96,7 @@ public static class Playtest
                 _targets = (_target ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
                 if (r.TryGetProperty("campaign", out var c)) _campaign = c.GetString();
                 if (r.TryGetProperty("seed", out var s)) _seed = s.GetInt32();
+                if (r.TryGetProperty("load", out var ld) && ld.ValueKind == JsonValueKind.Number) _loadTurn = ld.GetInt32();
                 _deadline = 60f * (r.TryGetProperty("maxMinutes", out var m) ? m.GetSingle() : 15f);
                 _play = StrList(r, "play");
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
@@ -103,7 +110,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -237,8 +244,18 @@ public static class Playtest
                 var menu = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
                 if (menu == null) { _stage = 0; _at = now + 2; return; }
                 Shot("menu");
+                if (_loadTurn > 0) { LoadStart(now); return; }
                 menu.OnNewGameClick();
                 _stage = 2; _at = now + 4; return;
+            }
+            case 5:   // a save is loading ("load")
+            {
+                var gm = Find<GameManager>();
+                bool ready = gm != null && !gm.IsInMainMenu() && UnityEngine.Object.FindObjectOfType<GameFlowManager>() != null && GameFlow.CurrentTurnNo == _loadTurn;
+                if (!ready) { if (now - _saveAt > 180) Stop($"the save did not load: {State()}"); else _at = now + 2; return; }
+                Say($"Loaded: turn {GameFlow.CurrentTurnNo}");
+                Shot("loaded");
+                _stage = 10; _startTime = now; _at = now + 8; return;
             }
             case 2:
             {
@@ -271,6 +288,26 @@ public static class Playtest
                 Play(now);
                 return;
         }
+    }
+
+    /// <summary>"load": the newest save of the playtest campaign, of this story, made at the start of the turn asked for
+    /// (a turn save); never a save of another campaign.</summary>
+    static void LoadStart(float now)
+    {
+        var pm = Find<PersistenceManager>();
+        var file = pm?.AllSaveFiles.ToArray()
+            .Where(f => f?.saveData != null && f.saveData.campaignName == _campaign && f.saveData.currentStoryPack == _pack && f.saveData.turnNo == _loadTurn
+                        && f.saveData.saveFileType == PersistenceManager.SaveFileType.TurnSave)
+            .OrderByDescending(f => f.LastModified).FirstOrDefault();
+        if (file == null) { Stop($"no turn save of the campaign '{_campaign}' at turn {_loadTurn} of {_pack}"); return; }
+        var gm = Find<GameManager>();
+        if (gm == null) { Stop("no game manager to load the save with"); return; }
+        Say($"Loading {file.fileName} (campaign {file.saveData.campaignName}, turn {file.saveData.turnNo})");
+        // As the game's own Load page does: close the menu, load the save's scene, then the save itself.
+        UnityEngine.Object.FindObjectOfType<MainMenuPanel>()?.Hide();
+        pm.ClearCheckpoint();
+        gm.LoadScene(file.saveData.sceneBuildIndex, (UnityEngine.Events.UnityAction)(() => { pm.ResetProloguePlayerPrefs(); pm.LoadSaveFile(file); }));
+        _stage = 5; _saveAt = now; _at = now + 15;
     }
 
     static void Play(float now)
@@ -427,7 +464,9 @@ public static class Playtest
         var dec = Find<DecisionPanel>();
         if (dec != null && dec.IsShowing())
         {
-            var opts = UnityEngine.Object.FindObjectsOfType<TemplateDecisionOptionButton>().Where(b => b.gameObject.activeInHierarchy).ToArray();
+            // In the order the panel shows them (FindObjectsOfType has no order, so "picks" numbers would miss).
+            var opts = UnityEngine.Object.FindObjectsOfType<TemplateDecisionOptionButton>().Where(b => b.gameObject.activeInHierarchy)
+                .OrderBy(b => b.transform.GetSiblingIndex()).ToArray();
             if (opts.Length > 0)
             {
                 var dname = dec.currentDecisionData?.NameInDatabase ?? "?";
@@ -619,6 +658,8 @@ public static class Playtest
         }
         foreach (var t in a.Capture)
             try { Say("  capture " + PlaytestWar.Capture(t)); } catch (Exception e) { Say($"  capture {t} failed: {e.Message}"); }
+        foreach (var t in a.Lose)
+            try { Say("  lose " + PlaytestWar.Lose(t)); } catch (Exception e) { Say($"  lose {t} failed: {e.Message}"); }
         foreach (var o in a.Order)
             try { Say("  order " + PlaytestWar.Order(o)); } catch (Exception e) { Say($"  order {o} failed: {e.Message}"); }
         foreach (var u in a.Fight)
@@ -652,7 +693,7 @@ public static class Playtest
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
         if (a.Stop) { Stop($"action at \"{a.At}\""); return true; }
-        _at = now + (a.Capture.Count + a.Order.Count + a.Fight.Count > 0 || moved ? 4 : 1.5f); _idle = 0;
+        _at = now + (a.Capture.Count + a.Lose.Count + a.Order.Count + a.Fight.Count > 0 || moved ? 4 : 1.5f); _idle = 0;
         return true;
     }
 

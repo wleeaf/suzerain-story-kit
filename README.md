@@ -390,7 +390,9 @@ It answers setup screens with defaults, opens story fragments (targets first), p
 every target is done. The transcript and screenshots go to `StoryMods/playtest/`. With `tools/run-headless.sh` this
 runs with no window. `picks` choose decision options (`"Decision": "regex"` or a number), bills (`"Bill": "sign"` or
 `"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`); every page of a panel and every
-bill is photographed. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
+bill is photographed. `"load": 4` starts from the newest turn save of the playtest campaign at turn 4 instead of a new campaign (only
+saves of that campaign name are loaded), which keeps a run on a late scene short. A war action `"lose": ["46"]` makes the
+enemy take a tile, as `"capture"` makes the player take one. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
 photographed) and the summary (both pages photographed), and the run stops there. The full list of options is at the
 top of `runtime/Playtest.cs`.
 

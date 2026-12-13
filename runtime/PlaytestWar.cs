@@ -234,6 +234,25 @@ static class PlaytestWar
         tile.SetTileAllegiance(WarToken.WarAllegiance.Player, true);   // runs the capture events and objectives
         return $"{tileName}: {before} -> {tile.GetTileAllegiance()} ({what})";
     }
+
+    /// <summary>The enemy takes a tile: a player city on it changes sides, any other player token is removed; the tile's
+    /// capture events run as when the enemy takes it in play.</summary>
+    public static string Lose(string tileName)
+    {
+        var m = Mgr;
+        var tile = TileNamed(tileName);
+        if (tile == null) return $"{tileName}: no such tile on the board";
+        var before = tile.GetTileAllegiance();
+        var tok = tile.GetCurrentToken();
+        string what = "empty";
+        if (tok != null && tok.allegiance == WarToken.WarAllegiance.Player)
+        {
+            if (tok.IsCity()) { tok.SetTokenAllegiance(WarToken.WarAllegiance.Enemy); what = $"city {tok.warUnitTypeData?.name} lost"; }
+            else { m.WarTokenManager.DestroyToken(tok); what = $"{tok.warUnitTypeData?.name} removed"; }
+        }
+        tile.SetTileAllegiance(WarToken.WarAllegiance.Enemy, true);
+        return $"{tileName}: {before} -> {tile.GetTileAllegiance()} ({what})";
+    }
 }
 
 [HarmonyPatch(typeof(WarFlowManager), nameof(WarFlowManager.ShowEndWarFragmentButton))]
