@@ -14,6 +14,10 @@
   import Stamp from './Stamp.svelte';
   import { imageUrl } from '../lib/images.ts';
   import { MAP_PREFIX, mapAspect } from '../lib/types/warmap.ts';
+  import { STATUS_COLORS } from '../lib/types/mapstatus.ts';
+  import { topics } from '../lib/types/codex.ts';
+  import { countries, LEVELS } from '../lib/types/relation.ts';
+  import { numbers, recountOf } from '../lib/types/lasting.ts';
 
   let { item }: { item: Item } = $props();
   const rule = (src: string) => describeCondition(src, friendly);
@@ -24,7 +28,7 @@
     return rows.map(r => r.act ? `${ACT_WORD[r.act]} “${actTitle(r.act, r.v)}”`
       : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`);
   };
-  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', objective: 'Starts objective', showplace: 'Shows on the map', hideplace: 'Takes off the map', decree: 'Makes available' };
+  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', bill: 'Sends', panel: 'Opens', codex: 'Unlocks', objective: 'Starts objective', showplace: 'Shows on the map', hideplace: 'Takes off the map', decree: 'Makes available' };
   /** The title of what an action names: the mod's item, or the game's. */
   function actTitle(act: ActionId, v: string) {
     if (act === 'decree') return app.mod.items.find(i => i.type === 'decree' && decreeFlag(app.mod, i.key) === v)?.title ?? v;
@@ -49,6 +53,11 @@
   const sep = (p: string) => /Title$/.test(p) ? ' ' : '\n\n';
   const afterText = $derived(item.type !== 'textedit' ? '' : item.mode === 'append' ? gv(item.field) + sep(item.field) + item.text : item.text);
   const D = 'DecreeProperties.';
+  const pic = (name: string) => { const i = name ? app.mod.images.find(x => x.name === name) : undefined; return i?.data ? imageUrl(i) : ''; };
+  const word = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
+  const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`;
+  const lastingName = $derived(item.type === 'lasting' ? numbers(app.index, app.mod).find(o => o.value === item.value)?.label ?? (item.value || 'a number') : '');
+  const recount = $derived(item.type === 'lasting' ? recountOf(app.index, app.mod.pack, item.value) : null);
   const gameApprovals = $derived(item.type === 'decreeedit' ? gameReactions(dxFor(app.mod.pack), item.decree) : []);
   const approvalOf = (name: string) => {
     const mine = reaction(name);
@@ -165,6 +174,87 @@
         <div class="enact"><span>Enact</span></div>
       </div>
     {/if}
+  {:else if item.type === 'bill'}
+    <div class="card bill">
+      <div class="dtop"><span class="cat">Bill</span><span class="place">{placeName(item.token) || 'no place'}</span></div>
+      <h5>{item.title || 'Untitled'}</h5>
+      {#each paras(item.description) as p}<p class="txt">{p}</p>{/each}
+      <div class="sv">
+        <div><b>Sign</b>{#each changes(item.onSign) as c}<small class="chg">{c}</small>{:else}<small>Nothing changes</small>{/each}</div>
+        <div class:off={!!item.noVeto.trim()}><b>Veto</b>{#if item.noVeto.trim()}<small class="cond">locked while {rule(item.noVeto)}</small>{/if}{#each changes(item.onVeto) as c}<small class="chg">{c}</small>{:else}<small>Nothing changes</small>{/each}</div>
+      </div>
+    </div>
+  {:else if item.type === 'mapstatus'}
+    <div class="card status st-{item.color}">
+      <div class="dtop"><span class="cat">Status · {placeName(item.place) || 'no place'}</span><span>{word(STATUS_COLORS, item.color)}</span></div>
+      <div class="badge"><span class="ico" aria-hidden="true">{String(item.icon).replace(/^Icons\/ui_icon_/, '').slice(0, 2).toUpperCase()}</span><div><h5>{item.title || 'Untitled'}</h5><p class="txt">{item.text || '(no text)'}</p></div></div>
+      {#if item.progress}<div class="bar"><span style:width="35%"></span></div><p class="txt"><small>Fills in {item.turns} turn{Number(item.turns) === 1 ? '' : 's'}{#each changes(item.onFull) as c}; then {c}{/each}</small></p>{/if}
+      <p class="foot">{item.show === 'rule' ? `Shown while ${rule(item.rule) || '…'}` : 'Shown from the start of the story'}</p>
+    </div>
+  {:else if item.type === 'choicepanel'}
+    <div class="card panel">
+      <div class="dtop"><span class="cat">Choice panel</span><span>{item.pages.length} page{item.pages.length === 1 ? '' : 's'}</span></div>
+      <h5>{item.title || 'Untitled'}</h5>
+      {#if item.description.trim()}<p class="txt">{item.description}</p>{/if}
+      {#if item.barText.trim()}<div class="pbar"><span>{item.barText}</span><i>{item.barMin}</i><div class="bar"><span style:width="50%"></span></div><i>{item.barMax}</i></div>{/if}
+      {#if item.counterText.trim()}<p class="txt"><b>{item.counterText}:</b> {friendly(item.counterVar) || '…'}</p>{/if}
+      {#each item.pages as pg, i}
+        <div class="page">
+          <p class="ptitle">{String.fromCharCode(65 + (i % 26))}. {pg.title || 'Untitled page'}{pg.subtitle && pg.kind !== 'carousel' ? ` — ${pg.subtitle}` : ''}</p>
+          {#if pg.kind === 'carousel' && pic(pg.picture)}<img class="cpic" src={pic(pg.picture)} alt="" />{/if}
+          <ul class="opts" class:radio={pg.kind !== 'many'}>
+            {#each pg.options as o}
+              <li><span class="box" aria-hidden="true"></span>{o.title || '(no text)'}
+                {#if Number(o.bar) || Number(o.counter)}<small class="chg"> {Number(o.bar) ? `bar ${signed(Number(o.bar))}` : ''}{Number(o.bar) && Number(o.counter) ? ', ' : ''}{Number(o.counter) ? `counter ${signed(Number(o.counter))}` : ''}</small>{/if}
+                {#if o.cond.trim()}<br /><small class="cond">only if {rule(o.cond)}</small>{/if}
+                {#each changes(o.effects) as c}<br /><small class="chg">{c}</small>{/each}
+              </li>
+            {/each}
+          </ul>
+          <p class="foot">{pg.kind === 'one' ? 'Pick one' : pg.kind === 'carousel' ? 'Turn through, keep one' : `Tick ${Number(pg.min) ? `at least ${pg.min}` : 'any'}${pg.max != null && pg.max !== '' ? `, at most ${pg.max}` : ''}`}</p>
+        </div>
+      {/each}
+    </div>
+  {:else if item.type === 'codex'}
+    <div class="card codex">
+      <div class="dtop"><span class="cat">Codex · {topics(app.index, app.mod).find(t => t.value === item.topic)?.label ?? 'no topic'}</span>{#if item.unlock !== 'start'}<span class="lock">{item.unlock === 'rule' ? 'Unlocked by a rule' : 'Unlocked by a change'}</span>{/if}</div>
+      <div class="cx">
+        {#if pic(item.picture)}<img src={pic(item.picture)} alt="" />{/if}
+        <div><h5>{item.title || 'Untitled'}</h5>{#each paras(item.text) as p}<p class="txt">{p}</p>{/each}</div>
+      </div>
+      {#if String(item.keywords).trim()}<p class="foot">Linked from: {item.keywords}</p>{/if}
+    </div>
+  {:else if item.type === 'relation'}
+    <div class="card overview">
+      <div class="dtop"><span class="cat">Foreign relation</span><span>{countries(app.index, app.mod).find(c => c.value === item.country)?.label ?? 'no country'}</span></div>
+      <h5>{item.title || 'Untitled'}</h5>
+      <ul class="txt rows">
+        {#each item.levels as r}<li><b>{word(LEVELS, r.level)}</b> while {rule(r.rule) || '…'}</li>{/each}
+        {#if Number(item.shift)}<li>Standing {signed(Number(item.shift))} once{item.shiftRule.trim() ? `, when ${rule(item.shiftRule)}` : ''}</li>{/if}
+        {#if item.floor != null && item.floor !== ''}<li>Standing never below {item.floor}{item.floorRule.trim() ? ` while ${rule(item.floorRule)}` : ''}</li>{/if}
+        {#if item.ceiling != null && item.ceiling !== ''}<li>Standing never above {item.ceiling}{item.ceilingRule.trim() ? ` while ${rule(item.ceilingRule)}` : ''}</li>{/if}
+      </ul>
+      <p class="foot">Checked after every scene</p>
+    </div>
+  {:else if item.type === 'ending'}
+    <div class="card ending">
+      <div class="dtop"><span class="cat">Ending</span></div>
+      <h5>{item.title || 'Untitled'}</h5>
+      <p class="txt"><small>{item.rule.trim() ? `If ${rule(item.rule)}` : 'In every playthrough'}</small></p>
+      {#if item.scene}<p class="txt"><b>Last scene:</b> {app.mod.conversations.find(c => c.key === item.scene)?.title ?? item.scene}</p>{/if}
+      {#each item.slides as sl}
+        <figure class="slide">{#if pic(sl.picture)}<img src={pic(sl.picture)} alt="" />{/if}<figcaption>{sl.text || '(no text)'}</figcaption></figure>
+      {/each}
+      {#if item.summary.length}<ul class="txt rows">{#each item.summary as l}<li>{l.text || '(no text)'}{#if l.rule.trim()}<br /><small class="cond">only if {rule(l.rule)}</small>{/if}</li>{/each}</ul>{/if}
+      <p class="foot">{item.slides.length ? (item.epilogueMode === 'instead' ? 'Instead of the game’s epilogue' : 'Before the game’s epilogue') : 'The game’s own epilogue'}</p>
+    </div>
+  {:else if item.type === 'lasting'}
+    {@const n = Number(item.amount) || 0}
+    <div class="card hud">
+      <div class="stat"><b>{lastingName}</b><span class:neg={n < 0}>{signed(n)}</span></div>
+      <p class="line">{recount ? 'One more cause in the game’s own count of this number.' : 'Changed when the rule becomes true, changed back when it stops.'}</p>
+      <p class="foot">{item.rule.trim() ? `While ${rule(item.rule)}` : 'Always'}</p>
+    </div>
   {:else if item.type === 'resource'}
     <div class="card hud">
       <div class="stat"><b>{statName}</b><span class:neg={amount < 0}>{amount > 0 ? '+' : ''}{amount} / turn</span></div>
@@ -210,5 +300,33 @@
   .hud .line { margin: .6rem 0 0; font: 400 .88rem/1.4 var(--type); }
   .hud .foot { color: var(--desk-muted); border-top-color: #ffffff30; }
   .nothing { margin: .3rem .2rem; color: var(--desk-muted, #888); font-size: .9rem; }
+  .sv { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .sv > div { display: flex; flex-direction: column; gap: .15rem; padding: .45rem .55rem; border: 1px solid var(--rule); font: 400 .8rem/1.35 var(--type); }
+  .sv b { font: 700 .78rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--form); }
+  .sv .off b { color: var(--muted); text-decoration: line-through; }
+  .badge { display: flex; gap: .7rem; align-items: flex-start; margin-top: .5rem; }
+  .badge h5 { margin: 0 0 .3rem; }
+  .ico { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--st, #5d5a4e); color: #fff; font: 700 .72rem/1 var(--caps); }
+  .st-GreenPositive { --st: #3f7a45; } .st-OrangeMild { --st: #c27a24; } .st-RedNegative { --st: #a3352a; } .st-Blue { --st: #2f5e9a; }
+  .st-Cyan { --st: #2b8a93; } .st-Maroon { --st: #6e2433; } .st-Brown { --st: #6f4d2c; }
+  .bar { flex: 1; height: .45rem; background: #0000001a; margin: .3rem 0; }
+  .bar span { display: block; height: 100%; background: var(--st, var(--form)); }
+  .pbar { display: flex; align-items: center; gap: .4rem; font: 700 .72rem/1.2 var(--caps); letter-spacing: .06em; text-transform: uppercase; margin-bottom: .5rem; }
+  .pbar i { font-style: normal; color: var(--muted); }
+  .page { border-top: 1px dashed var(--rule-2); padding-top: .5rem; margin-top: .5rem; }
+  .ptitle { margin: 0 0 .35rem; font: 700 .9rem/1.3 var(--type); }
+  .opts { list-style: none; margin: 0 0 .3rem; padding: 0; font: 400 .85rem/1.4 var(--type); }
+  .opts li { margin: .15rem 0; }
+  .opts .box { display: inline-block; width: .7rem; height: .7rem; border: 1.5px solid var(--typed); margin-right: .45rem; vertical-align: -1px; }
+  .opts.radio .box { border-radius: 50%; }
+  .cpic { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: .4rem; }
+  .cx { display: flex; gap: .8rem; align-items: flex-start; margin-top: .5rem; }
+  .cx img { flex: none; width: 34%; aspect-ratio: 1; object-fit: cover; box-shadow: 0 0 0 1px var(--rule); }
+  .cx h5 { margin-top: 0; }
+  .rows { padding-left: 1.1rem; }
+  .rows li { margin: .2rem 0; }
+  .slide { margin: 0 0 .6rem; background: #1d1c19; color: #f1ead6; }
+  .slide img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+  .slide figcaption { padding: .45rem .6rem; font: 400 .85rem/1.45 var(--type); }
   .council .mine { font-weight: 700; text-decoration: underline; text-decoration-color: var(--red); }
 </style>

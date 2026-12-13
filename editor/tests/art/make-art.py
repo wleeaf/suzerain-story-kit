@@ -154,3 +154,36 @@ for x, y, label in [(0.33 * W, 0.18 * H, 'Kessel'), (0.87 * W, 0.52 * H, 'Ostgar
     d.text((x + 24, y - 18), label, font=font(30), fill=INK[:3])
 d.rectangle([0, 0, W - 1, H - 1], outline=INK[:3], width=6)
 save(m, 'valley_map')
+
+# --- an epilogue slide: the bridge at dusk, years later (1600x900, the screen's shape) ---
+random.seed(11)
+W2, H2 = 1600, 900
+s = Image.new('RGB', (W2, H2))
+d = ImageDraw.Draw(s)
+for y in range(H2):
+    t = y / (H2 - 1)
+    col = (int(70 + 120 * (1 - t)), int(52 + 70 * (1 - t)), int(80 + 40 * (1 - t))) if y < 520 else (40, 58, 76)
+    d.line([(0, y), (W2, y)], fill=col)
+d.ellipse([1180, 250, 1300, 370], fill=(250, 200, 150))
+for i in range(4):
+    base = 500 + i * 10
+    pts = [(0, H2)] + [(x, base - 50 * math.sin(x / (180 + 40 * i) + i) - 30 * i) for x in range(0, W2 + 1, 40)] + [(W2, H2)]
+    d.polygon(pts, fill=(50 - 8 * i, 58 - 8 * i, 60 - 6 * i))
+d.rectangle([0, 520, W2, H2], fill=(40, 58, 76))
+for i in range(220):
+    x, y = random.randint(0, W2 - 40), random.randint(530, H2 - 10)
+    d.line([(x, y), (x + random.randint(10, 50), y)], fill=(110, 120, 140), width=2)
+bridge(d, 260, 330, 1080, 330, (52, 44, 40), (40, 58, 76))
+for i in range(9):   # lamps on the deck
+    x = 300 + i * 125
+    d.ellipse([x - 7, 380, x + 7, 394], fill=(255, 220, 140))
+save(s.filter(ImageFilter.SMOOTH), 'havas_dusk')
+
+# --- a codex picture: the seal of the Havas treaty (512x512) ---
+c = Image.new('RGBA', (512, 512), PAPER)
+d = ImageDraw.Draw(c)
+d.ellipse([56, 56, 456, 456], fill=(150, 40, 36, 255), outline=INK, width=8)
+d.ellipse([110, 110, 402, 402], outline=(236, 200, 180, 255), width=6)
+bridge(d, 150, 190, 212, 120, (236, 200, 180, 255), (150, 40, 36, 255))
+centred(d, (0, 300, 512, 380), 'HAVAS', font(52), (236, 200, 180, 255))
+save(c.convert('RGB'), 'treaty_seal')

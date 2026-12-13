@@ -16,8 +16,15 @@ import { unittype } from './unittype.ts';
 import { newspaper } from './newspaper.ts';
 import { mapplace } from './mapplace.ts';
 import { warmap } from './warmap.ts';
+import { bill } from './bill.ts';
+import { mapstatus } from './mapstatus.ts';
+import { choicepanel } from './choicepanel.ts';
+import { ending } from './ending.ts';
+import { relation } from './relation.ts';
+import { codex } from './codex.ts';
+import { lasting } from './lasting.ts';
 
-export const TYPES: ContentType[] = [decision, decree, news, newspaper, report, mapplace, situation, resource, warop, warmap, objective, unittype, convedit, textedit, decreeedit];
+export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, situation, resource, lasting, relation, ending, warop, warmap, objective, unittype, convedit, textedit, decreeedit];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** A new item of a type, with its defaults and a unique internal name. */

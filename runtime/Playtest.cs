@@ -119,6 +119,9 @@ public static class Playtest
         catch (Exception e) { Plugin.Log.Error("Playtest config unreadable: " + e.Message); }
     }
 
+    /// <summary>The story is ending (an "end" action ran): every epilogue line is photographed, and the run stops at the summary.</summary>
+    static bool _ending;
+
     static void Say(string s)
     {
         Plugin.Log.Msg("[Playtest] " + s);
@@ -283,7 +286,8 @@ public static class Playtest
             _shown = null; _at = now + 2; return;
         }
         // The game marks a fragment done before its last lines play, so also wait for the dialogue to close.
-        if (GameFlow.DoneStoryFragmentsNames != null && _targets.All(Finished) && _actions.All(a => a.Done)
+        // After "end", the run waits for the summary (which stops it).
+        if (!_ending && GameFlow.DoneStoryFragmentsNames != null && _targets.All(Finished) && _actions.All(a => a.Done)
             && (_targets.Count > 0 || _actions.Count > 0) && !VeinsRuntimeManager.IsDialogueActive && _choices == null)
         { Stop(_targets.Count > 0 ? $"target {string.Join(", ", _targets)} done" : "every action ran"); return; }
 
@@ -610,7 +614,8 @@ public static class Playtest
         {
             // The end of the story, as after the last turn: the epilogue, then the summary.
             var gfm = UnityEngine.Object.FindObjectOfType<GameFlowManager>();
-            if (gfm == null) Say("  end: no game flow"); else { Say("== end of the story (epilogue, then summary)"); gfm.EndGame(); }
+            if (gfm == null) Say("  end: no game flow");
+            else { Say("== end of the story (epilogue, then summary)"); _ending = true; _inTarget = true; gfm.EndGame(); }
             _at = now + 6; _idle = 0; return true;
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }

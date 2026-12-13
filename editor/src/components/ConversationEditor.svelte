@@ -34,7 +34,7 @@
 
   <section class="where">
     <h3 class="part"><span class="pn" aria-hidden="true">Part A</span>When and where</h3>
-    <WhenWhere bind:placement={conv.placement} bind:token={conv.token} bind:condition={conv.condition} self={conv.key} n={3}>
+    <WhenWhere bind:placement={conv.placement} bind:token={conv.token} bind:condition={conv.condition} bind:order={conv.order} canOrder self={conv.key} n={3}>
       {#snippet extra(n)}
         <div class="srow">
           <span class="slab" id="{uid}-kind"><i aria-hidden="true">{n}.</i>Kind</span>

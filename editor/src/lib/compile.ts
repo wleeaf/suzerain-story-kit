@@ -1,7 +1,7 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Anchor, type Block, type ChoiceOption, type Mod, migrateMod, modSet, decreeFlag } from './model.ts';
+import { type Anchor, type Block, type ChoiceOption, type Mod, migrateMod, modSet, decreeFlag, hasOrder } from './model.ts';
 import type { DxFile } from './dialogue.ts';
-import { type GameIndex, packDef, packRoot, playerOf, scheduleOf } from './gameindex.ts';
+import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, scheduleOf } from './gameindex.ts';
 import { parse } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
@@ -9,6 +9,7 @@ import type { WarIndex } from './warindex.ts';
 import { ACTIONS } from './rules.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
+import { allOf } from './types/schema.ts';
 
 /** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
 export interface Problem { level: 'error' | 'warning'; text: string; conv?: number; item?: string }
@@ -255,9 +256,12 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const folderId = id('folder');
   if (mod.conversations.length) add('FlowFragmentData', node('FlowFragment', folderId, root.id, 0, 0, [[]], { DisplayName: mod.name, Text: '' }));
 
+  // Endings name their last scene: one of the mod's conversations.
+  const endingOf = new Map(mod.items.filter(i => i.type === 'ending' && i.scene).map(i => [i.scene as string, i]));
   mod.conversations.forEach((c, ci) => {
     at = { conv: ci };
     const where = 'This conversation';
+    const ending = endingOf.get(c.key);
     if (!/^[A-Za-z0-9_]+$/.test(c.key)) err('The internal name (under Advanced) may only use letters, digits and _.');
     if (keys.has(c.key)) err(`Two conversations have the same internal name “${c.key}”. Change one of them under Advanced.`);
     if (existing.has(c.key)) err(`The game already has something called “${c.key}”. Change the internal name under Advanced.`);
@@ -299,15 +303,21 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       TagsProperties: { Tags: '' },
       ConversationProperties: { Title: c.title, Dialogue: `${root.name}/${mod.name}/${c.key}`, Subtitle: c.subtitle, IsOnStart: false, TypeString: c.type },
       AssignedTokenProperties: { AssignedToken: c.token },
-      StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: c.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
+      StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: ending ? allOf(c.condition, ending.rule) : c.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
       Path: `${root.name}/Conversations/${mod.name}`,
     });
     if (c.placement?.fragment) placements.push({ at, key: c.key, mode: c.placement.mode, anchor: c.placement.fragment });
+    else if (ending) {
+      // The last scene of an ending comes up with the story's own closing scenes, in its last step.
+      const last = scheduleOf(ix, mod.pack)?.Turns.at(-1)?.Steps.filter(st => st.Fragments.length).at(-1)?.Fragments[0];
+      if (last) placements.push({ at, key: c.key, mode: 'with', anchor: last });
+      else err(`${storyName} has no last step in your game data, so the ending’s last scene can’t be placed.`);
+    }
     else if (!opened.has(c.key)) warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
   });
 
   // Every other content type, through its schema.
-  const appends = new Map<string, { file: string; name: string; group: string; field: string; values: string[] }>();
+  const appends = new Map<string, { file: string; name: string; group: string; field: string; values: any[] }>();
   const def = packDef(ix, mod.pack);
   const ctx: Ctx = {
     mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, add, err, warn, checkExpr, opened,
@@ -339,6 +349,20 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       const k = [file, name, group, field].join('\0');
       const a = appends.get(k) ?? { file, name, group, field, values: [] };
       a.values.push(...values); appends.set(k, a);
+    },
+    order: (key, o) => {
+      if (!hasOrder(o)) return;
+      const fragments = new Set<string>([...FRAGMENT_TYPES.flatMap(f => (ix.entities[f] ?? []).map(e => e.name)),
+        ...mod.conversations.map(c => c.key), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
+      for (const [k, word] of [['after', 'opens only after'], ['before', 'comes before']] as const) {
+        const n = o[k].trim();
+        if (!n) continue;
+        if (n === key) err(`It ${word} itself. Pick another scene under “In its step”.`);
+        else if (!fragments.has(n)) err(`It ${word} “${n}”, which is neither a scene of the game nor one of yours. Pick again under “In its step”.`);
+      }
+      const item = { name: key, ...(o.after.trim() ? { after: [o.after.trim()] } : {}), ...(o.before.trim() ? { before: [o.before.trim()] } : {}),
+        ...(o.blocksWar ? { blocksWar: true } : {}), ...(o.blocksTurnEnd ? { blocksTurnEnd: true } : {}) };
+      ctx.kit('SceneOrder', item);
     },
     entity: (key, groups, path) => ({ Id: id(`entity/${key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: key, ...groups, Path: path }),
     place: (key: string, anchor: Anchor | null) => { if (anchor?.fragment) placements.push({ at, key, mode: anchor.mode, anchor: anchor.fragment }); },
@@ -374,7 +398,15 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     }
   }
   at = {};
-  for (const a of appends.values()) add(a.file, { NameInDatabase: a.name, $patch: true, [a.group]: { $append: { [a.field]: [...new Set(a.values)] } } });
+  for (const a of appends.values()) {
+    const seen = new Set<string>();
+    const values = a.values.filter(v => { const k = typeof v === 'string' ? v : JSON.stringify(v); return !seen.has(k) && !!seen.add(k); });
+    add(a.file, { NameInDatabase: a.name, $patch: true, [a.group]: { $append: { [a.field]: values } } });
+  }
+  // Scene orders within a step, of conversations and items.
+  for (const c of mod.conversations) { at = { conv: mod.conversations.indexOf(c) }; ctx.order(c.key, c.order); }
+  for (const it of mod.items) if (typeById(it.type)?.placeable) { at = { item: it.id }; ctx.order(it.key, it.order); }
+  at = {};
 
   // The memory items made for items (flags and amounts): new variables in the mod's own set.
   for (const v of madeVars) {

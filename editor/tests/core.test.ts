@@ -30,6 +30,9 @@ import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
 import { MAP_PREFIX, autoNeighbours, boardWar, newMapTile } from '../src/lib/types/warmap.ts';
+import { sampleStory } from './sample-story.ts';
+import { recountOf } from '../src/lib/types/lasting.ts';
+import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 
 const ix = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 let fails = 0;
@@ -281,6 +284,26 @@ const KEYS: Record<string, string[]> = {
   'HUDPeriodicStatModifierData.HUDPeriodicStatModifierProperties': ['Condition', 'Description', 'Variable'],
   ConditionalInstructionData: ['ConditionalInstructionProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
   'ConditionalInstructionData.ConditionalInstructionProperties': ['CheckOnStepNo', 'CheckOnTurnNo', 'CheckPerStep', 'CheckPerStoryFragment', 'CheckPerTurn', 'ConditionalInstructions', 'IsDone', 'IsOneTime', 'Priority'],
+  // Milestone 5
+  BillData: ['AssignedTokenProperties', 'BillProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryFragmentProperties', 'StoryPacks', 'TagsProperties'],
+  'BillData.BillProperties': ['Description', 'HubDescription', 'HubTitle', 'IsVetoDisabledCondition', 'SignVariables', 'Title', 'VetoVariables'],
+  'BillData.StoryFragmentProperties': ['IsDone', 'OnStoryFragmentBeginInstruction', 'OnStoryFragmentEndInstruction', 'StoryFragmentCondition'],
+  TokenStatusEffectData: ['Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks', 'TagsProperties', 'TokenStatusEffectProperties'],
+  'TokenStatusEffectData.TokenStatusEffectProperties': ['CodexEntryTitle', 'EndingTurn', 'ImageColorString', 'ImagePath', 'IsNotificationActive', 'OnAddStatusEffectInstruction', 'OnProgressCompletedInstruction', 'OnRemoveStatusEffectInstruction', 'ProgressPercentage', 'StartingTurn', 'Subtitle', 'Title'],
+  PagedDecisionPanelData: ['Id', 'IsWIP', 'NameInDatabase', 'Notes', 'PagedDecisionPanelProperties', 'Path', 'StoryPacks'],
+  'PagedDecisionPanelData.PagedDecisionPanelProperties': ['ConversationOnFinish', 'Description', 'PagedDecisionPanelOnFinish', 'Pages', 'PanelBarMax', 'PanelBarMin', 'PanelBarText', 'PanelBarVariable', 'PanelCounterText', 'PanelCounterVariable', 'PreventFinishOnNoChange', 'Title'],
+  MultipleChoicePageData: ['Id', 'IsWIP', 'MultipleChoicePageProperties', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'MultipleChoicePageData.MultipleChoicePageProperties': ['MaximumChoiceCount', 'MinimumChoiceCount', 'Options', 'Subtitle', 'Title'],
+  MultipleChoiceOptionData: ['Id', 'IsWIP', 'MultipleChoiceOptionProperties', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'MultipleChoiceOptionData.MultipleChoiceOptionProperties': ['Condition', 'Instruction', 'PanelBarIncrement', 'PanelCounterIncrement', 'Title'],
+  CarouselChoicePageData: ['CarouselChoicePageProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'CarouselChoicePageData.CarouselChoicePageProperties': ['ImagePath', 'Options', 'Title'],
+  CarouselChoiceOptionData: ['CarouselChoiceOptionProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks'],
+  'CarouselChoiceOptionData.CarouselChoiceOptionProperties': ['Condition', 'Description', 'Instruction', 'PanelBarIncrement', 'PanelCounterIncrement', 'Title'],
+  CodexEntryData: ['CodexEntryProperties', 'Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks', 'TagsProperties'],
+  'CodexEntryData.CodexEntryProperties': ['Category', 'Description', 'ImagePath', 'IsEnabledVariable', 'IsNotificationActive', 'Keywords', 'Title', 'Topic'],
+  SummarySegmentData: ['Id', 'IsWIP', 'NameInDatabase', 'Notes', 'Path', 'StoryPacks', 'SummarySegmentProperties'],
+  'SummarySegmentData.SummarySegmentProperties': ['DefaultSegmentText', 'SegmentConditions'],
 };
 const keysOf = (o: any) => Object.keys(o).sort().join();
 const shape = (file: string, rec: any) => {
@@ -559,6 +582,8 @@ if (process.env.MODKIT_DX) {
   const real = JSON.parse(readFileSync(process.env.MODKIT_DX, 'utf8'));
   const so = compile(sampleEdits(real), ix, real);
   ok(so.problems.length === 0, 'the sample of every edit compiles against the game without problems: ' + so.problems.map(p => p.text).join(' / '));
+  const ss = compile(sampleStory(ix), ix, real);
+  ok(ss.problems.length === 0, 'the sample story (with its epilogue lines) compiles against the game without problems: ' + ss.problems.map(p => p.text).join(' / '));
 }
 
 // ===================== Wars (milestone 3) =====================
@@ -839,6 +864,116 @@ if (process.env.MODKIT_DX) {
   ok(compile(gone, ix, null, wf).problems.some(p => p.text.includes('isn’t in your mod any more')), 'an operation on a deleted map is an error');
   const pick = (typeById('objective')!.parts.flatMap(p => p.fields).find(f => f.key === 'tile') as any).source(ix, v);
   ok(pick.some((t: any) => t.value === 'V7'), 'objective tiles include the mod map\'s tiles');
+}
+
+// ===================== Story types, scene order and endings (milestone 5) =====================
+{
+  // A small made-up epilogue: an instruction at its start, a narrator line, End().
+  const fpI = (x: string) => fpNode('FlowInstruction', '', '', '', x);
+  const narrator = ix.entities.CharacterData.find((c: any) => c.name === 'Narrator');
+  const edx: DxFile = {
+    stamp: 'test', format: 1, pack: 'StoryPack_Rizia', players: [playerOf(ix, 'StoryPack_Rizia')!.id],
+    conversations: [{ name: '$epilogue:StoryPack_Rizia', kind: 'epilogue', title: 'Epilogue', subtitle: '', token: '', dialogue: 'Rizia/Epilogue', root: 'EP' }],
+    dialogues: [{ root: 'EP', nodes: [
+      { id: 'E1', k: 'do', x: 'UnlockAchievement("X");', o: [['E2']], st: 1, f: fpI('UnlockAchievement("X");') },
+      { id: 'E2', k: 'line', s: narrator.id, t: 'Years passed.', o: [['E3']], f: fpNode('FlowDialogueFragment', narrator.id, 'Years passed.', '', '') },
+      { id: 'E3', k: 'do', x: 'End();', o: [[]], ex: 1, f: fpI('End();') },
+    ] }],
+    entities: [],
+  };
+  const story = sampleStory(ix);
+  const so = compile(story, ix, edx);
+  const r5 = (file: string, name: string) => so.files[file]?.items.find((i: any) => i.NameInDatabase === name);
+  console.log('story problems', so.problems);
+  ok(so.problems.length === 0, 'the sample story (every milestone 5 type) compiles with no problems: ' + so.problems.map(p => p.text).join(' / '));
+  for (const f of ['BillData', 'TokenStatusEffectData', 'PagedDecisionPanelData', 'MultipleChoicePageData', 'MultipleChoiceOptionData', 'CarouselChoicePageData', 'CarouselChoiceOptionData', 'CodexEntryData', 'SummarySegmentData'])
+    ok(so.files[f]?.items.length > 0 && so.files[f].items.every((r: any) => shape(f, r).length === 0 && /^0xA7E5[0-9A-F]{12}$/.test(r.Id)),
+      `${f}: same fields as the game's own records: ` + so.files[f]?.items.flatMap((r: any) => shape(f, r)).join('; '));
+
+  // Bill
+  const bl = r5('BillData', 'HavasTreaty_TheHavasTreatyAct');
+  ok(bl.BillProperties.SignVariables === 'HavasTreaty.Ratified = true;' && bl.BillProperties.IsVetoDisabledCondition === 'false' && bl.BillProperties.HubTitle === 'The Havas Treaty Act'
+    && bl.AssignedTokenProperties.AssignedToken === 'Rizia_City_Havas' && bl.Path === 'Rizia/Bills/Havas Treaty', 'bill: sign and veto, an open veto, token, path');
+  ok(so.files._GameFlow.items[0].$steps.some((s: any) => s.add.includes('HavasTreaty_TheHavasTreatyAct') && s.with === 'Turn01_EnT_CouncilBriefing'), 'bill placed in the schedule');
+  ok(JSON.stringify(parseChanges('EnableBill("A");\nShowPagedDecisionsPanel("B");\nEnableCodexEntry("C");')?.map(r => r.act)) === '["bill","panel","codex"]', 'change rows: send a bill, open a choice panel, unlock a codex entry');
+
+  // Map place status
+  const st = r5('TokenStatusEffectData', 'HavasTreaty_BridgeWorks').TokenStatusEffectProperties;
+  const show = r5('ConditionalInstructionData', 'HavasTreaty_BridgeWorks_Show').ConditionalInstructionProperties;
+  ok(st.ImagePath === 'Icons/ui_icon_construction' && st.ImageColorString === 'OrangeMild' && st.ProgressPercentage === 0 && st.OnAddStatusEffectInstruction === 'ScheduleProgress("HavasTreaty_BridgeWorks", 2);'
+    && st.OnProgressCompletedInstruction === 'HavasTreaty.BridgeOpen = true;', 'status: icon, colour, a progress bar scheduled when it is added');
+  ok(show.CheckPerStoryFragment && show.ConditionalInstructions.length === 2 && show.ConditionalInstructions[0].Instruction.startsWith('AddTokenStatusImmediately("Rizia_City_Havas", "HavasTreaty_BridgeWorks");')
+    && show.ConditionalInstructions[1].Condition === 'HavasTreaty.Status_BridgeWorks == true && !(HavasTreaty.Ratified == true)', 'status: added while its rule holds, taken off when it stops');
+
+  // Choice panel
+  const pp = r5('PagedDecisionPanelData', 'HavasTreaty_TermsOfTheTreaty').PagedDecisionPanelProperties;
+  ok(pp.Pages.join() === 'HavasTreaty_TermsOfTheTreaty_Page1,HavasTreaty_TermsOfTheTreaty_Page2,HavasTreaty_TermsOfTheTreaty_Page3' && pp.PanelBarVariable === 'HavasTreaty.Goodwill' && pp.PanelCounterVariable === 'HavasTreaty.Concessions'
+    && pp.PagedDecisionPanelOnFinish.includes('EnableCodexEntry("HavasTreaty_TheHavasTreaty")'), 'choice panel: pages, bar, counter, changes on finish');
+  const p1 = r5('MultipleChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page1').MultipleChoicePageProperties, p2 = r5('MultipleChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page2').MultipleChoicePageProperties;
+  const p3 = r5('CarouselChoicePageData', 'HavasTreaty_TermsOfTheTreaty_Page3').CarouselChoicePageProperties;
+  ok(p1.MinimumChoiceCount === 1 && p1.MaximumChoiceCount === 1 && p2.MinimumChoiceCount === 1 && p2.MaximumChoiceCount === 2 && p3.ImagePath === 'mod:havas-treaty/havas_bridge' && p3.Options.length === 2,
+    'choice panel pages: pick one, tick 1 to 2, a carousel with a picture');
+  ok(r5('MultipleChoiceOptionData', 'HavasTreaty_TermsOfTheTreaty_Page1_Option1').MultipleChoiceOptionProperties.PanelBarIncrement === 1 && r5('CarouselChoiceOptionData', 'HavasTreaty_TermsOfTheTreaty_Page3_Option2').CarouselChoiceOptionProperties.Description.startsWith('Faster'), 'choice panel options');
+
+  // Codex entry
+  const cx = r5('CodexEntryData', 'HavasTreaty_TheHavasTreaty').CodexEntryProperties;
+  ok(cx.Category === 'CodexCategory_History' && cx.Topic === 'CodexTopic_History_ImportantEvents' && cx.IsEnabledVariable === 'HavasTreaty.Codex_TheHavasTreaty' && cx.ImagePath === 'mod:havas-treaty/treaty_seal' && cx.Keywords.join() === 'Havas Treaty',
+    'codex entry: topic and its category, picture, keywords, its unlock flag');
+  ok(so.files._Variables.items.some((v: any) => v.name === 'HavasTreaty.Codex_TheHavasTreaty' && v.value === 'False'), 'codex entry: locked until a change unlocks it');
+
+  // Foreign relation
+  const lv = r5('ConditionalInstructionData', 'HavasTreaty_WehlenRemembers_Level').ConditionalInstructionProperties;
+  const sd = r5('ConditionalInstructionData', 'HavasTreaty_WehlenRemembers_Standing').ConditionalInstructionProperties;
+  ok(lv.Priority === -1 && lv.CheckPerStoryFragment && lv.ConditionalInstructions[0].Instruction.startsWith('UpdateCountryRelationship("Rizia_Country_Wehlen", "Friendly");')
+    && lv.ConditionalInstructions[0].Instruction.includes('RiziaDLC.CountryRelation_Wehlen_Friendly = true;') && lv.ConditionalInstructions[0].Instruction.includes('RiziaDLC.CountryRelation_Wehlen_Hostile = false;'), 'relation: the level while a rule holds, after the game\'s own, with the game\'s flags in step');
+  ok(sd.Priority === 1 && sd.ConditionalInstructions[0].Instruction.startsWith('RiziaDLC.Diplomacy_Wehlen_NegotiatingPower += 2;') && sd.ConditionalInstructions[1].Instruction === 'RiziaDLC.Diplomacy_Wehlen_NegotiatingPower = 2;', 'relation: a one-time shift and a floor of the standing');
+
+  // Lasting changes: a recounted number goes into the game's recount; another is applied and reversed.
+  const rc = recountOf(ix, 'StoryPack_Rizia', 'RiziaDLC.Country_HouseAzaro');
+  ok(rc?.calc.name === 'Calculation_Relations_Houses' && rc.bucket === 'HouseOpinions_DecreesSeven', 'lasting: House Azaro is recounted after every scene; a new cause goes in its last bucket');
+  const bucket = so.files.ConditionalInstructionData.items.find((i: any) => i.NameInDatabase === 'HouseOpinions_DecreesSeven');
+  ok(bucket?.$patch && JSON.stringify(bucket.ConditionalInstructionProperties.$append.ConditionalInstructions) === '[{"Condition":"HavasTreaty.Signed == true","Instruction":"RiziaDLC.Country_HouseAzaro += 2;"}]', 'lasting: one more row in the bucket');
+  const ap = r5('ConditionalInstructionData', 'HavasTreaty_GoodwillHolds_Apply').ConditionalInstructionProperties.ConditionalInstructions;
+  ok(ap.length === 2 && ap[0].Instruction.startsWith('HavasTreaty.Goodwill += 1;') && ap[1].Instruction.startsWith('HavasTreaty.Goodwill -= 1;'), 'lasting: a number nothing recounts is changed and changed back');
+  const ix5 = structuredClone(ix); ix5.format = 5; for (const e of ix5.entities.ConditionalInstructionData) { delete e.resets; delete e.every; }
+  ok(compile(story, ix5, edx).problems.some(p => p.text.includes('older than this editor')), 'lasting: an index without recount facts is reported');
+
+  // Ending: last scene, epilogue lines, summary lines.
+  const last = r5('ConversationData', 'HavasTreaty_LastWord');
+  const lastStep = so.files._GameFlow.items[0].$steps.find((s: any) => s.add.includes('HavasTreaty_LastWord'));
+  ok(last.StoryFragmentProperties.StoryFragmentCondition === 'HavasTreaty.Signed == true' && lastStep?.with === 'Turn11_Ending_Coup_HouseFallouts', 'ending: its last scene comes in the last step, only in this ending: ' + JSON.stringify(lastStep));
+  const seg = r5('SummarySegmentData', 'HavasTreaty_TheBridgeBuilder_Summary2').SummarySegmentProperties;
+  const sum = so.files.SummaryData?.items[0];
+  ok(seg.SegmentConditions[0].Condition === 'HavasTreaty.Signed == true && HavasTreaty.BridgeOpen == true' && sum?.NameInDatabase === 'Rizia_Summary'
+    && sum.SummaryProperties.$append.Segments.join() === 'HavasTreaty_TheBridgeBuilder_Summary1,HavasTreaty_TheBridgeBuilder_Summary2', 'ending: summary lines, added to the story\'s summary');
+  const ep = so.files._ConversationEdits.items.find((o: any) => o.conversation === '$epilogue:StoryPack_Rizia');
+  const epLines = ep?.nodes.filter((n: any) => n.$type === 'FlowDialogueFragment');
+  ok(ep?.op === 'insertAfter' && ep.anchor === 'E1' && epLines.length === 2 && epLines.every((n: any) => n.Speaker === narrator.id)
+    && ep.nodes.some((n: any) => n.$type === 'FlowInstruction' && n.Expression.includes('PrologueImage("mod:havas-treaty/havas_dusk");')), 'ending: epilogue lines by the narrator, with a picture, after the epilogue\'s start');
+  const g = dxGraph(edx, edx.conversations[0]);
+  ok(applyEdits(g, [ep], { player: '', check: () => null })[0].applied && g.nodes[ep.entry].type === 'FlowCondition', 'ending: the epilogue edit applies');
+  const inst = structuredClone(story); inst.items.find(i => i.type === 'ending')!.epilogueMode = 'instead';
+  const ei = compile(inst, ix, edx).files._ConversationEdits.items.find((o: any) => o.conversation === '$epilogue:StoryPack_Rizia');
+  ok(ei.op === 'redirect' && ei.to.id === 'E3', 'ending: “instead” goes from the lines to the epilogue\'s end');
+  ok(compile(story, ix).problems.some(p => p.text.includes('Connect the dialogue index')), 'ending: epilogue lines need the dialogue index');
+
+  // Scene order (the call scheduler)
+  const ord = so.kit.SceneOrder?.items ?? [];
+  ok(JSON.stringify(ord.map((o: any) => o.name)) === JSON.stringify(['HavasTreaty_CallFromWehlen', 'HavasTreaty_CallFromHavas', 'HavasTreaty_CallFromTheEngineers', 'HavasTreaty_WehlenCallsBack'])
+    && ord[0].before[0] === 'Turn01_A_TorasPoliticalOverview' && ord[0].blocksTurnEnd === true && ord[1].after[0] === 'HavasTreaty_CallFromWehlen' && ord[3].blocksWar === true && !('blocksWar' in ord[0]),
+    'scene orders: written to kit/SceneOrder.json: ' + JSON.stringify(ord));
+  const selfish = structuredClone(story); selfish.conversations[0].order = { after: 'Nowhere_Scene', before: selfish.conversations[0].key, blocksWar: false, blocksTurnEnd: false };
+  const sp = compile(selfish, ix, edx).problems.map(p => p.text).join(' / ');
+  ok(sp.includes('comes before itself') && sp.includes('“Nowhere_Scene”, which is neither'), 'scene orders: problems in plain words: ' + sp);
+  ok(migrateMod({ ...structuredClone(story), conversations: [{ ...structuredClone(story.conversations[0]), order: 'x' }] }).conversations[0].order === null, 'scene orders: a broken saved order is dropped');
+
+  // Narrative war (wizard): a bundle of decisions, a situation, news and the enemy's relation.
+  const nw = story.items.filter(i => /ZilleBorderWar|Zille/.test(i.key));
+  ok(nw.filter(i => i.type === 'decision').length === 4 && nw.some(i => i.type === 'situation') && nw.filter(i => i.type === 'news').length === 2 && nw.some(i => i.type === 'relation' && i.country === 'Rizia_Country_Zille'),
+    'narrative war: declare, two fronts and an end, a situation, two news, at war with Zille: ' + nw.map(i => i.type).join());
+  const endD = nw.find(i => i.type === 'decision' && i.title.startsWith('The End'))!;
+  ok(endD.options[0].cond.endsWith('_Score >= 3') && endD.options[0].effects.includes('EnableNews('), 'narrative war: the end decision checks the score');
+  ok(planNarrativeWar(sampleMod(), ix, { name: 'W', enemy: 'X', declare: 5, fronts: [3], end: 2, win: 0 }).problems.length >= 3, 'narrative war: impossible answers are refused');
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

@@ -11,6 +11,7 @@
   import Memory from '../components/Memory.svelte';
   import DocHead from '../components/DocHead.svelte';
   import WarWizard from '../components/WarWizard.svelte';
+  import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
 
   // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
@@ -136,6 +137,7 @@
         </div>
         <button class="small new" onclick={() => addItem(ty)}>+ New {ty.label}</button>
         {#if ty.id === 'warop'}<a class="small new btn" class:on={sub === 'war'} href="#/write/war">+ New war (wizard)</a>{/if}
+        {#if ty.id === 'decision'}<a class="small new btn" class:on={sub === 'narrativewar'} href="#/write/narrativewar">+ New war told in decisions</a>{/if}
       {/each}
       {/if}
       <div class="label">Your mod</div>
@@ -153,6 +155,8 @@
       <Memory />
     {:else if sub === 'war'}
       <WarWizard />
+    {:else if sub === 'narrativewar'}
+      <NarrativeWarWizard />
     {:else if conv}
       <ConversationEditor bind:conv={app.mod.conversations[index]} />
     {:else if item}

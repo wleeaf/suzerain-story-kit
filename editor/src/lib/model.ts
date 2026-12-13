@@ -28,6 +28,11 @@ export interface ChoiceOption {
 }
 
 export type Anchor = { mode: 'with' | 'before' | 'after'; fragment: string };
+/** The order of a scene within its step (kit/SceneOrder.json): it opens only once `after` is done, `before` waits
+ *  until it is done, and it can hold the war table or the end of the turn until it is done. */
+export interface Order { after: string; before: string; blocksWar: boolean; blocksTurnEnd: boolean }
+export const newOrder = (): Order => ({ after: '', before: '', blocksWar: false, blocksTurnEnd: false });
+export const hasOrder = (o: Order | null | undefined): o is Order => !!o && !!(o.after || o.before || o.blocksWar || o.blocksTurnEnd);
 
 export interface Conversation {
   key: string;           // NameInDatabase, unique in the game
@@ -41,6 +46,8 @@ export interface Conversation {
   onBegin: string;
   onEnd: string;
   body: Block[];
+  /** Its order within its step (optional). */
+  order?: Order | null;
 }
 
 /**
@@ -151,6 +158,14 @@ export const itemMigrators: Record<string, (item: any) => void> = {};
  * since (missing text becomes "", missing lists []), and keeps internal names the writer typed before `autoKey`
  * existed from being overwritten by the next title edit.
  */
+/** A saved scene order, made whole (or dropped when it isn't one). */
+function fixOrder(o: any) {
+  if (o.order == null) return;
+  if (typeof o.order !== 'object') { o.order = null; return; }
+  for (const k of ['after', 'before'] as const) if (typeof o.order[k] !== 'string') o.order[k] = '';
+  for (const k of ['blocksWar', 'blocksTurnEnd'] as const) o.order[k] = o.order[k] === true;
+}
+
 export function migrateMod(m: any): Mod {
   const base = newMod();
   if (!m || typeof m !== 'object') return base;
@@ -185,6 +200,7 @@ export function migrateMod(m: any): Mod {
     str(it, 'id', uid()); str(it, 'type'); str(it, 'key'); str(it, 'title');
     if (typeof it.autoKey !== 'boolean') it.autoKey = false;
     itemMigrators[it.type]?.(it);
+    fixOrder(it);
   }
   for (const c of list(m, 'conversations')) {
     for (const k of ['key', 'title', 'subtitle', 'token', 'condition', 'onBegin', 'onEnd']) str(c, k);
@@ -192,6 +208,7 @@ export function migrateMod(m: any): Mod {
     if (!c.placement || typeof c.placement.fragment !== 'string') c.placement = null;
     blocks(list(c, 'body'));
     if (typeof c.autoKey !== 'boolean') c.autoKey = c.key === keyFor(m, c.title);
+    fixOrder(c);
   }
   for (const f of modMigrators) f(m);
   return m as Mod;

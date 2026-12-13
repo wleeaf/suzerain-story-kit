@@ -6,12 +6,16 @@
   import Typeahead from './Typeahead.svelte';
   import { app } from '../lib/state.svelte.ts';
   import { scheduleOf } from '../lib/gameindex.ts';
-  import type { Anchor } from '../lib/model.ts';
+  import { newOrder, type Anchor, type Order } from '../lib/model.ts';
   import { typeById } from '../lib/types/index.ts';
   import { sources } from '../lib/types/schema.ts';
 
-  let { placement = $bindable(), token = $bindable(), condition = $bindable(), self, n = 1, word = 'conversation', openedBy = '', extra }: {
+  let { placement = $bindable(), token = $bindable(), condition = $bindable(), order = $bindable(), canOrder = false, self, n = 1, word = 'conversation', openedBy = '', extra }: {
     placement: Anchor | null; token: string; condition: string;
+    /** Its order within its step (kit/SceneOrder.json); left out where it can't have one. */
+    order?: Order | null;
+    /** Shows the "in its step" rows (for conversations and placeable items). */
+    canOrder?: boolean;
     /** The internal name of what is being placed, left out of the list of moments. */
     self: string;
     /** The number of the first row. */
@@ -39,6 +43,18 @@
     return out;
   });
   const when = $derived(placement?.fragment ? events.find(e => e.value === placement!.fragment)?.detail : undefined);
+  /** The scenes of the same step first (when it is placed "at the same time as" a game scene), then every other. */
+  const sameStep = $derived.by(() => {
+    const step = placement?.mode === 'with' ? when : undefined;
+    const mine = (o: { value: string }) => o.value === placement?.fragment;
+    const near = step ? events.filter(e => e.detail === step || mine(e) || (e.detail.startsWith('Your') && placedWith(e.value))) : [];
+    return [...near, ...events.filter(e => !near.includes(e))];
+  });
+  function placedWith(key: string) {
+    const a = app.mod.conversations.find(c => c.key === key)?.placement ?? app.mod.items.find(i => i.key === key)?.placement;
+    return !!a && a.mode === 'with' && a.fragment === placement?.fragment;
+  }
+  const ordered = $derived(!!order && !!(order.after || order.before || order.blocksWar || order.blocksTurnEnd));
   const uid = $props.id();
 </script>
 
@@ -71,6 +87,26 @@
       <RuleEditor bind:value={condition} empty="Always available" />
     </div>
   </details>
+  {#if canOrder}
+    <details class="cond" open={ordered} ontoggle={e => { if (e.currentTarget.open && !order) order = newOrder(); }}>
+      <summary><i aria-hidden="true">{n + (extra ? 4 : 3)}.</i>In its step… {ordered ? '(has an order)' : ''}</summary>
+      <div class="inner">
+        <p class="hint">A step can hold several scenes, and the player opens them in any order. Here the {word} can wait for another scene, make another scene wait for it, or keep the player from the war table or the end of the turn until it is done.</p>
+        {#if order}
+          <div class="srow">
+            <span class="slab">Opens only after</span>
+            <div class="sctl"><div class="grow"><Typeahead bind:value={order.after} options={sameStep.filter(e => e.value !== self)} placeholder="Optional: a scene of the same step" /></div></div>
+          </div>
+          <div class="srow">
+            <span class="slab">Comes before</span>
+            <div class="sctl"><div class="grow"><Typeahead bind:value={order.before} options={sameStep.filter(e => e.value !== self)} placeholder="Optional: a scene that waits for this one" /></div></div>
+          </div>
+          <label class="chk"><input type="checkbox" bind:checked={order.blocksWar} /> The war table waits until it is done</label>
+          <label class="chk"><input type="checkbox" bind:checked={order.blocksTurnEnd} /> The player can’t end the turn until it is done</label>
+        {/if}
+      </div>
+    </details>
+  {/if}
 </div>
 
 <style>
@@ -79,5 +115,6 @@
   .cond > summary:hover { background: #16625b0f; }
   .cond .inner { padding: .2rem .9rem .9rem; border-top: 1px dashed var(--rule-2); animation: open .25s var(--ease); }
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
+  .chk { display: flex; gap: .5rem; align-items: center; margin: .45rem 0 0; font-size: .92rem; }
   .hint { color: var(--muted); font-size: .88rem; margin: .1rem 0 .4rem; }
 </style>

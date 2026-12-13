@@ -55,7 +55,7 @@
 </script>
 
 {#if f.kind === 'placement'}
-  <WhenWhere bind:placement={item.placement} bind:token={item.token} bind:condition={item.condition} self={item.key} n={Number(n) || 1}
+  <WhenWhere bind:placement={item.placement} bind:token={item.token} bind:condition={item.condition} bind:order={item.order} canOrder self={item.key} n={Number(n) || 1}
     word={f.word ?? typeById(item.type)?.label ?? 'item'} openedBy={f.openedBy} />
 {:else if f.kind === 'warboard'}
   <div class="band">
