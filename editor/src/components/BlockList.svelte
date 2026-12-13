@@ -4,13 +4,24 @@
   import RuleEditor from './RuleEditor.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
   import Typeahead from './Typeahead.svelte';
-  import { type Block, newLine, newChoice, newIf, newSet, newEnd, newOption } from '../lib/model.ts';
+  import { type Block, type Section, type GameLines, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../lib/model.ts';
   import { app } from '../lib/state.svelte.ts';
   import { flip } from 'svelte/animate';
   import { untrack } from 'svelte';
   import { ms } from '../lib/motion.ts';
 
-  let { blocks = $bindable(), depth = 0, inherit = '', prefix = '' }: { blocks: Block[]; depth?: number; inherit?: string; prefix?: string } = $props();
+  let { blocks = $bindable(), depth = 0, inherit = '', prefix = '', sections = undefined, game = undefined }:
+    { blocks: Block[]; depth?: number; inherit?: string; prefix?: string; sections?: Section[]; game?: GameLines } = $props();
+  /** "Continue at" a new section: it is added to the conversation's sections, named after its number. */
+  function newSectionFor(b: Extract<Block, { t: 'goto' }>) {
+    if (!sections) return;
+    let n = sections.length + 1;
+    while (sections.some(s => s.name === `Section ${n}`)) n++;
+    const s = newSection(`Section ${n}`, [newLine(inherit)]);
+    sections.push(s);
+    b.to = s.id;
+  }
+  function pickGame(b: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { b.to = id; b.expect = expect; }); }
 
   const speakers = $derived.by(() => {
     const ix = app.index;
@@ -34,7 +45,8 @@
 
   function add(kind: string) {
     const at = blocks.length;
-    const b = kind === 'line' ? newLine(speakerBefore(at)) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf() : kind === 'set' ? newSet() : newEnd();
+    const b = kind === 'line' ? newLine(speakerBefore(at)) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf() : kind === 'set' ? newSet()
+      : kind === 'goto' ? newGoto(sections?.[0]?.id ?? '') : newEnd();
     blocks.push(b);
   }
   function move(i: number, d: number) {
@@ -52,7 +64,7 @@
     if (b.options[oi].body.length && !confirm('Delete this option and everything inside it?')) return;
     b.options.splice(oi, 1);
   }
-  const NAMES: Record<string, string> = { line: 'Line', choice: 'Choice', if: 'Only if', set: 'Change memory', end: 'End' };
+  const NAMES: Record<string, string> = { line: 'Line', choice: 'Choice', if: 'Only if', set: 'Change memory', end: 'End', goto: 'Continue at' };
 
   // Presentation only: a coloured initial for each speaker, so lines are easy to tell apart at a glance.
   const HUES = ['#a3322a', '#2f4f9a', '#1f6b40', '#9a6408', '#5d3a8b', '#16625b', '#7a4a2a', '#4b5a1e'];
@@ -72,6 +84,7 @@
     {:else if kind === 'choice'}<rect x="2.5" y="3" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.6" /><rect x="2.5" y="12" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M3.6 13.2l2.8 2.6M6.4 13.2l-2.8 2.6" stroke="currentColor" stroke-width="1.4" /><path d="M10 5.5h7.5M10 14.5h7.5" stroke="currentColor" stroke-width="1.7" />
     {:else if kind === 'if'}<path d="M10 2.5 17.5 10 10 17.5 2.5 10z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /><path d="M8.3 8.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /><circle cx="10" cy="13.4" r=".95" fill="currentColor" />
     {:else if kind === 'set'}<path d="M13.5 3.5l3 3-9 9H4.5v-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /><path d="M11.5 5.5l3 3" stroke="currentColor" stroke-width="1.7" />
+    {:else if kind === 'goto'}<path d="M3 15.5V9a3.5 3.5 0 0 1 3.5-3.5h9" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M12.5 2.5l3.5 3-3.5 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
     {:else}<rect x="4.5" y="4.5" width="11" height="11" fill="currentColor" />{/if}
   </svg>
 {/snippet}
@@ -138,7 +151,7 @@
                 </div>
               </details>
               <div class="then picked"><span class="subno" aria-hidden="true">{num(i)}{LETTER(oi)}</span>If picked:</div>
-              <div class="branch b-opt"><BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}{LETTER(oi)}." /></div>
+              <div class="branch b-opt"><BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}{LETTER(oi)}." {sections} {game} /></div>
             </div>
           {/each}
         </div>
@@ -148,12 +161,25 @@
       {:else if b.t === 'if'}
         <div class="test"><span class="cap" aria-hidden="true">Test</span><RuleEditor bind:value={b.cond} empty="Add a test: the steps below play only when it is true" /></div>
         <div class="then yes"><span class="subno" aria-hidden="true">{num(i)}(a)</span>Then:</div>
-        <div class="branch b-yes"><BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}a." /></div>
+        <div class="branch b-yes"><BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}a." {sections} {game} /></div>
         <div class="then no"><span class="subno" aria-hidden="true">{num(i)}(b)</span>Otherwise:</div>
-        <div class="branch b-no"><BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}b." /></div>
+        <div class="branch b-no"><BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}b." {sections} {game} /></div>
 
       {:else if b.t === 'set'}
         <ChangeEditor bind:value={b.code} />
+
+      {:else if b.t === 'goto'}
+        <div class="goto">
+          <span class="cap" aria-hidden="true">Goes on at</span>
+          <select aria-label="The section it continues at" value={b.to} onchange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '$new') newSectionFor(b); else if (v === '$game') pickGame(b); else { b.to = v; delete b.expect; } }}>
+            <option value="" disabled>Pick a section…</option>
+            {#each sections ?? [] as s (s.id)}<option value={s.id}>{s.name || 'Unnamed section'}</option>{/each}
+            {#if b.expect !== undefined}<option value={b.to}>{game?.label(b.to) ?? 'A line of the game'}</option>{/if}
+            {#if sections}<option value="$new">+ A new section</option>{/if}
+            {#if game}<option value="$game">A line of the game’s script…</option>{/if}
+          </select>
+        </div>
+        <p class="note">{b.expect !== undefined ? 'The conversation goes on at that line of the game and doesn’t come back here.' : 'The conversation goes on in that section (written once, below the script) and doesn’t come back here.'}</p>
 
       {:else}
         <p class="note">The conversation ends here, even if more steps follow below.</p>
@@ -167,6 +193,7 @@
     <button class="small a-choice" onclick={() => add('choice')}><span class="ai">{@render icon('choice')}</span>+ Add a choice</button>
     <button class="ghost small a-if" onclick={() => add('if')}><span class="ai">{@render icon('if')}</span>+ Only if…</button>
     <button class="ghost small a-set" onclick={() => add('set')}><span class="ai">{@render icon('set')}</span>+ Change memory</button>
+    {#if sections || game}<button class="ghost small a-goto" onclick={() => add('goto')}><span class="ai">{@render icon('goto')}</span>+ Continue at…</button>{/if}
     {#if depth > 0}<button class="ghost small a-end" onclick={() => add('end')}><span class="ai">{@render icon('end')}</span>+ End here</button>{/if}
   </div>
 </div>
@@ -181,6 +208,9 @@
   .k-if { --k: var(--k-if); --k-soft: #9a64080f; }
   .k-set { --k: var(--k-set); --k-soft: #1f6b4010; }
   .k-end { --k: var(--k-end); --k-soft: #b3261e10; }
+  .k-goto { --k: var(--k-choice); --k-soft: #2f4f9a12; }
+  .goto { display: grid; grid-template-columns: auto minmax(0, 22rem); gap: .6rem; align-items: center; }
+  .goto .cap { font: 700 .7rem/1 var(--caps); letter-spacing: .12em; text-transform: uppercase; color: var(--k-choice); }
 
   .block {
     position: relative; background: #ffffff8c; border: 1px solid var(--rule); border-left: 3px solid var(--k);

@@ -35,7 +35,10 @@ public class EditResult
 ///       scene; its last nodes leave the fragment through its own output pin.
 ///   redirect: the anchor's output pin goes to "to" (or to "entry", a new condition that picks "$to" or "$next").
 ///   addOption: the anchor is an option; "entry" joins the menu that lists it (the nearest node above it that is not a
-///       condition), after its other options. "$next" is what follows the anchor option (or "to").
+///       condition), after its other options. "$next" is what follows the anchor option (or "to"). With "after": true
+///       the anchor is the line the menu follows (its pin lists the options), and "also": [{"id", "expect"}] names more
+///       such lines whose menus get the same option; there is no "$next" then (use "to", "links" or an end).
+///   Any op: "links": [{"id", "expect"}] are lines of the game beside the anchor that the new nodes link to by id.
 ///   gate, hide, replaceText with a rule: every link to the anchor (and a jump's target, and its start flag) goes to
 ///       "entry" instead; "$anchor" in the new nodes stands for the anchor, "$next" for what followed it.
 ///   replaceText without nodes: the anchor's Text (and "menuText", "speaker" when given) change in place.
@@ -129,6 +132,13 @@ public static class ConversationEdits
         }
         else if (r.Op == "redirect") throw new EditFailed("a redirect needs \"to\": the line to continue at");
 
+        // Lines of the game the new nodes link to ("links"), and the other menus an added option joins ("also"):
+        // beside the anchor and unchanged, like "to".
+        var links = Beside(e, "links", "line it links to", store, parent, shared, modId);
+        var also = Beside(e, "also", "line whose menu it joins", store, parent, shared, modId);
+        bool after = e.TryGetProperty("after", out var afv) && afv.ValueKind == JsonValueKind.True;
+        if ((after || also.Count > 0) && r.Op != "addOption") throw new EditFailed("\"after\" and \"also\" belong to an added option");
+
         var created = NewNodes(e, r, store, world, conv, anchor, parent);
         var ids = new HashSet<string>(created.Select(c => Str(c.node, "Id")), StringComparer.Ordinal);
         string entry = Str(e, "entry");
@@ -162,8 +172,10 @@ public static class ConversationEdits
             }
             case "addOption":
             {
-                var (menu, menuPin) = MenuOf(store, r.Anchor, parent) ?? throw new EditFailed("the option it is added beside is no longer in a menu");
-                var next = to != null ? new List<string> { to } : Ids(Pins(anchor).FirstOrDefault() as JsonObject);
+                // "after": the anchor is the line the menu follows; "also": more such lines, sharing the new option.
+                if (after && store.TypeOf(r.Anchor) == "FlowJump") throw new EditFailed("an option can't be added after a jump");
+                var (menu, menuPin) = after ? (r.Anchor, pin) : MenuOf(store, r.Anchor, parent) ?? throw new EditFailed("the option it is added beside is no longer in a menu");
+                var next = to != null ? new List<string> { to } : after ? new List<string>() : Ids(Pins(anchor).FirstOrDefault() as JsonObject);
                 Fill(created, r.Anchor, next, to, false);
                 // The game orders a menu by canvas position (top to bottom, then left to right): put the new option last.
                 var options = store.Gather(menu, menuPin);
@@ -173,8 +185,13 @@ public static class ConversationEdits
                     var (x, y) = options.Select(store.PositionOf).OrderBy(p => p.y).ThenBy(p => p.x).Last();
                     opt["Position"] = new JsonObject { ["x"] = x, ["y"] = y + 1 };
                 }
-                var mp = Pins(store.Edit(menu));
-                var list = Ids(mp[menuPin] as JsonObject); list.Add(entry); SetIds(mp[menuPin], list);
+                foreach (var (m, mpin) in new[] { (menu, menuPin) }.Concat(also.Select(a => (a, 0))))
+                {
+                    var mp = Pins(store.Edit(m));
+                    while (mp.Count <= mpin) mp.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
+                    var list = Ids(mp[mpin] as JsonObject);
+                    if (!list.Contains(entry)) { list.Add(entry); SetIds(mp[mpin], list); }
+                }
                 break;
             }
             case "gate":
@@ -207,6 +224,24 @@ public static class ConversationEdits
             r.Nodes.Add(id);
             if (type == "FlowCondition") r.Conditions.Add((id, Str(node, "Expression") ?? ""));
         }
+    }
+
+    /// <summary>The ids of a list of {"id", "expect"} game lines in an edit: each must be in the game, beside the anchor (in its
+    /// container) and as the edit saw it.</summary>
+    static List<string> Beside(JsonElement e, string field, string what, FlowStore store, string parent, Shared shared, string modId)
+    {
+        var ids = new List<string>();
+        if (!e.TryGetProperty(field, out var arr)) return ids;
+        if (arr.ValueKind != JsonValueKind.Array) throw new EditFailed($"\"{field}\" must be a list");
+        foreach (var l in arr.EnumerateArray())
+        {
+            var id = l.ValueKind == JsonValueKind.Object ? Str(l, "id") : null;
+            if (id == null || store.Get(id) == null) throw new EditFailed($"the {what} ({id ?? "none"}) is not in the game any more");
+            if ((Str(store.Get(id), "Parent") ?? "") != parent) throw new EditFailed($"the {what} ({id}) is not in the same part of the conversation as the line it edits");
+            Expect(store, id, Str(l, "expect"), what, shared, modId);
+            ids.Add(id);
+        }
+        return ids;
     }
 
     /// <summary>The node is as the edit saw it: as the game has it, or as it was before this same mod replaced its text.</summary>

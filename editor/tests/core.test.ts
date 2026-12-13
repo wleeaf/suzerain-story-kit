@@ -120,6 +120,51 @@ ok(st.some(x => (x as any).text === 'Good night.'), 'leaving goes on with the st
 const bad = structuredClone(menuMod); (bad.conversations[0].body[1] as any).options[2].leave = false;
 ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a menu with no way out is an error');
 
+// Shared sections: two branches continue at one section, written once; a section can continue at itself (a loop).
+{
+  const sm: Mod = structuredClone(mod);
+  sm.conversations[0].body = [
+    { t: 'choice', id: 'c1', options: [
+      { id: 'o1', menu: 'Left.', text: '', cond: '', effects: '', body: [{ t: 'line', id: 'l1', speaker: 'Hugo Toras', text: 'Left it is.' }, { t: 'goto', id: 'g1', to: 'sJoin' }] },
+      { id: 'o2', menu: 'Right.', text: '', cond: '', effects: '', body: [{ t: 'goto', id: 'g2', to: 'sJoin' }] },
+    ] },
+    { t: 'line', id: 'l9', speaker: 'Hugo Toras', text: 'Never reached by the options.' },
+  ];
+  sm.conversations[0].sections = [
+    { id: 'sJoin', name: 'Where they meet', body: [
+      { t: 'line', id: 'j1', speaker: 'Hugo Toras', text: 'Both roads end here.' },
+      { t: 'choice', id: 'jc', options: [
+        { id: 'jo1', menu: 'Again.', text: '', cond: '', effects: 'TestMod.Count += 1;', body: [{ t: 'goto', id: 'g3', to: 'sJoin' }] },
+        { id: 'jo2', menu: 'Enough.', text: '', cond: '', effects: '', body: [] },
+      ] },
+    ] },
+    { id: 'sUnused', name: 'Spare', body: [{ t: 'line', id: 'u1', speaker: 'Hugo Toras', text: 'Spare.' }] },
+  ];
+  const so2 = compile(sm, ix);
+  ok(so2.errors.length === 0, 'sections compile: ' + so2.errors.join('; '));
+  ok(so2.warnings.some(w => w.includes('“Spare”') && w.includes('never plays')), 'an unused section is a warning');
+  const texts = so2.files.FlowDialogueFragmentData.items.map((n: any) => n.Text);
+  ok(texts.filter((t: string) => t === 'Both roads end here.').length === 1, 'a section is written once');
+  const hubs = so2.files.FlowHubData.items.filter((h: any) => h.DisplayName === 'Where they meet');
+  ok(hubs.length === 1, 'a section has one hub');
+  const pv = new Preview(so2.graphs.TestMod_Hello, sm.variables, id => names.get(id) as string);
+  let ps = pv.advance();
+  ps = pv.choose((ps.at(-1) as any).options[1].id);
+  ok(ps.some(x => (x as any).text === 'Both roads end here.'), 'the second option continues at the section');
+  ps = pv.choose((ps.at(-1) as any).options[0].id);
+  ok(ps.some(x => (x as any).text === 'Both roads end here.') && pv.vars.get('TestMod.Count') === 1, 'a section continues at itself (a loop)');
+  ps = pv.choose((ps.at(-1) as any).options[1].id);
+  ok(ps.at(-1)!.k === 'end' && !ps.some(x => (x as any).text === 'Never reached by the options.'), 'a section ends the conversation when it runs out');
+  const missing = structuredClone(sm); (missing.conversations[0].body[0] as any).options[1].body[0].to = 'nope';
+  ok(compile(missing, ix).errors.some(e => e.includes('no longer exists')), 'a Continue at a deleted section is an error');
+  const gameLine = structuredClone(sm); Object.assign((gameLine.conversations[0].body[0] as any).options[1].body[0], { to: '0x0100000000000001', expect: '12345678' });
+  ok(compile(gameLine, ix).errors.some(e => e.includes('Only an edit of a game conversation')), 'a mod conversation cannot continue at a game line');
+  const after = structuredClone(sm); (after.conversations[0].body[0] as any).options[0].body.push({ t: 'line', id: 'zz', speaker: 'Hugo Toras', text: 'x' });
+  ok(compile(after, ix).warnings.some(w => w.includes('never play')), 'steps after a Continue at are a warning');
+  const old = structuredClone(mod) as any; delete old.conversations[0].sections;
+  ok(Array.isArray(migrateMod(old).conversations[0].sections), 'an older project gets an empty list of sections');
+}
+
 // An action option is said by the story's italic player character, and the preview marks it.
 {
   const am = structuredClone(menuMod); (am.conversations[0].body[1] as any).options[2].action = true;
@@ -542,6 +587,26 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
   ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Added.|Question?' && menu?.options.map((o: any) => o.menu).join('|') === 'Yes|Maybe.', 'the preview plays the edits by the game\'s rules: ' + JSON.stringify(st).slice(0, 200));
   st = pv.choose(menu.options[0].id);
   ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Yes|Good' && st.some(x => x.k === 'set'), 'a gated line shows while its rule holds; crossed changes run when the option is picked');
+
+  // An option added to the menus after two lines, whose steps share a section and go on at lines of the game.
+  {
+    const mo = at('menuoption', 'L2', { id: 'mo', then: 'end', also: [{ id: 'L3', expect: nodeOf('L3').f }],
+      option: { id: 'w', menu: 'War.', text: '', cond: 'TestMod.Met == true', effects: '', once: false, body: [
+        { t: 'if', id: 'wi', cond: 'TestMod.Count > 1', then: [{ t: 'line', id: 'w1', speaker: 'Hugo Toras', text: 'Many.' }, { t: 'goto', id: 'wg1', to: 'sec' }],
+          else: [{ t: 'goto', id: 'wg2', to: 'sec' }] }] },
+      sections: [{ id: 'sec', name: 'Together', body: [{ t: 'line', id: 'w2', speaker: 'Hugo Toras', text: 'So be it.' }, { t: 'goto', id: 'wg3', to: 'L5', expect: nodeOf('L5').f }] }] });
+    const mc = compile(editMod([mo]), ix, dxf);
+    ok(mc.errors.length === 0, 'an option added to the menu after a line compiles: ' + mc.errors.join(' / '));
+    const op = mc.files._ConversationEdits.items[0];
+    ok(op.op === 'addOption' && op.after === true && op.also[0].id === 'L3' && op.links.length === 1 && op.links[0].id === 'L5' && op.links[0].expect === nodeOf('L5').f, 'it names the menus and the game line it links to: ' + JSON.stringify({ after: op.after, also: op.also, links: op.links }));
+    ok(op.nodes.filter((n: any) => n.Text === 'So be it.').length === 1, 'the shared section is written once in the edit');
+    const g2 = mc.graphs['edit:EditTest_Conv'];
+    ok(g2.nodes.L2.OutputPins[0].NextNodeIds.includes(op.entry) && g2.nodes.L3.OutputPins[0].NextNodeIds.includes(op.entry), 'both menus list the option');
+    const so = op.nodes.find((n: any) => n.Text === 'So be it.');
+    ok(so.OutputPins[0].NextNodeIds.join() === 'L5', 'the section goes on at the game line');
+    const badLink = structuredClone(mo); badLink.sections[0].body[1] = { t: 'goto', id: 'wg3', to: 'L5', expect: 'deadbeef' } as any;
+    ok(compile(editMod([badLink]), ix, dxf).errors.some(e => e.includes('line it links to')), 'a game line the game changed is an error');
+  }
 
   // A line the game changed since the edit was written, a line it no longer has, and a player of another story.
   const stale = editMod([at('text', 'L4', { text: 'x', expect: 'deadbeef' }), at('changes', 'L2', { code: 'TestMod.Count += 1;', anchor: 'NOPE' })]);

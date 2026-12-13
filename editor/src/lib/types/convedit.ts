@@ -1,13 +1,13 @@
 // A game conversation edit: changes to one of the game's own conversations, attached to its lines. Each edit becomes
 // one op of data/_ConversationEdits.json, which the runtime applies to the game's flow graph as the game has it when it
 // loads (runtime/ConversationEdits.cs, lib/edits.ts). An edit stores the line's id and fingerprint, never its text.
-import { type Block, type ChoiceOption, newOption, uid } from '../model.ts';
+import { type Block, type ChoiceOption, type Section, newOption, uid } from '../model.ts';
 import type { FlowNode } from '../compile.ts';
 import { dxConversation, dxGraph, dxNodes, type DxFile } from '../dialogue.ts';
 import { applyEdits, type EditOp } from '../edits.ts';
 import type { ContentType, Ctx } from './schema.ts';
 
-export type ConvEditOp = 'after' | 'option' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene';
+export type ConvEditOp = 'after' | 'option' | 'menuoption' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene';
 export interface ConvEdit {
   id: string;
   op: ConvEditOp;
@@ -31,22 +31,29 @@ export interface ConvEdit {
   then: 'same' | 'end' | 'goto';
   target: string;
   targetExpect: string;
+  /** Shared sections of the added lines or option ("Continue at"). */
+  sections: Section[];
+  /** "Add an option to the menu after this": more lines whose menus get the same option. */
+  also: { id: string; expect: string }[];
 }
 
 export const EDIT_LABELS: Record<ConvEditOp, string> = {
-  after: 'Add lines after this', option: 'Add an option to this menu', only: 'Show only if…', text: 'Replace the text',
+  after: 'Add lines after this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
   changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
 };
 /** The actions offered for a line or option. */
-export function actionsFor(kind: ConvEdit['anchorKind']): ConvEditOp[] {
-  return kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
+export function actionsFor(kind: ConvEdit['anchorKind'], menuAfter = false): ConvEditOp[] {
+  const ops: ConvEditOp[] = kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
     : kind === 'line' ? ['after', 'only', 'text', 'changes', 'hide', 'goto', 'scene'] : [];
+  if (menuAfter && ops.length) ops.splice(kind === 'option' ? 2 : 1, 0, 'menuoption');
+  return ops;
 }
 
 export function newEdit(op: ConvEditOp, anchor: string, expect: string, anchorKind: ConvEdit['anchorKind']): ConvEdit {
   return {
     id: uid(), op, anchor, expect, anchorKind, rule: '', body: op === 'after' || op === 'scene' ? [{ t: 'line', id: uid(), speaker: '', text: '' }] : [],
-    option: newOption(), text: '', menu: '', code: '', then: 'same', target: '', targetExpect: '',
+    option: newOption(), text: '', menu: '', code: '', then: op === 'menuoption' ? 'end' : 'same', target: '', targetExpect: '',
+    sections: [], also: [],
   };
 }
 
@@ -58,6 +65,9 @@ export function fillEdit(e: any) {
   for (const k of ['menu', 'text', 'cond', 'effects']) if (typeof e.option[k] !== 'string') e.option[k] = '';
   if (!Array.isArray(e.option.body)) e.option.body = [];
   if (typeof e.option.id !== 'string') e.option.id = uid();
+  e.sections = e.sections.filter((x: any) => x && typeof x === 'object');
+  for (const x of e.sections) { if (typeof x.id !== 'string') x.id = uid(); if (typeof x.name !== 'string') x.name = 'Section'; if (!Array.isArray(x.body)) x.body = []; }
+  e.also = e.also.filter((x: any) => x && typeof x.id === 'string').map((x: any) => ({ id: x.id, expect: typeof x.expect === 'string' ? x.expect : '' }));
 }
 
 /** The kind of a game node for edits. */
@@ -84,10 +94,20 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     };
     let endId = '';
     const end = () => endId || (endId = mk('FlowInstruction', ctx.id(P + '/end'), [[]], { DisplayName: 'End();', Expression: 'End();\n', IsExitNode: true }, 60));
-    const seq = ctx.blocks(item.key, mk, end);
     const op: EditOp = { id: `${item.key}/${i + 1}`, op: 'insertAfter', conversation: conv, anchor: e.anchor, expect: e.expect };
-    const next = () => (e.then === 'end' ? [end()] : ['$next']);
-    if (e.then === 'goto' && ['after', 'option', 'scene'].includes(e.op)) {
+    // What follows the added lines: the game's own continuation ($next), the end, or the line picked ($to). An option
+    // added to the menu after a line has no continuation of its own: it ends, or goes on at the line picked.
+    const next = () => (e.op === 'menuoption' ? (e.then === 'goto' ? ['$to'] : [end()]) : e.then === 'end' ? [end()] : ['$next']);
+    // Lines of the game the added steps continue at ("Continue at" a line): checked by the runtime like the anchor.
+    const links = new Map<string, string>();
+    const game = (nid: string, expect: string) => {
+      if (!expect) return `it continues at a line of the game (${nid}) without its fingerprint. Pick the line again.`;
+      if (links.has(nid) && links.get(nid) !== expect) return `it continues at the line ${nid} with two different fingerprints. Pick the line again.`;
+      links.set(nid, expect);
+      return null;
+    };
+    const seq = ctx.blocks(item.key, mk, end, { sections: e.sections, path: P, end: () => (e.op === 'scene' ? (e.then === 'end' ? [end()] : []) : next()), game });
+    if (e.then === 'goto' && ['after', 'option', 'scene', 'menuoption'].includes(e.op)) {
       if (!e.target) err('it continues at another line, but none is picked. Click “Pick the line”.');
       op.to = { id: e.target, expect: e.targetExpect };
     }
@@ -116,9 +136,15 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         op.entry = scene;
         break;
       }
+      case 'menuoption':
       case 'option': {
-        if (e.anchorKind !== 'option') err('options can only be added beside another option of a menu.');
+        if (e.op === 'option' && e.anchorKind !== 'option') err('options can only be added beside another option of a menu.');
+        if (e.op === 'menuoption') lineOnly();
         op.op = 'addOption';
+        if (e.op === 'menuoption') {
+          op.after = true;
+          if (e.also.length) op.also = e.also.map(a => ({ id: a.id, expect: a.expect }));
+        }
         const entries = seq([{ t: 'choice', id: 'c', options: [e.option] }], next(), 1, P);
         const opt = nodes.find(n => n.Id === ctx.id(`${P}/c/${e.option.id}`));
         if (opt) { opt.Speaker = e.option.action ? '$action' : '$player'; opt.$option = true; }
@@ -175,6 +201,8 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         return;
     }
     if (!e.anchor) err('it isn’t attached to a line.');
+    for (const sec of seq.unused?.() ?? []) report && ctx.warn(`${where}: no step continues at the section “${sec.name}”, so it never plays.`);
+    if (links.size) op.links = [...links].map(([id, expect]) => ({ id, expect }));
     if (nodes.length) op.nodes = nodes;
     ops.push(op);
   });

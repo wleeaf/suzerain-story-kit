@@ -101,12 +101,16 @@ fields left out are filled in) with ids of the mod's own, and may use these plac
 |---|---|---|
 | `insertAfter` | `entry`, `nodes` | the anchor's outputs go to `entry`; the new nodes end on `$next` |
 | `addChanges` | `entry`, `nodes` (an instruction) | the same, for a `FlowInstruction` |
-| `addOption` | `entry`, `nodes` (one with `"$option": true`), optional `to` | the menu holding the anchor option gains `entry` (an option, or a condition in front of it); the new option sits just below the last one. A speaker that is another story's player is refused |
+| `addOption` | `entry`, `nodes` (one with `"$option": true`), optional `to` | the menu holding the anchor option gains `entry` (an option, or a condition in front of it); the new option sits just below the last one. A speaker that is another story's player is refused. With `"after": true` the anchor is the line the menu follows, and `"also": [{"id", "expect"}]` names more lines whose menus get the same option (there is no `$next` then) |
 | `gate` | `entry`, `nodes` (a condition `$anchor` / `$next`) | every link into the anchor (and its start flag, and jumps to it) goes through the condition |
 | `hide` | as `gate`, the false pin empty | the same, for an option: it is left out of the menu while the rule holds |
 | `replaceText` | `text` and/or `menuText`; or `entry`, `nodes` with a `"$copyOf": "$anchor"` node | changes the line in place, or puts a condition in front choosing between a copy with the new text and the game's line |
 | `redirect` | `to: {"id", "expect"}`, optional `entry`, `nodes` | the anchor goes on to another line of the same dialogue (behind a condition if given) |
 | `addScene` | `entry` (a `FlowFragment`), `nodes` | a container with its own start node after the anchor; it goes on to `$next`, or ends the conversation |
+
+Any op may link its new nodes to lines of the game beside the anchor by their ids, listed with their fingerprints in
+`"links": [{"id", "expect"}]` and checked like `to`. The editor writes this for a "Continue at" a game line inside the
+lines an edit adds.
 
 An op is applied whole or not at all. It is skipped, with the reason in the report's `edits`, when the conversation or
 anchor is missing, the anchor is not in that conversation, a fingerprint differs (an earlier mod's change is named),

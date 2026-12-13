@@ -614,6 +614,27 @@ static class SelfTest
             Ok(act.rec.Edits[0].Applied && Node(act.db, "0xQ1")?["Speaker"]?.GetValue<string>() == "0xC2", "an action option is said by the story's italic player: " + Node(act.db, "0xQ1")?["Speaker"]);
         }
 
+        Case("conversation edit: an option added to the menus after lines, going on at lines of the game");
+        {
+            var fL2 = FpLine("0xC4", "Question?");
+            var (db, rec, _) = RunEdits("ce-menuafter", ("m1", EditFile(Edit("war", "addOption", "0xL2", fL2,
+                $$""", "after": true, "also": [{"id": "0xL3", "expect": "{{fL3}}"}], "links": [{"id": "0xL5", "expect": "{{fL5}}"}], "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.B > 0", "\"0xQ1\"", "")}}, {"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$player", "Text": "War", "OutputPins": [{"NextNodeIds": ["0xQ2"]}]}, {{L("0xC4", "So be it.", "\"0xL5\"", "0xQ2")}}]"""))));
+            Ok(rec.Edits[0].Applied, "applied: " + rec.Edits[0].Reason);
+            Ok(Outs(db, "0xL2") == "0xO1,0xK1,0xG1", "the menu after the anchor gets the option: " + Outs(db, "0xL2"));
+            Ok(Outs(db, "0xL3") == "0xL5,0xG1", "and the menu after the other line too: " + Outs(db, "0xL3"));
+            Ok(Outs(db, "0xQ2") == "0xL5", "the option goes on at the game's line it links to");
+            Ok(Node(db, "0xQ1")?["Position"]?["y"]?.GetValue<double>() == 201, "placed below the last option of the anchor's menu");
+            var badLink = RunEdits("ce-badlink", ("m1", EditFile(Edit("war", "addOption", "0xL2", fL2,
+                $$""", "after": true, "links": [{"id": "0xL5", "expect": "deadbeef"}], "entry": "0xQ1", "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$player", "Text": "War", "OutputPins": [{"NextNodeIds": ["0xL5"]}]}]""")))).rec;
+            Ok(!badLink.Edits[0].Applied && badLink.Edits[0].Reason.Contains("line it links to"), "a changed line it links to is refused: " + badLink.Edits[0].Reason);
+            var away = RunEdits("ce-farlink", ("m1", EditFile(Edit("war", "insertAfter", "0xL1", fL1,
+                $$""", "links": [{"id": "0xM1", "expect": "{{FpLine("0xC4", "Elsewhere")}}"}], "entry": "0xN1", "nodes": [{{L("0xC4", "x", "\"0xM1\"", "0xN1")}}]""")))).rec;
+            Ok(!away.Edits[0].Applied && away.Edits[0].Reason.Contains("not in the same part"), "a line in another dialogue is refused: " + away.Edits[0].Reason);
+            var alsoBad = RunEdits("ce-alsobad", ("m1", EditFile(Edit("x", "insertAfter", "0xL1", fL1,
+                $$""", "also": [{"id": "0xL3", "expect": "{{fL3}}"}], "entry": "0xN1", "nodes": [{{L("0xC4", "x", "\"$next\"", "0xN1")}}]""")))).rec;
+            Ok(!alsoBad.Edits[0].Applied && alsoBad.Edits[0].Reason.Contains("belong to an added option"), "\"also\" outside an added option is refused");
+        }
+
         Case("conversation edit: show only if, and hide (line and option)");
         {
             var (db, rec, _) = RunEdits("ce-gate", ("m1", EditFile(

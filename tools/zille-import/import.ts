@@ -25,7 +25,7 @@ import { measure, summary, type Db31 } from './refs.ts';
 import { phaseOneDispatches } from './reports.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { TypeRef } from './interp.ts';
-import { type Block, type Conversation, type Mod, newMod } from '../../editor/src/lib/model.ts';
+import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod } from '../../editor/src/lib/model.ts';
 import { newItem, typeById } from '../../editor/src/lib/types/index.ts';
 import { unitVars } from '../../editor/src/lib/types/unittype.ts';
 import { newEdit } from '../../editor/src/lib/types/convedit.ts';
@@ -155,11 +155,11 @@ for (const s of SLICE) {
   const r = structure(t.nodes, start.name, rename);
   const c: Conversation = {
     key: s.key, autoKey: false, title: sc.title, subtitle: sc.subtitle, type: sc.type, token: tokenName(sc.token),
-    placement: s.placement, condition: s.condition, onBegin: '', onEnd: s.onEnd ?? '', body: r.body,
+    placement: s.placement, condition: s.condition, onBegin: '', onEnd: s.onEnd ?? '', body: r.body, sections: r.sections,
   };
   mod.conversations.push(c);
   for (const p of r.problems) report.notConverted.push({ what: `${s.conv}: a line or link`, why: p });
-  report.converted.push({ what: `conversation “${sc.title}” (${t.nodes.length} nodes; ${r.copies} lines written once per branch, ${r.actions} action options)`, from: `${s.conv} (${t.file}:${t.line})`, to: `conversation ${s.key}`, route: 'automatic' });
+  report.converted.push({ what: `conversation “${sc.title}” (${t.nodes.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options)`, from: `${s.conv} (${t.file}:${t.line})`, to: `conversation ${s.key}`, route: 'automatic' });
   report.handMapped.push({ what: `when “${sc.title}” is offered`, where: `${sc.file}:${sc.line}`, why: `${s.source}. The 3.1 mod added the scene from C# each step; the port places it ${s.placement!.mode} ${s.placement!.fragment}, shown when ${s.condition}${s.onEnd ? `; on its end ${s.onEnd}` : ''}` });
 }
 
@@ -293,7 +293,7 @@ function count(convs: Conversation[], what: 'line' | 'option' | 'action'): numbe
     if (b.t === 'if') { w(b.then); w(b.else); }
     if (b.t === 'choice') for (const o of b.options) { if (what === 'option' || (what === 'action' && o.action)) n++; w(o.body); }
   } };
-  convs.forEach(c => w(c.body));
+  convs.forEach(c => { w(c.body); (c.sections ?? []).forEach(x => w(x.body)); });
   return n;
 }
 function groupBy(xs: string[]) { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return m; }
@@ -309,10 +309,21 @@ function stableIds(m: Mod) {
     if (b.t === 'if') { blocks(b.then, p + '/then'); blocks(b.else, p + '/else'); }
     if (b.t === 'choice') b.options.forEach((o, j) => { o.id = mk(`${p}/o${j}`); blocks(o.body, `${p}/o${j}`); });
   });
-  for (const c of m.conversations) blocks(c.body, c.key);
+  // Sections are named after the 3.1 node they start at (unique in their conversation): their ids follow the name,
+  // and every "Continue at" is pointed at the new id.
+  const sections = (secs: Section[], lists: Block[][], path: string) => {
+    const ids = new Map<string, string>();
+    for (const sec of secs) { const id = mk(`${path}/sec/${sec.name}`); ids.set(sec.id, id); sec.id = id; }
+    eachBlock([...lists, ...secs.map(x => x.body)], b => { if (b.t === 'goto' && ids.has(b.to)) b.to = ids.get(b.to)!; });
+    for (const sec of secs) blocks(sec.body, `${path}/sec/${sec.name}`);
+  };
+  for (const c of m.conversations) { blocks(c.body, c.key); sections(c.sections ?? [], [c.body], c.key); }
   for (const it of m.items) {
     it.id = mk(`item/${it.key}`);
-    if (it.type === 'convedit') it.edits.forEach((e: any, i: number) => { e.id = mk(`${it.key}/${i}`); e.option.id = mk(`${it.key}/${i}/opt`); blocks(e.body, `${it.key}/${i}`); });
+    if (it.type === 'convedit') it.edits.forEach((e: any, i: number) => {
+      e.id = mk(`${it.key}/${i}`); e.option.id = mk(`${it.key}/${i}/opt`); blocks(e.body, `${it.key}/${i}`); blocks(e.option.body, `${it.key}/${i}/opt`);
+      sections(e.sections ?? [], [e.body, e.option.body], `${it.key}/${i}`);
+    });
   }
 }
 

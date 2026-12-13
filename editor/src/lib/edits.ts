@@ -13,6 +13,12 @@ export interface EditOp {
   id: string; op: EditOpName; conversation: string; anchor: string; expect: string;
   pin?: number; entry?: string; nodes?: any[]; to?: { id: string; expect: string };
   text?: string; menuText?: string; speaker?: string;
+  /** Lines of the game (beside the anchor) the new nodes link to by id, each with its fingerprint. */
+  links?: { id: string; expect: string }[];
+  /** addOption: the anchor is the line the menu follows (not an option beside the new one). */
+  after?: boolean;
+  /** addOption after a line: more lines (beside the anchor) whose menus get the same new option. */
+  also?: { id: string; expect: string }[];
 }
 export interface EditResult { id: string; op: string; applied: boolean; reason: string; nodes: string[] }
 
@@ -71,6 +77,18 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
     if (N[to].Parent !== parent) throw new Failed(`the line it continues to (${to}) is not in the same part of the conversation as ${e.anchor}`);
     expect(N, to, e.to.expect, 'line it continues to', changedBy, mod);
   } else if (e.op === 'redirect') throw new Failed('a redirect needs “to”: the line to continue at');
+
+  // Lines of the game the new nodes link to, and the other menus an option joins: beside the anchor and unchanged.
+  const beside = (list: { id: string; expect: string }[] | undefined, what: string) => {
+    for (const l of list ?? []) {
+      if (!l?.id || !N[l.id]) throw new Failed(`the ${what} (${l?.id || 'none'}) is not in the game any more`);
+      if (N[l.id].Parent !== parent) throw new Failed(`the ${what} (${l.id}) is not in the same part of the conversation as ${e.anchor}`);
+      expect(N, l.id, l.expect, what, changedBy, mod);
+    }
+  };
+  beside(e.links, 'line it links to');
+  beside(e.also, 'line whose menu it joins');
+  if ((e.after || e.also?.length) && e.op !== 'addOption') throw new Failed('“after” and “also” belong to an added option');
 
   // New nodes, completed.
   const created: FlowNode[] = [];
@@ -141,15 +159,20 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
       break;
     }
     case 'addOption': {
-      const menu = menuOf(g, e.anchor);
-      if (!menu) throw new Failed('the option it is added beside is no longer in a menu');
-      fill(to ? [to] : outs(anchor), false);
-      const opts = gather(g, menu.id, menu.pin);
+      const menus = e.after ? [{ id: e.anchor, pin }, ...(e.also ?? []).map(a => ({ id: a.id, pin: 0 }))] : [menuOf(g, e.anchor)];
+      if (!menus[0]) throw new Failed('the option it is added beside is no longer in a menu');
+      if (e.after && N[e.anchor].type === 'FlowJump') throw new Failed('an option can’t be added after a jump');
+      fill(to ? [to] : e.after ? [] : outs(anchor), false);
+      const opts = gather(g, menus[0]!.id, menus[0]!.pin);
       if (opts.length) {
         const last = opts.map(id => N[id].Position).sort((a, b) => a.y - b.y || a.x - b.x).at(-1)!;
         option!.Position = { x: last.x, y: last.y + 1 };
       }
-      N[menu.id].OutputPins[menu.pin].NextNodeIds.push(entry!);
+      for (const m of menus) {
+        const n = N[m!.id];
+        while (n.OutputPins.length <= m!.pin) n.OutputPins.push({ NextNodeIds: [] });
+        if (!n.OutputPins[m!.pin].NextNodeIds.includes(entry!)) n.OutputPins[m!.pin].NextNodeIds.push(entry!);
+      }
       break;
     }
     case 'gate': case 'hide': case 'replaceText':

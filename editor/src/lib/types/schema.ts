@@ -114,7 +114,7 @@ export interface Ctx {
   /** The dialogue index of the mod's story (lib/dialogue.ts), or null when it isn't connected. */
   dx: DxFile | null;
   /** The block compiler of conversations, for lines an edit adds to a game conversation. */
-  blocks: (key: string, mk: MakeNode, end: () => string) => BlockSeq;
+  blocks: (key: string, mk: MakeNode, end: () => string, scope?: import('../compile.ts').SectionScope) => BlockSeq;
   /** The story's player character. */
   player: IndexEntity | undefined;
   /** The story's player character for actions (said in italics), when it has one. */

@@ -2,18 +2,21 @@
 // menus, changes, ends). The 3.1 rules (Pixel Crushers): from a node, the first child spoken by a non-player whose
 // condition holds is taken; when none holds, the player's children whose conditions hold are offered as a menu; with
 // neither, the conversation ends. Branches meet again at the node every path from the branch passes through (its
-// immediate post-dominator); a node reached from several branches before that is written out once per branch. A menu
-// that options lead back to becomes a question menu. Links into the game's own conversations cannot be written as
-// blocks and are reported.
-import { type Block, type ChoiceOption, uid } from '../../editor/src/lib/model.ts';
+// immediate post-dominator). A node reached from several places before that (or a link back to an earlier point that is
+// not a question menu) becomes a shared section, written once, that each of those places continues at. A menu that
+// options lead back to becomes a question menu. Links into the game's own conversations are written as "Continue at" a
+// game line when the caller can resolve them (edits of a game conversation), and reported otherwise.
+import { type Block, type ChoiceOption, type Section, uid } from '../../editor/src/lib/model.ts';
 import { luaCondition, luaScript } from './lua.ts';
 import { ROMUS, ROMUS_ACTION, type Sel, type TNode } from './zille31.ts';
 
-export interface StructResult { body: Block[]; problems: string[]; copies: number; actions: number }
+export interface StructResult { body: Block[]; sections: Section[]; problems: string[]; copies: number; actions: number }
+/** Resolves a link into the game's own conversation to a line of it (id and fingerprint), or null. */
+export type GameLink = (s: Sel) => { id: string; expect: string } | null;
 
 const EXIT = '$exit';
 
-export function structure(nodes: TNode[], start: string, vars: Map<string, string>): StructResult {
+export function structure(nodes: TNode[], start: string, vars: Map<string, string>, gameLink?: GameLink): StructResult {
   const byName = new Map(nodes.map(n => [n.name, n]));
   const problems: string[] = [];
   const note = (n: TNode | undefined, what: string) => problems.push(n ? `${n.name} (${n.file}:${n.line}): ${what}` : what);
@@ -51,19 +54,34 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
 
   const conv = (s: string) => { const r = luaCondition(s, vars); for (const p of r.problems) problems.push(p); return r.code; };
   const fx = (s: string) => { const r = luaScript(s, vars); for (const p of r.problems) problems.push(p); return r.code; };
-  let copies = 0, actions = 0;
-  const emitted = new Map<string, number>();
+  let actions = 0;
   const isPlayer = (n: TNode) => n.kind === 'choice' || n.speaker === ROMUS || n.speaker === ROMUS_ACTION;
+  // Nodes written once as a shared section. Found by writing the conversation out: a node met a second time joins the
+  // set, and the conversation is written again until no node is met twice. Sections are written only for the nodes
+  // shared when a pass starts (`settled`); one found during a pass was already written out where it was first met.
+  const shared = new Set<string>();
+  let settled = new Set<string>(), emitted = new Set<string>(), sectionIds = new Map<string, string>(), queue: string[] = [], again = false;
+  const goto = (k: string): Block => {
+    if (!sectionIds.has(k)) { sectionIds.set(k, uid()); queue.push(k); }
+    return { t: 'goto', id: uid(), to: sectionIds.get(k)! };
+  };
 
   /** Blocks for the path from node k until one of `stops`; `loops` are menus the path may return to. */
   const emit = (k: string, stops: Set<string>, loops: Set<string>, depth: number): Block[] => {
     if (k === EXIT || stops.has(k)) return [];
+    if (settled.has(k)) return [goto(k)];
+    if (shared.has(k)) return [{ t: 'goto', id: uid(), to: '' }];
+    // A link back to an earlier point that is not a question menu, or a node already written: a shared section. Its
+    // section is written in the next pass (in this one it was already written out where it was first met).
+    if (loops.has(k) || emitted.has(k)) { shared.add(k); again = true; return [{ t: 'goto', id: uid(), to: '' }]; }
+    emitted.add(k);
+    return node(k, stops, loops, depth);
+  };
+  const node = (k: string, stops: Set<string>, loops: Set<string>, depth: number): Block[] => {
     const n = byName.get(k)!;
     if (depth > 200) { note(n, 'the conversation nests too deep to write as blocks'); return [{ t: 'end', id: uid() }]; }
-    if (loops.has(k)) { note(n, 'a link back to an earlier point that is not a question menu (written as the end)'); return [{ t: 'end', id: uid() }]; }
-    const times = (emitted.get(k) ?? 0) + 1;
-    emitted.set(k, times);
-    if (times === 2) copies++;
+    // A player's line reached directly (a section, or a join, that starts with it) is a menu of that one option.
+    if (isPlayer(n)) return [menuBlock(n, [n], stops, loops, false, depth)];
     const out: Block[] = [];
     const script = n.kind === 'end' ? n.script.replace(/\bEnd\(\);?/, '') : n.script;
     if (n.sequence.trim()) note(n, `a sequence the kit has no field for: ${n.sequence.trim()}`);
@@ -71,7 +89,6 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
     if (code) out.push({ t: 'set', id: uid(), code });
     if (n.kind === 'end') { out.push({ t: 'end', id: uid() }); return out; }
     if (n.kind === 'line') out.push({ t: 'line', id: uid(), speaker: n.speaker, text: n.text });
-    for (const s of n.next) if (!(s.sel === 'name' && byName.has(s.name))) note(n, `links into the game's own content (${selText(s)}), which blocks cannot do`);
     out.push(...children(n, stops, loops, depth));
     return out;
   };
@@ -79,7 +96,17 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
   /** What follows node n: its children by the 3.1 rules, then whatever comes after their join. */
   const children = (n: TNode, stops: Set<string>, loops: Set<string>, depth: number): Block[] => {
     const kids = n.next.filter(s => s.sel === 'name' && byName.has(s.name)).map(s => byName.get((s as any).name)!);
-    if (kids.length === 0) return n.next.length ? [{ t: 'end', id: uid() }] : [];
+    // Links into the game's own conversation: "Continue at" the game line when it resolves (an edit), else reported.
+    const outside = n.next.filter(s => !(s.sel === 'name' && byName.has(s.name)));
+    if (outside.length && kids.length === 0) {
+      const links = outside.map(s => ({ s, line: gameLink?.(s) ?? null }));
+      for (const l of links) if (!l.line) note(n, `links into the game's own content (${selText(l.s)}), which blocks cannot do`);
+      const first = links.find(l => l.line);
+      if (links.length > 1 && first) note(n, `several links into the game's own content; the first is kept (${selText(first.s)})`);
+      return first ? [{ t: 'goto', id: uid(), to: first.line!.id, expect: first.line!.expect }] : [{ t: 'end', id: uid() }];
+    }
+    for (const s of outside) note(n, `links into the game's own content (${selText(s)}) beside its own nodes, which blocks cannot do`);
+    if (kids.length === 0) return [];
     const join = ipdom(n.name);
     // A menu node the options come back to: a question menu that ends where the leaving options meet.
     const backTo = kids.filter(isPlayer).some(c => reaches(c.name, n.name, new Set([join])));
@@ -140,8 +167,33 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
     return succ(byName.get(k)!).some(go);
   };
 
-  const body = emit(start, new Set(), new Set(), 0);
-  return { body, problems, copies, actions };
+  // Write the conversation out, then each section; again while a node was met twice (it is a section now).
+  let body: Block[] = [], sections: Section[] = [];
+  for (let pass = 0; pass <= byName.size + 1; pass++) {
+    settled = new Set(shared); emitted = new Set(); sectionIds = new Map(); queue = []; again = false;
+    problems.length = 0; actions = 0;
+    body = emit(start, new Set(), new Set(), 0);
+    sections = [];
+    for (let i = 0; i < queue.length; i++) {
+      const k = queue[i];
+      emitted.add(k);
+      sections.push({ id: sectionIds.get(k)!, name: '', body: node(k, new Set(), new Set(), 0) });
+      (sections.at(-1) as any).node = k;
+    }
+    if (!again) break;
+  }
+  // Section names a writer can read: the 3.1 node's own name ("ZilleWar.AN.Hegel1" → "Hegel1"), kept unique.
+  const used = new Set<string>();
+  for (const sec of sections) {
+    const k = (sec as any).node as string;
+    delete (sec as any).node;
+    const base = k.split('.').at(-1)!.replace(/_/g, ' ');
+    let name = base, n = 2;
+    while (used.has(name)) name = `${base} ${n++}`;
+    used.add(name);
+    sec.name = name;
+  }
+  return { body, sections, problems: [...new Set(problems)], copies: shared.size, actions };
 }
 
 export function selText(s: Sel): string {

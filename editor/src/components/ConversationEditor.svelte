@@ -1,5 +1,6 @@
 <script lang="ts">
   import BlockList from './BlockList.svelte';
+  import SectionList from './SectionList.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
   import WhenWhere from './WhenWhere.svelte';
   import { type Conversation, uniqueKey } from '../lib/model.ts';
@@ -51,7 +52,8 @@
     <h3 class="part"><span class="pn" aria-hidden="true">Part B</span>What happens</h3>
     <p class="hint top">Steps play from top to bottom. Use <b>Play</b> on the right to try it.</p>
   </div>
-  <BlockList bind:blocks={conv.body} />
+  <BlockList bind:blocks={conv.body} sections={conv.sections} />
+  <SectionList bind:sections={conv.sections} lists={[conv.body]} />
 
   <details class="adv" bind:open={advanced}>
     <summary><span class="pn" aria-hidden="true">Part C</span>Advanced</summary>

@@ -3,11 +3,12 @@
   // option, then what to do with it; each edit is an entry below the script, edited with the usual blocks, rules and
   // changes. "After your edits" shows the script as the game will run it.
   import BlockList from './BlockList.svelte';
+  import SectionList from './SectionList.svelte';
   import RuleEditor from './RuleEditor.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
   import Typeahead from './Typeahead.svelte';
   import { app, build, dxFor } from '../lib/state.svelte.ts';
-  import type { Item } from '../lib/model.ts';
+  import type { GameLines, Item } from '../lib/model.ts';
   import { dxConversation, dxGraph, dxNodes } from '../lib/dialogue.ts';
   import { scriptRows, type Row } from '../lib/script.ts';
   import { describeCondition, parseChanges, ACTIONS } from '../lib/rules.ts';
@@ -45,7 +46,18 @@
     for (let j = i; j < rows.length; j++) if (rows[j].no) return rows[j].no;
   }
   let selected = $state('');
-  let picking = $state<string | null>(null);   // an edit waiting for its "continue to" line
+  /** A line being picked in the game's script: for an edit's "continue to", "also after", or a "Continue at" step. */
+  let picking = $state<{ edit: string; hint: string; done: (id: string, expect: string) => void } | null>(null);
+  function pick(e: ConvEdit, hint: string, done: (id: string, expect: string) => void) {
+    picking = { edit: e.id, hint, done }; view = 'game'; note = '';
+  }
+  /** "Continue at" a line of the game, for the steps an edit adds. */
+  const gameLines = (e: ConvEdit): GameLines => ({
+    pick: done => pick(e, 'Click the line of the game the steps should continue at.', done),
+    label: id => `Line ${lineNo(id) ?? '?'}: “${short(nodes?.get(id)?.m || nodes?.get(id)?.t)}”`,
+  });
+  /** Whether only options follow a line (so an option can be added to the menu after it). */
+  const menuAfter = (r: Row) => { const i = rows.indexOf(r); return rows[i + 1]?.kind === 'menu' && rows[i + 1].depth === r.depth; };
   let open = $state<Record<string, boolean>>({});
   let note = $state('');
 
@@ -60,11 +72,11 @@
   function clickRow(r: Row) {
     if (!r.id || (r.kind !== 'line' && r.kind !== 'option')) return;
     if (picking) {
-      const e = (item.edits as ConvEdit[]).find(x => x.id === picking);
+      const e = (item.edits as ConvEdit[]).find(x => x.id === picking!.edit);
       const a = e && gameGraph?.nodes[e.anchor], t = gameGraph?.nodes[r.id];
       if (!e || !a || !t || !nodes?.get(r.id)) { note = 'Pick a line of the game’s own script.'; return; }
       if (a.Parent !== t.Parent) { note = 'That line is in another part of the conversation. Pick a line in the same part as the one you edit.'; return; }
-      e.target = r.id; e.targetExpect = nodes.get(r.id)!.f; picking = null; note = '';
+      picking.done(r.id, nodes.get(r.id)!.f); picking = null; note = '';
       return;
     }
     selected = selected === r.id ? '' : r.id;
@@ -93,12 +105,14 @@
   /** Is the game's line still as it was when the edit was written? */
   const status = (e: ConvEdit) => {
     const n = nodes?.get(e.anchor);
-    return !nodes ? 'unknown' : !n ? 'gone' : n.f !== e.expect ? 'changed' : e.target && nodes.get(e.target)?.f !== e.targetExpect ? 'target' : 'ok';
+    return !nodes ? 'unknown' : !n ? 'gone' : n.f !== e.expect ? 'changed' : e.target && nodes.get(e.target)?.f !== e.targetExpect ? 'target'
+      : e.also.some(a => nodes.get(a.id)?.f !== a.expect) ? 'also' : 'ok';
   };
   function stillFits(e: ConvEdit) {
     const n = nodes?.get(e.anchor);
     if (n) e.expect = n.f;
     if (e.target && nodes?.get(e.target)) e.targetExpect = nodes.get(e.target)!.f;
+    for (const a of e.also) if (nodes?.get(a.id)) a.expect = nodes.get(a.id)!.f;
   }
   const rule = (src: string) => describeCondition(src, friendly);
   const changes = (src: string) => {
@@ -128,7 +142,7 @@
         </div>
         <label class="find"><span class="vh">Find a line</span><input type="search" bind:value={find} placeholder="Find a line…" /></label>
       </div>
-      {#if picking}<p class="pickhint">Click the line the conversation should continue at. <button class="small ghost" onclick={() => { picking = null; note = ''; }}>Cancel</button></p>{/if}
+      {#if picking}<p class="pickhint">{picking.hint} <button class="small ghost" onclick={() => { picking = null; note = ''; }}>Cancel</button></p>{/if}
       {#if note}<p class="note">{note}</p>{/if}
       <ol class="script" class:picking={!!picking} aria-label="Script of {conv.title}">
         {#each visible as { r, i } (i)}
@@ -144,7 +158,7 @@
               </button>
               {#if selected === r.id && !picking}
                 <div class="acts" role="group" aria-label="What to do with this line">
-                  {#each actionsFor(r.kind) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}
+                  {#each actionsFor(r.kind, menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}
                 </div>
               {/if}
             {:else if r.kind === 'menu'}<span class="meta">Menu</span>
@@ -177,22 +191,28 @@
             <button class="ghost small x" title="Remove" aria-label="Remove edit {i + 1}" onclick={() => remove(i)}>✕</button>
           </span>
         </div>
-        {#if st === 'changed' || st === 'target'}
-          <div class="callout bad small">The game changed {st === 'target' ? 'the line it continues to' : 'this line'} since you wrote the edit, so the game would skip it. Read it again in the script. <button class="small" onclick={() => stillFits(e)}>It still fits</button></div>
+        {#if st === 'changed' || st === 'target' || st === 'also'}
+          <div class="callout bad small">The game changed {st === 'target' ? 'the line it continues to' : st === 'also' ? 'a line whose menu the option joins' : 'this line'} since you wrote the edit, so the game would skip it. Read it again in the script. <button class="small" onclick={() => stillFits(e)}>It still fits</button></div>
         {:else if st === 'gone'}
           <div class="callout bad small">This line is no longer in the game. Remove the edit, or attach a new one to another line.</div>
         {/if}
         {#if open[e.id]}
           <div class="ebody srows">
             {#if e.op === 'after' || e.op === 'scene'}
-              <div class="blocks"><BlockList bind:blocks={e.body} /></div>
-            {:else if e.op === 'option'}
+              <div class="blocks"><BlockList bind:blocks={e.body} sections={e.sections} game={gameLines(e)} /></div>
+            {:else if e.op === 'option' || e.op === 'menuoption'}
+              {#if e.op === 'menuoption'}
+                <div class="srow"><span class="slab">Also after</span><div class="sctl">
+                  {#each e.also as a, ai (a.id)}<span class="target">Line {lineNo(a.id) ?? '?'}: “{short(nodes?.get(a.id)?.m || nodes?.get(a.id)?.t)}” <button class="ghost small" aria-label="Remove" onclick={() => e.also.splice(ai, 1)}>✕</button></span>{/each}
+                  <button class="small" onclick={() => pick(e, 'Click another line whose menu gets the same option.', (id, f) => { if (id !== e.anchor && !e.also.some(a => a.id === id)) e.also.push({ id, expect: f }); })}>Add another line</button>
+                  <small class="shint">The option is added to the menu after each of these lines as well (one option, written once).</small></div></div>
+              {/if}
               <label class="srow"><span class="slab">Button text</span><div class="sctl"><input bind:value={e.option.menu} placeholder="What the option says on its button" /></div></label>
               <label class="srow"><span class="slab">You then say</span><div class="sctl"><input bind:value={e.option.text} placeholder="Optional; the button text when empty" /></div></label>
               <div class="srow"><span class="slab">Only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.option.cond} empty="Always offered" /></div></div></div>
               <div class="srow"><span class="slab">When picked</span><div class="sctl"><div class="grow"><ChangeEditor bind:value={e.option.effects} empty="Nothing changes" /></div></div></div>
               <label class="srow"><span class="slab">Only once</span><div class="sctl"><select bind:value={() => e.option.once ? 'yes' : 'no', v => (e.option.once = v === 'yes')}><option value="no">no</option><option value="yes">yes, hidden after it is picked</option></select></div></label>
-              <div class="blocks"><p class="sub">What follows when it is picked</p><BlockList bind:blocks={e.option.body} /></div>
+              <div class="blocks"><p class="sub">What follows when it is picked</p><BlockList bind:blocks={e.option.body} sections={e.sections} game={gameLines(e)} /></div>
             {:else if e.op === 'only'}
               <div class="srow"><span class="slab">Show only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Pick a rule" /></div>
                 <small class="shint">{e.anchorKind === 'option' ? 'Otherwise the option isn’t offered.' : 'Otherwise the conversation skips the line and goes on.'}</small></div></div>
@@ -207,14 +227,15 @@
               <div class="srow"><span class="slab">Changes</span><div class="sctl"><div class="grow"><ChangeEditor bind:value={e.code} empty="Pick a change" /></div><small class="shint">Run right after this line.</small></div></div>
             {:else if e.op === 'goto'}
               <div class="srow"><span class="slab">Continue at</span><div class="sctl"><span class="target">{e.target ? `Line ${lineNo(e.target) ?? '?'}: “${short(nodes?.get(e.target)?.t)}”` : 'No line picked'}</span>
-                <button class="small" onclick={() => { picking = e.id; view = 'game'; }}>Pick the line</button></div></div>
+                <button class="small" onclick={() => pick(e, 'Click the line the conversation should continue at.', (id, f) => { e.target = id; e.targetExpect = f; })}>Pick the line</button></div></div>
               <div class="srow"><span class="slab">Only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Always" /></div><small class="shint">Otherwise the conversation goes on as the game has it.</small></div></div>
             {/if}
-            {#if e.op === 'after' || e.op === 'scene' || e.op === 'option'}
+            {#if e.op === 'after' || e.op === 'scene' || e.op === 'option' || e.op === 'menuoption'}
               <div class="srow"><span class="slab">Then</span><div class="sctl">
-                <select bind:value={e.then}><option value="same">go on as the game does</option><option value="end">end the conversation</option><option value="goto">continue at another line</option></select>
-                {#if e.then === 'goto'}<span class="target">{e.target ? `Line ${lineNo(e.target) ?? '?'}` : 'No line picked'}</span><button class="small" onclick={() => { picking = e.id; view = 'game'; }}>Pick the line</button>{/if}
+                <select bind:value={e.then}>{#if e.op !== 'menuoption'}<option value="same">go on as the game does</option>{/if}<option value="end">end the conversation</option><option value="goto">continue at another line</option></select>
+                {#if e.then === 'goto'}<span class="target">{e.target ? `Line ${lineNo(e.target) ?? '?'}` : 'No line picked'}</span><button class="small" onclick={() => pick(e, 'Click the line the conversation should continue at.', (id, f) => { e.target = id; e.targetExpect = f; })}>Pick the line</button>{/if}
               </div></div>
+              <SectionList bind:sections={e.sections} lists={[e.body, e.option.body]} game={gameLines(e)} label="Shared sections of edit {i + 1}" />
             {/if}
           </div>
         {/if}

@@ -1,5 +1,5 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Anchor, type Block, type ChoiceOption, type Mod, migrateMod, modSet, decreeFlag, hasOrder } from './model.ts';
+import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, migrateMod, modSet, decreeFlag, hasOrder } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
 import { parse } from './expr.ts';
@@ -49,7 +49,21 @@ export interface FlowGraph {
 /** Makes one flow node: its type, id, output pins, fields, and its column (for the canvas position). */
 export type MakeNode = (type: string, id: string, pins: string[][], extra: any, depth: number) => string;
 /** Compiles a list of blocks (lines, choices, rules, changes, ends) in front of `next`; returns the entry ids. */
-export type BlockSeq = (blocks: Block[], next: string[], depth: number, path: string) => string[];
+export type BlockSeq = ((blocks: Block[], next: string[], depth: number, path: string) => string[]) & {
+  /** The shared sections no "Continue at" reached (each compiled once all the same, so its problems are found). */
+  unused?: () => Section[];
+};
+/**
+ * The shared sections a block list may continue at. Each section is compiled once, behind a hub (its entry, so a
+ * section can be continued at from inside itself), and goes on at `end` when it runs out. `game` accepts a "Continue
+ * at" a line of the game conversation being edited (by id and fingerprint) and says why not when it can't.
+ */
+export interface SectionScope {
+  sections: Section[];
+  path: string;
+  end: () => string[];
+  game?: (id: string, expect: string) => string | null;
+}
 
 // Deterministic ids: "0x" + 4 hex digits of the mod's seed + 12 hex digits hashed from a stable path.
 function hash48(s: string): string {
@@ -163,11 +177,30 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
 
   // Continuation passing: compile a block list in front of `next` (entry ids), return this list's entry ids. Used for
   // the mod's conversations and for the lines an edit adds to a game conversation. `key` names the "only once" flags.
-  function blocks(key: string, where: string, mk: MakeNode, end: () => string): BlockSeq {
+  function blocks(key: string, where: string, mk: MakeNode, end: () => string, scope?: SectionScope): BlockSeq {
+    const hubs = new Map<string, string>();   // section id → its hub
+    const section = (s: Section, depth: number): string => {
+      let hub = hubs.get(s.id);
+      if (hub) return hub;
+      hub = id(`${scope!.path}/sec/${s.id}`);
+      hubs.set(s.id, hub);
+      if (s.body.length === 0) err(`The section “${s.name}” is empty. Add a step to it, or remove it.`);
+      const entries = seq(s.body, scope!.end(), depth + 1, `${scope!.path}/sec/${s.id}`);
+      mk('FlowHub', hub, [entries], { DisplayName: s.name }, depth);
+      return hub;
+    };
     const seq: BlockSeq = (list, next, depth, path) => {
       let cur = next;
-      for (let i = list.length - 1; i >= 0; i--) cur = one(list[i], cur, depth + i, `${path}/${list[i].id}`);
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].t === 'goto' && i < list.length - 1) warn('Steps below a “Continue at” never play: the conversation goes on in the section instead.');
+        cur = one(list[i], cur, depth + i, `${path}/${list[i].id}`);
+      }
       return cur;
+    };
+    seq.unused = () => {
+      const left = (scope?.sections ?? []).filter(s => !hubs.has(s.id));
+      for (const s of left) section(s, 1);
+      return left;
     };
     const one = (b: Block, next: string[], depth: number, path: string): string[] => {
       const w = where;
@@ -185,6 +218,19 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           return [mk('FlowInstruction', id(path), [next], { DisplayName: b.code.slice(0, 40), Expression: b.code }, depth)];
         case 'end':
           return [end()];
+        case 'goto': {
+          const s = scope?.sections.find(x => x.id === b.to);
+          if (s) return [section(s, 1)];
+          if (!b.to) { err('A “Continue at” step names no section. Pick the section the conversation goes on at.'); return next; }
+          // A line of the game (it carries the fingerprint it was picked with).
+          if (b.expect !== undefined) {
+            const why = scope?.game ? scope.game(b.to, b.expect) : 'Only an edit of a game conversation can continue at a line of the game.';
+            if (why) { err(`A “Continue at” step: ${why}`); return next; }
+            return [b.to];
+          }
+          err('A “Continue at” step names a section that no longer exists. Pick another section.');
+          return next;
+        }
         case 'if': {
           checkExpr('An “only if” rule', b.cond, 'condition');
           const yes = seq(b.then, next, depth + 1, path + '/then'), no = seq(b.else, next, depth + 1, path + '/else');
@@ -286,10 +332,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const endId = mk('FlowInstruction', id(`conv/${c.key}/end`), [[]], { DisplayName: 'End();', Expression: 'End();\n' }, 60);
     nodes[endId].IsExitNode = true;
 
-    const seq = blocks(c.key, where, mk, () => endId);
+    const seq = blocks(c.key, where, mk, () => endId, { sections: c.sections, path: `conv/${c.key}`, end: () => [endId] });
 
     if (c.body.length === 0) err('The conversation is empty. Add a line.');
     let start = seq(c.body, [endId], 1, `conv/${c.key}`);
+    for (const s of seq.unused!()) warn(`No step continues at the section “${s.name}”, so it never plays.`);
+    const names = new Set<string>();
+    for (const s of c.sections) { if (names.has(s.name.trim())) warn(`Two sections are called “${s.name}”. Rename one, so “Continue at” is clear.`); names.add(s.name.trim()); }
     let startId = start[0];
     if (start.length !== 1) startId = mk('FlowHub', id(`conv/${c.key}/start`), [start], { DisplayName: 'Start' }, 0);
     nodes[startId].IsStartNode = true;
@@ -324,7 +373,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const ctx: Ctx = {
     mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, add, err, warn, checkExpr, opened,
     dx: dx && dx.pack === mod.pack ? dx : null, player, actor,
-    blocks: (key, mk, end) => blocks(key, 'This edit', mk, end),
+    blocks: (key, mk, end, scope) => blocks(key, 'This edit', mk, end, scope),
     speakerProblem: sp => {
       const ch = (ix.entities.CharacterData ?? []).find(c => c.id === sp);
       if (!ch) return `is spoken by '${sp}', who is not a character of the game`;

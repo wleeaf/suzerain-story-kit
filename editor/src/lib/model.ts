@@ -14,7 +14,21 @@ export type Block =
   | { t: 'choice'; id: string; options: ChoiceOption[]; repeat?: boolean }
   | { t: 'if'; id: string; cond: string; then: Block[]; else: Block[] }
   | { t: 'set'; id: string; code: string }
-  | { t: 'end'; id: string };
+  | { t: 'end'; id: string }
+  /** "Continue at": the conversation goes on at a shared section (`to` is the section's id) and does not come back.
+   *  In an edit of a game conversation, `to` may also be a line of the game (its id, with its fingerprint `expect`). */
+  | { t: 'goto'; id: string; to: string; expect?: string };
+
+/**
+ * A named part of a conversation that several places continue at ("Continue at: <section>"), written once. Branches that
+ * meet again away from a common end (the game's own conversations do this all the time, by linking to one line from
+ * several places) are a section each. A section plays to its own end, then the conversation ends; it can itself end with
+ * "Continue at".
+ */
+export interface Section { id: string; name: string; body: Block[] }
+/** In an edit of a game conversation: a line of the game that steps can continue at, picked in the game's script, and
+ *  a readable label for one. */
+export interface GameLines { pick: (done: (id: string, expect: string) => void) => void; label: (id: string) => string }
 
 export interface ChoiceOption {
   id: string;
@@ -49,6 +63,8 @@ export interface Conversation {
   body: Block[];
   /** Its order within its step (optional). */
   order?: Order | null;
+  /** Shared sections that steps of the conversation continue at. */
+  sections: Section[];
 }
 
 /**
@@ -136,7 +152,7 @@ export function newConversation(key: string): Conversation {
   return {
     key, autoKey: true, title: 'New conversation', subtitle: '', type: 'Administration', token: '', placement: null,
     condition: '', onBegin: '', onEnd: '',
-    body: [{ t: 'line', id: uid(), speaker: '', text: '' }],
+    body: [{ t: 'line', id: uid(), speaker: '', text: '' }], sections: [],
   };
 }
 
@@ -146,6 +162,22 @@ export const newOption = (): ChoiceOption => ({ id: uid(), menu: '', text: '', c
 export const newIf = (): Block => ({ t: 'if', id: uid(), cond: '', then: [], else: [] });
 export const newSet = (): Block => ({ t: 'set', id: uid(), code: '' });
 export const newEnd = (): Block => ({ t: 'end', id: uid() });
+export const newGoto = (to = ''): Block => ({ t: 'goto', id: uid(), to });
+export const newSection = (name: string, body: Block[] = []): Section => ({ id: uid(), name, body });
+
+/** Every block list of a conversation's script: the main body, then each shared section's. */
+export function scriptLists(c: { body: Block[]; sections?: Section[] }): Block[][] {
+  return [c.body, ...(c.sections ?? []).map(s => s.body)];
+}
+/** Calls f on every block of the lists, depth first (inside "only if" branches and choice options too). */
+export function eachBlock(lists: Block[][], f: (b: Block) => void) {
+  const walk = (bs: Block[]) => { for (const b of bs) {
+    f(b);
+    if (b.t === 'if') { walk(b.then); walk(b.else); }
+    else if (b.t === 'choice') for (const o of b.options) walk(o.body);
+  } };
+  lists.forEach(walk);
+}
 
 /** Brings a whole project up to date after its items are (a change that moves content between items); registered by
  *  lib/types. */
@@ -188,6 +220,7 @@ export function migrateMod(m: any): Mod {
       str(b, 'id', uid());
       if (b.t === 'line') { str(b, 'speaker'); str(b, 'text'); }
       else if (b.t === 'set') str(b, 'code');
+      else if (b.t === 'goto') { str(b, 'to'); if (b.expect != null && typeof b.expect !== 'string') b.expect = String(b.expect); }
       else if (b.t === 'if') { str(b, 'cond'); blocks(list(b, 'then')); blocks(list(b, 'else')); }
       else if (b.t === 'choice') for (const o of list(b, 'options')) {
         str(o, 'id', uid()); for (const k of ['menu', 'text', 'cond', 'effects']) str(o, k);
@@ -208,6 +241,8 @@ export function migrateMod(m: any): Mod {
     str(c, 'type', 'Administration');
     if (!c.placement || typeof c.placement.fragment !== 'string') c.placement = null;
     blocks(list(c, 'body'));
+    c.sections = list(c, 'sections').filter((x: any) => x && typeof x === 'object');
+    for (const x of c.sections) { str(x, 'id', uid()); str(x, 'name', 'Section'); blocks(list(x, 'body')); }
     if (typeof c.autoKey !== 'boolean') c.autoKey = c.key === keyFor(m, c.title);
     fixOrder(c);
   }
