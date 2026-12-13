@@ -332,8 +332,11 @@ public static class Playtest
                 _at = now + 1.5f; _idle = 0; return;
             }
             if (_pagedShot.Add(key)) { Shot("paged_decision"); Say($"Paged decision {pname}: page {idx + 1} of {count}{PanelValues(paged)}"); _at = now + 1; _idle = 0; return; }
+            // A page taller than the panel (a carousel picture and its options) is scrolled to its end and photographed again.
+            if (_pagedScrolled.Add(key) && ScrollPageToEnd(paged)) { _at = now + 1; _idle = 0; return; }
+            if (_scrolledNow && _pagedScrollShot.Add(key)) { _scrolledNow = false; Shot("paged_decision_end"); _at = now + 1; _idle = 0; return; }
             if (idx < count - 1 && _pagedTurns++ < 30) paged.IncrementPageIndex(1);
-            else if (paged.IsFinishButtonInteractable()) { Say($"Paged decision {pname}: finish{PanelValues(paged)}"); paged.OnFinish(); _pagedTurns = 0; _pagedTicked.RemoveWhere(k => k.StartsWith(pname + "#")); _pagedShot.RemoveWhere(k => k.StartsWith(pname + "#")); }
+            else if (paged.IsFinishButtonInteractable()) { Say($"Paged decision {pname}: finish{PanelValues(paged)}"); paged.OnFinish(); _pagedTurns = 0; _pagedTicked.RemoveWhere(k => k.StartsWith(pname + "#")); _pagedShot.RemoveWhere(k => k.StartsWith(pname + "#")); _pagedScrolled.RemoveWhere(k => k.StartsWith(pname + "#")); _pagedScrollShot.RemoveWhere(k => k.StartsWith(pname + "#")); }
             else if (_pagedTurns++ < 30) paged.IncrementPageIndex(1);
             else { Say("Paged decision: finish stays disabled"); _pagedTurns = 0; }
             _at = now + 2; _idle = 0; return;
@@ -359,6 +362,10 @@ public static class Playtest
             // The game ignores a response while another panel is still closing, so keep clicking until the story moves.
             if (_chosen == null)
             {
+                // The epilogue loads its scene and types its text in while the first choices are already offered, so
+                // at the end of the story each choice waits until its text is on screen, and is photographed first.
+                if (_ending && now - _lastLineAt < 5) { _at = now + 0.5f; return; }
+                if (_ending) Shot("epilogue");
                 int n = -1;
                 foreach (var pref in _prefer)
                 {
@@ -684,7 +691,7 @@ public static class Playtest
     {
         var i = what.IndexOf(':');
         string kind = i < 0 ? what : what[..i], name = i < 0 ? "" : what[(i + 1)..];
-        _shownName = (kind + "_" + name).Trim('_');
+        _shownName = System.Text.RegularExpressions.Regex.Replace((kind + "_" + name).Trim('_'), @"[^A-Za-z0-9_.-]", "_");
         _shownAt = now + 3;
         // A tutorial the game opened on its own would cover the panel.
         var tut = Find<TutorialPanel>();
@@ -702,7 +709,9 @@ public static class Playtest
             case "overview":
             {
                 var p = Find<OverviewPanel>(); p.Setup(); p.Show();
-                if (Enum.TryParse<OverviewCategoryType>(name, out var cat)) p.GoToOverviewPage(cat, 0);
+                // "overview:Military" opens a category on its first page; "overview:Military/1" on another (1: situations).
+                var parts = name.Split('/');
+                if (Enum.TryParse<OverviewCategoryType>(parts[0], out var cat)) p.GoToOverviewPage(cat, parts.Length > 1 && int.TryParse(parts[1], out var pg) ? pg : 0);
                 _shown = () => p.OnCloseButtonClick(); break;
             }
             case "report":
@@ -866,6 +875,25 @@ public static class Playtest
         var car = page.GetComponentInChildren<TemplateCarouselChoiceOption>();
         if (car != null && nums.Count > 0 && nums[0] > 1) { car.IncrementIndex(nums[0] - 1); said.Add($"carousel turned to {nums[0]}"); }
         return said.Count > 0 ? string.Join("; ", said) : "nothing to tick";
+    }
+
+    static bool _scrolledNow;
+    static readonly HashSet<string> _pagedScrolled = new(), _pagedScrollShot = new();
+    static bool ScrollPageToEnd(PagedDecisionPanel p)
+    {
+        _scrolledNow = false;
+        try
+        {
+            foreach (var sr in p.GetComponentsInChildren<UnityEngine.UI.ScrollRect>())
+            {
+                if (sr == null || !sr.gameObject.activeInHierarchy || sr.content == null || sr.viewport == null) continue;
+                if (sr.content.rect.height <= sr.viewport.rect.height + 4) continue;
+                sr.verticalNormalizedPosition = 0f;
+                _scrolledNow = true;
+            }
+        }
+        catch { }
+        return _scrolledNow;
     }
 
     static string PanelValues(PagedDecisionPanel p)
