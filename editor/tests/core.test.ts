@@ -613,9 +613,10 @@ if (process.env.MODKIT_DX) {
         events: [{ on: 'capture', phase: 1, turn: 1, tile: '3', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Move', fragment: 'BridgeMod_Ambush', instruction: '', once: true, when: '' },
           { on: 'unitAction', phase: 1, turn: 1, tile: '5', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Fortify', fragment: '', instruction: 'RiziaDLC.Resources_Budget += 1;', once: false, when: '' }],
         resultRule: 'RiziaDLC.War_CapturedCityCount >= 2', winReport: 'BridgeMod_WarWon', loseReport: 'BridgeMod_WarLost', startRule: '', endsEarly: '',
-        objectives: [{ title: 'Take Alpha', description: 'The city.', tile: '3', onComplete: 'RiziaDLC.Resources_Budget += 2;', start: true }],
+        objectives: [{ objective: 'BridgeMod_TakeAlpha', start: true }],
         resultVar: '', enemyDead: '', playerDead: '', turnLimit: 8, reinforcementThreshold: null, reinforcementCount: null, paratrooperChance: null, airStrikeDamage: null,
-        airSupportValue: null, enemyAirStrikeChance: null, enemyAirStrikeChanceIncrease: null, musicIntro: '', musicLoop: '' });
+        airSupportValue: null, enemyAirStrikeChance: null, enemyAirStrikeChanceIncrease: null, musicIntro: '', musicLoop: '' },
+      { id: 'o1', type: 'objective', key: 'BridgeMod_TakeAlpha', title: 'Take Alpha', description: 'The city.', tile: '3', onStart: '', onComplete: 'RiziaDLC.Resources_Budget += 2;' });
     f?.(m);
     return m;
   };
@@ -648,8 +649,25 @@ if (process.env.MODKIT_DX) {
   const ev = kit.items[0].events;
   ok(ev.length === 2 && ev[0].on === 'capture' && ev[0].tile === '3' && ev[0].fragment === 'BridgeMod_Ambush' && ev[1].on === 'unitAction' && ev[1].action === 'Fortify' && ev[1].instruction.includes('+= 1'),
     'events in the kit format: ' + JSON.stringify(ev));
-  ok(kit.items[0].settings?.turnLimit === 8 && Object.keys(kit.items[0].settings).length === 1 && kit.items[0].objectives[0].name === 'BridgeMod_IronGate_Objective1' && kit.items[0].objectives[0].startWithOperation,
-    'settings only where set; objectives with their names');
+  ok(kit.items[0].settings?.turnLimit === 8 && Object.keys(kit.items[0].settings).length === 1 && kit.items[0].objectives[0].name === 'BridgeMod_TakeAlpha' && kit.items[0].objectives[0].startWithOperation && !('tile' in kit.items[0].objectives[0]),
+    'settings only where set; objectives by name');
+  const ko = wo.kit.Objective;
+  ok(ko?.format === 1 && ko.items.length === 1 && JSON.stringify(ko.items[0]) === JSON.stringify({ name: 'BridgeMod_TakeAlpha', title: 'Take Alpha', description: 'The city.', tile: '3', onStart: '', onComplete: 'RiziaDLC.Resources_Budget += 2;' }),
+    'objectives go to kit/Objective.json: ' + JSON.stringify(ko));
+  ok(modFiles(warMod(), wo)['kit/Objective.json']?.includes('"BridgeMod_TakeAlpha"'), 'the exporter writes kit/Objective.json');
+  {
+    // A project from before objectives were their own items: each inline objective becomes one, under the name the
+    // runtime knew it by.
+    const old = migrateMod(JSON.parse(JSON.stringify(warMod(m => {
+      m.items = m.items.filter(i => i.type !== 'objective');
+      m.items.find(i => i.type === 'warop')!.objectives = [{ title: 'Take Alpha', description: 'The city.', tile: '3', onComplete: 'X.Y = true;', start: false }];
+    }))));
+    const oi = old.items.find(i => i.type === 'objective');
+    ok(oi?.key === 'BridgeMod_IronGate_Objective1' && oi.tile === '3' && oi.onComplete === 'X.Y = true;' && oi.title === 'Take Alpha' &&
+      JSON.stringify(old.items.find(i => i.type === 'warop')!.objectives) === JSON.stringify([{ objective: 'BridgeMod_IronGate_Objective1', start: false }]),
+      'migrateMod turns inline objectives into objective items: ' + JSON.stringify(oi));
+    ok(compile(old, ix, null, wf).problems.filter(p => p.level === 'error').length === 0, 'and the migrated project compiles');
+  }
   ok(modFiles(warMod(), wo)['kit/WarOperation.json']?.includes('"BridgeMod_IronGate"'), 'the exporter writes kit/WarOperation.json');
   ok(!wo.problems.some(p => p.text.includes('never')), 'reports and scenes the war opens don’t count as “never comes up”');
 
@@ -669,6 +687,16 @@ if (process.env.MODKIT_DX) {
   ok(has(probs(() => {}, null), 'The war index isn’t connected'), 'without the war index the board can’t be checked (a warning)');
   ok(has(probs(m => { wop(m).events[0].on = 'turn'; wop(m).events[0].phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'an event in a phase that doesn’t exist');
   ok(has(probs(m => { m.items.push({ ...structuredClone(wop(m)), id: 'w2', key: 'BridgeMod_IronGate_Phase1', title: 'Clash' }); }), 'same internal name “BridgeMod_IronGate_Phase1”'), 'a phase’s name can clash with another item');
+  const obj = (m: Mod) => m.items.find(i => i.type === 'objective')!;
+  ok(has(probs(m => { wop(m).objectives[0].objective = 'BridgeMod_Nope'; }), 'which isn’t one of your war objectives'), 'an operation naming a missing objective is an error');
+  ok(has(probs(m => { obj(m).tile = '12'; }), 'asks for tile 12, which doesn’t take part'), 'an objective whose tile is off the board is an error');
+  ok(has(probs(m => { obj(m).tile = '1'; }), 'which the player already holds'), 'an objective on a tile the player holds is a warning');
+  ok(has(probs(m => { wop(m).events[0].tile = '1'; }), 'already holds it when the operation starts'), 'a capture event on a tile the taker holds is a warning');
+  ok(has(probs(m => { obj(m).tile = ''; }), 'It has no tile'), 'an objective without a tile is an error');
+  ok(has(probs(m => { obj(m).tile = 'Z9'; }), 'Tile Z9 isn’t on the war map'), 'an objective on a tile not on the map is an error');
+  ok(has(probs(m => { wop(m).objectives = []; }), 'No war operation starts it'), 'an objective nothing starts is a warning');
+  ok(!has(probs(m => { wop(m).objectives = []; m.items.find(i => i.type === 'decision')!.options[0].effects = 'StartObjective("BridgeMod_TakeAlpha");'; }), 'No war operation starts it'),
+    'started from a change, it is used');
 
   // The war facts.
   const facts = warFacts({ id: 'bridge-mod' }, { key: 'BridgeMod_IronGate', title: 'Operation: Iron Gate' });

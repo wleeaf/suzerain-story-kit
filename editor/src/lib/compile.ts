@@ -139,7 +139,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
         if (act && n.args.length === 1 && n.args[0].n === 'lit' && typeof n.args[0].v === 'string') {
           const target: string = n.args[0].v;
           const mine = mod.items.find(i => i.key === target);
-          const game = (ix.entities[act.file] ?? []).find(e => e.name === target);
+          const game = (ix.entities[act.file] ?? []).find(e => e.name === target)
+            ?? (act.id === 'objective' && war?.objectives?.some((o: any) => o.name === target) ? { name: target } as any : undefined);
           if (mine && mine.type !== act.type) err(`${where}: “${act.label}” names “${mine.title}”, which is a ${typeById(mine.type)?.label ?? mine.type}, not a ${typeById(act.type)!.label}.`);
           else if (!mine && !game) err(`${where}: “${act.label}” names “${target}”, which is neither in your mod nor in the game.`);
           else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);

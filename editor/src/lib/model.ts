@@ -135,6 +135,10 @@ export const newIf = (): Block => ({ t: 'if', id: uid(), cond: '', then: [], els
 export const newSet = (): Block => ({ t: 'set', id: uid(), code: '' });
 export const newEnd = (): Block => ({ t: 'end', id: uid() });
 
+/** Brings a whole project up to date after its items are (a change that moves content between items); registered by
+ *  lib/types. */
+export const modMigrators: ((mod: any) => void)[] = [];
+
 /** Fills an item's missing fields with its type's defaults; registered by lib/types for each type. */
 export const itemMigrators: Record<string, (item: any) => void> = {};
 
@@ -183,5 +187,6 @@ export function migrateMod(m: any): Mod {
     blocks(list(c, 'body'));
     if (typeof c.autoKey !== 'boolean') c.autoKey = c.key === keyFor(m, c.title);
   }
+  for (const f of modMigrators) f(m);
   return m as Mod;
 }

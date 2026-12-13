@@ -133,7 +133,7 @@ when the game or the runtime changes.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`.
 
 ### WarOperation (format 1)
 
@@ -157,8 +157,8 @@ item only describes the board, keyed by the same operation name.
     {"on": "capture", "tile": "12", "to": "Player", "fragment": "MyWar_Taken", "once": true},
     {"on": "battle", "tile": "12", "tileSide": "Enemy", "attacker": "Player", "fragment": "..."},
     {"on": "unitAction", "tile": "4", "side": "Player", "action": "Fortify", "instruction": "MyWar.Dug = true;"}],
-  "objectives": [{"name": "MyWar_Obj_Port", "title": "...", "description": "...", "tile": "12",
-                  "onStart": "", "onComplete": "MyWar.Port = true;", "startWithOperation": true}],
+  "objectives": ["MyWar_Obj_Port", {"name": "MyWar_Obj_Bridge", "startWithOperation": false}],
+                                            objectives of kit/Objective.json this operation starts (a name alone: started)
   "settings": {"turnLimit": 8, "reinforcementThreshold": 10, "reinforcementCount": 3, "paratrooperChance": 20,
                "airStrikeDamage": 3, "airSupportValue": 3, "enemyAirStrikeChance": 10, "enemyAirStrikeChanceIncrease": 5,
                "musicIntro": "Music/...", "musicLoop": "Music/...", "blockades": [{"triggers": ["S3"], "blocked": ["S4"]}]}
@@ -184,6 +184,27 @@ unit types, objectives) and the board is rebuilt from the same kit data every ti
 the game's war settings while its phases run and are put back at the next other phase or when the war map is left
 (`MapManager.LoadMap`). Objectives are added to `WarObjectiveManager`'s list (`Setup`, `SetupFromSaveData`); one with
 `startWithOperation` is started when a phase is set up fresh (otherwise use the Lua `StartObjective("name")`).
+An objective written inline (`{"name", "title", "description", "tile", "onStart", "onComplete", "startWithOperation"}`,
+the shape before `kit/Objective.json`) is still read.
+
+### Objective (format 1)
+
+A war objective: a tile the player is asked to take, with changes when it starts and when it is done.
+
+```
+{"format": 1, "items": [{
+  "name": "MyWar_Obj_Port",                the objective's name (StartObjective("MyWar_Obj_Port") starts it)
+  "title": "Take the port",                shown in the war map's list of objectives
+  "description": "It feeds the city.",
+  "tile": "12",                            done when the player takes this tile
+  "onStart": "", "onComplete": "MyWar.Port = true;"   instructions run when it starts and when it is done
+}]}
+```
+
+Every objective whose tile is on the war map being set up is added to the game's objective list (so a change can start
+it in any war); an operation's `objectives` start theirs when a phase opens. An objective on a tile the player already
+holds never completes (the tile never changes hands): the editor warns about it. The first mod to define a name keeps
+it.
 
 ### War index
 

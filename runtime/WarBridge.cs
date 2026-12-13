@@ -24,6 +24,8 @@ static class WarBridge
 {
     /// <summary>The mod operation now set up (its settings are in force), or null.</summary>
     static string _current;
+    /// <summary>The resolved board of the mod operation now set up (its objectives with references filled in).</summary>
+    static WarOpSpec _plan;
     static GameObject _holder;
     /// <summary>The game's war settings before a mod operation changed them, to put back.</summary>
     static Dictionary<string, object> _saved;
@@ -36,7 +38,7 @@ static class WarBridge
     public static void OnPhaseSetup(WarFragmentData fragment)
     {
         RestoreSettings();
-        _current = null;
+        _current = null; _plan = null;
         var opName = fragment?.WarFragmentProperties?.Operation;
         if (string.IsNullOrEmpty(opName) || !Kit.Operations.TryGetValue(opName, out var spec)) return;
         var mgr = Managers.Instance;
@@ -49,7 +51,8 @@ static class WarBridge
         var units = UnitTypes(mgr);
         var problems = new List<string>();
         var plan = WarKit.Resolve(spec, template != null ? FromGame(template.warOperationData) : null,
-            cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems);
+            cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
+            name => Kit.Objectives.TryGetValue(name, out var o) ? o : null);
         foreach (var p in problems) Warn($"{spec.Mod}: {opName}: {p}");
 
         var data = Build(plan, template?.warOperationData, units);
@@ -67,7 +70,7 @@ static class WarBridge
         var wop = go.AddComponent<WarOperation>();
         wop.warOperationData = data;
         ops.Add(wop);
-        _current = opName;
+        _current = opName; _plan = plan;
         ApplySettings(plan.Settings, mgr);
         Log($"{spec.Mod}: built {opName} on {spec.Template}: {plan.Tiles.Count} tiles, {plan.SupplyLines.Count} supply lines, " +
             $"{plan.EnemyUnits.Sum(g => g.Units.Count)} enemy units in {plan.EnemyUnits.Count} layout(s), {plan.Events.Count} event(s), " +
@@ -322,36 +325,49 @@ static class WarBridge
     }
 
     // --- hook 3: objectives ---
+    /// <summary>Adds the mod objectives to the war's objective list: every kit/Objective.json objective whose tile is on
+    /// the war map now loaded (a change can start any of them), and the objectives written inline in operations.</summary>
     public static void AddObjectives(WarObjectiveManager m)
     {
         var all = m?.allObjectives;
         if (all == null) return;
         var have = new HashSet<string>(StringComparer.Ordinal);
         foreach (var o in all) if (o != null) have.Add(o.name);
+        var onMap = new HashSet<string>(StringComparer.Ordinal);
+        try { foreach (var t in UnityEngine.Object.FindObjectsOfType<WarTile>()) if (t != null) onMap.Add(TileName(t)); } catch { }
+        int added = 0;
+        var skipped = new List<string>();
+        void Add(ObjectiveSpec x)
+        {
+            if (have.Contains(x.Name)) return;
+            if (onMap.Count > 0 && !onMap.Contains(x.Tile)) { skipped.Add($"{x.Name} (tile {x.Tile})"); return; }
+            var o = ScriptableObject.CreateInstance<WarObjectiveData>();
+            o.name = x.Name;
+            o.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            o.objectiveName = x.Title; o.objectiveDescription = x.Description;
+            o.objectiveNameLocaId = ""; o.objectiveDescriptionLocaId = "";
+            o.objectiveCompletionLogic = WarObjectiveData.WarObjectiveCompletionLogic.PlayerCaptureTile;
+            o.tileName = x.Tile; o.onStart = x.OnStart ?? ""; o.onComplete = x.OnComplete ?? "";
+            o.state = WarObjectiveData.WarObjectiveState.Inactive;
+            all.Add(o);
+            have.Add(x.Name);
+            added++;
+        }
+        foreach (var x in Kit.Objectives.Values) Add(x);
         foreach (var op in Kit.Operations.Values)
             foreach (var x in op.Objectives ?? new())
-            {
-                if (have.Contains(x.Name)) continue;
-                var o = ScriptableObject.CreateInstance<WarObjectiveData>();
-                o.name = x.Name;
-                o.hideFlags = HideFlags.DontUnloadUnusedAsset;
-                o.objectiveName = x.Title; o.objectiveDescription = x.Description;
-                o.objectiveNameLocaId = ""; o.objectiveDescriptionLocaId = "";
-                o.objectiveCompletionLogic = WarObjectiveData.WarObjectiveCompletionLogic.PlayerCaptureTile;
-                o.tileName = x.Tile; o.onStart = x.OnStart ?? ""; o.onComplete = x.OnComplete ?? "";
-                o.state = WarObjectiveData.WarObjectiveState.Inactive;
-                all.Add(o);
-                have.Add(x.Name);
-            }
+                if (!x.Ref) Add(x);
+        if (added > 0 || skipped.Count > 0)
+            Log($"objectives: {added} mod objective(s) added{(skipped.Count > 0 ? $"; not on this war map: {string.Join(", ", skipped.Take(8))}" : "")}.");
     }
 
     /// <summary>After a fresh setup of a mod operation's phase: start the objectives that start with it.</summary>
     public static void StartObjectives()
     {
-        if (_current == null || !Kit.Operations.TryGetValue(_current, out var op)) return;
-        foreach (var x in op.Objectives ?? new())
+        if (_current == null || _plan == null) return;
+        foreach (var x in _plan.Objectives ?? new())
             if (x.StartWithOperation)
-                try { VeinsLuaHelper.RunInstant($"StartObjective(\"{x.Name}\");"); }
+                try { VeinsLuaHelper.RunInstant($"StartObjective(\"{x.Name}\");"); Log($"{_current}: objective {x.Name} started (tile {x.Tile})."); }
                 catch (Exception e) { Warn($"{_current}: objective {x.Name} could not start: {e.Message}"); }
     }
 
@@ -448,6 +464,7 @@ static class WarBridge
         }).ToArray();
         var mine = new HashSet<string>(StringComparer.Ordinal);
         foreach (var kop in Kit.Operations.Values) foreach (var ko in kop.Objectives ?? new()) mine.Add(ko.Name);
+        foreach (var ko in Kit.Objectives.Keys) mine.Add(ko);
         var objectives = new List<JsonNode>();
         var om = mgr?.WarObjectiveManager;
         if (om?.allObjectives != null)

@@ -19,5 +19,6 @@
     <Compile Include="../../runtime/WarKit.cs" />
     <Compile Include="../../runtime/KitFiles.cs" />
     <Compile Include="../../runtime/WarIndex.cs" />
+    <Compile Include="../../runtime/KitTypes.cs" />
   </ItemGroup>
 </Project>

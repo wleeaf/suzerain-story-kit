@@ -6,7 +6,7 @@
   import Typeahead from './Typeahead.svelte';
   import { parseChanges, formatChanges, ACTIONS, DECREE_ACTION, type ActionId, type Change, type ChangeOp } from '../lib/rules.ts';
   import { vars } from '../lib/vars.svelte.ts';
-  import { app } from '../lib/state.svelte.ts';
+  import { app, warNow } from '../lib/state.svelte.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { ofStory } from '../lib/types/schema.ts';
 
@@ -44,6 +44,7 @@
     return [
       ...app.mod.items.filter(i => i.type === a.type).map(i => ({ value: i.key, label: i.title || i.key, detail: `Your ${a.type === 'news' ? 'news article' : a.type}` })),
       ...ofStory(app.index, a.file, app.mod.pack).map(e => ({ value: e.name, label: e.title ?? e.name, detail: `Game · ${e.path ?? ''}` })),
+      ...(act === 'objective' ? (warNow()?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: `Game objective · tile ${o.tile}` })) : []),
     ];
   }
   function addAction(act: ActionId) { rows.push(act === 'decree' ? { act, v: '', op: 'set', val: 'true' } : { act, v: '', op: 'set', val: '' }); }

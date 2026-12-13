@@ -29,11 +29,17 @@ public sealed class WarEvent
     public bool Once = true;
 }
 public sealed class Blockade { public List<string> Triggers = new(), Blocked = new(); }
+/// <summary>An objective: its own kit item (kit/Objective.json, <see cref="ObjectiveKit"/>), or, in a war operation, a
+/// reference to one (only <see cref="Name"/> and <see cref="StartWithOperation"/>; <see cref="Ref"/> is true) or an
+/// objective written inline (the older shape, with its own tile).</summary>
 public sealed class ObjectiveSpec
 {
-    public string Name, Title = "", Description = "", Tile, OnStart = "", OnComplete = "";
-    /// <summary>Started when the operation's first phase is set up (otherwise by StartObjective("name") in a change).</summary>
+    public string Name, Title = "", Description = "", Tile, OnStart = "", OnComplete = "", Mod;
+    /// <summary>Started when the operation's phase is set up (otherwise by StartObjective("name") in a change).</summary>
     public bool StartWithOperation;
+    /// <summary>A war operation's reference to an objective of kit/Objective.json.</summary>
+    public bool Ref;
+    public ObjectiveSpec With(bool start) => new() { Name = Name, Title = Title, Description = Description, Tile = Tile, OnStart = OnStart, OnComplete = OnComplete, Mod = Mod, StartWithOperation = start };
 }
 /// <summary>Per-operation values of the game's war configuration; null keeps the game's.</summary>
 public sealed class WarSettings
@@ -72,7 +78,7 @@ public static class WarKit
         EventKinds = { "turn", "capture", "battle", "unitAction" },
         Actions = { "None", "Move", "Fortify", "Swap", "SupportLandBattleAttackerFromSea", "SupportLandBattleDefenderFromSea",
                     "SupportAttacker", "SupportDefender", "Overrun", "StartBattle", "Retreat" };
-    static readonly Regex NameRx = new("^[A-Za-z0-9_]+$");
+    internal static readonly Regex NameRx = new("^[A-Za-z0-9_]+$");
 
     /// <summary>Reads a kit/WarOperation.json document. Throws (so the mod is left out whole) when the file is not a
     /// kit file this runtime can read; an item with a problem is skipped and described in <paramref name="problems"/>.</summary>
@@ -142,7 +148,21 @@ public static class WarKit
             if (ob.ValueKind != JsonValueKind.Array) p.Add("\"objectives\" must be a list");
             else foreach (var o in ob.EnumerateArray())
             {
+                if (o.ValueKind == JsonValueKind.String)
+                {
+                    // A reference to kit/Objective.json, started with the operation.
+                    var rn = o.GetString();
+                    if (!NameRx.IsMatch(rn ?? "")) { p.Add("an objective needs a \"name\" of letters, digits and _"); continue; }
+                    op.Objectives.Add(new ObjectiveSpec { Name = rn, Ref = true, StartWithOperation = true });
+                    continue;
+                }
                 if (o.ValueKind != JsonValueKind.Object) { p.Add("an objective is not an object"); continue; }
+                if (Str(o, "tile") == null && Str(o, "name") is string refName)
+                {
+                    if (!NameRx.IsMatch(refName)) { p.Add("an objective needs a \"name\" of letters, digits and _"); continue; }
+                    op.Objectives.Add(new ObjectiveSpec { Name = refName, Ref = true, StartWithOperation = !(o.TryGetProperty("startWithOperation", out var rs) && rs.ValueKind == JsonValueKind.False) });
+                    continue;
+                }
                 var x = new ObjectiveSpec
                 {
                     Name = Str(o, "name"), Title = Str(o, "title") ?? "", Description = Str(o, "description") ?? "", Tile = Str(o, "tile"),
@@ -284,7 +304,8 @@ public static class WarKit
     /// "when" rule does not hold now is left out (<paramref name="holds"/> runs the rule; the board is rebuilt each
     /// time a phase is set up). Problems that leave something out go to <paramref name="problems"/>.
     /// </summary>
-    public static WarOpSpec Resolve(WarOpSpec mod, WarOpSpec template, Func<string, bool> holds, ISet<string> unitTypes, List<string> problems)
+    public static WarOpSpec Resolve(WarOpSpec mod, WarOpSpec template, Func<string, bool> holds, ISet<string> unitTypes, List<string> problems,
+        Func<string, ObjectiveSpec> objective = null, Func<string, string> unitClass = null)
     {
         template ??= new WarOpSpec { Tiles = new(), SupplyLines = new(), TileSetups = new(), TileOverrides = new(), EnemyUnits = new(),
             EnemyUnitOverrides = new(), PlayerCities = new(), EnemyCities = new() };
@@ -358,10 +379,11 @@ public static class WarKit
                     if (trusted) { ng.Units.Add(new UnitPlace { Tile = u.Tile, Unit = u.Unit, Side = u.Side }); continue; }
                     if (!included.Contains(u.Tile)) { problems.Add($"{what}: {u.Unit} stands on tile {u.Tile}, which is not in the operation; left out"); continue; }
                     if (unitTypes != null && !unitTypes.Contains(u.Unit)) { problems.Add($"{what}: the game has no unit type {u.Unit}; left out"); continue; }
-                    bool naval = u.Unit.StartsWith("NavalUnit_", StringComparison.Ordinal);
-                    if (typeOf.TryGetValue(u.Tile, out var ty) && (ty == "Sea") != naval && !u.Unit.StartsWith("AirUnit_", StringComparison.Ordinal))
+                    var cls = ClassOf(u.Unit, unitClass);
+                    bool naval = cls == "NavalUnit";
+                    if (typeOf.TryGetValue(u.Tile, out var ty) && (ty == "Sea") != naval && cls != "AirUnit")
                     { problems.Add($"{what}: {u.Unit} can't stand on {(ty == "Sea" ? "sea" : "land")} tile {u.Tile}; left out"); continue; }
-                    if (city != u.Unit.StartsWith("City_", StringComparison.Ordinal)) problems.Add($"{what}: {u.Unit} on {u.Tile} is {(city ? "not a city" : "a city")}; check the list it is in");
+                    if (city != (cls == "City")) problems.Add($"{what}: {u.Unit} on {u.Tile} is {(city ? "not a city" : "a city")}; check the list it is in");
                     ng.Units.Add(new UnitPlace { Tile = u.Tile, Unit = u.Unit, Side = u.Side });
                 }
                 outg.Add(ng);
@@ -382,27 +404,45 @@ public static class WarKit
             catch (Exception x) { problems.Add($"the rule of a {e.On} event ({e.When}) can't be run: {x.Message}; left out"); continue; }
             if (on) r.Events.Add(e);
         }
-        r.Objectives = (mod.Objectives ?? new()).Where(o =>
+        r.Objectives = new();
+        foreach (var o0 in mod.Objectives ?? new())
         {
-            if (included.Contains(o.Tile)) return true;
-            problems.Add($"objective {o.Name} is on tile {o.Tile}, which is not in the operation; left out");
-            return false;
-        }).ToList();
+            var o = o0;
+            if (o.Ref)
+            {
+                var def = objective?.Invoke(o.Name);
+                if (def == null) { problems.Add($"objective {o.Name} is not in any mod's kit/Objective.json; left out"); continue; }
+                o = def.With(o0.StartWithOperation);
+            }
+            if (!included.Contains(o.Tile)) { problems.Add($"objective {o.Name} is on tile {o.Tile}, which is not in the operation; left out"); continue; }
+            if (r.Objectives.Any(x => x.Name == o.Name)) continue;
+            r.Objectives.Add(o);
+        }
         r.Settings = mod.Settings;
         return r;
+    }
+
+    /// <summary>A unit type's class (LandUnit, NavalUnit, City, AirUnit): a mod unit type's own (by
+    /// <paramref name="unitClass"/>), else from the game's naming (NavalUnit_…, City_…).</summary>
+    public static string ClassOf(string unit, Func<string, string> unitClass = null)
+    {
+        var c = unitClass?.Invoke(unit);
+        if (c != null) return c;
+        foreach (var k in new[] { "NavalUnit", "AirUnit", "City", "LandUnit" }) if (unit.StartsWith(k + "_", StringComparison.Ordinal)) return k;
+        return "LandUnit";
     }
 
     // --- JSON helpers ---
     internal static string Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-    static int? Int(JsonElement e, string name, int min, int max, List<string> p)
+    internal static int? Int(JsonElement e, string name, int min, int max, List<string> p)
     {
         if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
         if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var i)) { p.Add($"\"{name}\" must be a whole number"); return null; }
         if (i < min || i > max) { p.Add($"\"{name}\" is {i}; it must be from {min} to {max}"); return Math.Clamp(i, min, max); }
         return i;
     }
-    static List<string> StrList(JsonElement e, string what, List<string> p)
+    internal static List<string> StrList(JsonElement e, string what, List<string> p)
     {
         if (e.ValueKind != JsonValueKind.Array) { p.Add($"{what} must be a list of names"); return null; }
         var l = new List<string>();

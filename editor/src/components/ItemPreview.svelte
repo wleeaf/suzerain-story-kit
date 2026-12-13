@@ -22,7 +22,7 @@
     return rows.map(r => r.act ? `${ACT_WORD[r.act]} “${actTitle(r.act, r.v)}”`
       : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`);
   };
-  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', decree: 'Makes available' };
+  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', objective: 'Starts objective', decree: 'Makes available' };
   /** The title of what an action names: the mod's item, or the game's. */
   function actTitle(act: ActionId, v: string) {
     if (act === 'decree') return app.mod.items.find(i => i.type === 'decree' && decreeFlag(app.mod, i.key) === v)?.title ?? v;

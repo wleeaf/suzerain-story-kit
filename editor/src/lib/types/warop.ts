@@ -2,9 +2,9 @@
 // units, supply lines) and the events during the fight, how it is won, and its reports. Compiles to the game's
 // OperationData, one WarFragmentData per phase and a result ConditionalInstructionData, plus a kit item
 // (kit/WarOperation.json) that the runtime builds the board from.
-import { keyBody, modSet, type Item, type Mod } from '../model.ts';
+import { keyBody, modMigrators, modSet, uid, type Item, type Mod } from '../model.ts';
 import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } from './schema.ts';
-import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, getWar, newBoard, tileOf, type Board } from '../warindex.ts';
+import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, type Board } from '../warindex.ts';
 
 export const SIDES: [string, string][] = [['Player', 'the player'], ['Enemy', 'the enemy']];
 export const EVENT_KINDS: [string, string][] = [['turn', 'At a turn of a phase'], ['capture', 'When a tile changes hands'],
@@ -35,12 +35,12 @@ export const phaseKey = (it: { key: string }, i: number) => `${it.key}_Phase${i 
 export const objectiveKey = (it: { key: string }, i: number) => `${it.key}_Objective${i + 1}`;
 export const newPhase = () => ({ title: '', subtitle: '', placement: null, token: '', condition: '' });
 export const newEvent = () => ({ on: 'turn', phase: 1, turn: 1, tile: '', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Move', fragment: '', instruction: '', once: true, when: '' });
-export const newObjective = () => ({ title: '', description: '', tile: '', onComplete: '', start: true });
+export const newObjective = () => ({ objective: '', start: true });
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 export const roman = (n: number) => ROMAN[n - 1] ?? String(n);
 
-const tiles: Source = () => {
+export const tiles: Source = () => {
   const w = getWar();
   if (!w) return [];
   return w.map.tiles.map(t => t.name).sort(compareTiles).map(n => { const t = tileOf(w, n); return { value: n, label: `Tile ${n}`, detail: t ? `${t.type === 'Sea' ? 'Sea' : t.ground === 'Mountain' ? 'Mountains' : 'Land'}${t.defence && t.defence !== 'None' ? ' · ' + t.defence.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : ''}` : '' }; });
@@ -51,6 +51,9 @@ const scenes: Source = (ix, mod) => [
   ...mod.conversations.map(c => ({ value: c.key, label: c.title || c.key, detail: 'Your conversation' })),
   ...ofStory(ix, 'DecisionData', mod.pack).filter(d => /^OP\d|War/i.test(d.name)).map(d => ({ value: d.name, label: d.title ?? d.name, detail: 'Game decision' })),
 ];
+/** The mod's war objectives (lib/types/objective.ts). */
+const objectiveItems: Source = (_ix, mod) => mod.items.filter(i => i.type === 'objective')
+  .map(i => ({ value: i.key, label: i.title || i.key, detail: i.tile ? `Your objective · tile ${i.tile}` : 'Your objective' }));
 const reports: Source = (ix, mod) => [
   ...mod.items.filter(i => i.type === 'report').map(i => ({ value: i.key, label: i.title || i.key, detail: 'Your report' })),
   ...ofStory(ix, 'ReportData', mod.pack).map(r => ({ value: r.name, label: r.title ?? r.name, detail: 'Game report' })),
@@ -101,14 +104,11 @@ export const warop: ContentType = {
       { key: 'startRule', kind: 'rule', label: 'Can start only if', hint: 'Checked when the first phase comes up. While it is false, the operation waits (the game asks for enough units this way).', empty: 'Always' },
       { key: 'endsEarly', kind: 'rule', label: 'Ends early if', hint: 'Checked when each phase comes up. If it is true, the operation ends there.', empty: 'Never' },
     ] },
-    { title: 'Objectives', advanced: true, fields: [
-      { key: 'objectives', kind: 'list', label: 'Objectives', hint: 'Tiles the player is asked to take. Taking one completes it and runs its changes.', addLabel: '+ Add an objective', itemLabel: 'Objective', make: newObjective,
+    { title: 'Objectives', fields: [
+      { key: 'objectives', kind: 'list', label: 'Objectives', hint: 'War objectives (made under War objectives) this operation starts when a phase opens. Their tiles must take part in the operation.', addLabel: '+ Add an objective', itemLabel: 'Objective', make: newObjective,
         fields: [
-          { key: 'title', kind: 'text', label: 'Title', hint: 'Shown in the list of objectives.', placeholder: 'e.g. Take the port' },
-          { key: 'description', kind: 'text', label: 'Description', hint: 'One line under it.', placeholder: 'e.g. The port feeds the city.' },
-          { key: 'tile', kind: 'pick', source: tiles, label: 'Tile to take', hint: 'Completed when the player takes this tile.', placeholder: 'Pick a tile' },
-          { key: 'onComplete', kind: 'changes', label: 'When taken', hint: 'What changes when it is completed.', empty: 'Nothing changes' },
-          { key: 'start', kind: 'yesno', label: 'Shown from the start', hint: 'No: start it from a change (StartObjective).' },
+          { key: 'objective', kind: 'pick', source: objectiveItems, label: 'Objective', hint: 'One of your war objectives.', placeholder: 'Pick an objective' },
+          { key: 'start', kind: 'yesno', label: 'Shown from the start', hint: 'Yes: started when each phase opens. No: it waits for a change to start it (“Start war objective”).' },
         ] },
     ] },
     { title: 'Result memory', advanced: true, fields: [
@@ -190,6 +190,10 @@ export const warop: ContentType = {
         else if (e.turn > (it.turnLimit || 10)) ctx.warn(`${name} happens at war turn ${e.turn}, but a phase lasts ${it.turnLimit || 10} turns.`);
       } else if (!e.tile) ctx.err(`${name} has no tile. Pick the tile it happens on.`);
       else if (inOp && !inOp.has(e.tile)) ctx.err(`${name} happens on tile ${e.tile}, which doesn’t take part in the operation.`);
+      else if (w && e.on === 'capture') {
+        const owner = effectiveTile(w, it.board, e.tile, -1).owner;
+        if (owner === e.to) ctx.warn(`${name} happens when ${e.to === 'Player' ? 'the player takes' : 'the enemy takes'} tile ${e.tile}, but ${e.to === 'Player' ? 'the player' : 'the enemy'} already holds it when the operation starts, so it only happens after the tile is lost and taken back.`);
+      }
       if (e.on === 'unitAction') {
         if (!e.instruction.trim()) ctx.err(`${name} changes nothing. Add the change it makes.`);
         ctx.checkExpr(`The change of ${name.toLowerCase()}`, e.instruction, 'instruction');
@@ -199,11 +203,15 @@ export const warop: ContentType = {
     });
     it.objectives.forEach((o: any, i: number) => {
       const name = `Objective ${i + 1}`;
-      ctx.claim(objectiveKey(it, i));
-      if (!o.title.trim()) ctx.err(`${name} has no title.`);
-      if (!o.tile) ctx.err(`${name} has no tile to take.`);
-      else if (inOp && !inOp.has(o.tile)) ctx.err(`${name} asks for tile ${o.tile}, which doesn’t take part in the operation.`);
-      ctx.checkExpr(`The change of ${name.toLowerCase()}`, o.onComplete, 'instruction');
+      const def = ctx.mod.items.find(x => x.key === o.objective);
+      if (!o.objective) ctx.err(`${name} names no objective. Pick one of your war objectives.`);
+      else if (!def || def.type !== 'objective') ctx.err(`${name} is “${o.objective}”, which isn’t one of your war objectives.`);
+      else if (!def.tile) return;
+      else if (inOp && !inOp.has(def.tile)) ctx.err(`${name}, “${def.title}”, asks for tile ${def.tile}, which doesn’t take part in the operation.`);
+      else if (w) {
+        const s = effectiveTile(w, it.board, def.tile, -1);
+        if (s?.owner === 'Player') ctx.warn(`${name}, “${def.title}”, asks for tile ${def.tile}, which the player already holds when the operation starts, so it can’t be taken and the objective never completes. Pick an enemy tile.`);
+      }
     });
   },
 
@@ -259,13 +267,29 @@ export const warop: ContentType = {
           default: return { ...base, tile: e.tile, side: e.side, action: e.action, instruction: e.instruction.trim() };
         }
       }),
-      ...(it.objectives.length ? { objectives: it.objectives.map((o: any, i: number) => ({
-        name: objectiveKey(it, i), title: o.title, description: o.description, tile: o.tile, onStart: '', onComplete: o.onComplete.trim(), startWithOperation: !!o.start,
-      })) } : {}),
+      ...(it.objectives.length ? { objectives: it.objectives.filter((o: any) => o.objective).map((o: any) => ({ name: o.objective, startWithOperation: !!o.start })) } : {}),
       ...(Object.keys(settings).length ? { settings } : {}),
     });
   },
 };
+
+// Objectives were written inside the operation before they were their own items: each becomes a war objective item
+// (with the internal name the runtime knew it by), and the operation's row names it.
+modMigrators.push(m => {
+  for (const it of m.items ?? []) {
+    if (it?.type !== 'warop' || !Array.isArray(it.objectives)) continue;
+    it.objectives = it.objectives.map((o: any, i: number) => {
+      if (!o || typeof o !== 'object') return newObjective();
+      const inline = !o.objective && (typeof o.tile === 'string' || typeof o.title === 'string');
+      if (!inline) return { objective: typeof o.objective === 'string' ? o.objective : '', start: o.start !== false };
+      const key = objectiveKey(it, i);
+      if (!m.items.some((x: any) => x?.key === key))
+        m.items.push({ id: uid(), type: 'objective', key, autoKey: false, title: String(o.title ?? ''), description: String(o.description ?? ''),
+          tile: String(o.tile ?? ''), onStart: '', onComplete: String(o.onComplete ?? '') });
+      return { objective: key, start: o.start !== false };
+    });
+  }
+});
 
 /** The war facts of every operation in a mod, for the pickers (name → friendly label). */
 export function modWarFacts(mod: Mod): { name: string; type: string; label: string; description: string }[] {

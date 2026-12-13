@@ -40,11 +40,14 @@ if (args.Length == 3 && args[0] == "--war-check")
     using var kdoc = JsonDocument.Parse(File.ReadAllText(args[2]));
     var kprob = new List<string>();
     var bad = 0;
+    // The objectives next to it (kit/Objective.json), which operations name.
+    var objPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "Objective.json");
+    var objs = File.Exists(objPath) ? ObjectiveKit.Parse(JsonDocument.Parse(File.ReadAllText(objPath)).RootElement, "mod", kprob).ToDictionary(o => o.Name) : new();
     foreach (var op in WarKit.Parse(kdoc.RootElement, "mod", kprob))
     {
         var p = new List<string>();
         templates.TryGetValue(op.Template, out var tpl);
-        var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p);
+        var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p, n => objs.GetValueOrDefault(n));
         p.AddRange(r.Tiles.Where(t => !onMap.Contains(t)).Select(t => $"tile {t} is not on the map"));
         Console.WriteLine($"{op.Operation} on {op.Template}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
             $"{r.TileSetups.Count} tile setup group(s) of {r.TileSetups.FirstOrDefault()?.Tiles.Count ?? 0}, {r.EnemyUnits.Count} enemy layout(s) ({r.EnemyUnits.Sum(g => g.Units.Count)} units), " +
@@ -922,6 +925,39 @@ static class SelfTest
             var probs = new List<string>();
             var r = WarKit.Resolve(mod, Template(), _ => throw new Exception("syntax"), Units, probs);
             Ok(r.Events.Count == 0 && probs.Any(p => p.Contains("can't be run")), "left out: " + string.Join(" | ", probs));
+        }
+
+        Case("objectives: kit/Objective.json loads; operations refer to objectives by name");
+        {
+            var sm = NewStoryMods("kit-obj");
+            KitMod(sm, "01_m1", M("m1"), new[] {
+                ("Objective.json", """
+{"format": 1, "items": [
+                    {"name": "Mod_TakePort", "title": "Take the port", "description": "It feeds the city.", "tile": "3", "onComplete": "Set.Port = true;"},
+                    {"name": "Mod_NoTile", "title": "Nowhere"},
+                    {"name": "Mod_Untitled", "tile": "4"},
+                    {"name": "Mod_TakePort", "title": "Again", "tile": "2"}]}
+"""),
+                ("WarOperation.json", """{"items": [{"operation": "Mod_Op", "objectives": ["Mod_TakePort", {"name": "Mod_Later", "startWithOperation": false}, {"name": "Mod_Inline", "title": "Hold", "tile": "1"}]}]}""") },
+                ("OperationData.json", OpData));
+            KitMod(sm, "02_m2", M("m2"), new[] { ("Objective.json", """{"items": [{"name": "Mod_TakePort", "title": "Mine", "tile": "2"}]}""") });
+            var (_, recs, _) = Load(sm, WarGame());
+            var r1 = recs.First(r => r.ModId == "m1" && r.File == "kit/Objective"); var r2 = recs.First(r => r.ModId == "m2");
+            Ok(r1.Error == null && r1.Added.SequenceEqual(new[] { "Mod_TakePort" }), "one good objective: " + r1);
+            Ok(r1.Problems.Any(x => x.Contains("Mod_NoTile") && x.Contains("no \"tile\"")) && r1.Problems.Any(x => x.Contains("Mod_Untitled") && x.Contains("title"))
+                && r1.Problems.Any(x => x.Contains("twice")), "bad ones skipped: " + string.Join(" | ", r1.Problems));
+            Ok(r2.Problems.Any(x => x.Contains("already defined by m1")) && Kit.Objectives["Mod_TakePort"].Mod == "m1" && Kit.Objectives["Mod_TakePort"].OnComplete == "Set.Port = true;", "first mod keeps it: " + r2);
+            var op = Kit.Operations["Mod_Op"];
+            Ok(op.Objectives.Count == 3 && op.Objectives[0].Ref && op.Objectives[0].StartWithOperation && op.Objectives[1].Ref && !op.Objectives[1].StartWithOperation && !op.Objectives[2].Ref,
+                "references and an inline objective read");
+            var probs = new List<string>();
+            var res = WarKit.Resolve(op, Template(), _ => true, Units, probs, n => Kit.Objectives.TryGetValue(n, out var o) ? o : null);
+            Ok(res.Objectives.Select(o => o.Name + "@" + o.Tile + (o.StartWithOperation ? "+" : "")).SequenceEqual(new[] { "Mod_TakePort@3+", "Mod_Inline@1" }),
+                "resolved: the reference filled in, the missing one left out: " + string.Join(",", res.Objectives.Select(o => o.Name + "@" + o.Tile)));
+            Ok(probs.Any(p => p.Contains("Mod_Later") && p.Contains("kit/Objective.json")), "missing reference reported: " + string.Join(" | ", probs));
+            var probs2 = new List<string>();
+            var small = WarKit.Resolve(One("""{"items": [{"operation": "Mod_Op", "tiles": ["1", "2"], "objectives": ["Mod_TakePort"]}]}"""), Template(), _ => true, Units, probs2, n => Kit.Objectives.GetValueOrDefault(n));
+            Ok(small.Objectives.Count == 0 && probs2.Any(p => p.Contains("tile 3, which is not in the operation")), "an objective off the board is left out");
         }
 
         Case("war index: tile outlines trace like tools/war-index.py");

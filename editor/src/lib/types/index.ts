@@ -11,8 +11,9 @@ import { convedit } from './convedit.ts';
 import { textedit } from './textedit.ts';
 import { decreeedit } from './decreeedit.ts';
 import { warop } from './warop.ts';
+import { objective } from './objective.ts';
 
-export const TYPES: ContentType[] = [decision, decree, news, report, situation, resource, warop, convedit, textedit, decreeedit];
+export const TYPES: ContentType[] = [decision, decree, news, report, situation, resource, warop, objective, convedit, textedit, decreeedit];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** A new item of a type, with its defaults and a unique internal name. */

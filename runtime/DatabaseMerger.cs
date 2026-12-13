@@ -39,7 +39,7 @@ public static class DatabaseMerger
             var mine = new List<MergeRecord>();
             string failed = null;
             // Kit files first: one that can't be read leaves the whole mod out, like a broken data file.
-            var kitOps = new List<(MergeRecord rec, List<WarOpSpec> ops)>();
+            var kitOps = new List<(MergeRecord rec, KitBatch batch)>();
             foreach (var (type, path) in mod.KitFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 var rec = new MergeRecord { ModId = mod.Id, File = "kit/" + type };
@@ -115,7 +115,7 @@ public static class DatabaseMerger
                 foreach (var (rec, ops) in kitOps)
                 {
                     Kit.Commit(ops, rec, op => vanilla.Item("OperationData", "NameInDatabase\0" + op) != null,
-                        op => vanilla.Current("OperationData", "NameInDatabase\0" + op) != null);
+                        (file, name) => db.Has(file) && vanilla.Current(file, "NameInDatabase\0" + name) != null);
                     if (rec.Problems.Count > 0) warn(rec.ToString()); else info(rec.ToString());
                 }
         }
