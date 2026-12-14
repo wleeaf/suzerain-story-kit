@@ -32,6 +32,7 @@
 import { type Item, type Mod, modSet, uid } from './model.ts';
 import type { ContentType } from './types/schema.ts';
 import { phaseRecord } from './types/warop.ts';
+import type { SharedRules } from './expr.ts';
 
 export interface TextVariant { id: string; rule: string; text: string }
 export interface TextChoice { id: string; rule: string; text: string }
@@ -127,12 +128,22 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * A group told for each phase runs its parts once per phase played (the operation's kept flag for it is yes), with
  * every kept item read as that phase kept it and the operation's "phases played" as the phase's number.
  */
-export function partsLua(a: TextParts, lua: (rule: string) => string, mod?: Mod | null): string {
+export function partsLua(a: TextParts, lua: (rule: string) => string, mod?: Mod | null, shared?: (rules: string[], name?: string) => SharedRules): string {
   const groups = hasGroups(a);
   const out = ['(function()', `local out, para${groups ? ', said' : ''} = "", ""${groups ? ', 0' : ''}`,
     `local function add(s, tight) if s ~= nil and s ~= "" then if para ~= "" and not tight then para = para .. " " end para = para .. s${groups ? ' said = said + 1' : ''} end end`,
     'local function close() if para ~= "" then if out ~= "" then out = out .. "\\n\\n" end out = out .. para end para = "" end'];
-  const rowsOf = (part: TextPart, sub: (lua: string) => string): string | null => {
+  // The parts' rules (outside the groups, where a kept item reads another copy each phase) with their shared tests
+  // written once. k is the phase a group is telling.
+  let topLua = lua, groupNo = 0;
+  if (groups) out.push('local k = 0');
+  if (shared) {
+    const rules = a.parts.filter(p => !p.each).flatMap(p => p.choices.filter(c => String(c.text ?? '') !== '').map(c => String(c.rule ?? '').trim()).filter(Boolean));
+    const set = shared(rules);
+    if (set.prelude) out.push(set.prelude);
+    topLua = r => { try { return set.lua(r); } catch { return lua(r); } };
+  }
+  const rowsOf = (part: TextPart, sub: (lua: string) => string, lua: (rule: string) => string): string | null => {
     const choices = part.choices.filter(c => String(c.text ?? '') !== '');
     const rows: string[] = [];
     for (const [j, c] of choices.entries()) {
@@ -147,16 +158,24 @@ export function partsLua(a: TextParts, lua: (rule: string) => string, mod?: Mod 
   };
   for (const part of a.parts) {
     if (part.para) out.push('close()');
-    if (!part.each) { const r = rowsOf(part, x => x); if (r) out.push(r); continue; }
+    if (!part.each) { const r = rowsOf(part, x => x, topLua); if (r) out.push(r); continue; }
     const g = part.each, rec = mod ? phaseRecord(mod, g.op) : null;
     if (!rec || !rec.phases) continue;
     // Inside the group: Variable["Item"] of a kept item is Variable["Item_P" .. k]; "phases played" is k.
     const swaps = rec.kept.map(n => [new RegExp(`Variable\\["${escRe(n)}"\\]`, 'g'), `Variable["${n}_P" .. k]`] as [RegExp, string]);
     const played = new RegExp(`Variable\\["${escRe(rec.played)}"\\]`, 'g');
     const sub = (x: string) => swaps.reduce((acc, [re, to]) => acc.replace(re, to), x).replace(played, 'k');
-    const body = (g.parts ?? []).map(q => [q.para ? 'close()' : '', rowsOf(q, sub) ?? ''].filter(Boolean).join(' ')).filter(Boolean);
+    // The group's shared tests are asked again for each phase (their results forgotten as the phase changes).
+    let groupLua = lua, reset = '';
+    if (shared) {
+      const name = `g${++groupNo}`;
+      const set = shared((g.parts ?? []).flatMap(q => q.choices.filter(c => String(c.text ?? '') !== '').map(c => String(c.rule ?? '').trim()).filter(Boolean)), name);
+      if (set.prelude) { out.push(sub(set.prelude)); reset = ` ${name}M = {}`; }
+      groupLua = r => { try { return set.lua(r); } catch { return lua(r); } };
+    }
+    const body = (g.parts ?? []).map(q => [q.para ? 'close()' : '', rowsOf(q, sub, groupLua) ?? ''].filter(Boolean).join(' ')).filter(Boolean);
     if (!body.length) continue;
-    out.push(`for k = ${g.pick === 'last' ? `${rec.phases}, 1, -1` : `1, ${rec.phases}`} do if Variable["${rec.keptFlag}" .. k] == true then local before = said`,
+    out.push(`for kk = ${g.pick === 'last' ? `${rec.phases}, 1, -1` : `1, ${rec.phases}`} do k = kk${reset} if Variable["${rec.keptFlag}" .. k] == true then local before = said`,
       ...(g.para ? ['close()'] : []), ...body, ...(g.pick === 'all' ? [] : ['if said > before then break end']), 'end end');
   }
   out.push('close()', 'return out', 'end)()');
@@ -202,7 +221,7 @@ export function variantMemory(mod: Mod, it: Item, ty: ContentType): ReturnType<N
  * don't hold, the text itself last).
  */
 export function withVariants(it: Item, ty: ContentType, mod: Mod, add: (key: string, rows: { Condition: string; Instruction: string }[], last?: boolean) => void,
-  lua: (rule: string) => string = r => r): Item {
+  lua: (rule: string) => string = r => r, shared?: (rules: string[], name?: string) => SharedRules): Item {
   if (ty.ownsText?.(it)) return it;
   const parts = partsFields(it, ty);
   const fields = variantFields(it, ty).filter(k => !parts.includes(k));
@@ -220,7 +239,7 @@ export function withVariants(it: Item, ty: ContentType, mod: Mod, add: (key: str
     // One row: the text put together in Lua. Written once: only while its rule holds and it is not written yet, then
     // marked written; checked after the mod's facts (added last).
     const slot = slotName(mod, it, k), a = it.assembly[k] as TextParts, w = String(a.written ?? '').trim();
-    const set = `Variable[${luaString(slot)}] = ${wrap(k, partsLua(a, lua, mod))}`;
+    const set = `Variable[${luaString(slot)}] = ${wrap(k, partsLua(a, lua, mod, shared))}`;
     if (w) add(`${it.key}_Text_${k}`, [{ Condition: `(${w}) && ${writtenName(mod, it, k)} == false`, Instruction: `${set}\nVariable[${luaString(writtenName(mod, it, k))}] = true -- written once` }], true);
     // a text told over the phases is put together after the phases' copies are made
     else add(`${it.key}_Text_${k}`, [{ Condition: 'true', Instruction: set }], hasGroups(a));

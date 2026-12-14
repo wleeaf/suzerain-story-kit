@@ -45,7 +45,7 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
   const { tr, own, at, attempt, hooks } = s5;
   const CUR = x.cur;
   const add = (type: string, title: string, key: string, props: Record<string, any>): Item => {
-    const i = Object.assign(newItem(mod, typeById(type)!, title), props);
+    const i = Object.assign(newItem(mod, typeById(type)!, title), { title }, props);   // the title as players read it
     i.key = key; i.autoKey = false;
     mod.items.push(i);
     return i;

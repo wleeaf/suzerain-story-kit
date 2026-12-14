@@ -7,6 +7,7 @@ import type { Anchor, Item, Mod, VarType } from '../model.ts';
 import type { BlockSeq, FlowGraph, MakeNode } from '../compile.ts';
 import { dxFiles, type DxEntity, type DxFile } from '../dialogue.ts';
 import type { WarIndex } from '../warindex.ts';
+import type { SharedRules } from '../expr.ts';
 
 export interface Option { value: string; label?: string; detail?: string }
 /** Choices for a picker, from the game index and the mod. */
@@ -149,6 +150,10 @@ export interface Ctx {
   image: (name: string, what: string) => string;
   /** A rule as a Lua expression (memory items as Variable["…"], the game's enum values in quotes). */
   luaRule: (src: string) => string;
+  /** Many rules of one piece of Lua, with the tests they share written once (a text made of parts). */
+  luaRules: (rules: string[], name?: string) => SharedRules;
+  /** The type of a memory item: the game's, the mod's story memory, or one the editor makes; undefined when unknown. */
+  memType: (name: string) => VarType | undefined;
 }
 
 // --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---

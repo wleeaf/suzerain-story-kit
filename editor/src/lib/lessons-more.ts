@@ -562,6 +562,33 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'saveimport',
+    title: 'Keep the saves of an older version',
+    minutes: 6,
+    summary: 'When a new version names its story another way, carry the players’ saves over instead of starting them again.',
+    body: [
+      { p: 'A save keeps your mod’s **memory items** by their names. Rename one, or keep a fact another way, and a save of the older version loads with that item at its starting value: a war declared two turns ago reads as never declared. **Older saves** say what such a save becomes. The game reads the older values once, as the save loads.' },
+      { terms: [
+        ['Read from', 'Where the older version kept its values: in the save (a mod made with this kit), or in the file SuzerainModdingKit kept next to each save (a mod made with that kit).'],
+        ['Copy', 'Every memory item takes the older value of the same name, when there is one.'],
+        ['Rows', 'One memory item each, set from the older values: Old("Set.OldName") reads one; InList and Part read lists kept as text, like "Zille,Nanta" or "Harbor:won;Wall:lost".'],
+        ['War board names', 'If a war is under way, the save keeps its board under the older names of its phases and unit types; give the names they have now and the next phase starts from it.'],
+      ] },
+      { steps: [
+        'Under **Older saves**, click **+ New older saves**.',
+        'Pick where the older version kept its values, and leave **Copy** on.',
+        'For each item you renamed, add a row: the new name, and Old("Set.OldName") as its value.',
+        'Copies a war operation keeps of its lists of names are worked out again for each phase played; set its other copies (Item_P1, Item_P2) and its kept flags with rows.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: ['Load a save of the older version with the new one installed.', 'The game’s log says “carried over”, with how many values it read; your yes/no “Imported_…” turns yes, so the save is never carried over twice.'] },
+    ],
+    tryIt: {
+      label: 'Add older saves',
+      build: mod => ({ items: [made(mod, 'saveimport', 'Saves of version 1', { from: 'save', copy: true, rows: [], names: [] })] }),
+    },
+  },
+  {
     id: 'order',
     title: 'Put scenes in order within a step',
     minutes: 5,

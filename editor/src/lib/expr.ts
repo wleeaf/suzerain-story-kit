@@ -234,18 +234,20 @@ function quote(v: string, lua: boolean): string {
 /** An expression as the editor writes it (articy style), with the brackets its operators need. */
 let enumRef: (name: string) => boolean = () => false;
 
-export function show(n: Node, lua = false, prec = 0): string {
+export function show(n: Node, lua = false, prec = 0, sub?: (n: Node) => string | undefined): string {
+  const own = sub?.(n);
+  if (own !== undefined) return own;
   // In Lua an enum value ("Enum.Member") is its member's name in quotes, as the game's own conversion writes it.
   const name = (x: string) => (!lua ? x : enumRef(x) ? quote(x.slice(x.indexOf('.') + 1), true) : `Variable[${quote(x, true)}]`);
   switch (n.n) {
     case 'lit': return n.v === undefined ? 'nil' : typeof n.v === 'string' ? quote(n.v, lua) : String(n.v);
     case 'var': return name(n.name);
-    case 'un': return n.op === '!' ? (lua ? `not ${show(n.a, lua, 6)}` : `!${show(n.a, lua, 6)}`) : `-${show(n.a, lua, 6)}`;
-    case 'call': return `${lua && n.fn === 'random' ? 'math.random' : n.fn}(${n.args.map(a => show(a, lua)).join(', ')})`;
+    case 'un': return n.op === '!' ? (lua ? `not ${show(n.a, lua, 6, sub)}` : `!${show(n.a, lua, 6, sub)}`) : `-${show(n.a, lua, 6, sub)}`;
+    case 'call': return `${lua && n.fn === 'random' ? 'math.random' : n.fn}(${n.args.map(a => show(a, lua, 0, sub)).join(', ')})`;
     case 'bin': {
       const p = PREC[n.op] ?? 3;
       const op = lua ? ({ '&&': 'and', '||': 'or', '!=': '~=' } as Record<string, string>)[n.op] ?? n.op : n.op;
-      const s = `${show(n.a, lua, p)} ${op} ${show(n.b, lua, p + 1)}`;
+      const s = `${show(n.a, lua, p, sub)} ${op} ${show(n.b, lua, p + 1, sub)}`;
       return p < prec ? `(${s})` : s;
     }
     case 'assign': {
@@ -301,8 +303,180 @@ export function exprLua(src: string, isEnum: (name: string) => boolean = () => f
   } finally { enumRef = () => false; }
 }
 
+/** Rules of one piece of Lua (a text made of parts) with the tests they share written once. */
+export interface SharedRules { prelude: string; lua(src: string): string }
+
+const TESTS = new Set(['&&', '||', '==', '!=', '<', '>', '<=', '>=']);
+const isTest = (n: Node) => (n.n === 'bin' && TESTS.has(n.op)) || (n.n === 'un' && n.op === '!');
+
+/**
+ * Many rules as Lua for one function, with every test (a comparison, an "and", an "or", a "not") that comes up in two
+ * or more of them, or twice in one, written once: as a function whose result is kept the first time it is asked for
+ * (`m(i)`), so a test is still read only where the rule would read it (Lua's "and" and "or" stop early), and at most
+ * once. Rules written by a translator repeat their conditions in every part they cover (a text of 445 parts came to
+ * 412 KB of Lua, and the game keeps every compiled chunk for the rest of the session); written once they cost a few.
+ * The prelude declares the functions (`name` and its tables `nameM`, `nameF`); it goes before the first use, in the
+ * same function. Setting `nameM = {}` forgets the results (for rules read again with other values, a loop's).
+ */
+export function sharedRules(rules: string[], isEnum: (name: string) => boolean = () => false, name = 'm', minLength = 40): SharedRules {
+  enumRef = isEnum;
+  try {
+    const trees = new Map<string, Node>();
+    const count = new Map<string, number>();
+    const key = new Map<Node, string>();
+    const walk = (n: Node) => {
+      if (n.n === 'bin') { walk(n.a); walk(n.b); } else if (n.n === 'un') walk(n.a); else if (n.n === 'call') n.args.forEach(walk);
+      if (!isTest(n)) return;
+      const k = show(n, false);
+      key.set(n, k);
+      count.set(k, (count.get(k) ?? 0) + 1);
+    };
+    for (const src of rules) {
+      if (trees.has(src)) { const t = trees.get(src); if (t) walk(t); continue; }
+      let t: Node | undefined;
+      try { const st = parse(src); if (st.length === 1 && st[0].n !== 'assign' && st[0].n !== 'if') t = st[0]; } catch { /* written plainly below */ }
+      trees.set(src, t as Node);
+      if (t) walk(t);
+    }
+    const slot = new Map<string, number>();
+    const bodies: string[] = [];
+    const sub = (n: Node): string | undefined => {
+      const k = key.get(n);
+      if (k === undefined || (count.get(k) ?? 0) < 2) return undefined;
+      let i = slot.get(k);
+      if (i === undefined) {
+        const body = show(n, true, 0, x => (x === n ? undefined : sub(x)));
+        if (body.length < minLength) { count.set(k, 0); return undefined; }
+        i = bodies.length + 1;
+        slot.set(k, i);
+        bodies.push(`${name}F[${i}] = function() return ${body} end`);
+      }
+      return `${name}(${i})`;
+    };
+    const out = new Map<string, string>();
+    for (const [src, t] of trees) if (t) out.set(src, show(t, true, 0, sub));
+    const prelude = bodies.length
+      ? [`local ${name}M, ${name}F = {}, {}`,
+        `local function ${name}(i) local v = ${name}M[i] if v == nil then v = ${name}F[i]() and true or false ${name}M[i] = v end return v end`, ...bodies].join('\n')
+      : '';
+    return { prelude, lua: src => out.get(src) ?? exprLua(src, isEnum) };
+  } finally { enumRef = () => false; }
+}
+
 /** Whether a change (articy style) holds an "if"; false when it can't be read. */
 export function changesHaveIf(src: string): boolean {
   if (!/\bif\b/.test(src)) return false;
   try { return hasIf(parse(src)); } catch { return false; }
+}
+
+// ---- Rules that can never hold ----
+
+type Tri = boolean | undefined;
+const CMP = new Set(['==', '!=', '<', '>', '<=', '>=']);
+
+/**
+ * Whether the tests can all hold at once, for some values of the memory items they read. Each item takes the values
+ * the tests compare it with (and a number's neighbours, and one value none of them names); anything else (a function,
+ * sums, two items compared with each other) is a yes/no of its own. Searched branch by branch, stopping as soon as the
+ * rule is known; past a budget the answer is "yes" (only a sure "no" is reported). Rules written by a translator
+ * sometimes hold a case that the cases before it cover ("the last ferry out of" a port, when neither port was taken).
+ */
+export function canHold(tests: (string | Node)[], budget = 20000): boolean {
+  let nodes: Node[];
+  try { nodes = tests.map(t => typeof t === 'string' ? exprOf(t) : t); } catch { return true; }
+  const dom = new Map<string, Set<string>>();
+  const atomKey = new Map<Node, string>();
+  const lit = (v: Value) => typeof v === 'string' ? 's:' + v : typeof v === 'number' ? 'n:' + v : v === undefined ? 'nil' : 'b:' + v;
+  const add = (name: string, ...vs: string[]) => { const d = dom.get(name) ?? new Set(); vs.forEach(x => d.add(x)); dom.set(name, d); };
+  const scan = (n: Node) => {
+    if (n.n === 'bin' && (n.op === '&&' || n.op === '||')) { scan(n.a); scan(n.b); return; }
+    if (n.n === 'un' && n.op === '!') { scan(n.a); return; }
+    if (n.n === 'var') { add(n.name, 'b:true', 'b:false'); return; }
+    if (n.n === 'lit') return;
+    if (n.n === 'bin' && CMP.has(n.op)) {
+      const [v, l] = n.a.n === 'var' && n.b.n === 'lit' ? [n.a, n.b] : n.b.n === 'var' && n.a.n === 'lit' ? [n.b, n.a] : [null, null];
+      if (v && l) {
+        const x = l.v;
+        if (typeof x === 'number') add(v.name, 'n:' + (x - 1), 'n:' + x, 'n:' + (x + 1));
+        else if (typeof x === 'string') add(v.name, 's:' + x, 's:\u0000');
+        else add(v.name, lit(x), 'b:true', 'b:false');
+        return;
+      }
+    }
+    const k = '?' + show(n);
+    atomKey.set(n, k); add(k, 'b:true', 'b:false');
+  };
+  nodes.forEach(scan);
+  const val = (s: string): Value => s.startsWith('s:') ? s.slice(2) : s.startsWith('n:') ? Number(s.slice(2)) : s === 'nil' ? undefined : s === 'b:true';
+  const env = new Map<string, Value>();
+  const known = (name: string) => env.has(name);
+  const cmp = (op: string, a: Value, b: Value): boolean => {
+    switch (op) {
+      case '==': return a === b;
+      case '!=': return a !== b;
+      default: {
+        if (typeof a !== 'number' || typeof b !== 'number') return false;   // Lua would fail; never holds
+        return op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b : a >= b;
+      }
+    }
+  };
+  let pick: string | null = null;
+  const ev = (n: Node): Tri => {
+    const k = atomKey.get(n);
+    if (k !== undefined) { if (known(k)) return env.get(k) as boolean; pick ??= k; return undefined; }
+    switch (n.n) {
+      case 'lit': return truthy(n.v);
+      case 'var': if (known(n.name)) return truthy(env.get(n.name)); pick ??= n.name; return undefined;
+      case 'un': { const a = ev(n.a); return a === undefined ? undefined : !a; }
+      case 'bin': {
+        if (n.op === '&&') { const a = ev(n.a); if (a === false) return false; const b = ev(n.b); return b === false ? false : a === true && b === true ? true : undefined; }
+        if (n.op === '||') { const a = ev(n.a); if (a === true) return true; const b = ev(n.b); return b === true ? true : a === false && b === false ? false : undefined; }
+        const [v, l] = n.a.n === 'var' && n.b.n === 'lit' ? [n.a, n.b] : [n.b as Extract<Node, { n: 'var' }>, n.a as Extract<Node, { n: 'lit' }>];
+        if (!known(v.name)) { pick ??= v.name; return undefined; }
+        const x = env.get(v.name);
+        return n.a === v ? cmp(n.op, x, l.v) : cmp(n.op, l.v, x);
+      }
+      default: return undefined;
+    }
+  };
+  let steps = 0;
+  const search = (): boolean => {
+    if (++steps > budget) return true;
+    pick = null;
+    let all: Tri = true;
+    for (const n of nodes) { const r = ev(n); if (r === false) return false; if (r === undefined) all = undefined; }
+    if (all === true) return true;
+    const name = pick;
+    if (name === null) return true;
+    for (const s of dom.get(name) ?? ['b:true', 'b:false']) {
+      env.set(name, val(s));
+      if (search()) { env.delete(name); return true; }
+    }
+    env.delete(name);
+    return false;
+  };
+  return search();
+}
+
+/** A rule as a test (one, not a change). */
+function exprOf(src: string): Node {
+  const st = parse(src);
+  if (st.length !== 1 || st[0].n === 'assign' || st[0].n === 'if') throw new Error('not one test');
+  return st[0];
+}
+
+/** The cases of a chain ("if … elseif …", a text's choices, versions) that can never be the one taken: the cases
+ *  before cover them, or their own rule can never hold. An empty rule always holds. */
+export function neverTaken(rules: string[]): number[] {
+  const out: number[] = [];
+  const before: Node[] = [];
+  for (const [i, r] of rules.entries()) {
+    const src = r.trim();
+    if (!src) { for (let j = i + 1; j < rules.length; j++) out.push(j); break; }
+    let n: Node;
+    try { n = exprOf(src); } catch { return out; }
+    if (!canHold([n, ...before.map(b => ({ n: 'un', op: '!', a: b }) as Node)])) out.push(i);
+    before.push(n);
+  }
+  return out;
 }

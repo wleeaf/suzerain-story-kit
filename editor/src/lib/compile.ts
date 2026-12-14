@@ -1,8 +1,8 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
+import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse, changesHaveIf, toLua, exprLua } from './expr.ts';
+import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -83,6 +83,22 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
   FlowFragment: { r: 0.5, g: 0.5, b: 0.5 },
 };
 
+/** The keys of what changes in the mod open, publish or make available: EnableNews("X") and the other actions, a
+ *  decree's flag set to true, and what items open by themselves. An item "shown by a change" whose key is not here
+ *  never appears. */
+export function openedKeys(mod: Mod): Set<string> {
+  const opened = new Set<string>();
+  const decreeByFlag = new Map(mod.items.filter(i => i.type === 'decree').map(i => [decreeFlag(mod, i.key), i.key]));
+  const texts: string[] = [];
+  const walk = (v: unknown) => { if (typeof v === 'string') texts.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+  walk(mod.conversations); walk(mod.items);
+  const all = texts.join('\n');
+  for (const m of all.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTIONS.some(a => a.fn === m[1])) opened.add(m[2]);
+  for (const m of all.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) { const d = decreeByFlag.get(m[1]); if (d) opened.add(d); }
+  for (const it of mod.items) for (const k of typeById(it.type)?.opens?.(it, mod) ?? []) opened.add(k);
+  return opened;
+}
+
 export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, war: WarIndex | null = null): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
   // Pictures are large and never changed here: only their names and sizes are copied.
@@ -145,6 +161,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   // Memory items the editor makes for items (a news article's flag, a resource line's amount, ...).
   const madeVars = mod.items.flatMap(it => { const ty = typeById(it.type); return ty ? [...(ty.memory?.(it, mod, war) ?? []), ...variantMemory(mod, it, ty)] : []; });
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name), ...madeVars.map(v => v.name)]);
+  const memTypes = new Map<string, VarType>([...ix.variables, ...madeVars, ...mod.variables].map(v => [v.name, v.type as VarType]));
   // A value set belongs to the story whose set name it starts with (longest match); others are shared.
   const setOwner = (set: string) => {
     let best: { NameInDatabase: string; DisplayName: string } | null = null, len = 0;
@@ -163,17 +180,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const placements: { at: typeof at; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
   const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
   // What changes in the mod open, publish or make available (EnableNews("X"), ..., a decree's flag set to true).
-  const opened = new Set<string>();
-  const decreeByFlag = new Map(mod.items.filter(i => i.type === 'decree').map(i => [decreeFlag(mod, i.key), i.key]));
-  {
-    const texts: string[] = [];
-    const walk = (v: unknown) => { if (typeof v === 'string') texts.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
-    walk(mod.conversations); walk(mod.items);
-    const all = texts.join('\n');
-    for (const m of all.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTIONS.some(a => a.fn === m[1])) opened.add(m[2]);
-    for (const m of all.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) { const d = decreeByFlag.get(m[1]); if (d) opened.add(d); }
-    for (const it of mod.items) for (const k of typeById(it.type)?.opens?.(it, mod) ?? []) opened.add(k);
-  }
+  const opened = openedKeys(mod);
 
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
     if (!src.trim()) return;
@@ -188,6 +195,15 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       if (kind === 'instruction' && !changesOnly(stmts)) err(`${where} holds a test, which changes nothing. To change a value, use “=”, “+=” or “-=”.`);
       const ifTests = (list: any[]) => list.forEach(n => { if (n.n === 'if') { if (n.cond.n === 'assign') err(`${where}: the test after “if” changes a value with “=”. To test a value, use “==”.`); ifTests(n.then); ifTests(n.else); } });
       if (kind === 'instruction') ifTests(stmts);
+      // An "if … elseif …" chain: a branch whose test the ones before cover (or that can never hold) never runs.
+      const chains = (list: any[]) => list.forEach(n => {
+        if (n.n !== 'if') return;
+        const conds: string[] = [];
+        let x: any = n;
+        for (;;) { conds.push(show(x.cond)); chains(x.then); if (x.else.length === 1 && x.else[0].n === 'if') x = x.else[0]; else { chains(x.else); break; } }
+        for (const i of neverTaken(conds)) warn(`${where}: the branch “${i ? 'elseif' : 'if'} ${conds[i].length > 90 ? conds[i].slice(0, 90) + '…' : conds[i]}” never runs: ${i ? 'the tests before it cover every case it holds in, or its test can never hold' : 'its test can never hold'}.`);
+      });
+      if (kind === 'instruction') chains(stmts);
       const lua = kind === 'instruction' && stmts.some(n => n.n === 'if');
       const walk = (n: any) => {
         if (!n || typeof n !== 'object') return;
@@ -500,6 +516,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       ctx.kit('SceneOrder', item);
     },
     luaRule: src => exprLua(src, isEnum),
+    memType: name => memTypes.get(name),
+    luaRules: (rules, name) => sharedRules(rules, isEnum, name),
     entity: (key, groups, path) => ({ Id: id(`entity/${key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: key, ...groups, Path: path }),
     place: (key: string, anchor: Anchor | null) => { if (anchor?.fragment) placements.push({ at, key, mode: anchor.mode, anchor: anchor.fragment }); },
     autoRun: (name, rule, instruction, done) => {
@@ -522,6 +540,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const ty = typeById(it.type);
     if (!ty) { err(`It is a “${it.type}”, a kind of content this editor doesn’t know. Was the project made with a newer editor?`); continue; }
     if (!it.title.trim()) err('It has no title.');
+    // a name left out of a title ("The Last Ferry Out of ", "Refugees on the Road to  2")
+    else if (/\s$/.test(it.title) || /\S\s{2,}\S/.test(it.title)) warn(`The title “${it.title}” ${/\s$/.test(it.title) ? 'ends with a space' : 'has two spaces in a row'}, as if a name in it were missing.`);
     if (!/^[A-Za-z0-9_]+$/.test(it.key)) err('The internal name (under Advanced) may only use letters, digits and _.');
     if (keys.has(it.key)) err(`Two parts of your mod have the same internal name “${it.key}”. Change one of them under Advanced.`);
     if (existing.has(it.key)) err(`The game already has something called “${it.key}”. Change the internal name under Advanced.`);
@@ -567,11 +587,18 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
             if (!r && j < p.choices.length - 1) warn(`Choice ${j + 1} of part ${name} of “${f.label}” has no rule, so it is always taken and the choices after it never are.`);
             if (r) checkExpr(`The rule of choice ${j + 1} of part ${name} of “${f.label}”`, r, 'condition');
           });
+          const live = (p.choices ?? []).filter(c => String(c.text ?? '') !== '');
+          for (const j of neverTaken(live.map(c => String(c.rule ?? ''))))
+            if (String(live[j].rule ?? '').trim()) warn(`Choice ${(p.choices ?? []).indexOf(live[j]) + 1} of part ${name} of “${f.label}” is never taken: the choices before it cover every case its rule holds in, or its rule can never hold.`);
         });
-      } else versions.forEach((v, i) => {
-        if (!v.rule.trim()) err(`Version ${i + 1} of “${f.label}” has no rule, so it is never shown. Give it one, or remove it.`);
-        else checkExpr(`The rule of version ${i + 1} of “${f.label}”`, v.rule, 'condition');
-      });
+      } else {
+        versions.forEach((v, i) => {
+          if (!v.rule.trim()) err(`Version ${i + 1} of “${f.label}” has no rule, so it is never shown. Give it one, or remove it.`);
+          else checkExpr(`The rule of version ${i + 1} of “${f.label}”`, v.rule, 'condition');
+        });
+        const ruled = versions.filter(v => v.rule.trim());
+        for (const i of neverTaken(ruled.map(v => v.rule))) warn(`Version ${versions.indexOf(ruled[i]) + 1} of “${f.label}” is never shown: the versions before it cover every case its rule holds in, or its rule can never hold.`);
+      }
     }
     let shown = it;
     try {
@@ -580,7 +607,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
           CheckPerStoryFragment: true, ConditionalInstructions: rows,
         },
-      }, `${ctx.prefix}/Conditional Instructions/${mod.name}`)), ctx.luaRule);
+      }, `${ctx.prefix}/Conditional Instructions/${mod.name}`)), ctx.luaRule, ctx.luaRules);
     } catch (e) { err(`A text made of parts has a rule that can’t be read: ${(e as Error).message}`); }
     for (const ci of added.splice(0)) add('ConditionalInstructionData', ci);
     try { ty.check(it, ctx); ty.compile(shown, ctx); }

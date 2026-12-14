@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { compile } from '../src/lib/compile.ts';
 import { Preview } from '../src/lib/preview.ts';
-import { refs, parse, isTrue, run, tokenize, toLua, type Env, type Value } from '../src/lib/expr.ts';
+import { refs, parse, isTrue, run, tokenize, toLua, exprLua, sharedRules, canHold, neverTaken, type Env, type Value } from '../src/lib/expr.ts';
 import { type Mod, keyFor, migrateMod } from '../src/lib/model.ts';
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
 import { zip } from '../src/lib/zip.ts';
@@ -26,7 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { warFixture } from './war-fixture.ts';
 import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBoard, warStore, compareTiles } from '../src/lib/warindex.ts';
 import { keptFlagBase, newEvent, newOutcome, phaseKey, warFacts } from '../src/lib/types/warop.ts';
-import { runsOn } from '../src/lib/textvariants.ts';
+import { runsOn, partsLua, type TextParts } from '../src/lib/textvariants.ts';
 import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
@@ -1286,7 +1286,7 @@ if (process.env.MODKIT_DX) {
     const text = cis.findIndex((c: any) => c.NameInDatabase === `${cx.key}_Text_text`);
     ok(facts >= 0 && facts < cis.indexOf(keep) && cis.indexOf(keep) < text, 'the copies are made after the facts, and the text told over the phases after the copies');
     const lua = cis[text].ConditionalInstructionProperties.ConditionalInstructions[0].Instruction as string;
-    ok(lua.includes(`for k = 1, 2 do if Variable["${kf}" .. k] == true then`) && lua.includes('Variable["BridgeMod.PhaseTook_P" .. k] == true') && lua.includes('for k = 2, 1, -1 do') && lua.includes('if said > before then break end'),
+    ok(/for kk = 1, 2 do k = kk( g\d+M = \{\})? if Variable\["[^"]+" \.\. k\] == true then/.test(lua) && lua.includes(`"${kf}" .. k`) && lua.includes('Variable["BridgeMod.PhaseTook_P" .. k] == true') && lua.includes('for kk = 2, 1, -1 do') && lua.includes('if said > before then break end'),
       'the group runs once per phase played, reading that phase’s copies; “the last” stops at the last phase it tells');
     try {
       const slot = lua.match(/^Variable\["([^"]+)"\]/)![1];
@@ -1297,6 +1297,100 @@ if (process.env.MODKIT_DX) {
       const one = run(`["${kf}1"] = false, ["${kf}2"] = true, ["BridgeMod.PhaseTook_P2"] = true, ["BridgeMod.PhaseWhere_P2"] = "Beta"`);
       ok(one === 'A war in two phases.\n\nPhase II took Beta.\n\nThe last gain came in phase 2.', 'a phase not played is left out: ' + JSON.stringify(one));
     } catch (e: any) { console.log('skip the Lua run (no lua):', e.message.split('\n')[0]); }
+    // Shared tests: written once, read lazily, the same text as with every rule written out; in a group asked again
+    // for each phase.
+    {
+      const long = '(T.Aim == "Zille" && T.GainedZille == true || T.Aim == "Isor" && T.GainedIsor == true)';
+      // T.Never is nil: "nil > 3" is an error in Lua, so this test must only be read where its rule would read it
+      const never = '(T.Never > 3 && T.Aim == "Nowhere" && T.GainedNowhere == true)';
+      const parts: TextParts = { written: '', parts: [
+        { id: 's1', para: true, choices: [{ id: 's11', rule: `T.Lib == true && ${long}`, text: 'Taken.' }, { id: 's12', rule: `T.Lib == true && !${long}`, text: 'Missed.' }] },
+        { id: 's2', para: false, choices: [{ id: 's21', rule: `T.Lib == false && ${long}`, text: 'Held.' }, { id: 's22', rule: `T.HasNever == true && ${never}`, text: 'Never.' }] },
+        { id: 's3', para: false, choices: [{ id: 's31', rule: `${long} && T.Count >= 2`, text: 'Twice.' }, { id: 's32', rule: `T.HasNever == true && T.Count > 5 && ${never}`, text: 'Never.' }] },
+        { id: 's4', para: true, choices: [{ id: 's41', rule: '', text: 'Phases:' }] },
+        { id: 's5', para: false, choices: [{ id: 's51', rule: '', text: '' }], each: { op: op.key, pick: 'all', para: false, parts: [
+          { id: 's6', para: false, choices: [{ id: 's61', rule: 'BridgeMod.PhaseTook == true && (BridgeMod.PhaseWhere == "Alpha" || BridgeMod.PhaseWhere == "Beta")', text: 'won {BridgeMod.PhaseWhere}' },
+            { id: 's62', rule: 'BridgeMod.PhaseTook == false && (BridgeMod.PhaseWhere == "Alpha" || BridgeMod.PhaseWhere == "Beta")', text: 'lost {BridgeMod.PhaseWhere}' }] }] } },
+      ] };
+      const plain = partsLua(parts, r => exprLua(r), pm);
+      const shared = partsLua(parts, r => exprLua(r), pm, (r, n) => sharedRules(r, () => false, n));
+      const once = (shared.match(/T\.GainedZille/g) ?? []).length;
+      ok(once === 1 && (shared.match(/T\.Never/g) ?? []).length === 1 && (plain.match(/T\.GainedZille/g) ?? []).length === 4 && /local m\(i\)|local function m\(i\)/.test(shared) && /g1M = \{\}/.test(shared),
+        `a test shared by several rules is written once (${once} time(s) in the shared Lua, ${(plain.match(/T\.GainedZille/g) ?? []).length} plain); a group's tests are forgotten each phase`);
+      try {
+        const states = [
+          `["T.Lib"] = true, ["T.Aim"] = "Zille", ["T.GainedZille"] = true, ["T.Count"] = 2`,
+          `["T.Lib"] = true, ["T.Aim"] = "Isor", ["T.GainedIsor"] = false, ["T.Count"] = 1`,
+          `["T.Lib"] = false, ["T.Aim"] = "Isor", ["T.GainedIsor"] = true, ["T.Count"] = 3`,
+          `["T.Lib"] = false, ["T.Aim"] = "Nanta", ["T.Count"] = 0`,
+        ].map(st => `${st}, ["${kf}1"] = true, ["${kf}2"] = true, ["BridgeMod.PhaseTook_P1"] = true, ["BridgeMod.PhaseWhere_P1"] = "Alpha", ["BridgeMod.PhaseTook_P2"] = false, ["BridgeMod.PhaseWhere_P2"] = "Beta"`);
+        const go = (code: string, st: string) => execFileSync('lua', ['-e', `Variable = {${st}}\nio.write(${code})`]).toString();
+        const a = states.map(st => go(plain, st)), b = states.map(st => go(shared, st));
+        ok(JSON.stringify(a) === JSON.stringify(b) && b[0] === 'Taken. Twice.\n\nPhases: won Alpha lost Beta' && b[1] === 'Missed.\n\nPhases: won Alpha lost Beta',
+          'in Lua the shared tests give the same text as the rules written out, in every case: ' + JSON.stringify(b));
+      } catch (e: any) { ok(false, 'the shared tests run in Lua: ' + e.message.split('\n')[0]); }
+    }
+    // Older saves: the values of an older version copied by name, rows worked out from them, a kept list worked out
+    // again for each phase, the war board's names; run in Lua over a SuzerainModdingKit file's values.
+    {
+      const sm = structuredClone(pm);
+      const sop = sm.items.find(i => i.key === op.key)!;
+      sm.variables.push({ name: 'BridgeMod.PhaseWords', type: 'String', value: '', description: '' }, { name: 'BridgeMod.Count', type: 'Integer', value: '0', description: '' });
+      sm.variables.push({ name: 'BridgeMod.OldShown', type: 'Boolean', value: 'False', description: '' });
+      sm.items.push({ ...newItem(sm, typeById('facts')!, 'Words'), facts: [{ flag: 'BridgeMod.PhaseWords', mode: 'list', rule: '', rows: [{ value: 'the pass', rule: 'BridgeMod.PhaseTook == true' }, { value: 'the river', rule: 'BridgeMod.PhaseWhere == "Beta"' }], otherwise: '', value: '', join: 'and' }] });
+      sop.keeps.push({ item: 'BridgeMod.PhaseWords' });
+      const si = Object.assign(newItem(sm, typeById('saveimport')!, 'Saves of 1.0'), {
+        from: 'moddingkit', copy: true,
+        rows: [
+          { name: warFacts(sm, sop).phases.name, value: 'Old("BridgeMod.State_Done")' },
+          { name: `${kf}1`, value: 'Old("BridgeMod.State_Done") >= 1' }, { name: `${kf}2`, value: 'Old("BridgeMod.State_Done") >= 2' },
+          { name: 'BridgeMod.PhaseTook_P1', value: 'InList(Old("BridgeMod.Gained1"), "Pales")' }, { name: 'BridgeMod.PhaseTook_P2', value: 'InList(Old("BridgeMod.Gained2"), "Pales")' },
+          { name: 'BridgeMod.PhaseWhere_P1', value: 'Part(Part(Old("BridgeMod.History"), ";", 1), ":", 1)' }, { name: 'BridgeMod.PhaseWhere_P2', value: 'Part(Part(Old("BridgeMod.History"), ";", 2), ":", 1)' },
+          { name: 'BridgeMod.PhaseWhere', value: 'Part(Old("BridgeMod.Missing"), ";", 1)' }, { name: 'BridgeMod.PhaseTook', value: 'Old("BridgeMod.Missing") > 2' },
+          { name: 'BridgeMod.OldShown', value: 'Shown("BridgeMod_News_Old") && !Shown("BridgeMod_News_Never")' },
+        ],
+        names: [{ old: 'WarFragment_Old_2', now: `${sop.key}_Phase2` }],
+      });
+      sm.items.push(si);
+      const so = compile(sm, ix, null, wf);
+      const serr = so.problems.filter(p => p.level === 'error').map(p => p.text);
+      ok(serr.length === 0, 'older saves compile: ' + serr.join(' / '));
+      const k = (so.kit?.SaveImport?.items ?? [])[0];
+      ok(k && k.from === 'moddingkit' && k.set === 'BridgeMod' && k.done === `BridgeMod.Imported_${si.key.replace(/^BridgeMod_/, '')}` && k.names.WarFragment_Old_2 === `${sop.key}_Phase2`
+        && so.files._Variables.items.some((v: any) => v.name === k.done && v.type === 'Boolean'), 'kit/SaveImport.json: where, the set, the yes/no (a memory item), the war board names');
+      try {
+        const old = `["BridgeMod.State_Done"] = 2, ["BridgeMod.Gained1"] = "Pales,Isor", ["BridgeMod.Gained2"] = "", ["BridgeMod.History"] = "Alpha:won;Beta:lost", ["BridgeMod.Count"] = "7", ["BridgeMod.PhaseTook"] = 1, ["BridgeMod.Gone"] = true`;
+        const out = execFileSync('lua', ['-e', `Variable = {["BridgeMod.PhaseWhere"] = "kept"}\ndo local __old = {${old}}\nlocal __shown = {["BridgeMod_News_Old"] = true}\n${k.prelude}\n${k.script}\nend\n` +
+          `for _, n in ipairs({"${warFacts(sm, sop).phases.name}", "${kf}1", "${kf}2", "BridgeMod.PhaseTook_P1", "BridgeMod.PhaseTook_P2", "BridgeMod.PhaseWhere_P1", "BridgeMod.PhaseWhere_P2", "BridgeMod.PhaseWords_P1", "BridgeMod.PhaseWords_P2", "BridgeMod.Count", "BridgeMod.PhaseTook", "BridgeMod.PhaseWhere", "BridgeMod.OldShown", "${k.done}"}) do io.write(tostring(Variable[n]), "|") end`]).toString();
+        ok(out === '2|true|true|true|false|Alpha|Beta|the pass|the river|7|true|kept|true|true|',
+          'in Lua: the phases and kept flags from the older count, kept copies from lists and pieces, kept lists worked out again per phase, values copied by name in their types, a row that comes out as nothing, or fails (nil > 2), leaves the item, records the save says were shown, the yes/no: ' + out);
+      } catch (e: any) { ok(false, 'older saves run in Lua: ' + e.message.split('\n')[0]); }
+      const bad = structuredClone(sm);
+      Object.assign(bad.items.at(-1)!, { rows: [{ name: 'Other.Flag', value: 'Old("BridgeMod.X")' }, { name: 'BridgeMod.Count', value: 'Fetch("BridgeMod.X")' }, { name: 'BridgeMod.Count', value: 'InList(Old("BridgeMod.X"))' }] });
+      const bt = compile(bad, ix, null, wf).problems.map(p => p.text);
+      ok(bt.some(t => t.includes('Other.Flag, which isn’t a memory item of your mod')) && bt.some(t => t.includes('Fetch()')) && bt.some(t => t.includes('InList() takes 2 values, not 1')),
+        'rows: a memory item of another set, an unknown call, a call with the wrong count: ' + bt.filter(t => /Row/.test(t)).join(' / '));
+    }
+    // Rules that can never hold, and cases the ones before cover.
+    {
+      ok(canHold(['A.X > 3 && A.X < 5']) && !canHold(['A.X > 3 && A.X < 4']) && !canHold(['A.S == "a" && A.S != "a"']) && !canHold(['A.S == "a" && A.S == "b"'])
+        && !canHold(['Fn(1) && !Fn(1)']) && canHold(['Fn(1) && !Fn(2)']) && !canHold(['A.B && !A.B']) && canHold(['A.B == true || A.B == false']),
+        'canHold: whole numbers, texts, yes/no, other tests as yes/no of their own');
+      const L = 'Z.Lib == true', N = 'Z.GN == true', I = 'Z.GI == true';
+      ok(JSON.stringify(neverTaken([`${L} && (${N} || ${I}) && ${N}`, `${L} && (${N} || ${I}) && ${I}`, `${L} && (${N} || ${I})`, L, '', 'Z.Other == true'])) === '[2,5]',
+        'neverTaken: the case the ones before cover ("the last ferry out of" no port), and every case after one that always holds');
+      const nm = structuredClone(pm);
+      const n1 = Object.assign(newItem(nm, typeById('news')!, 'The Last Ferry Out of '), { newspaper: 'Newspaper_RoyalHerald', publish: 'rule', rule: 'BridgeMod.PhaseTook == true',
+        assembly: { text: { written: 'BridgeMod.PhaseTook == true', parts: [{ id: 'q1', para: true, choices: [
+          { id: 'q11', rule: 'BridgeMod.PhaseTook == true', text: 'Taken.' }, { id: 'q12', rule: 'BridgeMod.PhaseTook == true && BridgeMod.PhaseWhere == "Alpha"', text: 'Alpha.' }] }] } } });
+      const r1 = Object.assign(newItem(nm, typeById('routine')!, 'Publishes'), { changes: 'if BridgeMod.PhaseTook == true then\nBridgeMod.PhaseWhere = "A";\nelseif BridgeMod.PhaseTook == true && BridgeMod.PhaseWhere == "B" then\nBridgeMod.PhaseWhere = "C";\nend' });
+      nm.items.push(n1, r1);
+      const no = compile(nm, ix, null, wf);
+      const texts = no.problems.map(p => p.text);
+      ok(texts.some(t => t.includes('ends with a space, as if a name in it were missing')), 'a title that ends with a space is a warning');
+      ok(texts.some(t => t.startsWith('Choice 2 of part 1 of') && t.includes('never taken')), 'a choice the ones before cover is a warning');
+      ok(texts.some(t => t.includes('the branch “elseif') && t.includes('never runs')), 'a branch of changes the ones before cover is a warning: ' + texts.filter(t => t.includes('never')).join(' / '));
+    }
     // Checks.
     const pbad = structuredClone(pm);
     pbad.items.find(i => i.key === cx.key)!.assembly.text.parts[1].each.op = 'Nope';

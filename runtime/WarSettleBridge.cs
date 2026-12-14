@@ -103,6 +103,9 @@ static class WarSettleBridge
         var save = ActiveSave();
         var prior = save?.warSaveData;
         bool resume = prior != null && !string.IsNullOrEmpty(prior.warFragmentName) && phases.Contains(prior.warFragmentName) && prior.warTileSaveData != null && prior.warTileSaveData.Count > 0;
+        if (!resume && phase > 1)
+            Warn($"{spec.Mod}: {spec.Operation}: phase {phase} starts on a fresh board: the save keeps " +
+                 (prior == null ? "no board" : $"the board of \"{prior.warFragmentName}\" ({prior.warTileSaveData?.Count ?? 0} tile(s))"));
         var tiles = new Dictionary<string, WarKit.BoardTile>(StringComparer.Ordinal);
         var tokens = new List<Tok>();
         var cityTiles = new HashSet<string>(StringComparer.Ordinal);
@@ -382,6 +385,7 @@ static class WarPhaseSettle
 {
     static bool Prefix(WarFragmentData __0)
     {
+        try { SaveImportBridge.BeforeWarPhase(); } catch (Exception e) { Plugin.Log.Warning("Older saves: " + e.Message); }
         try { return !WarSettleBridge.TrySettle(__0); }
         catch (Exception e) { Plugin.Log.Error("War: settle: " + e); return true; }
     }

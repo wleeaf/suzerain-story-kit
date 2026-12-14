@@ -182,7 +182,7 @@ export const textedit: ContentType = {
       const asm = it.assembly?.text as TextParts | undefined;
       const versions = ((it.variants?.text ?? []) as TextVariant[]).filter(v => String(v.rule ?? '').trim());
       let text = textLua(String(it.text ?? ''));
-      if (asm?.parts?.length) text = partsLua(asm, ctx.luaRule, ctx.mod);
+      if (asm?.parts?.length) text = partsLua(asm, ctx.luaRule, ctx.mod, ctx.luaRules);
       else if (versions.length) text = `(function() ${versions.map((v, i) => `${i ? 'elseif' : 'if'} ${ctx.luaRule(v.rule)} then return ${textLua(v.text)}`).join(' ')} end return ${text} end)()`;
       const sep = it.mode === 'append' ? `${sepFor(it.field) === ' ' ? '" "' : '"\\n\\n"'} .. ` : '';
       const rule = String(it.rule ?? '').trim();

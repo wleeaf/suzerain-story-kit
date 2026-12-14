@@ -51,11 +51,12 @@ import { portVanilla, type VanillaStats } from './vanilla.ts';
 import { portGates } from './gates.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { EnumVal, TypeRef } from './interp.ts';
-import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
+import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption, modSet, keyBody } from '../../editor/src/lib/model.ts';
 import { newItem, typeById } from '../../editor/src/lib/types/index.ts';
 import { unitVars } from '../../editor/src/lib/types/unittype.ts';
 import { newEdit } from '../../editor/src/lib/types/convedit.ts';
-import { newEvent, newPhase, warFacts } from '../../editor/src/lib/types/warop.ts';
+import { newEvent, newPhase, warFacts, phaseKey, keptFlagBase } from '../../editor/src/lib/types/warop.ts';
+import { openedKeys } from '../../editor/src/lib/compile.ts';
 import { MAP_PREFIX, type MapTile } from '../../editor/src/lib/types/warmap.ts';
 import { compile } from '../../editor/src/lib/compile.ts';
 import { checkWar } from '../../editor/src/lib/warindex.ts';
@@ -265,7 +266,7 @@ if (db31) {
 // After every phase the General Staff's dispatch: a won and a lost report per phase, their text made of parts (slice 4b,
 // below, once the council's facts exist). The operation's own verdict is shown at its end.
 const reportItem = (title: string, text: string) => {
-  const it = Object.assign(newItem(mod, typeById('report')!, title), { text, kind: 'Default', token: K('ZilleOperation', 'TokenName'), show: 'change' });
+  const it = Object.assign(newItem(mod, typeById('report')!, title), { title, text, kind: 'Default', token: K('ZilleOperation', 'TokenName'), show: 'change' });
   mod.items.push(it);
   return it;
 };
@@ -429,7 +430,7 @@ const declaredHow = K('AnDeclaration', 'VarDeclaredHow');
         else if (r[0] === 'news') {
           const key = `ZilleWar_News_City_${r[1]}_${r[2]}`;
           if (!made.has(key)) {
-            const n = Object.assign(newItem(mod, typeById('news')!, r[3]), { text: r[4].join('\n\n'), newspaper: PAPERS[r[2]] ?? '', publish: 'change' });
+            const n = Object.assign(newItem(mod, typeById('news')!, r[3]), { title: r[3], text: r[4].join('\n\n'), newspaper: PAPERS[r[2]] ?? '', publish: 'change' });
             n.key = key; n.autoKey = false; made.set(key, n); mod.items.push(n); news++;
           }
           code.push(`EnableNews("${key}");`);
@@ -437,7 +438,7 @@ const declaredHow = K('AnDeclaration', 'VarDeclaredHow');
           const key = `ZilleWar_Report_City_${r[1]}`;
           if (!made.has(key)) {
             const token = typeof r[2] === 'string' ? r[2] : tokenName(r[2]?.name ?? '');
-            const n = Object.assign(newItem(mod, typeById('report')!, r[3]), { text: r[4].join('\n\n'), kind: 'Default', token, show: 'change' });
+            const n = Object.assign(newItem(mod, typeById('report')!, r[3]), { title: r[3], text: r[4].join('\n\n'), kind: 'Default', token, show: 'change' });
             n.key = key; n.autoKey = false; made.set(key, n); mod.items.push(n); reports++;
           }
           code.push(`EnableReport("${key}");`);
@@ -1178,6 +1179,119 @@ for (const n of untyped.filter(n => !ownVars.has(n))) report.notConverted.push({
 }
 report.converted.push({ what: `${vars.length} memory items (of ${registered.size} the 3.1 mod registered)`, from: 'Variables.Register, types from use', to: 'memory items', route: 'automatic' });
 
+// ---------------------------------------------------------------- pictures of the mod's own codex entries
+{
+  // 3.1 showed the game's codex pictures on its entries (copied from the game's assets); the port draws its own, as
+  // square pieces of its war map (codex.py), so nothing of the game's is shipped.
+  const pics: [string, string][] = [['History_ImportantEvents_ZilleWar', 'zillewar'], ['Locations_Regions_StraitOfKreleck', 'kreleck'],
+    ['Organisations_Political_BludishFreedomFront_Rizia', 'bff'], ['Locations_Cities_Auremina', 'auremina'], ['Locations_Cities_Isor', 'isor']];
+  if (pics.some(([, n]) => !existsSync(join(MAPDIR, `codex_${n}.png`)))) execFileSync('python3', ['-I', join(HERE, 'codex.py'), MAPDIR], { stdio: 'inherit' });
+  const done: string[] = [];
+  for (const [entry, n] of pics) {
+    const it = mod.items.find(i => i.type === 'codex' && i.key === `ZilleWar_Codex_${entry}`);
+    if (!it) continue;
+    const bytes = new Uint8Array(readFileSync(join(MAPDIR, `codex_${n}.png`)));
+    const sz = pngSize(bytes);
+    if (typeof sz === 'string') throw new Error(`codex_${n}.png ${sz}`);
+    mod.images.push({ name: `codex_${n}`, w: sz.w, h: sz.h, data: toBase64(bytes) });
+    it.picture = `codex_${n}`;
+    done.push(String(it.title));
+  }
+  report.handMapped.push({ what: `the pictures of the mod’s own codex entries (${done.join(', ')})`, where: 'CodexEntries (3.1 used the game’s codex pictures)', why: 'the game’s pictures are not shipped; each entry shows a square piece of the mod’s own war map, toned like the codex’s paper (tools/zille-import/codex.py)' });
+}
+// ---------------------------------------------------------------- what a 3.1 save becomes
+{
+  // 3.1 kept its values out of the game's save (SuzerainModdingKit: moddingkit/<save>.json). Most keep their names; the
+  // war's state was kept another way (ZilleCampaign: the phases fought, each phase's aim and cities as lists in text;
+  // WorldSystems.Once: one list of the stories printed; WarFlags: the Rizian towns as occupied, not held).
+  const op = mod.items.find(i => i.type === 'warop');
+  const rows: { name: string; value: string }[] = [];
+  const names: { old: string; now: string }[] = [];
+  const done = 'Old("ZilleWar.State_PhaseDone")';
+  if (op) {
+    const n = (op.phases ?? []).length, kf = keptFlagBase(mod, op), kept = new Set(((op.keeps ?? []) as { item: string }[]).map(k => k.item));
+    rows.push({ name: warFacts(mod, op).phases.name, value: done });
+    const cities = mod.items.filter(i => i.type === 'unittype').map(i => ({ key: i.key.replace(/^ZilleWar_City_/, ''), name: String(i.title) }));
+    for (let k = 1; k <= n; k++) {
+      rows.push({ name: `${kf}${k}`, value: `${done} >= ${k}` });
+      const P = (item: string) => `${item}_P${k}`;
+      if (kept.has('ZilleWar.Council_LastWon')) rows.push({ name: P('ZilleWar.Council_LastWon'), value: `Old("ZilleWar.War_Zille_Operation${k}_Won")` });
+      if (kept.has('ZilleWar.Council_LastAim')) rows.push({ name: P('ZilleWar.Council_LastAim'), value: `Old("ZilleWar.War_Zille_Operation${k}_Aim")` });
+      if (kept.has('ZilleWar.Council_LastObjective')) rows.push({ name: P('ZilleWar.Council_LastObjective'), value: `Part(Part(Old("ZilleWar.State_History"), ";", ${k}), ":", 1)` });
+      for (const c of cities) {
+        if (kept.has(`ZilleWar.Council_Gained_${c.key}`)) rows.push({ name: P(`ZilleWar.Council_Gained_${c.key}`), value: `${done} >= ${k} && InList(Old("ZilleWar.War_Zille_Operation${k}_Gained"), ${JSON.stringify(c.name)})` });
+        if (kept.has(`ZilleWar.Council_LostNow_${c.key}`)) rows.push({ name: P(`ZilleWar.Council_LostNow_${c.key}`), value: `${done} >= ${k} && InList(Old("ZilleWar.War_Zille_Operation${k}_Lost"), ${JSON.stringify(c.name)})` });
+      }
+      names.push({ old: `WarFragment_Zille_${k}`, now: phaseKey(op, k - 1) });
+    }
+    const zille = new Set(['Zille', 'Auremina', 'Isor', 'Nanta']);
+    for (const c of cities) {
+      const v = `ZilleWar.Unit_City_${c.key}_Captured`;
+      if (!mod.variables.some(x => x.name === v) && !op) continue;
+      // a Rizian town is held from the first phase on (the board marks it), unless Wehlen took it
+      rows.push({ name: v, value: zille.has(c.key) ? `Old("ZilleWar.War_Objective_Captured_${c.key}")` : `${done} >= 1 && Old("ZilleWar.${c.key}_Occupied") != true` });
+      names.push({ old: `City_${c.name}`, now: `ZilleWar_City_${c.key}` });
+    }
+  }
+  // The stories printed once: 3.1's list, the port's yes/no per story (named the same where the story's key has no turn).
+  const printed = mod.variables.map(v => v.name).filter(nm => nm.startsWith('ZilleWar.World_Done_'));
+  for (const nm of printed) rows.push({ name: nm, value: `InList(Old("ZilleWar.World_Done"), ${JSON.stringify(nm.slice('ZilleWar.World_Done_'.length))})` });
+  // What 3.1 had already published is not published again. 3.1 named a story ZilleWar_News_<key> and a report
+  // ZilleWar.Report_<key>, and the save's entity updates say which were shown (Shown); the port names them the same,
+  // with a number or _v<n> after the key when 3.1 could print more than one text under it. A routine is guarded by a
+  // yes/no that keeps it from publishing twice: a "once" routine by its Done_ item, a block of changes by the item it
+  // tests for no and then sets ("if F == false then F = true; ... end"), a routine of every check by the item its rule
+  // tests for no and its changes set. Each guard turns yes when 3.1 had shown anything it publishes.
+  const older = (k: string): string[] => {
+    const m = /^ZilleWar_(News|Report)_(.+)$/.exec(k);
+    if (!m) return [];
+    const bodies = [...new Set([m[2], m[2].replace(/_v?\d+$/, '')])];
+    return bodies.map(b => m[1] === 'News' ? `ZilleWar_News_${b}` : `ZilleWar.Report_${b}`);
+  };
+  const published = (text: string) => [...new Set([...text.matchAll(/\bEnable(?:News|Report)\(\s*"([^"]+)"\s*\)/g)].flatMap(m => older(m[1])))];
+  const guards = new Map<string, Set<string>>();
+  const guard = (flag: string, olds: string[]) => { if (olds.length) { const g = guards.get(flag) ?? new Set(); olds.forEach(o => g.add(o)); guards.set(flag, g); } };
+  for (const r of mod.items.filter(i => i.type === 'routine')) {
+    const changes = String(r.changes ?? '');
+    if (r.when === 'once') guard(`${modSet(mod)}.Done_${keyBody(mod, r.key)}`, published(changes));
+    if (r.when === 'step') for (const m of String(r.rule ?? '').matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*) == false/g))
+      if (new RegExp(`^\\s*${m[1].replace('.', '\\.')}\\s*=\\s*true`, 'm').test(changes)) guard(m[1], published(changes));
+    // blocks: "if F == false then" + "F = true;" ... the matching "end"
+    const lines = changes.split('\n');
+    lines.forEach((ln, a) => {
+      const m = /^if ([A-Za-z_]\w*\.[A-Za-z_]\w*) == false then$/.exec(ln.trim());
+      if (!m || lines[a + 1]?.trim() !== `${m[1]} = true;`) return;
+      let depth = 0, b = a;
+      for (; b < lines.length; b++) {
+        const t = lines[b].trim();
+        if (/^if .* then$/.test(t)) depth++;
+        if (t === 'end') { depth--; if (depth === 0) break; }
+      }
+      guard(m[1], published(lines.slice(a, b + 1).join('\n')));
+    });
+  }
+  for (const [flag, olds] of guards) {
+    const shown = [...olds].map(o => `Shown(${JSON.stringify(o)})`);
+    const had = rows.find(r => r.name === flag);   // a story printed once: 3.1's list, or what it shows
+    if (had) had.value = [had.value, ...shown].join(' || ');
+    else rows.push({ name: flag, value: [`Old(${JSON.stringify(flag)}) == true`, ...shown].join(' || ') });
+  }
+  const routinesRun = guards.size;
+  const it = Object.assign(newItem(mod, typeById('saveimport')!, 'Saves of the Zille War 3.1'), { from: 'moddingkit', copy: true, rows, names });
+  mod.items.push(it);
+  report.converted.push({ what: 'saves of 3.1 (its values in SuzerainModdingKit’s moddingkit/<save>.json)', from: 'SuzerainModdingKit (Variables), ZilleCampaign (State_*, War_Zille_Operation<k>_*), WorldSystems.Once (World_Done), WarFlags (<town>_Occupied), ZilleOperation.FragmentName, UnitTypes (City_<town>)',
+    to: `older saves “${it.title}”: the values of the same name copied, ${rows.length} rows (the phases played and kept, each phase’s aim, objective, result and cities, the cities held, ${printed.length} stories printed, ${routinesRun} guards of stories 3.1 had printed), ${names.length} names of the war board`, route: 'automatic' });
+}
+// News and reports that 3.1 made but never printed (built in code that never runs, as Phase III's embassy reports after
+// `if (x.Final) return;`): an item no change publishes or shows is left out.
+{
+  const opened = openedKeys(mod);
+  const dead = mod.items.filter(i => (i.type === 'news' && i.publish === 'change' || i.type === 'report' && i.show === 'change') && !opened.has(i.key));
+  if (dead.length) {
+    mod.items = mod.items.filter(i => !dead.includes(i));
+    report.notConverted.push({ what: `${dead.length} ${dead.length === 1 ? 'story' : 'stories'} 3.1 wrote but never printed: ${dead.map(i => `“${i.title}”`).join(', ')}`, where: 'NewsWire.OperationReports (NewsWire.cs:1754) and others', why: 'the code that prints them never runs (Phase III is always the operation’s last, and the war-end coverage speaks instead); the port leaves them out' });
+  }
+}
 // ---------------------------------------------------------------- stable ids, compile check, output
 stableIds(mod);
 stage('late and vanilla');

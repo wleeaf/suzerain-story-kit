@@ -14,6 +14,7 @@
 // stops the translation with NoTr (what and where), which the caller lists as not converted. Nothing is guessed.
 import type { Expr, Stmt, Pattern, Member } from './cs.ts';
 import { runsOn } from '../../editor/src/lib/textvariants.ts';
+import { canHold } from '../../editor/src/lib/expr.ts';
 import { Closure, EnumVal, Env, Instance, Interp, Native, Rec, Tuple, TypeRef, type ClassInfo } from './interp.ts';
 
 export class NoTr extends Error {
@@ -174,10 +175,41 @@ export function choice(cases: { when: string; v: any }[], other: any): any {
     for (const c of rest.cases) if (push(c.when, c.v)) { closed = true; break; }
     rest = closed ? out.pop()!.v : rest.other;
   }
+  // cases the ones before cover can never be taken (3.1's "port != null ? … {port} …" left a case for a port that is
+  // neither, which printed "The Last Ferry Out of "); when the cases cover everything, the last one is the rest
+  if (out.length > 1 || (out.length === 1 && !closed)) {
+    const kept: { when: string; v: any }[] = [];
+    for (const c of out) if (reachable(c.when, kept.map(k => k.when))) kept.push(c);
+    if (kept.length && !reachable('true', kept.map(k => k.when))) rest = kept.pop()!.v;
+    out.splice(0, out.length, ...kept);
+  }
   // cases that give the other value anyway are dropped from the end
   while (out.length && same(out.at(-1)!.v, rest)) out.pop();
   if (!out.length) return rest;
   return Object.assign(new Sym('c'), { cases: out, other: rest });
+}
+/** The rows of a chain (the first whose rule holds) that can be taken: a row the ones before cover is left out. */
+export function liveRows<T extends { rule: string }>(rows: T[]): T[] {
+  const kept: T[] = [];
+  for (const r of rows) {
+    const rule = r.rule.trim();
+    if (reachable(rule === '' ? 'true' : rule, kept.map(k => k.rule.trim() === '' ? 'true' : k.rule))) kept.push(r);
+    if (rule === '' || rule === 'true') break;
+  }
+  return kept;
+}
+/** Whether a case can be the one taken: its rule can hold while none of the rules before it does. */
+const reachCache = new Map<string, boolean>();
+export function reachable(when: string, before: string[]): boolean {
+  if (when === 'true' && !before.length) return true;
+  const key = [when, ...before].join('\u0000');
+  let r = reachCache.get(key);
+  if (r === undefined) {
+    r = canHold([when, ...before.map(not)], 5000);
+    if (reachCache.size > 200000) reachCache.clear();
+    reachCache.set(key, r);
+  }
+  return r;
 }
 function same(a: any, b: any): boolean {
   if (a === b) return true;
@@ -396,6 +428,7 @@ export class Tr {
       if (m) this.where = `${m.file}:${this.it.lineOf.get(m.file)?.(s.pos) ?? 0}`;
       // the last statement of a list at the end of its method (or loop body): a return in its blocks ends nothing after it
       const tail = (this.tops.has(stmts) || this.tails.has(stmts)) && i === stmts.length - 1;
+      if (s.t === 'foreach') s = this.unrolled(s, sc) ?? s;
       if (s.t === 'block' && tail) this.tails.add(s.body);
       if (s.t === 'if') {
         const la = [s.a], lb = s.b ? [s.b] : null;
@@ -457,6 +490,43 @@ export class Tr {
       if (f !== 'fall') return f;
     }
     return 'fall';
+  }
+  /**
+   * A loop over a list of the mod (its items known) whose body returns: the body once per item, one after the other, as
+   * nested blocks, so a return in one item's body ends the method only on its own branch and the other branch goes on
+   * with the next item and, after the last, with what follows the loop. ("foreach (t in towns) if (!occupied(t)) return
+   * t; return "Mave Nortus";" was cut after the first town: the other branch returned nothing.) Loops with a break or a
+   * continue run as before.
+   */
+  private unrolled(s: Extract<Stmt, { t: 'foreach' }>, sc: Scope): Stmt | null {
+    const body = s.body.t === 'block' ? s.body.body : [s.body];
+    let returns = false, jumps = false;
+    const walk = (x: Stmt | null, inSwitch: boolean) => {
+      if (!x || jumps) return;
+      switch (x.t) {
+        case 'return': returns = true; return;
+        case 'continue': jumps = true; return;
+        case 'break': if (!inSwitch) jumps = true; return;
+        case 'block': x.body.forEach(y => walk(y, inSwitch)); return;
+        case 'try': x.body.forEach(y => walk(y, inSwitch)); x.fin?.forEach(y => walk(y, inSwitch)); return;
+        case 'if': walk(x.a, inSwitch); walk(x.b, inSwitch); return;
+        case 'switch': x.cases.forEach(c => c.body.forEach(y => walk(y, true))); return;
+        case 'foreach': case 'for': case 'while': { const r = returns; walk(x.body, true); if (!r && returns) returns = true; return; }
+        default: return;
+      }
+    };
+    body.forEach(x => walk(x, false));
+    if (!returns || jumps) return null;
+    let list: any;
+    try { list = this.ev(s.e, sc); } catch { return null; }
+    if (list instanceof Sym) return null;
+    const items = [...this.it.iter(list)];
+    return { t: 'block', pos: s.pos, body: items.map(x => {
+      const bind: Stmt[] = Array.isArray(s.name)
+        ? s.name.map((n, i) => ({ t: 'var', decls: [{ name: n, v: { t: 'lit', v: (x instanceof Tuple ? x.items : x)[i] } as any }], pos: s.pos }) as Stmt)
+        : [{ t: 'var', decls: [{ name: s.name as string, v: { t: 'lit', v: x } as any }], pos: s.pos }];
+      return { t: 'block', body: [...bind, ...body], pos: s.pos } as Stmt;
+    }) };
   }
   /** A switch statement as the "if … else if …" it means (each case ends in a break, a return or a continue). */
   private switched = new WeakMap<object, Stmt>();
@@ -1245,12 +1315,12 @@ export function piecesToParts(v: any, show: (x: any) => string): PartOut[][] {
       if (pieces) { for (const c of casesOf(x)) walk(c.v, c.when === nonEmpty(c.v) ? when : and(when, c.when)); return; }
       // one part: its choices in order; an empty choice before others is kept by giving each an exclusive rule
       const chain = chainOf(x), exclusive = chain.slice(0, -1).some(c => !texts(c.v)[0].trim());
-      const rows = (exclusive ? casesOf(x) : chain).map(c => ({ rule: and(when, c.when), text: texts(c.v)[0].trim() })).filter(r => r.text && r.rule !== 'false');
+      const rows = liveRows((exclusive ? casesOf(x) : chain).map(c => ({ rule: and(when, c.when), text: texts(c.v)[0].trim() })).filter(r => r.text && r.rule !== 'false'));
       if (rows.length) out.push(rows);
       return;
     }
     const t = (typeof x === 'string' ? x : show(x)).trim();
-    if (t) out.push([{ rule: when, text: t }]);
+    if (t && reachable(when, [])) out.push([{ rule: when, text: t }]);
   };
   walk(v, 'true');
   return out;

@@ -1264,7 +1264,9 @@ min, T1 8 min, T2 7.7 min, T3 4 min, P1b 2.4 min.
 
 Each item, and why:
 
-- **Codex pictures**: the new entries show no picture (the game's codex pictures are not copied).
+- **Codex pictures**: the game's codex pictures are not copied; since stage 13 each new entry shows a piece of the
+  mod's own war map.
+- **3.1 saves**: carried over when loaded (stage 13, “Older saves”), the war board included.
 - **Phase facts in saves made before stage 12**: a war saved by an older build has no kept copies of the phases
   already fought; only the phase played after loading is kept, so the codex history and the phase papers start there.
 - **The Kreleck isles on the world map**: the world map's Zille layer is a small texture without the isles; 3.1 shifted
@@ -1289,3 +1291,120 @@ Each item, and why:
   armistice, defeat and refugee cards naming towns, two recount rows, 13 lines that read the war's strength with 3.1's
   default, and about 150 decision, decree, policy and journal texts rewritten in a war game (with the vanilla reactions
   they belong to). The report (`kit-port/report.md`, 49 not converted) has each with its reason.
+
+## Stage 13: memory settled, dead news, 3.1 saves
+
+### Memory, with numbers
+
+The same playtest (P1b: the playtest campaign's turn 5 save, the first step, the news, the codex history, a decree)
+run on MelonLoader with the game's RSS sampled every 10 s, then a longer one (T1, turn 7, three treaties):
+
+| Run | Build | Playing | Peak |
+|---|---|---|---|
+| V1 | vanilla: no story mods, the runtime armed | 2.5–3.4 GB | 3.43 GB |
+| C1 | stage 12 as committed (modkit 8e9c0df, kit-port 4880b95) | 3.3–4.6 GB, rising to the end | 4.58 GB |
+| S1 | the stage 11 build (kit-port 32c5672) on the same runtime | 2.7–3.4 GB | 3.38 GB |
+| F2 | the fixes below | 2.3–3.4 GB | 3.44 GB |
+| F3 | the fixes, T1 (stage 12's T1: 3.3–4.3 GB, peak 4.34) | 2.6–3.5 GB | 3.46 GB |
+| G1 | the stage 13 import, P1b | 2.4–3.3 GB | 3.35 GB playing (3.68 one sample during the merge, as in every run) |
+
+With the fixes the mod costs what vanilla costs. The transcripts of F3 and stage 12's T1 are the same, line for line.
+Stage 12's reading ("the game's own panels") was wrong. The runtime had not changed between stages 11 and 12; the mod
+had, in three ways that each cost memory:
+
+- **A long text checked on every step was compiled again each time.** The codex history (154 KB of Lua, its rule
+  `true`) ran after every step and scene. Strings over 64 KB went past the runtime's chunk cache to MoonSharp, which
+  keeps every compile forever. Fixed in the runtime, for every mod: long strings are cached by a SHA-256 of their text
+  (`LuaChunkCache.LongKey`).
+- **Texts made of parts repeated their tests.** The translator's rules repeat the whole chain of conditions above each
+  part, so one text was 412 KB of Lua and ConditionalInstructionData grew from 1.5 MB to 41.6 MB. Fixed in the
+  compiler: a test that several rules of one text share is written once, as a lazy memo (`sharedRules` in expr.ts;
+  `m(i)` works a test out the first time a rule asks and keeps it; a group told for each phase forgets its own each
+  phase). The file is now 8.1 MB and the longest instruction 61 KB. 322 changed instructions were run old and new over
+  25 random states each in a real Lua: no difference, no new error.
+- **The load report kept whole copies of the items.** `MergeRecord.Items` held a clone of every item a mod added
+  (+170 MB of .NET heap). It now keeps only the fields the load report and the playtest probe read
+  (`MergeRecord.Kept`); the heap after the merge went from 236 MB to 43 MB (stage 11: 64 MB).
+
+### Dead news and reports
+
+| What | Why | Fix |
+|---|---|---|
+| “Refugees on the Road to ” (a blank place) | 3.1's `SafeTown()` returns from inside a `foreach` over the towns; the translator ended the whole method at the first return, so the later towns and the fallback were lost | the translator unrolls a loop over a known list whose body returns into nested blocks, so a return ends only its own branch: the report names Mave Nortus, Dapalle or Balle |
+| Choices and branches that can never be taken (1,572 in the report) | a case of a chain repeated the cases above it with a test that contradicts them (`Tries == "3" … && Tries != "3"`) | the importer drops a case that the ones before cover (a three-valued search over the values each memory item can take, `canHold` in expr.ts), and a last case that covers everything becomes the fallback |
+| Titles numbered “… After-Action Report 2” (86 news, 61 reports) | `newItem` made repeated titles unique, as for a name in the editor's list; these are what the player reads | the importer keeps the title as 3.1 wrote it |
+| 12 Phase III embassy reports never shown | 3.1 builds them after `if (x.Final) return;`, and Phase III is always final | an item no change publishes or shows is left out, and said so in the report |
+
+New kit checks, so the class can't come back unnoticed: a choice of a text part, a version or an `elseif` branch of
+changes that is never taken (the ones before cover every case, or its rule can never hold); a title that ends with a
+space or has two in a row (“as if a name in it were missing”). The import's warnings went from 34 to 22, with no
+dead choice left.
+
+### 3.1 saves
+
+**What happened before**: a 3.1 game loaded with the kit build started from the mod's starting values. Its game save
+holds none of the mod's values (SuzerainModdingKit kept them in `moddingkit/<save>.json`), so the zille4 campaign's
+turn 6 save (mid-war: Phase I took Zille, Phase II stalled short of Auremina but took Nanta) loaded as a peace game:
+`War_Declared` no, no council, no calls, the vanilla Zille resistance decision on turn 7 (run Z0, and Z1 before the
+fix below).
+
+**What was built** (a standard kit feature): **Older saves** (`saveimport`, kit file `SaveImport`). It says where an
+older version kept its values (the save itself, or SuzerainModdingKit's files), copies the values whose names are the
+same, and sets memory items from rows written over the older values (`Old("Set.Name")`, `InList`, `Part`, and
+`Shown("Set_News_Name")`, which reads the save's entity updates: was that article published, that report shown). The
+copies a war operation keeps of its lists of names are worked out again for each phase played, and the war board kept
+in the save gets the new names of the phase scenes and unit types, so the next phase resumes from it. The runtime
+carries a save over once, when it is loaded, and never a new game or a save made with this version; the game sets its
+variables to their defaults after `LoadSaveFile` returns, so the runtime runs the script again at that moment
+(`LuaEngine.SetVariables` / `ApplyVariableDump`) and before the first steps, and runs it as plain Lua
+(`LuaEngine.ExecuteRaw`: `RunInstant` takes articy-style statements one by one). Tests: the kit file, which saves are
+carried over, the values as Lua, the records shown (MergeTest); the script run in a real Lua over an older save's
+values, and the checks (editor tests); a lesson.
+
+The importer fills it for 3.1: every value of the same name (309 of the 438 in the turn 6 save); the phases played and
+kept, and each phase's aim, objective, result and cities (from `War_Zille_Operation<k>_*` and `State_History`); the
+cities held (`War_Objective_Captured_<city>`, and the Rizian towns from `<town>_Occupied`); the stories printed once
+(3.1's `World_Done` list); and every guard that keeps a story from being published twice, turned yes when 3.1 had shown
+what it publishes; the war board's `WarFragment_Zille_<k>` and `City_<town>`.
+
+**Tested on the real save** (the zille4 campaign's turn 6 TurnSave from 3.1, its `moddingkit/` file beside it; nothing
+constructed), with the playtest driver:
+
+- Z2: the values hold after the game resets its variables. Two phases played and kept; aims Zille and Auremina;
+  objectives Harbor and Wall; Phase I won, Phase II not; Zille and Nanta taken, Auremina and Isor not; the Rizian towns
+  held. The turn 6 calls and War Council 3 are open. But at step 2 the port published again what 3.1 had already
+  printed (21 stories, 39 reports: the declaration's papers, Phase II's, the levers'), because its guards didn't know
+  what 3.1 had done.
+- Z3, with `Shown()` and the guards: no old story or report comes back. The three reports published at step 2 (home
+  front, mothers, occupation) are new on turn 6: 3.1 had not shown them yet. The codex's war entry shows its picture.
+- Z4: the calls and War Council 3 read the carried-over facts (“Golden flags now flew over Zille and Nanta, while our
+  actual objective sat stubbornly ringed in silver”; “Auremina held against us”). Phase III given to the Staff settled
+  on a fresh board, though: the board in the game's active save still had 3.1's names. It had been renamed in the
+  save object loaded, which is not the one the war reads later. Now the runtime also renames a board kept under an
+  older version's names before each phase is set up, from the loaded specs (an older version's names are never this
+  one's, so this needs no memory of the load).
+- Z5, the phase on the map: it begins with 81 land tiles held, exactly the 3.1 board's (a fresh board: 54), with
+  Nanta's side ours. After 11 war turns the war ends in the armistice (“Armistice Divides Zille”, “The Golden Banner
+  Stays Over Zille”), Kept3 set, PhasesPlayed 3.
+- Z7, the Staff again: “settled without the map (on the board the last phase left)”, 9 names renamed before the phase.
+  It ends in the same armistice.
+- Z8, the map again on the final runtime: 9 names renamed before the phase, 81 tiles held, Zille's city token on our
+  side. The driver only ends turns, so Wehlen retook Nanta (“Left Behind in Nanta”). The operation “Ends Short of Its
+  Objectives”, in an armistice.
+
+### Codex pictures
+
+The five new codex entries (The Zille War, Strait of Kreleck, Bludish Freedom Front, Auremina, Isor) each show a
+square piece of the mod's own war map. That map is composed from 3.1's art by `tools/zille-import/map.py`, so it is
+shippable. Each piece is toned like the codex's paper (`tools/zille-import/codex.py`, run by the importer when the
+pictures are missing). No game file is used.
+
+### Still open
+
+- The fourth refugee case still prints the first one's text (3.1 does the same).
+- A phase settled by the Staff on a resumed board can find no target it can reach (Z7: “advance”, no tile changed
+  hands). The settle model picks targets from the plan's list, not from the ground the board holds. The result
+  follows the cities, as in 3.1.
+- The playtest's `after Fragment` action never fires for a phase settled without the map: the game doesn't list it
+  as done.
+

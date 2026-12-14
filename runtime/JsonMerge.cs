@@ -19,8 +19,36 @@ public class MergeRecord
     public string Error;
     /// <summary>Set on every file of a mod that was left out whole (one of its files failed).</summary>
     public bool ModLeftOut;
-    /// <summary>The mod's items as merged (for the load report). Standalone copies, safe to keep.</summary>
+    /// <summary>The mod's items as merged, for the load report (written again after every load) and the playtest probe:
+    /// standalone copies of the fields they read (<see cref="Kept"/>), kept for the whole session.</summary>
     public List<JsonElement> Items = new();
+
+    /// <summary>The fields of a mod item the load report and the playtest probe read. The rest is left out: a text made
+    /// of parts compiles to tens or hundreds of KB of Lua, and copies of whole items kept the mod's data in memory a
+    /// second time for the whole session (170 MB more .NET heap with the Zille port's news).</summary>
+    static readonly HashSet<string> KeptFields = new(StringComparer.Ordinal)
+        { "Id", "id", "NameInDatabase", "name", "StoryPacks", "Expression", "MenuText", "Speaker", "$remove", "$steps", "$andRule" };
+
+    public static JsonElement Kept(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return item.Clone();
+        var buf = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = new Utf8JsonWriter(buf))
+        {
+            w.WriteStartObject();
+            foreach (var p in item.EnumerateObject())
+            {
+                if (KeptFields.Contains(p.Name)) p.WriteTo(w);
+                else if (p.Name == "ConversationProperties" && p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("Dialogue", out var d))
+                {
+                    w.WritePropertyName(p.Name); w.WriteStartObject(); w.WritePropertyName("Dialogue"); d.WriteTo(w); w.WriteEndObject();
+                }
+            }
+            w.WriteEndObject();
+        }
+        using var doc = JsonDocument.Parse(buf.WrittenMemory);
+        return doc.RootElement.Clone();
+    }
     /// <summary>For data/_ConversationEdits.json: what happened to each edit.</summary>
     public List<EditResult> Edits;
     /// <summary>Patches left out because a "$expect" fingerprint did not match (the key, and why).</summary>
@@ -209,7 +237,7 @@ public static class JsonMerge
                                      (other != null ? $" (its {other.Replace('\0', ' ')} does exist)" : ""));
                     done = false;
                 }
-                rec.Items.Add(it.Clone()); rec.ItemKeys.Add((keyField, key));
+                rec.Items.Add(MergeRecord.Kept(it)); rec.ItemKeys.Add((keyField, key));
             }
             catch (Exception e) { rec.Problems.Add($"{key}: {e.Message}; skipped"); }
         }

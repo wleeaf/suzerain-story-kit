@@ -15,6 +15,7 @@ public sealed class KitBatch
     public List<SceneOrderSpec> Orders = new();
     public List<MapPaintSpec> Paints = new();
     public List<CreditsSpec> Credits = new();
+    public List<SaveImportSpec> SaveImports = new();
 }
 
 /// <summary>
@@ -28,7 +29,7 @@ public sealed class KitBatch
 public static class Kit
 {
     /// <summary>The kit types this runtime reads.</summary>
-    public static readonly string[] Types = { WarKit.FileType, ObjectiveKit.FileType, UnitTypeKit.FileType, NewsPictureKit.FileType, MapPlaceKit.FileType, WarMapKit.FileType, SceneOrderKit.FileType, MapPaintKit.FileType, CreditsKit.FileType };
+    public static readonly string[] Types = { WarKit.FileType, ObjectiveKit.FileType, UnitTypeKit.FileType, NewsPictureKit.FileType, MapPlaceKit.FileType, WarMapKit.FileType, SceneOrderKit.FileType, MapPaintKit.FileType, CreditsKit.FileType, SaveImportKit.FileType };
 
     /// <summary>War operations of the loaded mods, by operation (OperationData) name. A later mod's operation of the
     /// same name is refused.</summary>
@@ -49,12 +50,14 @@ public static class Kit
     public static readonly Dictionary<string, MapPaintSpec> Paints = new(StringComparer.Ordinal);
     /// <summary>Lines of the mods in a story's credits (kit/Credits.json), by name.</summary>
     public static readonly Dictionary<string, CreditsSpec> Credits = new(StringComparer.Ordinal);
+    /// <summary>What mods make of saves of their older versions (kit/SaveImport.json), by name.</summary>
+    public static readonly Dictionary<string, SaveImportSpec> SaveImports = new(StringComparer.Ordinal);
     /// <summary>Pictures of the loaded mods: "mod:&lt;mod&gt;/&lt;name&gt;" → the PNG file (see <see cref="ImageKit"/>).</summary>
     public static readonly Dictionary<string, string> Images = new(StringComparer.Ordinal);
 
     public static void Clear()
     {
-        Operations.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear(); SceneOrders.Clear(); Paints.Clear(); Credits.Clear();
+        Operations.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear(); SceneOrders.Clear(); Paints.Clear(); Credits.Clear(); SaveImports.Clear();
     }
 
     /// <summary>Reads one kit file of a mod. Returns what it holds, to be committed with <see cref="Commit"/> once the
@@ -103,6 +106,10 @@ public static class Kit
             case CreditsKit.FileType:
                 b.Credits = CreditsKit.Parse(root, modId, rec.Problems);
                 foreach (var c in b.Credits) Key("credits", c.Name, new { name = c.Name, pack = c.Pack, at = c.At, rows = c.Rows.Count });
+                break;
+            case SaveImportKit.FileType:
+                b.SaveImports = SaveImportKit.Parse(root, modId, rec.Problems);
+                foreach (var x in b.SaveImports) Key("saveImport", x.Name, new { name = x.Name, pack = x.Pack, from = x.From, done = x.Done, names = x.Names.Count, script = x.Script.Length });
                 break;
             case SceneOrderKit.FileType:
                 b.Orders = SceneOrderKit.Parse(root, modId, rec.Problems);
@@ -177,6 +184,13 @@ public static class Kit
             Credits[c.Name] = c;
             rec.Added.Add(c.Name);
         }
+        foreach (var x in b.SaveImports)
+        {
+            if (SaveImports.TryGetValue(x.Name, out var other)) { rec.Problems.Add($"older saves '{x.Name}' are already read by {other.Mod}; skipped"); continue; }
+            if (!hasRecord("_StoryPacks", x.Pack)) rec.Problems.Add($"older saves '{x.Name}': there is no story {x.Pack}, so no save is carried over");
+            SaveImports[x.Name] = x;
+            rec.Added.Add(x.Name);
+        }
         bool IsFragment(string n) => SceneOrderKit.FragmentFiles.Any(f => hasRecord(f, n));
         foreach (var o in b.Orders)
         {
@@ -209,6 +223,6 @@ public static class Kit
     /// <summary>What the load report counts a kit file's items as.</summary>
     public static string Word(string type) => type switch
     {
-        WarKit.FileType => "operation(s)", ObjectiveKit.FileType => "objective(s)", UnitTypeKit.FileType => "unit type(s)", NewsPictureKit.FileType => "news picture(s)", MapPlaceKit.FileType => "map place(s)", WarMapKit.FileType => "war map(s)", SceneOrderKit.FileType => "scene order(s)", MapPaintKit.FileType => "map paint(s)", CreditsKit.FileType => "credits line set(s)", "images" => "picture(s)", _ => "item(s)",
+        WarKit.FileType => "operation(s)", ObjectiveKit.FileType => "objective(s)", UnitTypeKit.FileType => "unit type(s)", NewsPictureKit.FileType => "news picture(s)", MapPlaceKit.FileType => "map place(s)", WarMapKit.FileType => "war map(s)", SceneOrderKit.FileType => "scene order(s)", MapPaintKit.FileType => "map paint(s)", CreditsKit.FileType => "credits line set(s)", SaveImportKit.FileType => "older save reader(s)", "images" => "picture(s)", _ => "item(s)",
     };
 }

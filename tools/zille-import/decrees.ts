@@ -22,7 +22,7 @@ import { newEdit } from '../../editor/src/lib/types/convedit.ts';
 import type { Item, Mod } from '../../editor/src/lib/model.ts';
 import type { GameIndex } from '../../editor/src/lib/gameindex.ts';
 import { recountOf } from '../../editor/src/lib/types/lasting.ts';
-import { Tr, NoTr, Sym, Paras, Cat, shownText, piecesToParts, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
+import { Tr, NoTr, Sym, Paras, Cat, shownText, piecesToParts, liveRows, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
 import { EnumVal, Instance, Rec, Tuple, TypeRef } from './interp.ts';
 import type { Zille31 } from './zille31.ts';
 
@@ -61,7 +61,8 @@ export function portDecrees(c: Slice5) {
     return m ? `${m.file}:${it.lineOf.get(m.file)?.(m.pos) ?? 0}` : `${cls}.${name}`;
   };
   const add = <T extends Item>(type: string, title: string, key: string, props: Record<string, any>): T => {
-    const x = Object.assign(newItem(mod, typeById(type)!, title), props) as T;
+    // the title as given: players read it (newItem numbers a title the mod has already, for the editor's lists)
+    const x = Object.assign(newItem(mod, typeById(type)!, title), { title }, props) as T;
     x.key = key; x.autoKey = false;
     mod.items.push(x);
     return x;
@@ -123,12 +124,12 @@ export function portDecrees(c: Slice5) {
         if (tr.segments) {
           const ps = piecesToParts(para, x => tr.shown(x) ?? tr.fail('an article built from a value read from the game'));
           ps.forEach((rows, i) => {
-            const choices = rows.map(r => ({ id: id(), rule: rw(and(cs.when, r.rule)), text: r.text })).filter(x => x.rule !== 'false');
+            const choices = liveRows(rows.map(r => ({ id: id(), rule: rw(and(cs.when, r.rule)), text: r.text })).filter(x => x.rule !== 'false'));
             if (choices.length) parts.push({ id: id(), para: i === 0, choices });
           });
           continue;
         }
-        const choices = chainOf(para).map(pc => ({ id: id(), rule: rw(and(cs.when, pc.when)), text: String(plain(pc.v) ?? '') })).filter(x => x.rule !== 'false' && x.text);
+        const choices = liveRows(chainOf(para).map(pc => ({ id: id(), rule: rw(and(cs.when, pc.when)), text: String(plain(pc.v) ?? '') })).filter(x => x.rule !== 'false' && x.text));
         if (choices.length) parts.push({ id: id(), para: true, choices });
       }
     }

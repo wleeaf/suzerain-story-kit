@@ -9,7 +9,7 @@
 // (WorldPress, PalesIncidentPress, WorldText, Vanilla.Hide*) become game text edits while a rule holds; the codex entries
 // of the war (WorldCodex) become codex entries, and the game's entries amended become text edits.
 import type { Item } from '../../editor/src/lib/model.ts';
-import { Tr, Sym, Paras, Cat, Each, and, or, not, lift, chainOf, casesOf, chainLines, piecesToParts, type Hooks } from './csx.ts';
+import { Tr, Sym, Paras, Cat, Each, and, or, not, lift, chainOf, casesOf, chainLines, piecesToParts, liveRows, type Hooks } from './csx.ts';
 import { EnumVal, TypeRef } from './interp.ts';
 import { phaseHooks, phaseKeeps, perValue, paperHooks } from './phases.ts';
 import { keptName, warFacts } from '../../editor/src/lib/types/warop.ts';
@@ -139,7 +139,7 @@ export function portPress(c: Slice5, s5: S5) {
   let groupN = 0;
   const groupOf = (e: Each, when: string) => {
     const sub = piecesToParts(e.v, x => tr.shown(x) ?? tr.fail('a phase’s text built from a value read from the game'));
-    const parts = sub.map(rows => ({ id: `g${++groupN}`, para: false, choices: rows.map(r => ({ id: `g${++groupN}`, rule: rw(and(when, r.rule)), text: r.text })).filter(x => x.rule !== 'false') }))
+    const parts = sub.map(rows => ({ id: `g${++groupN}`, para: false, choices: liveRows(rows.map(r => ({ id: `g${++groupN}`, rule: rw(and(when, r.rule)), text: r.text })).filter(x => x.rule !== 'false')) }))
       .filter(p => p.choices.length);
     for (const p of parts) for (const x of p.choices) if (x.rule === 'true') x.rule = '';
     return { id: `g${++groupN}`, para: true, choices: [], each: { op: e.op, pick: e.pick, para: e.sep.includes('\n'), parts } };
@@ -399,6 +399,7 @@ export function portPress(c: Slice5, s5: S5) {
         }
         const choices = chainOf(para).map(pc => ({ id: `p${++n}`, rule: rw(and(cs.when, pc.when)), text: plain(pc.v) }))
           .filter(x => x.rule !== 'false' && x.text);
+        choices.splice(0, choices.length, ...liveRows(choices));
         if (choices.some(x => x.text.includes(ORIG))) tr.fail('the game’s text inside the mod’s');
         if (choices.length) parts.push({ id: `p${++n}`, para: true, choices });
       }

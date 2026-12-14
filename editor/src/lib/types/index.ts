@@ -29,8 +29,9 @@ import { mappaint } from './mappaint.ts';
 import { scenegate, instgate } from './gate.ts';
 import { rowsedit } from './rowsedit.ts';
 import { credits } from './credits.ts';
+import { saveimport } from './saveimport.ts';
 
-export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, warop, warmap, objective, unittype, convedit, textedit, decreeedit, scenegate, instgate];
+export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** A new item of a type, with its defaults and a unique internal name. */

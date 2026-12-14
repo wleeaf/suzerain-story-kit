@@ -324,6 +324,20 @@ static class SelfTest
         Ok(ItemBy(db, "_Variables", "name", "Unknown.X") != null, "the rest of a mod with an unknown file still loads");
         Ok(db.T.Values.All(ValidJson), "every database file is still valid JSON");
 
+        Case("the records kept for the load report hold only the fields it reads");
+        {
+            var smk = NewStoryMods("kept");
+            var big = new string('x', 200_000);
+            Mod(smk, "kept", M("kept"), ("ConversationData.json", """{"items": [{"Id": "0x77", "NameInDatabase": "Conv_K", "StoryPacks": ["StoryPack_X"], "Notes": "BIG", "ConversationProperties": {"Title": "K", "Dialogue": "X/K", "Subtitle": "BIG"}, "$andRule": {"ConversationProperties.Title": "Set.A == true"}}]}""".Replace("BIG", big)));
+            var (_, krecs, _) = Load(smk);
+            var kr = krecs.First(r => r.File == "ConversationData");
+            var kept = kr.Items.Single();
+            Ok(kept.GetRawText().Length < 400, $"a kept item is small ({kept.GetRawText().Length} bytes for an item of 400 KB)");
+            Ok(kept.GetProperty("NameInDatabase").GetString() == "Conv_K" && kept.GetProperty("StoryPacks")[0].GetString() == "StoryPack_X"
+               && kept.GetProperty("ConversationProperties").GetProperty("Dialogue").GetString() == "X/K" && kept.TryGetProperty("$andRule", out _)
+               && !kept.TryGetProperty("Notes", out _) && !kept.GetProperty("ConversationProperties").TryGetProperty("Subtitle", out _), "it keeps the names, packs, dialogue key and gates, and leaves the texts out");
+        }
+
         Case("encodings and file-name case");
         sm = NewStoryMods("rob2");
         var utf16 = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("""{"items": [{"id": "w1", "name": "Wide.Ğüşİı", "value": "1"}]}""")).ToArray();
@@ -1418,6 +1432,49 @@ static class SelfTest
             Ok(got == "Text,Type\r\nThe Bridge, a mod,primary-group-title\r\n\"Ada, Bo\",primary-name\r\nStudio,primary-group-title\r\nSomeone,primary-name\r\nThanks,primary-role\r\n".Replace("The Bridge, a mod", "\"The Bridge, a mod\""),
                 "the mod's rows after the header and at the end, quoted where they hold a comma: " + got);
             Ok(CreditsKit.Compose(csv, "StoryPack_Other", cs) == null, "another story's roll is left alone");
+        }
+
+        Case("older saves: kit/SaveImport.json reads; which saves are carried over; the older values as Lua");
+        {
+            var probs = new List<string>();
+            using var doc = JsonDocument.Parse("""
+{"format": 1, "items": [
+  {"name": "Mine_Old", "pack": "StoryPack_X", "set": "Mine", "from": "moddingkit", "done": "Mine.Imported_Old", "prelude": "local function Old(n) return __old[n] end", "script": "Variable[\"Mine.A\"] = Old(\"Mine.OldA\")", "names": {"WarFragment_Old_2": "Mine_Op_Phase2", "City_X": "Mine_City_X"}},
+  {"name": "Mine_Bad", "pack": "StoryPack_X", "set": "Mine", "from": "cloud", "done": "Other.Flag", "script": ""}
+]}
+""");
+            var xs = SaveImportKit.Parse(doc.RootElement, "m", probs);
+            Ok(xs.Count == 1 && xs[0].Names.Count == 2 && probs.Count == 1 && probs[0].Contains("Mine_Bad") && probs[0].Contains("\"from\"") && probs[0].Contains("\"done\"") && probs[0].Contains("\"script\""),
+                "one read; one from an unknown place, with a yes/no of another set and no script, is reported: " + string.Join(" | ", probs));
+            var s = xs[0];
+            string none = "Variable={[\"BaseGame.A\"]=true, [\"Other.B\"]=1}";
+            string mine = "Variable={[\"BaseGame.A\"]=true, [\"Mine.A\"]=false}";
+            string done = "Variable={[\"Mine.A\"]=false, [\"Mine.Imported_Old\"]=true}";
+            Ok(SaveImportKit.Skip(s, "StoryPack_X", none, false, true) == null, "a save with none of the mod's values and a SuzerainModdingKit file is carried over");
+            Ok(SaveImportKit.Skip(s, "StoryPack_X", none, false, false) != null, "not without the file");
+            Ok(SaveImportKit.Skip(s, "StoryPack_X", mine, false, true) != null, "not a save that keeps the mod's values itself (made with this version)");
+            Ok(SaveImportKit.Skip(s, "StoryPack_X", done, false, true) != null && SaveImportKit.Skip(s, "StoryPack_Y", none, false, true) != null && SaveImportKit.Skip(s, "StoryPack_X", none, true, true) != null,
+                "not one already carried over, one of another story, or a new game");
+            var fromSave = new SaveImportSpec { Name = "S", Pack = "StoryPack_X", Set = "Mine", From = "save", Done = "Mine.Imported_S", Script = "x" };
+            Ok(SaveImportKit.Skip(fromSave, "StoryPack_X", mine, false, false) == null && SaveImportKit.Skip(fromSave, "StoryPack_X", none, false, false) != null && SaveImportKit.Skip(fromSave, "StoryPack_X", done.Replace("Imported_Old", "Imported_S"), false, false) != null,
+                "\"save\": a save with the mod's values but not the yes/no, never one without the mod or one already carried over");
+            Ok(SaveImportKit.ModdingKitFile("/s", "TurnSave_01-12-2026_18-16-48.json", false) == Path.Combine("/s", "moddingkit", "TurnSave_01-12-2026_18-16-48.json")
+               && SaveImportKit.ModdingKitFile("/s", "Active_1.json", true) == Path.Combine("/s", "moddingkit", "active.json") && SaveImportKit.ModdingKitFile("/s", "ManualSave_2", false).EndsWith("ManualSave_2.json"),
+                "SuzerainModdingKit's file of a save: moddingkit/<file>, active.json for the active save");
+            var old = SaveImportKit.ReadModdingKit("""{"Variables": {"Mine.OldA": true, "Mine.N": 3, "Mine.F": 2.5, "Mine.T": "a \"b\"\nc\\d", "Mine.L": [1], "Other.Z": 1}}""", "Mine");
+            Ok(old.Count == 5 && !old.ContainsKey("Other.Z"), "only the set's values are read");
+            Ok(SaveImportKit.LuaValue(old["Mine.OldA"]) == "true" && SaveImportKit.LuaValue(old["Mine.N"]) == "3" && SaveImportKit.LuaValue(old["Mine.F"]) == "2.5"
+               && SaveImportKit.LuaValue(old["Mine.T"]) == "\"a \\\"b\\\"\\nc\\\\d\"" && SaveImportKit.LuaValue(old["Mine.L"]) == null, "yes/no, numbers and texts as Lua; a list is left out");
+            var shownSet = SaveImportKit.Shown(new[] { ("Mine_News_A", "TurnNo", "4"), ("Mine.Report_B", "IsDone", "True"), ("Mine.Report_C", "IsDone", "False"), ("Mine_News_D", "IsRead", "True"), ("Other_News_E", "TurnNo", "4"), ("Mine_Decree_F", "IsEnacted", "True") }, "Mine");
+            Ok(shownSet.SetEquals(new[] { "Mine_News_A", "Mine.Report_B", "Mine_Decree_F" }), "records shown: news given a turn, reports done, decrees enacted, of the set only: " + string.Join(", ", shownSet));
+            var chunk = SaveImportKit.Chunk(s, old.Select(p => new KeyValuePair<string, string>(p.Key, SaveImportKit.LuaValue(p.Value))), shownSet);
+            Ok(chunk.Contains("local __shown = {\n") && chunk.Contains("[\"Mine.Report_B\"] = true,") && chunk.IndexOf("__shown") < chunk.IndexOf("local function Old"), "the records shown, as a set before the prelude");
+            Ok(chunk.StartsWith("do\nlocal __old = {\n") && chunk.Contains("[\"Mine.OldA\"] = true,") && !chunk.Contains("Mine.L") && chunk.TrimEnd().EndsWith("end")
+               && chunk.IndexOf("local function Old") < chunk.IndexOf("Variable[\"Mine.A\"] = Old"), "the chunk: the older values, then the prelude, then the script, all in one block");
+            var parsed = SaveImportKit.FromSaveText("Variable={[\"BaseGame.A\"]=true, [\"Mine.A\"]=false, [\"Mine.T\"]=\"x, \\\"y\\\" }\", [\"Mine.N\"]=-3}", "Mine");
+            Ok(parsed.Count == 3 && parsed[0].Value == "false" && parsed[1].Value == "\"x, \\\"y\\\" }\"" && parsed[2].Value == "-3", "\"save\": the set's values read back from the save's text as Lua: " + string.Join(" | ", parsed.Select(p => p.Key + "=" + p.Value)));
+            Ok(SaveImportKit.Renamed("City_X", s.Names) == "Mine_City_X" && SaveImportKit.Renamed("LandUnit_Infantry", s.Names) == "LandUnit_Infantry" && SaveImportKit.Renamed(null, s.Names) == null, "war board names: the older ones renamed, the others kept");
+            Ok(SaveImportKit.LuaString("\u0001é") == "\"\\001é\"", "control characters as \\ddd");
         }
 
         Case("war maps: kit/WarMap.json loads; operations fight on it; masks follow the outline");

@@ -175,7 +175,7 @@ older index offline.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`; pictures go in `images/`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`, `SaveImport`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -394,6 +394,31 @@ The game reads a story's credits from a CSV of `Text,Type` rows; the runtime giv
 after the header row (`at: "start"`) or after the last row (`"end"`), each mod in load order. A row's type is one the
 game styles: `primary-group-title` (a heading), `primary-name` or `primary-role`. A row with a comma is quoted for the
 game's reader. A row of another type, a row over several lines or a story that doesn't exist is reported at load.
+
+### SaveImport (format 1)
+
+What a mod makes of a save of an older version of itself (the editor's **Older saves**):
+
+```
+{"format": 1, "items": [
+  {"name": "MyMod_SaveImport_V1", "pack": "StoryPack_Rizia", "set": "MyMod", "from": "save",
+   "done": "MyMod.Imported_SaveImport_V1", "prelude": "local function Old(n) return __old[n] end ...",
+   "script": "do local ok, v = pcall(function() return Old(\"MyMod.OldName\") end) ... end ...",
+   "names": {"MyMod_Op_Phase2_Old": "MyMod_Op_Phase2"}}]}
+```
+
+When the game loads a save of the story `pack`, the runtime reads the older values of the value set `set`, once:
+from the save's own variables (`from: "save"`; only a save that holds values of the set but not the yes/no `done`), or
+from the file SuzerainModdingKit kept next to the save, `moddingkit/<save file>` (`active.json` for the active save;
+`from: "moddingkit"`; only a save that holds no value of the set). It runs `prelude` and `script` as one Lua block with
+the older values in the local table `__old` (yes/no, numbers and texts; lists and objects are left out); the editor
+writes the script so that it copies the values whose names are the same, sets each row from the older values, works
+out the copies a war operation keeps of its lists for each phase played, and sets `done`. `names` renames phase scenes
+and unit types in the war board kept in the save, so the game resumes the next phase from it. A new campaign is never
+carried over (SuzerainModdingKit's `active.json` may be left from another game), nor an active save whose
+`active.json` was written more than 10 minutes apart from it. The script runs once more before the first step is
+evaluated (it sets values from the older ones only, so a second run changes nothing). The log says which saves were
+carried over and how many values were read.
 
 ### WarMap (format 1)
 

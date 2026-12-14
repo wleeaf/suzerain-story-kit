@@ -79,7 +79,7 @@ public static class ConversationEdits
             n++;
             var r = new EditResult { Id = Str(e, "id") ?? $"edit {n}", Op = Str(e, "op") ?? "", Conversation = Str(e, "conversation") ?? "", Anchor = Str(e, "anchor") ?? "" };
             rec.Edits.Add(r);
-            rec.Items.Add(e.Clone()); rec.ItemKeys.Add(("id", r.Id));
+            rec.Items.Add(MergeRecord.Kept(e)); rec.ItemKeys.Add(("id", r.Id));
             var mark = store.Mark();
             try
             {
