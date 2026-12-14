@@ -11,8 +11,9 @@
 #        LOADER (../loader)   KitLoader repo; built from its working tree by its own tools/package.sh, which must be clean
 #        ZILLE (../zille-war) ZILLE_REF (kit-port): the Zille War's editor project, kit-port/project.modkit.json
 #        GAME                 Suzerain folder (Steam default); only read
-#        INDEX_DIR            game-index.json, dialogue-index-StoryPack_Rizia.json, war-index.json, written by the runtime
-#                             from the game ($GAME/StoryMods); they pin the game version the mod is compiled for
+#        INDEX_DIR            game-index.json, dialogue-index-StoryPack_Rizia.json, war-index.json ($GAME/StoryMods): the
+#                             runtime writes them from the game (the war index once a Pales war table has opened, or
+#                             tools/war-index.py); they pin the game version the mod is compiled for
 #        IL2CPP_DIR           the game's interop assemblies to compile against ($GAME/MelonLoader/Il2CppAssemblies or
 #                             $GAME/KitLoader/Interop; either gives the same binaries)
 set -euo pipefail
@@ -36,7 +37,8 @@ CAP=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=512M)
 
 die() { echo "$*" >&2; exit 1; }
 pgrep -x Suzerain.exe >/dev/null && die "Suzerain is running; close it first (the build reads the game's files)."
-[ -z "$(git -C "$LOADER" status --porcelain -- native managed third_party tools LICENSE THIRD_PARTY.md docs/INSTALL.txt)" ] \
+mapfile -t LOADER_INPUTS < <("$LOADER/tools/package.sh" --inputs)
+[ -z "$(git -C "$LOADER" status --porcelain -- "${LOADER_INPUTS[@]}")" ] \
   || die "The KitLoader repo has uncommitted changes in what its package is built from."
 epoch() { git -C "$1" log -1 --format=%ct "$2" -- "${@:3}"; }
 max() { printf '%s\n' "$@" | sort -n | tail -1; }
@@ -49,7 +51,7 @@ mkdir -p "$DIST"
 # 1. KitLoader (its own reproducible package script; it records its own SOURCE_DATE_EPOCH).
 LPKG="$(env -u SOURCE_DATE_EPOCH "$LOADER/tools/package.sh" version | sed -n 1p)"
 [ -f "$LPKG/version.dll" ] || die "KitLoader package not found ($LPKG)."
-LOADER_EPOCH="$(epoch "$LOADER" HEAD native managed third_party tools LICENSE THIRD_PARTY.md docs/INSTALL.txt)"
+LOADER_EPOCH="$(epoch "$LOADER" HEAD "${LOADER_INPUTS[@]}")"
 
 # 2. ModKit Runtime for KitLoader, from the committed source.
 "${CAP[@]}" dotnet build "$WORK/runtime" -c Release -m:4 --nologo -v q -p:KitHost=KitLoader \
