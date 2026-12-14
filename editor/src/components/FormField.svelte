@@ -117,7 +117,8 @@
       {#if f.kind === 'text'}
         <input id="{uid}-in" bind:value={item[f.key]} placeholder={f.placeholder} />
       {:else if f.kind === 'longtext'}
-        <div class="grow"><textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>
+        <!-- a text made of parts isn't shown from this box: it is left out of the form while the parts are there -->
+        <div class="grow">{#if !(item.assembly?.[f.key]?.parts?.length)}<textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>{/if}
           {#if top}<TextVersions bind:item key={f.key} label={f.label} />{/if}</div>
       {:else if f.kind === 'number'}
         <input id="{uid}-in" class="num" type="number" min={f.min} max={f.max} step={f.step ?? 1} placeholder={f.placeholder}

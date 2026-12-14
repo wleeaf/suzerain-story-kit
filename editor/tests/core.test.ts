@@ -277,6 +277,12 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   const bad = structuredClone(fm); (bad.items.at(-1) as any).facts.push({ flag: 'RiziaDLC.Resources_Budget', mode: 'mirror', rule: 'true' }, { flag: '', mode: 'mirror', rule: '' });
   const be = compile(bad, ix).errors;
   ok(be.some(e => e.includes('which is a number')) && be.some(e => e.includes('has no memory item')), 'a fact must keep a yes/no memory item: ' + be.join('; '));
+  {
+    const m = structuredClone(fm); (m.items.at(-1) as any).facts = [{ flag: 'BridgeMod.Busy', mode: 'yes', rule: 'BridgeMod.Tolls == true' }, { flag: 'BridgeMod.Busy', mode: 'no', rule: 'BridgeMod.Tolls == false' }];
+    const m2 = structuredClone(fm); (m2.items.at(-1) as any).facts = [{ flag: 'BridgeMod.Busy', mode: 'yes', rule: 'BridgeMod.Tolls == true' }, { flag: 'BridgeMod.Busy', mode: 'mirror', rule: 'BridgeMod.Tolls == false' }];
+    ok(!compile(m, ix).warnings.some(w => w.includes('kept by two facts')) && compile(m2, ix).warnings.filter(w => w.includes('kept by two facts')).length === 1,
+      'held at yes while one rule and at no while another keep one item together; any other pair is warned about once');
+  }
 }
 
 // Facts that keep a text or a number: a list of names, the first value whose rule holds, a copy of a sum.
@@ -822,6 +828,23 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
   const vf = t3.files._Variables.items.filter((v: any) => v.$valueFrom);
   ok(vf.length === 2 && vf.every((v: any) => v.$valueFrom.file === 'NewsData' && v.$valueFrom.expect === fpText('Old text') && v.value === ''), 'a replaced text\'s variables start from the game\'s text, never copied');
   ok(compile(editMod([], [te({ expects: { 'NewsProperties.Description': 'deadbeef' } })]), ix, dxf).errors.some(e => e.includes('The game changed this text')), 'a text the game changed is an error');
+  {
+    // Hidden while a rule holds: the record's own "shown" memory item turned off and back on, its name read from the game.
+    const th = compile(editMod([], [te({ mode: 'hide', when: 'rule', rule: 'TestMod.Met == true', field: '', text: '' })]), ix, dxf);
+    const hv = th.files._Variables.items.find((v: any) => v.$valueFrom);
+    const hci = th.files.ConditionalInstructionData?.items?.[0]?.ConditionalInstructionProperties;
+    ok(th.errors.length === 0 && !th.files.NewsData && hv?.$valueFrom.field === 'NewsProperties.IsEnabledVariable' && hv.$valueFrom.name === 'News_A' && !hv.$valueFrom.expect
+      && hci?.IsOneTime === false && hci.ConditionalInstructions[0].Instruction.includes('Variable[Variable["EditTest.ShownBy_News"]] = false')
+      && !hci.ConditionalInstructions.some((r: any) => r.Instruction.includes(';')) && hci.ConditionalInstructions[1].Condition.includes('EditTest.Hidden_News == true'),
+      'a game text hidden while a rule holds: its shown flag off, remembered, and back on after: ' + th.errors.join(' / ') + JSON.stringify(hci));
+    ok(compile(editMod([], [te({ mode: 'hide', when: 'rule', rule: '', field: '', text: '' })]), ix, dxf).errors.some(e => e.includes('when it is hidden')), 'hiding needs a rule');
+    // A text made of parts, added while a rule holds: the instruction copies the parts' memory item after a blank line.
+    const tp = compile(editMod([], [te({ mode: 'append', when: 'rule', rule: 'TestMod.Met == true', text: '', assembly: { text: { written: '', parts: [{ id: 'p1', para: true, choices: [{ id: 'c1', rule: 'TestMod.Count > 1', text: 'Many.' }, { id: 'c2', rule: '', text: 'Few.' }] }] } } })]), ix, dxf);
+    const tpi = tp.files.ConditionalInstructionData.items.map((x: any) => x.ConditionalInstructionProperties.ConditionalInstructions.map((r: any) => r.Instruction).join('|')).join('\n');
+    ok(tp.errors.length === 0 && tpi.includes('local s = Variable["EditTest.Text_EditTest_News_text"]') && tpi.includes('"\\n\\n" .. s') && !tp.warnings.some(w => w.includes('Your text is empty')),
+      'a game text edit made of parts, while a rule holds: ' + tp.errors.join(' / ') + tpi);
+    ok(compile(editMod([], [te({ mode: 'hide', when: 'always', target: 'DecisionData/Dec_A', field: '', text: '' })]), ix, dxf).errors.some(e => e.includes('A decision can’t be hidden')), 'a decision can\'t be hidden');
+  }
 
   // Game decree edits.
   const de = (more: any) => ({ id: 'de', type: 'decreeedit', key: 'EditTest_Decree', autoKey: false, title: 'Decree', decree: 'DecreeData/Decree_A', expects: decreeExpects(dxf, 'DecreeData/Decree_A'),

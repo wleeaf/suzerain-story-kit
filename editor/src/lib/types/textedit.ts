@@ -1,5 +1,9 @@
 // A game text edit: rewrites, or adds to, the title or text of one of the game's own news articles, reports,
-// decisions, situations, policies, journal entries or codex entries; always, or only while a rule holds.
+// decisions, situations, policies, journal entries or codex entries; always, or only while a rule holds. Or hides one
+// of them (all but decisions) while a rule holds: the game shows such a record while the memory item its
+// "IsEnabledVariable" names is yes; while the rule holds, a repeating conditional instruction turns that item off and
+// remembers it did, and turns it back on when the rule stops holding. The item's name comes from the game's record
+// through the runtime's "$valueFrom", and the instruction reads it in Lua (Variable[Variable["…"]]).
 //   Always: a "$patch" of the field (or "$appendText"), with "$expect" holding the fingerprint of the game's text, so
 //   the runtime leaves the change out, and says so, if an update rewrote that text.
 //   While a rule holds: the game fills "{Set.Name}" placeholders in these texts from memory items when it shows them
@@ -9,7 +13,7 @@
 //   "$valueFrom", so the mod never holds a copy of it.
 import { keyBody, modSet } from '../model.ts';
 import { fpText } from '../fingerprint.ts';
-import { GAME_FILES, gameRecord, type ContentType, type Ctx, type Option } from './schema.ts';
+import { GAME_FILES, gameRecord, madeOfParts, type ContentType, type Ctx, type Option } from './schema.ts';
 import { dxOf } from './schema.ts';
 
 export const TEXT_FILES = ['NewsData', 'ReportData', 'DecisionData', 'SituationData', 'PolicyData', 'JournalEntryData', 'CodexEntryData'];
@@ -32,6 +36,14 @@ function names(it: any, ctx: { set: string; mod: any }) {
   return { shown: `${ctx.set}.Text_${b}`, mine: `${ctx.set}.TextNew_${b}`, game: `${ctx.set}.TextGame_${b}` };
 }
 
+/** Records that can be hidden, by file: the group holding their "IsEnabledVariable". */
+export const HIDE_GROUP: Record<string, string> = { NewsData: 'NewsProperties', ReportData: 'ReportProperties', SituationData: 'SituationProperties',
+  PolicyData: 'PolicyProperties', JournalEntryData: 'JournalEntryProperties', CodexEntryData: 'CodexEntryProperties' };
+function hideNames(it: any, ctx: { set: string; mod: any }) {
+  const b = keyBody(ctx.mod, it.key);
+  return { from: `${ctx.set}.ShownBy_${b}`, hidden: `${ctx.set}.Hidden_${b}` };
+}
+
 /** The fingerprint the edit expects of the game's text: noted when the text was picked, else the game's now. */
 export function expectOf(it: any, ctx: Pick<Ctx, 'dx'>): string {
   return it.expects?.[it.field] || (typeof gameRecord(ctx.dx, it.target)?.fields[it.field] === 'string' ? fpText(gameRecord(ctx.dx, it.target)!.fields[it.field] as string) : '');
@@ -45,20 +57,29 @@ export const textedit: ContentType = {
   parts: [
     { title: 'The text', fields: [
       { key: 'target', kind: 'gamepick', files: TEXT_FILES, label: 'Text of the game', hint: 'Search by title or internal name.', placeholder: 'Pick a news article, report, codex entry…' },
-      { key: 'field', kind: 'pick', source: (_ix, mod, it) => textFields(gameRecord(dxOf(mod.pack), it?.target ?? '')?.fields), label: 'Part', hint: 'Which part of it to change.', placeholder: 'Title or text' },
-      { key: 'original', kind: 'original', path: it => it.field, label: 'As the game has it', hint: 'From your game. It is not copied into your mod.' },
+      { key: 'field', kind: 'pick', source: (_ix, mod, it) => textFields(gameRecord(dxOf(mod.pack), it?.target ?? '')?.fields), label: 'Part', hint: 'Which part of it to change.', placeholder: 'Title or text', show: it => it.mode !== 'hide' },
+      { key: 'original', kind: 'original', path: it => it.field, label: 'As the game has it', hint: 'From your game. It is not copied into your mod.', show: it => it.mode !== 'hide' },
     ] },
     { title: 'Your change', fields: [
-      { key: 'mode', kind: 'select', options: [['replace', 'Replace it with my text'], ['append', 'Add my text at the end']], label: 'Change', hint: 'Adding keeps the game’s text and puts yours after it.' },
-      { key: 'text', kind: 'longtext', rows: 5, label: 'Your text', hint: 'A blank line starts a new paragraph.', placeholder: 'Write the new text' },
-      { key: 'when', kind: 'select', options: [['always', 'Always'], ['rule', 'Only while a rule holds']], label: 'When', hint: 'With a rule, the game shows your text while the rule holds and its own text otherwise.' },
+      { key: 'mode', kind: 'select', options: [['replace', 'Replace it with my text'], ['append', 'Add my text at the end'], ['hide', 'Hide it']], label: 'Change', hint: 'Adding keeps the game’s text and puts yours after it. Hiding keeps it out of the paper, the reports or the codex while your rule holds (a decision can’t be hidden this way).' },
+      { key: 'text', kind: 'longtext', rows: 5, label: 'Your text', hint: 'A blank line starts a new paragraph.', placeholder: 'Write the new text', show: it => it.mode !== 'hide' },
+      { key: 'when', kind: 'select', options: [['always', 'Always'], ['rule', 'Only while a rule holds']], label: 'When', hint: 'With a rule, the game shows your text while the rule holds and its own text otherwise. A hidden text comes back when the rule stops holding.' },
       { key: 'rule', kind: 'rule', label: 'While', hint: 'Checked at the start of every step and after every conversation.', empty: 'Pick a rule', show: it => it.when === 'rule' },
     ] },
   ],
   defaults: () => ({ target: '', field: '', mode: 'replace', text: '', when: 'always', rule: '', expects: {} as Record<string, string> }),
   migrate: it => { if (!it.expects || typeof it.expects !== 'object' || Array.isArray(it.expects)) it.expects = {}; },
-  summary: it => `${GAME_FILES[parts(it.target)[0]] ?? 'nothing picked'} · ${it.mode === 'append' ? 'adds' : 'replaces'} ${fieldLabel(it.field || 'text').toLowerCase()}${it.when === 'rule' ? ' while a rule holds' : ''}`,
+  summary: it => `${GAME_FILES[parts(it.target)[0]] ?? 'nothing picked'} · ${it.mode === 'hide' ? 'hidden' : `${it.mode === 'append' ? 'adds' : 'replaces'} ${fieldLabel(it.field || 'text').toLowerCase()}`}${it.when === 'rule' ? ' while a rule holds' : ''}`,
   memory: (it, mod) => {
+    if (it.mode === 'hide') {
+      const [file, name] = parts(it.target);
+      if (!HIDE_GROUP[file] || !name) return [];
+      const h = hideNames(it, { set: modSet(mod), mod });
+      return [
+        { name: h.from, type: 'String', value: '', description: `Made by the editor: the memory item that shows “${it.title}” in the game.`, from: { file, name, field: `${HIDE_GROUP[file]}.IsEnabledVariable` } },
+        { name: h.hidden, type: 'Boolean', value: 'False', description: `Made by the editor: “${it.title}” is hidden now.` },
+      ];
+    }
     if (it.when !== 'rule' || !it.target || !it.field) return [];
     const n = names(it, { set: modSet(mod), mod });
     const [file, name] = parts(it.target);
@@ -75,8 +96,17 @@ export const textedit: ContentType = {
     if (!it.target) { ctx.err('Pick the text of the game to change.'); return; }
     const [file] = parts(it.target);
     if (!TEXT_FILES.includes(file)) ctx.err(`“${it.target}” isn’t a text this kind of change can edit.`);
+    if (it.mode === 'hide') {
+      if (!HIDE_GROUP[file]) ctx.err('A decision can’t be hidden this way. Hide its options with a game conversation edit, or change its text.');
+      if (it.when === 'rule') {
+        if (!it.rule.trim()) ctx.err('Pick the rule that decides when it is hidden.');
+        ctx.checkExpr('The “while” rule', it.rule, 'condition');
+      }
+      if (ctx.dx && !gameRecord(ctx.dx, it.target)) ctx.err(`Your game has no “${it.target}” in ${ctx.storyName}.`);
+      return;
+    }
     if (!it.field) ctx.err('Pick which part to change: its title or its text.');
-    if (!it.text.trim()) ctx.warn('Your text is empty.');
+    if (!it.text.trim() && !madeOfParts(it, 'text') && !(it.variants?.text ?? []).length) ctx.warn('Your text is empty.');
     if (it.when === 'rule') {
       if (!it.rule.trim()) ctx.err('Pick the rule that decides when your text shows.');
       ctx.checkExpr('The “while” rule', it.rule, 'condition');
@@ -93,6 +123,24 @@ export const textedit: ContentType = {
   },
 
   compile(it, ctx) {
+    if (it.mode === 'hide') {
+      const [file] = parts(it.target);
+      if (!it.target || !HIDE_GROUP[file]) return;
+      const h = hideNames(it, ctx);
+      const rule = it.when === 'rule' ? it.rule.trim() : 'true';
+      const shown = `Variable[Variable["${h.from}"]]`;
+      ctx.add('ConditionalInstructionData', ctx.entity(`${it.key}_Hide`, {
+        ConditionalInstructionProperties: {
+          IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
+          CheckPerStoryFragment: true, ConditionalInstructions: [
+            // no ";": the game splits instructions there; Lua needs none
+            { Condition: rule, Instruction: `if ${shown} == true then ${shown} = false Variable["${h.hidden}"] = true end` },
+            { Condition: `!(${rule}) && ${h.hidden} == true`, Instruction: `${shown} = true Variable["${h.hidden}"] = false` },
+          ],
+        },
+      }, `${ctx.prefix}/Conditional Instructions/${ctx.mod.name}`));
+      return;
+    }
     if (!it.target || !it.field) return;
     const [file, name] = parts(it.target);
     const expect = expectOf(it, ctx);
@@ -110,11 +158,18 @@ export const textedit: ContentType = {
     else patch[group] = { [field]: `{${n.shown}}` };
     ctx.add(file, patch);
     const rule = it.rule.trim();
+    // Your text with versions or made of parts reaches this as "{<its memory item>}": the game fills in values in one
+    // pass, so the instruction copies that item's value (after the separator, when there is something to add).
+    const slot = /^\{([A-Za-z_]\w*\.\w+)\}$/.exec(String(it.text ?? '').trim())?.[1];
+    const sep = sepFor(it.field) === ' ' ? '" "' : '"\\n\\n"';
+    const mine = !slot ? `${n.shown} = ${n.mine};`
+      : it.mode === 'append' ? `local s = Variable["${slot}"] if s ~= nil and s ~= "" then Variable["${n.shown}"] = ${sep} .. s else Variable["${n.shown}"] = "" end`
+      : `${n.shown} = ${slot};`;
     ctx.add('ConditionalInstructionData', ctx.entity(`${it.key}_Show`, {
       ConditionalInstructionProperties: {
         IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
         CheckPerStoryFragment: true, ConditionalInstructions: [
-          { Condition: rule, Instruction: `${n.shown} = ${n.mine};` },
+          { Condition: rule, Instruction: mine },
           { Condition: `!(${rule})`, Instruction: it.mode === 'append' ? `${n.shown} = "";` : `${n.shown} = ${n.game};` },
         ],
       },

@@ -55,7 +55,7 @@
       <button class="ghost small" onclick={addPart}>+ Add a part</button>
       <div class="ins"><VarPicker bind:value={() => inserting, v => insertLast(v)} placeholder="Show a memory value in the last part…" /></div>
     </div>
-    <small class="muted">Each part shows its first choice whose rule holds (no rule: always), or nothing. Parts run on as sentences; empty paragraphs are left out. {'{Set.Name:N0}'} shows a number as 1,850. The text above is not shown while the text is made of parts.</small>
+    <small class="muted">Each part shows its first choice whose rule holds (no rule: always), or nothing. Parts run on as sentences; empty paragraphs are left out. {'{Set.Name:N0}'} shows a number as 1,850.</small>
   {:else}
     {#each list as v, i (v.id)}
       <div class="ver">

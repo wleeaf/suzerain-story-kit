@@ -33,6 +33,9 @@ const B = (e: string) => Object.assign(new Sym('b'), { e });
 const N = (e: string) => Object.assign(new Sym('n'), { e });
 const S = (e: string) => Object.assign(new Sym('s'), { e });
 const isSym = (v: any): v is Sym => v instanceof Sym;
+/** Paragraphs of a text, some of which change with the game (3.1 NewsWire.P): kept apart, so the text can be made of
+ *  parts, one per paragraph, instead of one whole text per combination. Only an article's or report's text takes them. */
+export class Paras { items: any[]; constructor(items: any[]) { this.items = items; } }
 export class ClassRef { name: string; constructor(name: string) { this.name = name; } }
 class Lam { params: string[]; body: Expr | Stmt[]; sc: Scope; constructor(params: string[], body: Expr | Stmt[], sc: Scope) { this.params = params; this.body = body; this.sc = sc; } }
 class MethodRef { c: ClassInfo; ms: Member[]; self: any; constructor(c: ClassInfo, ms: Member[], self: any) { this.c = c; this.ms = ms; this.self = self; } }
@@ -219,13 +222,15 @@ export interface Hooks {
   leaves?: Record<string, (sc: unknown) => any>;
   /** Calls with a translation, by full name: their value (in a rule or a value) or their changes (as a statement). */
   calls?: Record<string, (args: any[], t: Tr) => any>;
-  /** Assignments to the game's state, by full name ("ZilleCampaign.Strength"): the memory item they write. */
+  /** Assignments to the game's state, by full name ("ZilleCampaign.Strength"): the memory item they write ("": dropped). */
   setters?: Record<string, string>;
   /** Names of every memory item written out, rewritten (3.1 names to the port's). */
   rewrite?: (s: string) => string;
   /** Static fields and settable properties that hold the same data in every game (tables filled at registration). Any
    *  other field that isn't "const" or "readonly" holds state of the game and can't be read here. */
   data?: Set<string>;
+  /** A list read from the game, in words ("Isor and Nanta"): the memory item a text shows it from. */
+  listText?: (items: { when: string; v: string }[]) => string;
   /** The mod's sources by file name, to tell "readonly" fields from state. */
   sources?: Record<string, string>;
 }
@@ -236,6 +241,13 @@ export class Tr {
   h: Hooks;
   where = '';
   constructor(it: Interp, hooks: Hooks) { this.it = it; this.h = hooks; }
+  /** Texts may show a memory item's value: "{Set.Name}", which the game fills in when it shows the text (news, reports). */
+  placeholders = false;
+  /** A value read from the game, as a text shows it: a text or number kept in a memory item; null when it can't be shown. */
+  shown(x: any): string | null {
+    if (this.placeholders && x instanceof Sym && x.k === 'list' && this.h.listText && x.items.every(i => typeof i.v === 'string')) return `{${this.h.listText(x.items)}}`;
+    return this.placeholders && x instanceof Sym && (x.k === 's' || x.k === 'n') && /^[A-Za-z_]\w*\.[\w.]+$/.test(x.e) ? `{${this.rw(x.e)}}` : null;
+  }
   rw = (s: string) => this.h.rewrite ? this.h.rewrite(s) : s;
   fail(what: string): never { throw new NoTr(what, this.where); }
   at(m: { file: string }, pos: number) { this.where = `${m.file}:${this.it.lineOf.get(m.file)?.(pos) ?? 0}`; }
@@ -312,7 +324,8 @@ export class Tr {
   /** Runs stmts[i..] and says how it ended. A symbolic "if" whose branch ends (return, continue) takes the rest as its "else". */
   private seq(stmts: Stmt[], i: number, sc: Scope, o: Out): Flow {
     for (; i < stmts.length; i++) {
-      const s = stmts[i];
+      let s = stmts[i];
+      if (s.t === 'switch') s = this.switchAsIf(s);
       const m = this.cur(sc);
       if (m) this.where = `${m.file}:${this.it.lineOf.get(m.file)?.(s.pos) ?? 0}`;
       // the last statement of a list at the end of its method (or loop body): a return in its blocks ends nothing after it
@@ -360,6 +373,29 @@ export class Tr {
       if (f !== 'fall') return f;
     }
     return 'fall';
+  }
+  /** A switch statement as the "if … else if …" it means (each case ends in a break, a return or a continue). */
+  private switched = new WeakMap<object, Stmt>();
+  private switchAsIf(s: Extract<Stmt, { t: 'switch' }>): Stmt {
+    const done = this.switched.get(s);
+    if (done) return done;
+    let out: Stmt | null = null;
+    const dflt = s.cases.find(c => c.pats.includes('default'));
+    const body = (b: Stmt[]): Stmt => {
+      const xs = b.at(-1)?.t === 'break' ? b.slice(0, -1) : b;
+      if (xs.some(x => x.t === 'break')) this.fail('a break in the middle of a switch case');
+      return { t: 'block', body: xs, pos: s.pos };
+    };
+    if (dflt) out = body(dflt.body);
+    for (const c of [...s.cases].reverse()) {
+      if (c === dflt) continue;
+      const conds = c.pats.map(p => ({ t: 'is', a: s.e, pat: p }) as Expr);
+      const cond = conds.reduce((a, b) => ({ t: 'bin', op: '||', a, b }) as Expr);
+      out = { t: 'if', c: cond, a: body(c.body), b: out, pos: s.pos };
+    }
+    const r = out ?? { t: 'nop', pos: s.pos } as Stmt;
+    this.switched.set(s, r);
+    return r;
   }
   /** The rules of the "if"s the statement being translated is in (a call hook reads them: a routine made there). */
   path: string[] = [];
@@ -439,6 +475,7 @@ export class Tr {
     }
     const full = this.fullName(t, sc);
     const target = full ? this.h.setters?.[full] : undefined;
+    if (target === '') return;   // bookkeeping of the 3.1 mod (a log flag): nothing in the game
     if (!target) this.fail(`an assignment to ${full ?? 'a value of the game'}`);
     const v = this.ev(e.v, sc);
     const now = e.op === '=' ? v : this.bin(e.op.slice(0, -1), N(target), v);
@@ -511,6 +548,14 @@ export class Tr {
         if (!c && BUILTIN_TYPES.test(recv.name)) {
           // string.Join, Math.Clamp: computed when nothing in them is read from the game
           const a = args();
+          // string.Join of texts some of which are shown from memory items (see "shown")
+          if (/^(string|String)$/.test(recv.name) && e.f.name === 'Join' && typeof a[0] === 'string' && this.placeholders) {
+            const xs = (a.length === 2 && Array.isArray(a[1]) ? a[1] : a.slice(1)).flat();
+            return lift(xs, ys => {
+              if (ys.some(y => y instanceof Sym && !this.shown(y))) this.fail('text built from a value read from the game');
+              return ys.map(y => y instanceof Sym ? this.shown(y)! : typeof y === 'string' ? y : this.it.str(y)).join(a[0]);
+            });
+          }
           if (a.some(x => x instanceof Sym)) this.fail(`${recv.name}.${e.f.name} of a value read from the game`);
           try { const nf = this.it.member(new TypeRef(recv.name), e.f.name); return nf instanceof Native ? nf.fn(a, {}) : this.fail(`${recv.name}.${e.f.name}`); }
           catch (err) { if (err instanceof NoTr) throw err; this.fail(`${recv.name}.${e.f.name} (${(err as Error).message})`); }
@@ -531,6 +576,9 @@ export class Tr {
       if (name === 'ToList' || name === 'ToArray') return recv;
       if (name === 'Where') return Object.assign(new Sym('list'), { items: recv.items.map(x => ({ v: x.v, when: and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)) })) });
       if (name === 'Any' && a.length === 1) return B(or(...recv.items.map(x => and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)))));
+      if (name === 'Any' && a.length === 0) return B(or(...recv.items.map(x => x.when)));
+      if (name === 'Contains' && a.length === 1 && !(a[0] instanceof Sym)) return B(or(...recv.items.filter(x => this.it.eq(x.v, a[0])).map(x => x.when)));
+      if (name === 'Select' && a.length === 1) return Object.assign(new Sym('list'), { items: recv.items.map(x => ({ when: x.when, v: this.callValue(a[0], [x.v]) })) });
       this.fail(`${name} on a list read from the game`);
     }
     if (recv instanceof Sym || a.some(x => x instanceof Sym)) this.fail(`${name} on a value read from the game`);
@@ -591,8 +639,9 @@ export class Tr {
       case 'istr': {
         const parts = e.parts.map(p => typeof p === 'string' ? p : this.ev(p, sc));
         return lift(parts, xs => {
-          if (xs.some(x => x instanceof Sym)) this.fail('text built from a value read from the game');
-          return xs.map(x => typeof x === 'string' ? x : this.it.str(x)).join('');
+          if (xs.some(x => x instanceof Paras)) this.fail('paragraphs that change with the game, inside a text');
+          if (xs.some(x => x instanceof Sym && !this.shown(x))) this.fail('text built from a value read from the game');
+          return xs.map(x => x instanceof Sym ? this.shown(x)! : typeof x === 'string' ? x : this.it.str(x)).join('');
         });
       }
       case 'id': {
@@ -625,6 +674,8 @@ export class Tr {
         }
         if (o instanceof Sym) {
           if (o.k === 'list' && e.name === 'Count') return Object.assign(new Sym('count'), { items: o.items });
+          // the length of a text read from the game: only against nothing ("empty", "not empty")
+          if (o.k === 's' && e.name === 'Length') return Object.assign(new Sym('count'), { items: [{ when: `${o.e} != ""` }] });
           this.fail(`.${e.name} of a value read from the game`);
         }
         try { return this.it.member(o, e.name); } catch (err) { this.fail(`.${e.name} (${(err as Error).message})`); }
@@ -663,6 +714,7 @@ export class Tr {
         for (const arm of e.arms) {
           let w = this.ruleOf(this.matchV(v, arm.pat, sc));
           if (arm.when) w = and(w, this.ruleOf(this.ev(arm.when, sc)));
+          if (w === 'false') continue;   // an arm that never matches: its value is never read
           cases.push({ when: w, v: this.ev(arm.v, sc) });
           if (w === 'true') break;
         }
@@ -709,6 +761,7 @@ export class Tr {
   /** a op b, for values that may be read from the game. */
   bin(op: string, a: any, b: any): any {
     return lift([a, b], ([x, y]) => {
+      if (x instanceof Paras || y instanceof Paras) this.fail('paragraphs that change with the game, used in a sum or a comparison');
       if (x instanceof Number) x = x.valueOf();
       if (y instanceof Number) y = y.valueOf();
       if (!(x instanceof Sym) && !(y instanceof Sym)) {
@@ -747,6 +800,10 @@ export class Tr {
         if (kOf(x) !== 'n' || kOf(y) !== 'n') this.fail(`${op} on something that isn't a number`);
         const ex = (v: any) => v instanceof Sym ? v.e : lit(v);
         return B(`${ex(x)} ${op} ${ex(y)}`);
+      }
+      if (op === '+' && (typeof x === 'string' || typeof y === 'string') && (this.shown(x) || this.shown(y))) {
+        const tx = (v: any) => v instanceof Sym ? this.shown(v) ?? this.fail('text built from a value read from the game') : this.it.str(v);
+        return tx(x) + tx(y);
       }
       if (['+', '-', '*'].includes(op)) {
         if (kOf(x) !== 'n' || kOf(y) !== 'n') this.fail(`${op} on text read from the game`);

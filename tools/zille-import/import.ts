@@ -40,6 +40,7 @@ import { phaseOneBoard, TIERS, UNITS } from './board.ts';
 import { findScenes } from './scenes.ts';
 import { measure, summary, type Db31 } from './refs.ts';
 import { dispatchParts, SEQUENCE } from './dispatch.ts';
+import { portPress } from './press.ts';
 import { portDecrees } from './decrees.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { EnumVal, TypeRef } from './interp.ts';
@@ -1072,11 +1073,14 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
 // The royal decrees of the war, after it and of every game, with what they keep in force (HUD lines, Overview cards,
 // recount rows, the treaty leverage), the war's HUD lines and Overview cards (WorldModifiers), and the edits of the
 // game's own decrees (F18). See decrees.ts.
-portDecrees({ z, mod, ix, dx, report, rewrite, ownVars, turn: CUR, gameEntry: (conv, entry) => {
+const slice5 = { z, mod, ix, dx, report, rewrite, ownVars, turn: CUR, gameEntry: (conv: string, entry: number) => {
   const ref = refs?.entries.find(e => e.conv === conv && e.entry === entry);
   const n = ref?.node ? dxNodes.get(ref.node) : undefined;
   return ref && n && (ref.match === 'articy' || ref.match === 'text') ? n : null;
-} });
+} };
+const s5 = portDecrees(slice5);
+// Slice 6: news, reports, codex and the game's texts in a war game.
+if (!process.env.NO_PRESS) portPress(slice5, s5);
 
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }

@@ -75,7 +75,7 @@ export const facts: ContentType = {
 
   check(it, ctx) {
     if (!it.facts.length) ctx.warn('It has no facts yet. Add one.');
-    const seen = new Set<string>();
+    const seen = new Map<string, string[]>();
     it.facts.forEach((f: any, i: number) => {
       const name = String(f.flag ?? '').trim();
       const n = `Fact ${i + 1}`;
@@ -86,8 +86,11 @@ export const facts: ContentType = {
       const kind = (t: string) => t === 'Boolean' ? 'yes/no' : t === 'Integer' ? 'number' : 'text';
       if (!v) ctx.err(`${n} keeps “${name}”, which is neither in the game nor in your story memory.`);
       else if (want && v.type !== want) ctx.err(`${n} keeps “${name}”, which is a ${kind(v.type)}. This kind of fact needs a ${kind(want)} memory item.`);
-      if (seen.has(name)) ctx.warn(`“${name}” is kept by two facts; the later one wins.`);
-      seen.add(name);
+      // "held at yes while A" and "held at no while B" keep one item together (on in one case, off in another, the
+      // game's own otherwise); any other pair writes it twice
+      const before = seen.get(name) ?? [];
+      if (before.some(m => !((m === 'yes' && f.mode === 'no') || (m === 'no' && f.mode === 'yes')))) ctx.warn(`“${name}” is kept by two facts; the later one wins.`);
+      seen.set(name, [...before, f.mode]);
       if (YESNO.has(f.mode)) {
         if (!String(f.rule ?? '').trim()) ctx.err(`${n} has no rule. Add the rule that makes it true.`);
         ctx.checkExpr(`The rule of fact ${i + 1}`, f.rule, 'condition');

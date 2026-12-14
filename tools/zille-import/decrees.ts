@@ -15,12 +15,14 @@
 //   vanilla decree edits    -> game decree edits (F18)
 import { newItem, typeById } from '../../editor/src/lib/types/index.ts';
 import { decreeExpects, gameReactions } from '../../editor/src/lib/types/decreeedit.ts';
-import { gameRecord } from '../../editor/src/lib/types/schema.ts';
+import { gameRecord, flagName } from '../../editor/src/lib/types/schema.ts';
+import { keyBody, modSet } from '../../editor/src/lib/model.ts';
+import type { TextPart } from '../../editor/src/lib/textvariants.ts';
 import { newEdit } from '../../editor/src/lib/types/convedit.ts';
 import type { Item, Mod } from '../../editor/src/lib/model.ts';
 import type { GameIndex } from '../../editor/src/lib/gameindex.ts';
 import { recountOf } from '../../editor/src/lib/types/lasting.ts';
-import { Tr, NoTr, Sym, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
+import { Tr, NoTr, Sym, Paras, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
 import { EnumVal, Instance, Rec, Tuple, TypeRef } from './interp.ts';
 import type { Zille31 } from './zille31.ts';
 
@@ -85,42 +87,93 @@ export function portDecrees(c: Slice5) {
   const newsMade: Map<string, Item> = new Map();
   const newsKeys: string[] = [];
   let reportsMade = 0;
-  /** Publishing an article: one news item per text the C# can print (3.1 printed it as it stood at that moment). */
-  const publish = (key: any, paper: any, title: any, text: any): string[] => {
+  /** A name built with a value of the game in it (3.1: "HomeFront_T{turn}"): the value left out, and the rule of the
+   *  "if"s it was made under told apart by a number in the order met, so each case keeps a name of its own. */
+  const pathKeys = new Map<string, Map<string, number>>();
+  const plainKey = (key: string): string => {
+    if (!key.includes('{')) return key;
+    const base = key.replace(/\{[^}]*\}/g, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/_+$/, '');
+    const seen = pathKeys.get(base) ?? new Map<string, number>();
+    pathKeys.set(base, seen);
+    const p = tr.pathRule();
+    if (!seen.has(p)) seen.set(p, seen.size + 1);
+    return `${base}_${seen.get(p)}`;
+  };
+  // A name already used for another text (the same story printed under another "if"): the next free variant.
+  const sigOf = new Map<string, string>();
+  const freeKey = (k: string, sig: string) => {
+    if (!sigOf.has(k) || sigOf.get(k) === sig) return k;
+    for (let n = 2; ; n++) if (!sigOf.has(`${k}_v${n}`) || sigOf.get(`${k}_v${n}`) === sig) return `${k}_v${n}`;
+  };
+  /** An article's or report's text: written as it is, or, when it changes with the game, a text made of parts (one part
+   *  per paragraph, each its first choice whose rule holds; a paragraph of a case that doesn't hold is left out), written
+   *  once when the item is published, as 3.1 froze it then. */
+  const textOf = (text: any, flag: string): { props: Record<string, any>; sig: string } => {
+    const cases = chainOf(text);
+    const plain = (v: any) => { if (v instanceof Sym) tr.fail('an article built from a value read from the game'); return v; };
+    if (cases.length === 1 && !(cases[0].v instanceof Paras)) return { props: { text: plain(cases[0].v) ?? '' }, sig: String(cases[0].v) };
+    const parts: TextPart[] = [];
+    let n = 0;
+    const id = () => `p${++n}`;
+    for (const cs of cases) {
+      const paras = cs.v instanceof Paras ? cs.v.items : [cs.v];
+      for (const para of paras) {
+        const choices = chainOf(para).map(pc => ({ id: id(), rule: rw(and(cs.when, pc.when)), text: String(plain(pc.v) ?? '') })).filter(x => x.rule !== 'false' && x.text);
+        if (choices.length) parts.push({ id: id(), para: true, choices });
+      }
+    }
+    // the same paragraph under every case: one part that always holds
+    for (const p of parts) if (p.choices.length === 1 && p.choices[0].rule === 'true') p.choices[0].rule = '';
+    return { props: { text: '', assembly: { text: { written: `${flag} == true`, parts } } }, sig: JSON.stringify(parts.map(p => p.choices.map(x => [x.rule, x.text]))) };
+  };
+  const set = modSet(c.mod);
+  /** Publishing an article: one news item per headline the C# can print, its text as 3.1 printed it at that moment. */
+  const publish = (key0: any, paper: any, title: any, text: any): string[] => {
+    const key = typeof key0 === 'string' ? plainKey(key0) : key0;
     if (typeof key !== 'string' || typeof paper !== 'string' || !PAPERS[paper]) tr.fail(`news “${key}” in the paper “${paper}”`);
     const base = `ZilleWar_News_${key}_${paper}`;
-    const cases = chainOf(lift([title, text], ([t, x]) => {
-      if (t instanceof Sym || x instanceof Sym) tr.fail('a headline or article built from a value read from the game');
-      return { t, x };
-    }));
-    const keys = cases.map((cs, i) => cases.length > 1 ? `${base}_${i + 1}` : base);
-    cases.forEach((cs, i) => {
-      const k = keys[i], prev = newsMade.get(k) as any;
-      if (prev && (prev.title !== cs.v.t || prev.text !== cs.v.x)) report.problems.push(`news ${k}: published with two texts in 3.1; the first is kept`);
-      if (!prev) { newsMade.set(k, add('news', cs.v.t, k, { text: cs.v.x, newspaper: PAPERS[paper], publish: 'change' })); newsKeys.push(k); }
+    const titles = chainOf(title).map(cs => ({ when: cs.when, t: cs.v instanceof Sym ? tr.fail('a headline built from a value read from the game') : String(cs.v) }));
+    const keys = titles.map((cs, i) => {
+      const k0 = titles.length > 1 ? `${base}_${i + 1}` : base;
+      const tx = textOf(text, flagName(set, 'News', keyBody(c.mod, k0)));
+      const k = freeKey(k0, cs.t + '\u0000' + tx.sig);
+      if (!newsMade.has(k)) {
+        const t2 = k === k0 ? tx : textOf(text, flagName(set, 'News', keyBody(c.mod, k)));
+        sigOf.set(k, cs.t + '\u0000' + t2.sig);
+        newsMade.set(k, add('news', cs.t, k, { ...t2.props, newspaper: PAPERS[paper], publish: 'change' })); newsKeys.push(k);
+      }
+      return k;
     });
-    if (cases.length === 1) return [`EnableNews("${keys[0]}");`];
-    return chainLines(cases.map((cs, i) => ({ when: cs.when, lines: [`EnableNews("${keys[i]}");`] })));
+    if (titles.length === 1) return [`EnableNews("${keys[0]}");`];
+    return chainLines(titles.map((cs, i) => ({ when: cs.when, lines: [`EnableNews("${keys[i]}");`] })));
   };
-  /** A report of the turn (3.1 NewsWire.Report): one report item per text the C# can print. */
+  /** A report of the turn (3.1 NewsWire.Report): one report item per title and place the C# can print. */
   const tokenName = (smk: string) => {
     const norm = (s: string) => s.replace(/_/g, '').toLowerCase();
     return (c.ix.entities.MapTokenData ?? []).find(t => norm(t.name) === norm(smk))?.name ?? smk;
   };
-  const report_ = (key: any, token: any, title: any, text: any): string[] => {
-    const tok = typeof token === 'string' ? token : token instanceof ClassRef ? tokenName(token.name.split('.').at(-1)!) : tr.fail(`a report pinned to a place read from the game`);
+  const report_ = (key0: any, token: any, title: any, text: any): string[] => {
+    const key = typeof key0 === 'string' ? plainKey(key0) : key0;
+    const tokOf = (k: any) => typeof k === 'string' ? k : k instanceof ClassRef ? tokenName(k.name.split('.').at(-1)!) : tr.fail(`a report pinned to a place read from the game`);
     if (typeof key !== 'string') tr.fail('a report named at run time');
     const base = `ZilleWar_Report_${key}`;
-    const cases = chainOf(lift([title, text], ([t, x]) => {
-      if (t instanceof Sym || x instanceof Sym) tr.fail('a report built from a value read from the game');
-      return { t, x };
+    // the place may change with the game too (3.1: Zille's event token, or the city's once it is returned)
+    const heads = chainOf(lift([title, token], ([t, k]) => {
+      if (t instanceof Sym) tr.fail('a report’s title built from a value read from the game');
+      return { t: String(t), tok: tokOf(k) };
     }));
-    const keys = cases.map((cs, i) => cases.length > 1 ? `${base}_${i + 1}` : base);
-    cases.forEach((cs, i) => {
-      const k = keys[i];
-      if (!newsMade.has(k)) { newsMade.set(k, add('report', cs.v.t, k, { text: cs.v.x, kind: 'Default', token: tok, show: 'change', rule: '' })); newsKeys.push(k); reportsMade++; }
+    const keys = heads.map((cs, i) => {
+      const k0 = heads.length > 1 ? `${base}_${i + 1}` : base;
+      const tx = textOf(text, flagName(set, 'Report', keyBody(c.mod, k0)));
+      const k = freeKey(k0, cs.v.t + '\u0000' + cs.v.tok + '\u0000' + tx.sig);
+      if (!newsMade.has(k)) {
+        const t2 = k === k0 ? tx : textOf(text, flagName(set, 'Report', keyBody(c.mod, k)));
+        sigOf.set(k, cs.v.t + '\u0000' + cs.v.tok + '\u0000' + t2.sig);
+        newsMade.set(k, add('report', cs.v.t, k, { ...t2.props, kind: 'Default', token: cs.v.tok, show: 'change', rule: '' })); newsKeys.push(k); reportsMade++;
+      }
+      return k;
     });
-    return chainLines(cases.map((cs, i) => ({ when: cs.when, lines: [`EnableReport("${keys[i]}");`] })));
+    return chainLines(heads.map((cs, i) => ({ when: cs.when, lines: [`EnableReport("${keys[i]}");`] })));
   };
   /** The Zille cities Rizia holds, in words ("Zille city, Auremina and Nanta"): a list fact, shown in a text as {…}. */
   let heldWords: string | null = null;
@@ -155,7 +208,7 @@ export function portDecrees(c: Slice5) {
         if (t.state) { t.state.set(n, v); return []; }
         try { return setLines(n, v); } catch { t.fail(`a value of ${n} that isn’t a number, text or yes/no`); }
       },
-      'NewsWire.P': args => lift(args.flat(), xs => xs.join('\n\n')),
+      'NewsWire.P': args => paras(args),
       'NewsWire.Batch': ([fn], t) => {
         // stories are written headline first and enabled in reverse, so each paper's headline leads (NewsWire.Batch)
         const o = { lines: [] as string[] };
@@ -587,8 +640,8 @@ export function portDecrees(c: Slice5) {
 
   // ---------------------------------------------------------------- edits of game records the kit has no item for
   const vanillaOps = new Map<string, string>([
-    ['HideReport', 'a game report hidden while a rule holds'], ['Gate', 'a game scene gated by a rule'], ['Require', 'a rule added to a game line'],
-    ['HideNews', 'a game article hidden while a rule holds'], ['GateInstruction', 'a game instruction gated by a rule'],
+    // (game articles and reports hidden while a rule holds: slice 6, press.ts)
+    ['Gate', 'a game scene gated by a rule'], ['Require', 'a rule added to a game line'], ['GateInstruction', 'a game instruction gated by a rule'],
   ]);
   const sliceFiles = /^(WarDecrees|RoyalDecrees|ActionPointDecrees|VanillaDecrees|WorldModifiers|WorldEmbargo|SupplyModifiers)/;
   // a rule added to a game option (Lua "~= true"): the option hidden while the memory item is yes
@@ -616,10 +669,14 @@ export function portDecrees(c: Slice5) {
   }
 
   void decreeExpects; void choice; void EnumVal; void Rec;
-  return { tr, hooks, publish, add, own, at, skip, routine, lastingFromRows, resourceLine, numberFact, newsCount: () => newsKeys.length, reportsMade };
+  return { tr, hooks, publish, plainKey, attempt, add, own, at, skip, routine, lastingFromRows, resourceLine, numberFact, newsCount: () => newsKeys.length, reportsMade };
 }
 
 // ---------------------------------------------------------------- helpers
+export const paras = (args: any[]) => {
+  const xs = args.flat();
+  return xs.some(x => x instanceof Sym || x instanceof Paras) ? new Paras(xs.flatMap(x => x instanceof Paras ? x.items : [x])) : xs.join('\n\n');
+};
 const bool = (e: string) => Object.assign(new Sym('b'), { e });
 const num = (e: string) => Object.assign(new Sym('n'), { e });
 const str = (e: string) => Object.assign(new Sym('s'), { e });
