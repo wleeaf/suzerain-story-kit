@@ -467,6 +467,50 @@ function exprOf(src: string): Node {
 
 /** The cases of a chain ("if … elseif …", a text's choices, versions) that can never be the one taken: the cases
  *  before cover them, or their own rule can never hold. An empty rule always holds. */
+/** The parts of a text (each its first choice whose rule holds) that can print the same sentence twice: pairs of
+ *  choices of two different parts with the same text (a sentence, not a word or two) that can both be taken at once.
+ *  [part, choice] indexes, first the earlier part. (A chain of cases turned into one part per case, each with only its
+ *  own rule, printed the shared lines of every case that held.) */
+export function repeatedChoices(parts: { choices: { rule: string; text: string }[] }[], minLength = 24): { a: [number, number]; b: [number, number]; text: string }[] {
+  const taken = (p: { choices: { rule: string }[] }, j: number): Node | null => {
+    const nodes: Node[] = [];
+    try {
+      for (let k = 0; k <= j; k++) {
+        const r = String(p.choices[k].rule ?? '').trim();
+        if (!r) { if (k < j) return null; continue; }   // a choice after one with no rule is never taken
+        const n = exprOf(r);
+        nodes.push(k === j ? n : { n: 'un', op: '!', a: n } as Node);
+      }
+    } catch { return null; }
+    return nodes.reduce<Node | null>((acc, n) => acc ? { n: 'bin', op: '&&', a: acc, b: n } as Node : n, null) ?? exprOf('true');
+  };
+  const byText = new Map<string, [number, number][]>();
+  parts.forEach((p, i) => (p.choices ?? []).forEach((c, j) => {
+    const t = String(c.text ?? '').trim();
+    if (t.length >= minLength) byText.set(t, [...(byText.get(t) ?? []), [i, j]]);
+  }));
+  const out: { a: [number, number]; b: [number, number]; text: string }[] = [];
+  for (const [text, at] of byText) {
+    if (new Set(at.map(x => x[0])).size < 2) continue;
+    for (let x = 0; x < at.length; x++) for (let y = x + 1; y < at.length; y++) {
+      if (at[x][0] === at[y][0]) continue;
+      const ra = taken(parts[at[x][0]], at[x][1]), rb = taken(parts[at[y][0]], at[y][1]);
+      if (ra && rb && canHold([ra, rb])) { out.push({ a: at[x], b: at[y], text }); x = at.length; break; }
+    }
+  }
+  return out;
+}
+
+/** The last choice of a chain, taken when no rule before it holds, that says word for word what an earlier choice with
+ *  a rule says: the index of that earlier choice, or -1. (3.1's "the first town not occupied, else Mave Nortus" sent
+ *  the refugees to the occupied town when every town was taken.) */
+export function fallbackRepeats(choices: { rule: string; text: string }[]): number {
+  const open = (r: string) => { const t = String(r ?? '').trim(); return !t || t === 'true'; };
+  const last = choices.at(-1);
+  if (!last || choices.length < 2 || !open(last.rule) || !String(last.text ?? '').trim()) return -1;
+  return choices.slice(0, -1).findIndex(c => !open(c.rule) && String(c.text ?? '').trim() === String(last.text).trim());
+}
+
 export function neverTaken(rules: string[]): number[] {
   const out: number[] = [];
   const before: Node[] = [];

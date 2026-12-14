@@ -357,7 +357,7 @@ Totals:
 | 4b | The dispatch that changes with play (F10, the open part of gap 1) | Done (stage 5) |
 | 5 | Decrees and lasting modifiers (F17–F19), Alvarez's call after the war | Done (stage 5) |
 | 6 | News, reports, codex and text overrides (F22–F25), and auto-resolve (F9) | Done (stage 6), except the phase coverage and the press 3.1 kept as of the day it ran (see slice 6 in detail) |
-| 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Done (stage 7); the treaty's news and the election count in stage 8. Open: the world map's isles, the end-of-game rows (see slice 7 in detail) |
+| 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Done (stage 7); the treaty's news and the election count in stage 8. Open: the end-of-game rows (see slice 7 in detail) |
 | 8 | The vanilla conversation patches (F16, F27) | Done (stage 8): 1,474 edits in 103 items, all automatic. 3.1's scene and instruction gates in stage 9 |
 
 ## Slice 1 in detail
@@ -854,7 +854,7 @@ The importer's new part, `late.ts`, ports what 3.1 built from C# after the war.
 | `VictoryParade.OnWarEnded` | A routine: +6 opinion for a liberation, +2 with Zille city held, -1 after a ceasefire the King sought, -3 for a lost war |
 | `VictoryParade.RegisterTalk`, `OnStep` | The parade in Zille (after a liberation) or the homecoming in Zille city (after a divided war): one conversation of 48 nodes, placed in step 10 of turns 5 to 9 and the first step of turns 6 to 9, shown once after the treaty |
 | `StrategicMap.ApplyLayer`, `Compose` | Two map paints (Brenas colours, or the Crown's after the Turn 7 administration choice) over the game's Zille layers, from 3.1's district index picture: 45 districts, the four cities' districts following their city flags (a treaty can cede them), the others the land tiles the operation leaves Rizia; the orange Wehzek band, 7 pixels wide |
-| `StrategicMap.ApplyIsles` | Two map paints: Rotsla and Wals in the layer's main colour once the Treaty of Kreleck returns them. The world map's isles are not converted (its Zille layer doesn't cover them) |
+| `StrategicMap.ApplyIsles` | Three map paints: Rotsla and Wals in the layer's main colour once the Treaty of Kreleck returns them, on the national map (Brenas or the Crown's colours) and on the world map (moved off its small Zille layer, stage 14) |
 | `StrategicMap.OnStep`: badges and Zille city's token | Map place statuses: Front Line on the Zille event while the war is fought, Divided Territory after it while Rizia holds a Zille city, Under Occupation on Mave Nortus and Jales while Wehlen holds them. Routines show Zille city's token under military, then civil administration |
 
 Mapped by hand, and why:
@@ -1269,8 +1269,8 @@ Each item, and why:
 - **3.1 saves**: carried over when loaded (stage 13, “Older saves”), the war board included.
 - **Phase facts in saves made before stage 12**: a war saved by an older build has no kept copies of the phases
   already fought; only the phase played after loading is kept, so the codex history and the phase papers start there.
-- **The Kreleck isles on the world map**: the world map's Zille layer is a small texture without the isles; 3.1 shifted
-  a clone of it. Map paints draw only inside a layer's own picture.
+- **The Kreleck isles on the world map**: drawn since stage 14 (a map paint moved off the world map's small Zille
+  layer, as 3.1 moved its clone).
 - **Front Line and Divided Territory** are on Zille city's place, seen while Rizia holds the city: the game shows no
   statuses on the Zille event place, where 3.1 had them. While Rizia holds no Zille city the map shows neither badge.
 - **4 of 97 sweep press items**: two read a list of the game's values (`Gossip_Winery`), two compute a value with
@@ -1401,10 +1401,55 @@ pictures are missing). No game file is used.
 
 ### Still open
 
-- The fourth refugee case still prints the first one's text (3.1 does the same).
-- A phase settled by the Staff on a resumed board can find no target it can reach (Z7: “advance”, no tile changed
-  hands). The settle model picks targets from the plan's list, not from the ground the board holds. The result
-  follows the cities, as in 3.1.
-- The playtest's `after Fragment` action never fires for a phase settled without the map: the game doesn't list it
-  as done.
+Closed in stage 14, below.
+
+## Stage 14: the gaps left before release
+
+Each fixed at its root, in the kit where it is a class of problem, with a check so it can't come back.
+
+- **The map paints' "not drawn" warnings, and the isles.** In 4.0 the base map, the world map and the war table are
+  separate maps (`MapConfiguration.MapType` Base, World, War), each with its own layers; `MapLayerManager.Setup` runs
+  for whichever is loaded. The four warnings after Phase III came from the war table, which has none of the national
+  map's layers; the paints were drawn again when the national map came back. Now a paint whose layer the map shown
+  doesn't have waits, with an info line, and is drawn when a map with it loads (the editor already checks that the
+  layer is one of the game's). The world map's Zille layer is a 256 px picture and the Kreleck isles lie just west of
+  it, so map paints have an `offset`: the region picture holds the part moved the other way, and the copy is moved
+  back along the picture's axes, read from the mesh's UVs (3.1's `ShiftAlongU`, now a kit feature). The new paint
+  `ZilleWar_Paint_IslesWorld` uses the mod's own picture `kreleck_isles_world` (3.1's `world_isles_index.png`, where
+  its art fills the isles, so the map's own black coast stays drawn). Checked against the game's prefab: the world map
+  is a 3 × 2 grid of 0.5-unit quads (4096 px tiles), the Zille layer a 0.02998-unit quad at (0.380, -0.207), so a
+  layer pixel is 0.959 tile pixels, twice 3.1's 2048 px tiles with the same layout, and the 3.1 isles box lands on
+  Rotsla and Wals. Tests: MergeTest (the offset reads, `LayerShift`, `Shift`), editor (the offset compiles, is checked,
+  and the layer's colours on a moved paint are warned about).
+- **The turn 7 Phase III paper printed its casualty line twice.** `decrees.ts` built an article's text made of parts
+  from `chainOf`, a first-match chain whose last case has the rule `true`. Each paragraph of each case became a part of
+  its own, and parts are independent, so the "otherwise" case's paragraphs printed beside the case that held. It uses
+  `casesOf` now (each case's rule excludes the ones before). The kit warns when two parts of a text can print the same
+  sentence at once (`repeatedChoices`): 2,218 warnings on the stage 13 project, none after.
+- **The fourth refugee case printed the first one's text.** 3.1's `SafeTown` fell back to Mave Nortus, an occupied
+  town, when all three front towns were taken. It falls back to Iza, as `AfterAction.RearTown` does (on kit-port's
+  copy of the 3.1 source). The kit warns when a chain's fallback says word for word what an earlier choice says
+  (`fallbackRepeats`): it found exactly the four `SafeTown` texts (the refugees, the volunteers, the defector, the
+  army home).
+- **The Staff found no reachable target on a resumed board.** On the 3.1 board Auremina (the Wall) is ringed by
+  Rizian tiles, so the road to it is the city itself and half of it is nothing. "halfway" now takes half the road to
+  the next target that has ground on the way, and when none has, the enemy's front tile nearest the target (and its
+  rings). MergeTest has both cases.
+- **The playtest's `after` action never fired for a phase the Staff fought.** Actions run in order, and the runs'
+  `war 3 1` action before it never came due, since a settled phase never opens the war map. The settle bridge now
+  tells the playtest, which passes over that phase's `war` actions with a note (and marks the phase done).
+- **The release build read the war index from the local StoryMods.** `release/build.sh` makes it from the game's files
+  with `tools/war-index.py` in a venv of pinned packages (`tools/war-index-requirements.txt`). The script skipped
+  bundles over 4 MB, and the Marine unit's lives in a 5.1 MB one; without the cap the offline index compiles the mod
+  byte for byte as the runtime's does. The game and dialogue indexes stay inputs (the runtime writes them at every
+  start); a missing one stops the build with a message.
+- **`npm test` with no game index** runs the tests that need none and lists the 33 groups it skipped.
+
+Proof runs (headless, MelonLoader, the zille4 campaign's turn 6 save from 3.1):
+
+| run | what | result |
+|---|---|---|
+| P1 | Phase III given to the Staff on the board 3.1 left, then turn 7; the treaty's isles set by Lua; the world map | “settled … (on the board the last phase left): advance; tiles [6+,38+,43+]” (Z7: none); “Action at "war 3 1" passed over”, then both `after …Phase3` actions ran; divided Zille drawn after the phase (30 of 45 districts, the band), the isles in Brenas olive on the national map and drawn on the world map (moved -0.25 of the picture, axes from the mesh's UVs); the four papers and the home-front report print no sentence twice (“The Last Lists” 453 characters, R6: 940, its casualty line three times); no warning in the log but Il2CppInterop's own |
+| P2 | the three front towns occupied, the refugee report's turn | “Refugees on the Road to Iza”, its text naming Iza (screenshot) |
+| P3 | the world map again, with the isles' fill-only picture | Rotsla and Wals in the Zille layer's mint inside the map's black coast (150 px) |
 

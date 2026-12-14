@@ -43,6 +43,10 @@ public sealed class MapPaintSpec
     public PaintBand Band;
     /// <summary>Draw order among paints on the same layer (higher is drawn above).</summary>
     public int Order;
+    /// <summary>The paint drawn moved by this many pixels of the region picture, right and up (negative: left and down):
+    /// for a part of the region just beyond the layer's own picture (the Kreleck isles lie west of the world map's
+    /// Zille layer). The region picture holds the part moved the other way, inside its frame.</summary>
+    public int OffsetX, OffsetY;
 }
 
 public static class MapPaintKit
@@ -84,6 +88,11 @@ public static class MapPaintKit
                 }
             if (x.Parts.Count == 0) p.Add("has no \"parts\", so nothing is ever painted");
             if (x.Parts.Any(q => q.Tiles.Count > 0) && x.HeldTiles == null) p.Add("parts follow war tiles but there is no \"heldTiles\" memory item to read them from; they are never painted");
+            if (o.TryGetProperty("offset", out var off))
+            {
+                if (off.ValueKind != JsonValueKind.Object) p.Add("\"offset\" must be an object like {\"x\": -64, \"y\": 0}");
+                else { x.OffsetX = WarKit.Int(off, "x", -4096, 4096, p) ?? 0; x.OffsetY = WarKit.Int(off, "y", -4096, 4096, p) ?? 0; }
+            }
             if (o.TryGetProperty("band", out var bd) && bd.ValueKind == JsonValueKind.Object)
             {
                 var band = new PaintBand { Width = WarKit.Int(bd, "width", 1, 64, p) ?? 6, When = WarKit.Str(bd, "when") ?? "" };
@@ -148,6 +157,33 @@ public static class MapPaintKit
         }
         return px;
     }
+
+    /// <summary>
+    /// The layer's picture (w × h RGBA, rows from the bottom) as a paint moved by (<paramref name="dx"/>,
+    /// <paramref name="dy"/>) layer pixels (right, up) sees it: the paint's pixel (x, y) lies over the layer's
+    /// (x + dx, y + dy); beyond the layer's picture it is clear. The region picture's offset is in its own pixels:
+    /// <see cref="LayerShift"/> turns it into the layer's.
+    /// </summary>
+    public static byte[] Shift(byte[] layer, int w, int h, int dx, int dy)
+    {
+        if (layer == null || (dx == 0 && dy == 0)) return layer;
+        var o = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        {
+            int sy = y + dy;
+            if (sy < 0 || sy >= h) continue;
+            for (int x = 0; x < w; x++)
+            {
+                int sx = x + dx;
+                if (sx >= 0 && sx < w) Buffer.BlockCopy(layer, (sy * w + sx) * 4, o, (y * w + x) * 4, 4);
+            }
+        }
+        return o;
+    }
+
+    /// <summary>An offset in pixels of the region picture (rw × rh) as whole pixels of the layer's picture (w × h).</summary>
+    public static (int dx, int dy) LayerShift(int ox, int oy, int rw, int rh, int w, int h) =>
+        ((int)Math.Round((double)ox * w / Math.Max(1, rw)), (int)Math.Round((double)oy * h / Math.Max(1, rh)));
 
     /// <summary>Pixels within <paramref name="r"/> of a set pixel (a square, done as two running sums).</summary>
     public static bool[] Dilate(bool[] m, int w, int h, int r)

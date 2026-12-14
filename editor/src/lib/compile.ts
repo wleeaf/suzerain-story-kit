@@ -2,7 +2,7 @@
 import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken } from './expr.ts';
+import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -590,7 +590,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           const live = (p.choices ?? []).filter(c => String(c.text ?? '') !== '');
           for (const j of neverTaken(live.map(c => String(c.rule ?? ''))))
             if (String(live[j].rule ?? '').trim()) warn(`Choice ${(p.choices ?? []).indexOf(live[j]) + 1} of part ${name} of “${f.label}” is never taken: the choices before it cover every case its rule holds in, or its rule can never hold.`);
+          const k = fallbackRepeats(live);
+          if (k >= 0) warn(`The last choice of part ${name} of “${f.label}” says word for word what choice ${(p.choices ?? []).indexOf(live[k]) + 1} says, so when none of the rules before it hold it prints the same as when that choice's rule holds. Did you mean another text for that case?`);
         });
+        // the same sentence in two parts that can both be taken (parts told for each phase repeat by design)
+        const top = assembled.parts.map((p, i) => ({ p, i })).filter(x => !x.p.each);
+        for (const r of repeatedChoices(top.map(x => ({ choices: (x.p.choices ?? []).map(c => ({ rule: String(c.rule ?? ''), text: String(c.text ?? '') })) }))))
+          warn(`“${f.label}” can print a sentence twice: part ${top[r.a[0]].i + 1} and part ${top[r.b[0]].i + 1} both say “${r.text.length > 70 ? r.text.slice(0, 70) + '…' : r.text}”, and their rules can hold at the same time.`);
       } else {
         versions.forEach((v, i) => {
           if (!v.rule.trim()) err(`Version ${i + 1} of “${f.label}” has no rule, so it is never shown. Give it one, or remove it.`);

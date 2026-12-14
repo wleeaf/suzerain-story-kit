@@ -291,9 +291,16 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
         band: false, bandColour: '#f28434', bandWidth: 6, bandWhen: '', order: 1,
       }));
     }
+    // The world map: its Zille layer is a small picture (256 px) and the isles lie just west of it, so their picture
+    // holds them moved 64 px right (3.1's world_isles_index.png, where its art fills them) and the paint is drawn moved
+    // back by as much.
+    paints.push(add('mappaint', 'The Kreleck isles (world map)', 'ZilleWar_Paint_IslesWorld', {
+      layer: 'MapLayer_World_Zille_Rizia', regions: 'kreleck_isles_world', fill: 'average', colour: '#6b8f5a', outside: 'clear', when: `${signed} == true`, heldTiles: '',
+      parts: [{ name: 'Rotsla', index: 1, when: `${term('Isles')} == true`, tiles: '' }, { name: 'Wals', index: 2, when: `${term('Isles')} == true || ${term('IslesWals')} == true`, tiles: '' }],
+      band: false, bandColour: '#f28434', bandWidth: 6, bandWhen: '', order: 1, offsetX: -64, offsetY: 0,
+    }));
     report.converted.push({ what: `the part of Zille Rizia holds, painted in the colours of the Zille layer the game shows (Brenas or the Crown’s), with the orange Wehzek band along the front (${parts.length} districts: ${parts.filter(p => p.when).length} follow their city, the rest the land tiles the operation leaves Rizia), and the Kreleck isles once the Treaty of Kreleck returns them`,
-      from: `StrategicMap.ApplyLayer, Compose, ApplyIsles (${at('StrategicMap', 'ApplyLayer')}); art/build/strategic/zille_tile_index.png, zille_isles_index.png`, to: `map paints ${paints.map(p => p.key).join(', ')}; pictures zille_districts, kreleck_isles (the mod’s own index pictures; the layer’s colours are read in the game)`, route: 'hand-mapped' });
-    report.notConverted.push({ what: 'the Kreleck isles on the world map', where: at('StrategicMap', 'ApplyIsles'), why: 'the world map’s Zille layer is a small texture that does not cover the isles; 3.1 shifted a clone of it. Map paints draw inside a layer’s own picture' });
+      from: `StrategicMap.ApplyLayer, Compose, ApplyIsles (${at('StrategicMap', 'ApplyLayer')}); art/build/strategic/zille_tile_index.png, zille_isles_index.png, world_isles_index.png`, to: `map paints ${paints.map(p => p.key).join(', ')}; pictures zille_districts, kreleck_isles, kreleck_isles_world (the mod’s own index pictures; the layer’s colours are read in the game; the world map’s isles drawn moved 64 px west, off its small Zille layer, as 3.1 moved its clone)`, route: 'hand-mapped' });
 
     // Badges: "Front Line" while the war is fought, "Divided Territory" after it while Rizia holds part of Zille, "Under
     // Occupation" on the Rizian towns Wehlen holds. 3.1 put the first two on the Zille event place; the game (4.0) shows no
@@ -372,7 +379,7 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
 
 /** The 3.1 index pictures as the kit reads them (red = part number, 8-bit RGBA); made once by a small Python step. */
 function mapPictures(x: LateCtx): [string, string][] {
-  const out: [string, string][] = [['zille_districts', join(x.mapDir, 'zille_districts.png')], ['kreleck_isles', join(x.mapDir, 'kreleck_isles.png')]];
+  const out: [string, string][] = [['zille_districts', join(x.mapDir, 'zille_districts.png')], ['kreleck_isles', join(x.mapDir, 'kreleck_isles.png')], ['kreleck_isles_world', join(x.mapDir, 'kreleck_isles_world.png')]];
   if (out.every(([, f]) => existsSync(f))) return out;
   const src = join(x.repo, 'art/build/strategic');
   const py = [
@@ -382,7 +389,13 @@ function mapPictures(x: LateCtx): [string, string][] {
     '  for y in range(h):', '    for x in range(w):', '      v = px[x, y]', '      op[x, y] = (v, 0, 0, 255 if v else 0)',
     '  o.save(b, optimize=True)',
     `go(sys.argv[1] + "/zille_tile_index.png", sys.argv[3])`, `go(sys.argv[1] + "/zille_isles_index.png", sys.argv[4])`,
+    // the world map's isles: only where 3.1's art fills them (the map's own black coast stays drawn around the paint)
+    'def fill(a, art, b):', '  im = Image.open(a); ar = Image.open(art).convert("RGBA")', '  px = im.load(); ap = ar.load(); w, h = im.size',
+    '  o = Image.new("RGBA", (w, h))', '  op = o.load()',
+    '  for y in range(h):', '    for x in range(w):', '      r, g, bb, al = ap[x, y]', '      v = px[x, y] if al > 127 and max(r, g, bb) > 100 else 0',
+    '      op[x, y] = (v, 0, 0, 255 if v else 0)', '  o.save(b, optimize=True)',
+    `fill(sys.argv[1] + "/world_isles_index.png", sys.argv[1] + "/world_isles.png", sys.argv[5])`,
   ].join('\n');
-  execFileSync('python3', ['-I', '-c', py, src, '', out[0][1], out[1][1]], { stdio: 'inherit' });
+  execFileSync('python3', ['-I', '-c', py, src, '', out[0][1], out[1][1], out[2][1]], { stdio: 'inherit' });
   return out;
 }

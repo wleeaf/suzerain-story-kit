@@ -111,7 +111,9 @@ export function portDecrees(c: Slice5) {
    *  per paragraph, each its first choice whose rule holds; a paragraph of a case that doesn't hold is left out), written
    *  once when the item is published, as 3.1 froze it then. */
   const textOf = (text: any, flag: string): { props: Record<string, any>; sig: string } => {
-    const cases = chainOf(text);
+    // each case's rule excludes the cases before it: the parts are independent, so a paragraph of the "otherwise" case
+    // under a bare "true" printed beside the case that held (the turn 7 paper's casualty line, twice)
+    const cases = casesOf(text);
     const plain = (v: any) => { if (v instanceof Sym) tr.fail('an article built from a value read from the game'); return v; };
     if (cases.length === 1 && !(cases[0].v instanceof Paras) && !(cases[0].v instanceof Cat)) return { props: { text: plain(cases[0].v) ?? '' }, sig: String(cases[0].v) };
     const parts: TextPart[] = [];

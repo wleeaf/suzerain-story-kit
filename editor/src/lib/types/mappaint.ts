@@ -1,4 +1,4 @@
-// A map paint (kit/MapPaint.json): part of a region of the national map painted in another colour while rules hold,
+// A map paint (kit/MapPaint.json): part of a region of the national (or world) map painted in another colour while rules hold,
 // with a front band along the edge of what is painted. The game draws its regions as map layers (a picture over the base
 // map, switched by a rule); a paint is drawn over one of them, in its shape, from a region picture of the mod: each part
 // of the region a red value of its own. A part is painted while its rule holds and, when it names war tiles, while the
@@ -52,9 +52,11 @@ export const mappaint: ContentType = {
     ] },
     { title: 'Advanced', advanced: true, fields: [
       { key: 'order', kind: 'number', min: -100, max: 100, label: 'Drawn order', hint: 'Among paints over the same layer, a higher number is drawn above.' },
+      { key: 'offsetX', kind: 'number', min: -4096, max: 4096, label: 'Moved right by', hint: 'For a part of the region just beyond the layer’s picture (an isle off the edge of a small layer): draw it in the region picture moved the other way, inside the frame, and give the move here, in pixels of the region picture (negative: to the left). The paint is drawn moved by as much. Best with a flat fill.' },
+      { key: 'offsetY', kind: 'number', min: -4096, max: 4096, label: 'Moved up by', hint: 'The same, up (negative: down).' },
     ] },
   ],
-  defaults: () => ({ layer: '', regions: '', fill: 'layer', colour: '#6b8f5a', outside: 'clear', when: '', heldTiles: '', parts: [], band: false, bandColour: '#f28434', bandWidth: 6, bandWhen: '', order: 0 }),
+  defaults: () => ({ layer: '', regions: '', fill: 'layer', colour: '#6b8f5a', outside: 'clear', when: '', heldTiles: '', parts: [], band: false, bandColour: '#f28434', bandWidth: 6, bandWhen: '', order: 0, offsetX: 0, offsetY: 0 }),
   summary: it => `${(it.layer || 'no layer').replace(/^MapLayer_/, '')} · ${it.parts.length} part${it.parts.length === 1 ? '' : 's'}${it.band ? ' · front band' : ''}`,
 
   check(it, ctx) {
@@ -76,6 +78,12 @@ export const mappaint: ContentType = {
     if (it.heldTiles && !heldTileLists(ctx.ix, ctx.mod).some(o => o.value === it.heldTiles)) ctx.err('The war it follows is no longer in the mod. Pick another under “Follows the war”.');
     ctx.checkExpr('The “shown while” rule', it.when, 'condition');
     if (it.band) ctx.checkExpr('The band’s rule', it.bandWhen, 'condition');
+    for (const [k, w] of [['offsetX', 'right'], ['offsetY', 'up']] as const) {
+      const n = Number(it[k] ?? 0);
+      if (!(Number.isInteger(n) && Math.abs(n) <= 4096)) ctx.err(`“Moved ${w} by” must be a whole number of pixels from -4096 to 4096.`);
+    }
+    if ((Number(it.offsetX) || Number(it.offsetY)) && it.fill === 'layer')
+      ctx.warn('A moved paint in the layer’s own colours shows them as they lie where it is moved to, which beyond the layer’s picture is nothing. A flat fill (its main colour, or a colour) paints the region picture’s shape.');
   },
 
   compile(it, ctx) {
@@ -86,6 +94,7 @@ export const mappaint: ContentType = {
       ...(it.heldTiles ? { heldTiles: it.heldTiles } : {}), parts,
       ...(it.band ? { band: { colour: (it.bandColour || '#f28434').trim(), width: Math.max(1, Math.round(Number(it.bandWidth) || 6)), when: (it.bandWhen ?? '').trim() } } : {}),
       order: Math.round(Number(it.order) || 0),
+      ...(Number(it.offsetX) || Number(it.offsetY) ? { offset: { x: Math.round(Number(it.offsetX) || 0), y: Math.round(Number(it.offsetY) || 0) } } : {}),
     });
   },
 };

@@ -1,8 +1,8 @@
-// node --experimental-strip-types tests/core.test.ts <game-index.json>
+// node --experimental-strip-types tests/core.test.ts [<game-index.json>]   (without the index, the tests that compile against it are skipped)
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { compile } from '../src/lib/compile.ts';
 import { Preview } from '../src/lib/preview.ts';
-import { refs, parse, isTrue, run, tokenize, toLua, exprLua, sharedRules, canHold, neverTaken, type Env, type Value } from '../src/lib/expr.ts';
+import { refs, parse, isTrue, run, tokenize, toLua, exprLua, sharedRules, canHold, neverTaken, repeatedChoices, fallbackRepeats, type Env, type Value } from '../src/lib/expr.ts';
 import { type Mod, keyFor, migrateMod, renameMod, folderFor, folderTies, folderIsAuto } from '../src/lib/model.ts';
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
 import { zip } from '../src/lib/zip.ts';
@@ -39,7 +39,14 @@ import { recountOf } from '../src/lib/types/lasting.ts';
 import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 import { paintPreview } from '../src/lib/mappaint.ts';
 
-const ix = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+// The game's index (the runtime writes StoryMods/game-index.json from the player's game). Without it, the tests
+// that compile against it are skipped, with a note; the rest run.
+const ixPath = process.argv[2];
+const ix: any = ixPath ? JSON.parse(readFileSync(ixPath, 'utf8')) : null;
+const skipped: string[] = [];
+/** True when the game's index was given; otherwise the group of tests is noted as skipped. */
+const needIndex = (what: string) => { if (ix) return true; skipped.push(what); return false; };
+if (!ix) console.log('note: no game index given (npm test -- <game folder>/StoryMods/game-index.json), so the tests that compile against it are skipped');
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 
@@ -64,9 +71,11 @@ const mod: Mod = {
     ],
   }],
 };
-const hugo = ix.entities.CharacterData.find((c: any) => c.name === 'Hugo Toras');
+let hugo: any, out: any, names: any, menuMod: Mod = mod, mo: any;
+if (needIndex('the first conversation, its preview and a repeating menu')) {
+hugo = ix.entities.CharacterData.find((c: any) => c.name === 'Hugo Toras');
 ok(!!hugo, 'Hugo is in the index');
-const out = compile(mod, ix);
+out = compile(mod, ix);
 console.log('errors', out.errors, 'warnings', out.warnings);
 ok(out.errors.length === 0, 'compiles without errors');
 ok(Object.keys(out.files).sort().join() === ['ConversationData', 'FlowConditionData', 'FlowDialogueData', 'FlowDialogueFragmentData', 'FlowFragmentData', 'FlowInstructionData', '_GameFlow', '_StoryPacks', '_Variables'].sort().join(), 'files: ' + Object.keys(out.files).join());
@@ -79,7 +88,7 @@ ok(compile(mod, ix).files.FlowDialogueFragmentData.items[0].Id === out.files.Flo
   const w = compile(other, ix).warnings;
   ok(w.some(x => x.includes('BaseGame.Agnolia_Alliance') && x.includes('belongs to Sordland')) && !w.some(x => x.includes('RiziaDLC.Resources_Budget')), 'warns about another story\'s value: ' + w.join(' / '));
 }
-const names = new Map(ix.entities.CharacterData.map((c: any) => [c.id, c.name]));
+names = new Map(ix.entities.CharacterData.map((c: any) => [c.id, c.name]));
 const p = new Preview(out.graphs.TestMod_Hello, mod.variables, id => names.get(id) as string);
 let s = p.advance();
 console.log(s);
@@ -99,7 +108,7 @@ console.log(s);
 ok(s.some(x => x.k === 'line' && (x as any).text === 'I left.') && s.at(-1)!.k === 'end', 'leave ends the conversation');
 
 // A repeating menu: two questions, each once, and a way out.
-const menuMod: Mod = structuredClone(mod);
+menuMod = structuredClone(mod);
 menuMod.conversations[0].body = [
   { t: 'line', id: 'm0', speaker: 'Hugo Toras', text: 'Ask, then.' },
   { t: 'choice', id: 'm1', repeat: true, options: [
@@ -109,7 +118,7 @@ menuMod.conversations[0].body = [
   ] },
   { t: 'line', id: 'm9', speaker: 'Hugo Toras', text: 'Good night.' },
 ];
-const mo = compile(menuMod, ix);
+mo = compile(menuMod, ix);
 ok(mo.errors.length === 0, 'repeating menu compiles ' + mo.errors.join('; '));
 ok(mo.files._Variables.items.some((v: any) => v.name.startsWith('TestMod.TestMod_Hello_')), 'once flags become variables');
 const pm = new Preview(mo.graphs.TestMod_Hello, mo.files._Variables.items, id => names.get(id) as string);
@@ -122,9 +131,10 @@ st = pm.choose((st.at(-1) as any).options[1].id); if (st.at(-1)!.k === 'line') s
 ok(st.some(x => (x as any).text === 'Good night.'), 'leaving goes on with the story');
 const bad = structuredClone(menuMod); (bad.conversations[0].body[1] as any).options[2].leave = false;
 ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a menu with no way out is an error');
+}
 
 // Shared sections: two branches continue at one section, written once; a section can continue at itself (a loop).
-{
+if (needIndex('Shared sections: two branches continue at one section, written once; a…')) {
   const sm: Mod = structuredClone(mod);
   sm.conversations[0].body = [
     { t: 'choice', id: 'c1', options: [
@@ -169,7 +179,7 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
 }
 
 // Changes with "if … then … otherwise …": rows, the preview, and the Lua the game is given.
-{
+if (needIndex('Changes with "if … then … otherwise …": rows, the preview, and the Lua the…')) {
   const src = 'if RiziaDLC.Resources_Budget > 3 then RiziaDLC.Resources_Budget -= 1; elseif !BridgeMod.Tolls && RiziaDLC.Resources_Budget != 2 then BridgeMod.Tolls = true; else BridgeMod.BridgeBuilt = true; end\nEnableNews("BridgeMod_HavasBridgeOpens");';
   const rows = parseChanges(src)!;
   ok(!!rows && rows.length === 2 && !!rows[0].iff && rows[0].v === 'RiziaDLC.Resources_Budget > 3' && rows[1].act === 'news', 'an if reads as an if row and an action row');
@@ -199,7 +209,7 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
 }
 
 // Text built from the story's state: values in a text, and versions of a text shown while a rule holds.
-{
+if (needIndex('Text built from the story’s state: values in a text, and versions of a text…')) {
   const tm = sampleMod();
   const d = tm.items.find(i => i.type === 'decision')!;
   d.description = 'The engineers want {RiziaDLC.Resources_Budget} guilders.';
@@ -227,7 +237,7 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
 }
 
 // A text made of parts: each part its first choice whose rule holds, kept up to date or written once; number formats.
-{
+if (needIndex('A text made of parts: each part its first choice whose rule holds, kept up…')) {
   const tm = sampleMod();
   const d = tm.items.find(i => i.type === 'decision')!;
   d.assembly = { description: { written: '', parts: [
@@ -261,10 +271,23 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   ok(compile(plain, ix).errors.some(e => e.includes('knows no formats')), 'a format in a text the game fills in is an error');
   const bad = structuredClone(tm); bad.items.find(i => i.type === 'decision')!.assembly.description.parts[0].choices[0].text = '{RiziaDLC.Resources_Budget:X9}';
   ok(compile(bad, ix).errors.some(e => e.includes('not a format')), 'an unknown format is an error');
+  // The same sentence in two parts that can both be taken prints twice (a chain of cases split into a part per case with
+  // a bare "true" for the last: the turn 7 paper's casualty line); exclusive rules print it once.
+  const twice = structuredClone(tm), tp = twice.items.find(i => i.type === 'decision')!.assembly.description.parts;
+  const line = 'The General Staff counts the dead and the missing.';
+  tp.push({ id: 'p4', para: true, choices: [{ id: 'c5', rule: 'BridgeMod.Tolls == true', text: line }] }, { id: 'p5', para: true, choices: [{ id: 'c6', rule: 'true', text: line }] });
+  ok(compile(twice, ix).warnings.some(x => x.includes('can print a sentence twice') && x.includes('part 4 and part 5')), 'a sentence two parts can print at once is a warning');
+  tp[4].choices[0].rule = 'BridgeMod.Tolls == false';
+  ok(!compile(twice, ix).warnings.some(x => x.includes('can print a sentence twice')), 'the same sentence under exclusive rules is not');
+  // A chain whose last choice repeats an earlier one word for word (3.1's refugees went to an occupied town).
+  const fb = structuredClone(tm);
+  fb.items.find(i => i.type === 'decision')!.assembly.description.parts.push({ id: 'p6', para: true, choices: [
+    { id: 'c7', rule: 'BridgeMod.Tolls == false', text: 'Refugees reach the ferry.' }, { id: 'c8', rule: 'BridgeMod.BridgeBuilt == false', text: 'Refugees reach the bridge.' }, { id: 'c9', rule: 'true', text: 'Refugees reach the ferry.' }] });
+  ok(compile(fb, ix).warnings.some(x => x.includes('says word for word what choice 1 says')), 'a fallback that repeats a ruled choice is a warning');
 }
 
 // Facts: yes/no memory items kept up to date from rules, in order, after every scene and step.
-{
+if (needIndex('Facts: yes/no memory items kept up to date from rules, in order, after every…')) {
   const fm = sampleMod();
   fm.variables.push({ name: 'BridgeMod.Busy', type: 'Boolean', value: 'False', description: '' });
   fm.items.push({ ...newItem(fm, typeById('facts')!, 'Bridge state'), facts: [
@@ -289,7 +312,7 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
 }
 
 // Facts that keep a text or a number: a list of names, the first value whose rule holds, a copy of a sum.
-{
+if (needIndex('Facts that keep a text or a number: a list of names, the first value whose…')) {
   const fm = sampleMod();
   fm.variables.push({ name: 'BridgeMod.Held', type: 'String', value: '', description: '' }, { name: 'BridgeMod.Mood', type: 'String', value: '', description: '' },
     { name: 'BridgeMod.Tier', type: 'Integer', value: '0', description: '' }, { name: 'BridgeMod.Spent', type: 'Integer', value: '0', description: '' });
@@ -329,7 +352,7 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
 }
 
 // A conversation that comes up more than once: more scenes of the game that open the same lines.
-{
+if (needIndex('A conversation that comes up more than once: more scenes of the game that…')) {
   const rm = structuredClone(mod);
   rm.conversations[0].repeats = [{ key: 'TestMod_Hello_2', title: 'Hello again', subtitle: 'Later', placement: { mode: 'after', fragment: 'TestMod_Hello' }, token: 'Rizia_City_PorteDrazon', condition: 'TestMod.Met == true' }];
   const ro = compile(rm, ix);
@@ -345,7 +368,7 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
 }
 
 // An action option is said by the story's italic player character, and the preview marks it.
-{
+if (needIndex('An action option is said by the story’s italic player character, and the…')) {
   const am = structuredClone(menuMod); (am.conversations[0].body[1] as any).options[2].action = true;
   const ao = compile(am, ix);
   const frags = ao.files.FlowDialogueFragmentData.items.map((f: any) => f.DialogueFragmentProperties ?? f);
@@ -355,6 +378,18 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   const ap = new Preview(ao.graphs.TestMod_Hello, ao.files._Variables.items, id => names.get(id) as string, {}, id => id === italic?.id);
   const as = ap.advance();
   ok((as.at(-1) as any).options.map((o: any) => !!o.action).join() === 'false,false,true', 'the preview marks the action option');
+}
+
+// expr: which parts of a text made of parts can print the same sentence together; a chain's fallback that repeats a case.
+{
+  const s1 = 'The General Staff counts the dead and the missing.';
+  ok(repeatedChoices([{ choices: [{ rule: 'A.x == true', text: s1 }] }, { choices: [{ rule: 'true', text: s1 }] }]).length === 1, 'repeatedChoices: a case and a bare true can both hold');
+  ok(repeatedChoices([{ choices: [{ rule: 'A.x == true', text: s1 }] }, { choices: [{ rule: 'A.x == false', text: s1 }] }]).length === 0, 'repeatedChoices: exclusive rules print once');
+  ok(repeatedChoices([{ choices: [{ rule: 'A.n == 1', text: s1 }] }, { choices: [{ rule: 'A.n == 2', text: s1 }] }]).length === 0, 'repeatedChoices: two values of one number are exclusive');
+  ok(repeatedChoices([{ choices: [{ rule: 'A.x == true', text: 'x' }, { rule: '', text: s1 }] }, { choices: [{ rule: 'A.x == false', text: s1 }] }]).length === 1, 'repeatedChoices: a fallback is taken when the choices before it are not');
+  ok(repeatedChoices([{ choices: [{ rule: 'A.x == true', text: 'and' }] }, { choices: [{ rule: '', text: 'and' }] }]).length === 0, 'repeatedChoices: a word or two is no sentence');
+  ok(fallbackRepeats([{ rule: 'A.x == false', text: 'Mave Nortus' }, { rule: 'A.y == false', text: 'Dapalle' }, { rule: 'true', text: 'Mave Nortus' }]) === 0, 'fallbackRepeats: the last choice says what the first says');
+  ok(fallbackRepeats([{ rule: 'A.x == false', text: 'Mave Nortus' }, { rule: '', text: 'Iza' }]) === -1, 'fallbackRepeats: a fallback of its own');
 }
 
 // Rules as rows.
@@ -404,7 +439,7 @@ ok(run('-3 % 2', env({})) === 1, 'Lua modulo floors');
 
 // compile: what the game can't read is an error, not a warning.
 const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m); return compile(m, ix); };
-{
+if (needIndex('compile: what the game can’t read is an error, not a warning')) {
   const twoTests = withConv(m => { m.conversations[0].condition = 'TestMod.Met == true; TestMod.Count > 1'; });
   ok(twoTests.errors.some(e => e.includes('more than one test')), 'two tests in a condition is an error');
   const assignInCond = withConv(m => { (m.conversations[0].body[0] as any).cond = 'TestMod.Met = true'; });
@@ -422,7 +457,7 @@ const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m)
 }
 
 // compile: placement must name a fragment of this story's schedule, and own anchors come first.
-{
+if (needIndex('compile: placement must name a fragment of this story’s schedule, and own…')) {
   const missing = withConv(m => { m.conversations[0].placement = { mode: 'with', fragment: 'Turn01_NoSuchThing' }; });
   ok(missing.errors.some(e => e.includes('Turn01_NoSuchThing')), 'an anchor not in the schedule is an error');
   const sordland = ix.gameflow.find((g: any) => g.StoryPack === 'StoryPack_Main').Turns[0].Steps[0].Fragments[0];
@@ -455,7 +490,7 @@ const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m)
 }
 
 // compile: memory defaults are text, as the game stores them; bad ones are errors.
-{
+if (needIndex('compile: memory defaults are text, as the game stores them; bad ones are errors.')) {
   const num = withConv(m => { (m.variables[1] as any).value = 3; (m.variables[0] as any).value = 'true'; });
   const vs = num.files._Variables.items;
   ok(vs.find((v: any) => v.name === 'TestMod.Count').value === '3' && vs.find((v: any) => v.name === 'TestMod.Met').value === 'True', 'defaults are written as text: ' + JSON.stringify(vs.slice(0, 2)));
@@ -467,7 +502,7 @@ const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m)
 }
 
 // compile: a question menu whose every way out can disappear; a line by another story's player.
-{
+if (needIndex('compile: a question menu whose every way out can disappear; a line by…')) {
   const w = compile((() => { const m = structuredClone(menuMod); (m.conversations[0].body[1] as any).options[2].once = true; return m; })(), ix).warnings;
   ok(w.some(x => x.includes('Every way out')), 'a once-only way out of a question menu is warned about');
   const pl = withConv(m => { (m.conversations[0].body[3] as any).speaker = 'Player'; });
@@ -477,7 +512,7 @@ const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m)
 }
 
 // model: older projects migrate instead of crashing; hand-typed internal names stay put.
-{
+if (needIndex('model: older projects migrate instead of crashing; hand-typed internal names…')) {
   const old: any = structuredClone(mod);
   old.conversations[0].key = 'TestMod_HandTyped';   // typed by the writer, not made from the title "Hello"
   delete old.idSeed; delete old.conversations[0].autoKey; delete old.conversations[0].condition; delete old.conversations[0].onEnd;
@@ -493,7 +528,7 @@ const withConv = (f: (m: Mod) => void) => { const m = structuredClone(mod); f(m)
 }
 
 // gameindex: an index from an older runtime without newer lists doesn't crash the compiler.
-{
+if (needIndex('gameindex: an index from an older runtime without newer lists doesn’t crash…')) {
   const partial = normalizeIndex({ ...structuredClone(ix), luaFunctions: undefined, gameflow: undefined } as any);
   let crashed = false;
   try { compile(mod, partial); } catch (e) { crashed = true; console.log(e); }
@@ -551,18 +586,21 @@ const shape = (file: string, rec: any) => {
   return bad.filter(Boolean);
 };
 const sample = sampleMod();
-const so = compile(sample, ix);
+let so: any;
 const rec = (file: string, name: string) => so.files[file]?.items.find((i: any) => i.NameInDatabase === name);
 const v = (name: string) => so.files._Variables.items.find((x: any) => x.name === name);
+if (needIndex('the sample mod with every content type')) {
+so = compile(sample, ix);
 console.log('sample problems', so.problems);
 ok(so.problems.length === 0, 'the sample mod with every type compiles with no problems: ' + so.problems.map(p => p.text).join(' / '));
 for (const f of ['DecisionData', 'DecreeData', 'DecreeApprovalData', 'NewsData', 'ReportData', 'PolicyData', 'SituationData', 'HUDPeriodicStatModifierData', 'ConditionalInstructionData'])
   ok(so.files[f]?.items.length > 0 && so.files[f].items.every((r: any) => shape(f, r).length === 0) && so.files[f].items.every((r: any) => /^0xB71D[0-9A-F]{12}$/.test(r.Id) && r.IsWIP === false && r.StoryPacks.join() === 'StoryPack_Rizia'),
     `${f}: same fields as the game's own records, ids from the seed: ` + so.files[f]?.items.flatMap((r: any) => shape(f, r)).join('; '));
 ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData.items[0].Id, 'item ids are stable');
+}
 
 // Decision
-{
+if (needIndex('Decision')) {
   const d = rec('DecisionData', 'BridgeMod_ABridgeForHavas');
   ok(d.DecisionProperties.Options.length === 2 && d.DecisionProperties.Options[0].Condition === 'RiziaDLC.Resources_Budget >= 2' &&
     d.DecisionProperties.Options[1].Instruction === 'EnableReport("BridgeMod_BridgeWorksBegin");' && d.DecisionProperties.HubTitle === 'A Bridge for Havas' &&
@@ -572,7 +610,7 @@ ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData
     'decision placed in the schedule; a conversation placed after it comes after it: ' + JSON.stringify(steps));
 }
 // Decree and its approvals
-{
+if (needIndex('Decree and its approvals')) {
   const d = rec('DecreeData', 'BridgeMod_TollTheHavasBridge').DecreeProperties;
   const council = (ix.entities.DecreeApprovalCharacterData ?? []).filter((c: any) => c.packs?.includes('StoryPack_Rizia'));
   ok(d.IsEnabled === 'BridgeMod.DecreeAvailable_TollTheHavasBridge == true && BridgeMod.BridgeBuilt == true', 'decree: available after a change and while its rule holds: ' + d.IsEnabled);
@@ -593,7 +631,7 @@ ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData
   ok(v('BridgeMod.DecreeAvailable_TollTheHavasBridge')?.value === 'False', 'the decree\'s availability flag is a memory item');
 }
 // News
-{
+if (needIndex('News')) {
   const n = rec('NewsData', 'BridgeMod_HavasBridgeOpens').NewsProperties;
   ok(n.Newspaper === 'Newspaper_RoyalHerald' && n.IsEnabledVariable === 'BridgeMod.News_HavasBridgeOpens' && n.TurnNo === -1 && n.Index === -1 && v(n.IsEnabledVariable)?.type === 'Boolean', 'news: newspaper, its own flag, unstamped turn');
   const ci = rec('ConditionalInstructionData', 'BridgeMod_TollsAngerMerchants_Publish').ConditionalInstructionProperties;
@@ -602,7 +640,7 @@ ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData
   ok(!rec('ConditionalInstructionData', 'BridgeMod_HavasBridgeOpens_Publish'), 'news published by a change has no automatic trigger');
 }
 // Report, situation, policy
-{
+if (needIndex('Report, situation, policy')) {
   const r = rec('ReportData', 'BridgeMod_BridgeWorksBegin');
   ok(r.ReportProperties.TypeString === 'Default' && r.ReportProperties.IsEnabledVariable === 'BridgeMod.Report_BridgeWorksBegin' && r.AssignedTokenProperties.AssignedToken === 'Rizia_City_Havas', 'report: kind, flag, place');
   const s = rec('SituationData', 'BridgeMod_HavasBridgeTolls');
@@ -611,19 +649,19 @@ ok(compile(sampleMod(), ix).files.DecreeData.items[0].Id === so.files.DecreeData
   ok(p.PolicyProperties.IsEnabledVariable === 'BridgeMod.BridgeBuilt' && p.OverviewCategoryProperties.OverviewCategoryString === 'Welfare' && !('SituationSeverityString' in p.PolicyProperties), 'policy: no severity');
 }
 // Resource line
-{
+if (needIndex('Resource line')) {
   const m = rec('HUDPeriodicStatModifierData', 'BridgeMod_BridgeTolls').HUDPeriodicStatModifierProperties;
   ok(m.Variable === 'BridgeMod.Modifier_BridgeTolls' && m.Condition === 'BridgeMod.Tolls == true' && m.Description === '{0} per turn from the Havas bridge tolls', 'resource line: amount variable, rule, {0} description');
   ok(v('BridgeMod.Modifier_BridgeTolls')?.type === 'Integer' && v('BridgeMod.Modifier_BridgeTolls')?.value === '1', 'resource line: the amount is a number memory item starting at the amount');
   ok(JSON.stringify(so.files.HUDStatData.items) === JSON.stringify([{ NameInDatabase: 'Rizia_HUDStat_Budget', $patch: true, HUDStatProperties: { $append: { Modifiers: ['BridgeMod_BridgeTolls'] } } }]), 'resource line: appended to the stat\'s Modifiers');
   ok(rec('HUDPeriodicStatModifierData', 'BridgeMod_BridgeTolls').Path === 'Rizia/HUD Panel/Modifiers/Bridge Mod', 'resource line path under the stat');
 }
-ok(JSON.stringify(so.files._StoryPacks.items[0].$append.VariableSets) === '["BridgeMod"]', 'the mod\'s value set is saved with the story');
+if (so) ok(JSON.stringify(so.files._StoryPacks.items[0].$append.VariableSets) === '["BridgeMod"]', 'the mod\'s value set is saved with the story');
 
 // Validation: broken items give plain problems.
 const withItem = (f: (m: Mod) => void) => { const m = sampleMod(); f(m); return compile(m, ix); };
 const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
-{
+if (needIndex('Validation: broken items give plain problems')) {
   const has = (o: any, lvl: 'errors' | 'warnings', s: string) => o[lvl].some((x: string) => x.includes(s));
   ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options = []; }), 'errors', 'no options'), 'decision without options is an error');
   ok(has(withItem(m => { it(m, 'BridgeMod_ABridgeForHavas').options[1].text = ''; }), 'errors', 'Option 2 has no text'), 'option without text is an error');
@@ -679,7 +717,7 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
 }
 
 // gameindex 4: councillors carry their character; an older index falls back to the folder name.
-{
+if (needIndex('gameindex 4: councillors carry their character; an older index falls back to…')) {
   const ix4 = structuredClone(ix);
   for (const c of ix4.entities.DecreeApprovalCharacterData) { delete c.character; }
   const old = councillors(ix4, 'StoryPack_Rizia');
@@ -698,7 +736,7 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
 }
 
 // New items and older projects.
-{
+if (needIndex('New items and older projects.')) {
   const m = sampleMod();
   const fresh = TYPES.map(t => newItem(m, t));
   ok(fresh.every((f, i) => f.type === TYPES[i].id && f.key && f.autoKey && Object.keys(TYPES[i].defaults()).every(k => k in f)), 'every type makes a new item with its defaults');
@@ -716,7 +754,7 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
 }
 
 // Edits to the game's own content, on a small made-up dialogue index (no game files needed).
-{
+if (needIndex('Edits to the game’s own content, on a small made-up dialogue index (no game…')) {
   // The same fingerprints as the runtime and tools/dialogue-index.py.
   ok(fpNode('FlowDialogueFragment', '0xC4', 'Hello', '', '') === '23446242' && fpText('  Ünïcode \r\nline\n') === '75eba2db' && fpText('') === '811c9dc5', 'fingerprints match the runtime\'s');
   ok(fpValue([{ b: 1, a: 'x' }]) === fpText('[{"a":"x","b":1}]'), 'a non-text value is fingerprinted as sorted, compact JSON');
@@ -978,7 +1016,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // ===================== Wars (milestone 3) =====================
-{
+if (needIndex('Wars (milestone 3)')) {
   const wf = warFixture();
   const bad = (v: any) => { try { checkWar(v); return false; } catch { return true; } };
   ok(bad(null) && bad({ map: {} }) && bad({ ...warFixture(), format: 2 }) && !bad(warFixture()), 'war index: wrong files and newer formats are refused');
@@ -1406,7 +1444,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // Pictures: uploaded PNGs, a newspaper of the mod, a picture in an article and a new map place.
-{
+if (needIndex('Pictures: uploaded PNGs, a newspaper of the mod, a picture in an article and…')) {
   ok(typeof pngSize(new Uint8Array([1, 2, 3])) === 'string' && (pngSize(fromBase64(artImage('havas_bridge').data)) as any).w === 1024, 'pngSize reads the header and refuses what isn’t a PNG');
   ok(imageName('Mein Bild (2).PNG') === 'Mein_Bild_2' && imageName('...png') === 'picture', 'a picture’s name from its file name');
   const am = sampleMod();
@@ -1452,7 +1490,14 @@ if (process.env.MODKIT_DX) {
   const pmo = compile(pm, ix);
   const kp = pmo.kit.MapPaint?.items?.[0];
   ok(kp?.name === 'BridgeMod_NorthPainted' && kp.layer === 'MapLayer_Zille_Brenas' && kp.regions === 'mod:bridge-mod/havas_bridge' && kp.parts.length === 2 && kp.parts[1].when.includes('Budget')
-    && kp.band?.width === 5 && kp.fill === 'layer' && !('heldTiles' in kp), 'a map paint goes to kit/MapPaint.json: ' + JSON.stringify(kp));
+    && kp.band?.width === 5 && kp.fill === 'layer' && !('heldTiles' in kp) && !('offset' in kp), 'a map paint goes to kit/MapPaint.json: ' + JSON.stringify(kp));
+  // A paint moved off the layer's picture (the world map's Kreleck isles lie west of its small Zille layer).
+  const pmv = structuredClone(pm); Object.assign(pmv.items.at(-1)!, { layer: 'MapLayer_World_Zille_Rizia', offsetX: -64, offsetY: 0, fill: 'average' });
+  const mv = compile(pmv, ix);
+  ok(JSON.stringify(mv.kit.MapPaint?.items?.[0]?.offset) === '{"x":-64,"y":0}' && mv.errors.length === 0, 'a moved paint keeps its offset: ' + JSON.stringify(mv.kit.MapPaint?.items?.[0]?.offset) + mv.errors.join('; '));
+  Object.assign(pmv.items.at(-1)!, { fill: 'layer', offsetY: 5000 });
+  const mvw = compile(pmv, ix).problems.map(p => p.text).join(' / ');
+  ok(mvw.includes('“Moved up by” must be') && mvw.includes('A moved paint in the layer’s own colours'), 'an offset out of range, and the layer’s colours on a moved paint, are checked: ' + mvw);
   const pbad = sampleMod();
   pbad.items.push({ ...newItem(pbad, typeById('mappaint')!, 'Bad Paint'), layer: 'MapLayer_Nowhere', regions: '', fill: 'colour', colour: 'green', parts: [{ name: 'A', index: 300, when: '', tiles: '3, 4' }] });
   const pb = compile(pbad, ix).problems.map(p => p.text).join(' / ');
@@ -1464,7 +1509,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // War maps of the mod: neighbours from the outlines, the board on the map, the kit files.
-{
+if (needIndex('War maps of the mod: neighbours from the outlines, the board on the map, the…')) {
   const sq = (x: number, y: number): [number, number][] => [[x, y], [x + 0.25, y], [x + 0.25, y + 0.5], [x, y + 0.5]];
   const tiles = [newMapTile('A', sq(0, 0)), newMapTile('B', sq(0.25, 0)), newMapTile('C', sq(0.25, 0.5)), newMapTile('D', sq(0.75, 0.5))];
   const nb = autoNeighbours(tiles, 1.5);
@@ -1497,7 +1542,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // ===================== Story types, scene order and endings (milestone 5) =====================
-{
+if (needIndex('Story types, scene order and endings (milestone 5)')) {
   // A small made-up epilogue: an instruction at its start, a narrator line, End().
   const fpI = (x: string) => fpNode('FlowInstruction', '', '', '', x);
   const narrator = ix.entities.CharacterData.find((c: any) => c.name === 'Narrator');
@@ -1687,7 +1732,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // Gates: a game scene and rows of a game instruction that wait on a rule of the mod ("$andRule").
-{
+if (needIndex('Gates: a game scene and rows of a game instruction that wait on a rule of…')) {
   const m = { ...newMod(), id: 'gate-test', name: 'Gate Test', pack: 'StoryPack_Rizia' };
   m.variables.push({ name: 'GateTest.Quiet', type: 'Boolean', value: 'False', description: '' });
   const g1 = Object.assign(newItem(m, typeById('scenegate')!, 'No Sordland money'), { scene: 'Turn04_Decision_SordlandOffersInvestment', rule: 'GateTest.Quiet == false' });
@@ -1712,7 +1757,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // Lessons: every "Try it" example compiles in a fresh Rizia mod without errors.
-{
+if (needIndex('Lessons: every "Try it" example compiles in a fresh Rizia mod without errors.')) {
   const ids = new Set<string>();
   for (const l of LESSONS) {
     ok(!ids.has(l.id), `lesson ids are unique (${l.id})`); ids.add(l.id);
@@ -1738,7 +1783,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // The folder name follows the mod's name while it is the editor's own and nothing is named after it.
-{
+if (needIndex('The folder name follows the mod’s name while it is the editor’s own and…')) {
   const m = newMod();
   ok(folderFor('Hugo’s Secrets') === 'hugos-secrets' && folderFor('Çağrı  Gölü!') === 'cagr-golu' && folderFor('—') === '', 'folder names from mod names: ' + folderFor('Çağrı  Gölü!'));
   ok(renameMod(m, 'Hugo’s Secrets') && m.id === 'hugos-secrets' && m.name === 'Hugo’s Secrets', 'a new mod’s folder follows its name');
@@ -1771,7 +1816,7 @@ if (process.env.MODKIT_DX) {
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).
-await (async () => {
+if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked with python’s…')) await (async () => {
   const big = structuredClone(mod);
   for (let i = 0; i < 60; i++) big.conversations.push({ ...structuredClone(mod.conversations[0]), key: `TestMod_Çok${i}`, title: `Çok ${i}` });
   const files = Object.fromEntries(Object.entries(modFiles(big, compile(big, ix))).map(([k, v]) => [`test-mod/${k}`, v]));
@@ -1785,9 +1830,10 @@ await (async () => {
   finally { rmSync(path, { force: true }); }
 })();
 
-console.log(fails ? `${fails} FAILED` : 'all passed');
+if (skipped.length) console.log(`note: ${skipped.length} groups of tests need the game's index and were skipped (npm test -- <game folder>/StoryMods/game-index.json runs them):\n${skipped.map(x => '  skipped: ' + x).join('\n')}`);
+console.log(fails ? `${fails} FAILED` : skipped.length ? 'all passed (the tests that need the game index were skipped)' : 'all passed');
 process.exitCode = fails ? 1 : 0;
-if (process.argv[3]) {
+if (process.argv[3] && out) {
   mkdirSync(process.argv[3] + '/data', { recursive: true });
   writeFileSync(process.argv[3] + '/mod.json', JSON.stringify(out.manifest, null, 2));
   for (const [f, v] of Object.entries(out.files)) writeFileSync(`${process.argv[3]}/data/${f}.json`, JSON.stringify(v, null, 1));

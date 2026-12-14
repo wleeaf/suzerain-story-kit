@@ -21,10 +21,13 @@ namespace ModKit.Runtime;
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2", "lua": "...",
 /// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name",
-/// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
+/// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
+/// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
 /// there)}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
+/// A "war P T" action of a phase the General Staff fights without the map (WarSettleBridge) is passed over, with a note,
+/// so the actions after it still run.
 /// The run stops when every target is done and every action has run.
 /// </summary>
 public static class Playtest
@@ -53,7 +56,7 @@ public static class Playtest
 
     sealed class PtAction
     {
-        public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click;
+        public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click, Map;
         public List<string> Prefer = new();
         public List<string> Capture = new();
         /// <summary>War: the enemy takes these tiles ("lose").</summary>
@@ -111,7 +114,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -600,6 +603,22 @@ public static class Playtest
     /// this runs before every step evaluation (SceneOrderOnEvaluate) and on every check: "after X" still holds once
     /// the step has moved on.</summary>
     public static void NoteFinished(StoryFragmentData f) { var n = NameOf(f); if (n != "?") _everDone.Add(n); }
+    /// <summary>A war phase fought by the General Staff without the map (WarSettleBridge): it never opens the war map, so
+    /// the "war P T" actions waiting for it would hold back every action after them. They are passed over, with a note.</summary>
+    public static void NoteSettled(StoryFragmentData f, int phase)
+    {
+        if (!Armed) return;
+        NoteFinished(f);
+        foreach (var a in _actions.Where(x => !x.Done))
+        {
+            var w = (a.At ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (w.Length >= 2 && w[0] == "war" && w[1] == phase.ToString())
+            {
+                a.Done = true;
+                Say($"Action at \"{a.At}\" passed over: phase {phase} ({NameOf(f)}) was fought by the General Staff, without the map");
+            }
+        }
+    }
     public static void NoteDone()
     {
         var done = GameFlow.DoneStoryFragmentsNames;
@@ -674,6 +693,16 @@ public static class Playtest
         if (!string.IsNullOrEmpty(a.Focus)) try { Say("  focus " + FocusOn(a.Focus, false)); moved = true; } catch (Exception e) { Say($"  focus {a.Focus} failed: {e.Message}"); }
         if (!string.IsNullOrEmpty(a.Select)) try { Say("  select " + FocusOn(a.Select, true)); moved = true; } catch (Exception e) { Say($"  select {a.Select} failed: {e.Message}"); }
         if (!string.IsNullOrEmpty(a.Click)) try { Say("  click " + ClickButton(a.Click)); moved = true; } catch (Exception e) { Say($"  click {a.Click} failed: {e.Message}"); }
+        if (!string.IsNullOrEmpty(a.Map))
+            try
+            {
+                // as the HUD's world map button: the camera goes to the world map's centre, or back to the nation's
+                var cam = Managers.Instance.cameraManager;
+                if (a.Map == "world") cam.GoToWorldMapCenter(); else cam.GoToMainMapCenter();
+                Say($"  map: the camera on the {(a.Map == "world" ? "world" : "national")} map");
+                moved = true;
+            }
+            catch (Exception e) { Say($"  map {a.Map} failed: {e.Message}"); }
         if (!string.IsNullOrEmpty(a.Probe)) Probe(a.Probe);
         if (!string.IsNullOrEmpty(a.Shot)) Shot(a.Shot);
         if (!string.IsNullOrEmpty(a.Show))

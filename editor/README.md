@@ -21,7 +21,8 @@ A client-side editor for Suzerain story mods. It runs entirely in the browser: n
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # static site in dist/
-node --experimental-strip-types tests/core.test.ts <game-index.json> [out dir]
+npm test           # the tests that need no game files; the ones that compile against the game's index are skipped, with a note
+node --experimental-strip-types tests/core.test.ts <game-index.json> [out dir]   # all of them (the index: <game>/StoryMods/game-index.json)
 MODKIT_DX=<dialogue-index-StoryPack_Rizia.json> npm test -- <game-index.json>   # also compile the sample of every edit
 node --experimental-strip-types tests/export-sample.ts <game-index.json> <out dir> [dialogue index]   # with an index: the edits sample
 ```

@@ -11,9 +11,12 @@
 #        LOADER (../loader)   KitLoader repo; built from its working tree by its own tools/package.sh, which must be clean
 #        ZILLE (../zille-war) ZILLE_REF (kit-port): the Zille War's editor project, kit-port/project.modkit.json
 #        GAME                 Suzerain folder (Steam default); only read
-#        INDEX_DIR            game-index.json, dialogue-index-StoryPack_Rizia.json, war-index.json ($GAME/StoryMods): the
-#                             runtime writes them from the game (the war index once a Pales war table has opened, or
-#                             tools/war-index.py); they pin the game version the mod is compiled for
+#        INDEX_DIR            game-index.json and dialogue-index-StoryPack_Rizia.json ($GAME/StoryMods): the runtime writes
+#                             them from the game at every start with the kit; they pin the game version the mod is
+#                             compiled for. The war index is not read from there (the game writes it only once a Pales
+#                             war table has opened, from that war's state): the build makes it from the game's files with
+#                             tools/war-index.py, in a venv of pinned packages (WAR_INDEX_VENV, ~/.cache/modkit/war-index-venv,
+#                             made on first use from tools/war-index-requirements.txt)
 #        IL2CPP_DIR           the game's interop assemblies to compile against ($GAME/MelonLoader/Il2CppAssemblies or
 #                             $GAME/KitLoader/Interop; either gives the same binaries)
 set -euo pipefail
@@ -33,6 +36,7 @@ fi
 [ -n "${IL2CPP_DIR:-}" ] || { echo "No interop assemblies found; set IL2CPP_DIR." >&2; exit 2; }
 export IL2CPP_DIR
 DIST="$KIT/dist"
+VENV="${WAR_INDEX_VENV:-$HOME/.cache/modkit/war-index-venv}"
 CAP=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=512M)
 
 die() { echo "$*" >&2; exit 1; }
@@ -45,8 +49,26 @@ max() { printf '%s\n' "$@" | sort -n | tail -1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-git -C "$KIT" archive "$KIT_REF" runtime editor/src/lib release | tar -x -C "$WORK"
+git -C "$KIT" archive "$KIT_REF" runtime editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
 mkdir -p "$DIST"
+
+# 0. The game indexes the mod is compiled against: the two the runtime writes at every start, and the war index made here
+#    from the game's own files (deterministic: the same game files give the same index).
+mkdir -p "$WORK/index"
+for f in game-index.json dialogue-index-StoryPack_Rizia.json; do
+  [ -f "$INDEX_DIR/$f" ] || die "Missing $INDEX_DIR/$f: start the game once with the kit installed (the runtime writes it), or set INDEX_DIR."
+  cp "$INDEX_DIR/$f" "$WORK/index/"
+done
+GAMEVER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gameVersion"])' "$WORK/index/game-index.json")"
+if ! cmp -s "$WORK/tools/war-index-requirements.txt" "$VENV/requirements.txt" 2>/dev/null; then
+  echo "Setting up the war index's Python packages in $VENV (once)..." >&2
+  rm -rf "$VENV" && python3 -m venv "$VENV" \
+    && "$VENV/bin/pip" install -q --disable-pip-version-check -r "$WORK/tools/war-index-requirements.txt" \
+    && cp "$WORK/tools/war-index-requirements.txt" "$VENV/requirements.txt" \
+    || die "Could not install tools/war-index-requirements.txt into $VENV (pip needs the network the first time)."
+fi
+"${CAP[@]}" "$VENV/bin/python" -I "$WORK/tools/war-index.py" "$GAME" "$WORK/index/war-index.json" "$GAMEVER" >/dev/null 2>"$WORK/war-index.log" \
+  || { cat "$WORK/war-index.log" >&2; die "tools/war-index.py could not read the war from the game's files in $GAME."; }
 
 # 1. KitLoader (its own reproducible package script; it records its own SOURCE_DATE_EPOCH).
 LPKG="$(env -u SOURCE_DATE_EPOCH "$LOADER/tools/package.sh" version | sed -n 1p)"
@@ -74,7 +96,7 @@ SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" runtime rele
 git -C "$ZILLE" show "$ZILLE_REF:kit-port/project.modkit.json" > "$WORK/zille-war.modkit.json"
 mkdir -p "$WORK/mods"
 "${CAP[@]}" node --max-old-space-size=2560 --experimental-strip-types --no-warnings \
-  "$WORK/release/export-mod.ts" "$WORK/zille-war.modkit.json" "$INDEX_DIR" "$WORK/mods" >/dev/null
+  "$WORK/release/export-mod.ts" "$WORK/zille-war.modkit.json" "$WORK/index" "$WORK/mods" >/dev/null
 ZVER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$WORK/mods/zille-war/mod.json")"
 Z="$DIST/Suzerain-The-Zille-War-$ZVER"
 rm -rf "$Z" "$Z.zip" && mkdir -p "$Z/StoryMods"
@@ -87,4 +109,4 @@ for d in "$K" "$Z"; do
   ( cd "$d" && find . -type f | LC_ALL=C sort | xargs -d '\n' sha256sum ) > "$d.sha256"
   echo "$d.zip  $(du -h "$d.zip" | cut -f1)  $(sha256sum "$d.zip" | cut -d' ' -f1)"
 done
-echo "built from: modkit $(git -C "$KIT" rev-parse --short "$KIT_REF"), loader $(git -C "$LOADER" rev-parse --short HEAD), zille-war $(git -C "$ZILLE" rev-parse --short "$ZILLE_REF"); game index $(sed -n 's/^{"stamp":"\([^"]*\)".*/\1/p' <(head -c 200 "$INDEX_DIR/game-index.json"))"
+echo "built from: modkit $(git -C "$KIT" rev-parse --short "$KIT_REF"), loader $(git -C "$LOADER" rev-parse --short HEAD), zille-war $(git -C "$ZILLE" rev-parse --short "$ZILLE_REF"); game index $(sed -n 's/^{"stamp":"\([^"]*\)".*/\1/p' <(head -c 200 "$WORK/index/game-index.json")); war index from the game's files ($(sha256sum "$WORK/index/war-index.json" | cut -c1-12))"

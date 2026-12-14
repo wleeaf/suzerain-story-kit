@@ -47,7 +47,8 @@ release/build.sh            # needs the game closed; writes dist/
 | KitLoader package | the loader repo's own `tools/package.sh version` (its tree must be clean in what the package is built from) |
 | ModKit Runtime | `runtime/` at `KIT_REF` (default HEAD) via `git archive`, `-p:KitHost=KitLoader` |
 | The Zille War | `kit-port/project.modkit.json` at zille-war's `ZILLE_REF` (default `kit-port`), compiled by `release/export-mod.ts` with the editor's compiler (`editor/src/lib` at `KIT_REF`), exactly as the editor writes a mod |
-| game indexes | `INDEX_DIR` (default `<game>/StoryMods`): they pin the game version the mod is compiled for (4.0.0.1.218) |
+| game index and dialogue index | `INDEX_DIR` (default `<game>/StoryMods`): the runtime writes them at every start with the kit; they pin the game version the mod is compiled for (4.0.0.1.218). Missing: the build stops and says which file and how to get it |
+| war index | made by the build from the game's own files with `tools/war-index.py`, in a venv of pinned packages (`tools/war-index-requirements.txt`, set up on first use in `~/.cache/modkit/war-index-venv`). Not the runtime's `war-index.json`: the game writes that only once a Pales war table has opened, and its tiles' defences are that war's |
 | interop to compile against | `IL2CPP_DIR`: MelonLoader's or KitLoader's set of the game (same generator options) |
 
 Committed sources only (uncommitted editor work never reaches a release). The runtime builds deterministically

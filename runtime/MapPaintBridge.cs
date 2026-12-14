@@ -6,7 +6,7 @@ using UnityEngine;
 namespace ModKit.Runtime;
 
 /// <summary>
-/// Map paints (kit/MapPaint.json) on the national map. The game's map layers are objects in the map scene (a MapLayer
+/// Map paints (kit/MapPaint.json) on the national and world maps. The game's map layers are objects in the map scene (a MapLayer
 /// with a model whose material draws one texture over the base map), switched on and off by their MapLayerData rule.
 /// A paint is a copy of one of them, drawn above it, whose texture is made here: the parts of the mod's region picture
 /// that are painted now take the layer's own colours (or a colour), the rest of the region is left clear, and a band runs
@@ -27,11 +27,17 @@ static class MapPaintBridge
         public string State;
         public bool Assigned;
         public Material[] Mats;   // the copy's own materials, one per renderer, carrying the paint's texture
+        public bool Moved;        // moved by the paint's offset
     }
     static readonly Dictionary<string, Drawn> _drawn = new(StringComparer.Ordinal);
     static readonly Dictionary<string, (byte[] px, int w, int h)> _layers = new(StringComparer.Ordinal);
     static readonly Dictionary<string, (byte[] px, int w, int h)> _regions = new(StringComparer.Ordinal);
     static readonly HashSet<string> _told = new(StringComparer.Ordinal);
+    /// <summary>The region pictures' own sizes, for the offset (in their pixels).</summary>
+    static readonly Dictionary<string, (int w, int h)> _regionSize = new(StringComparer.Ordinal);
+    /// <summary>The layers seen on a map so far. A map without one of them (the war table, the world map's own scene)
+    /// leaves the paint undrawn until a map with it is shown again; that is not a problem to report.</summary>
+    static readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     /// <summary>What each paint shows now, for the playtest's probes ("parts 1,3 painted, band on").</summary>
     public static readonly Dictionary<string, string> Shown = new(StringComparer.Ordinal);
     static string LastStats = "";
@@ -59,10 +65,24 @@ static class MapPaintBridge
     static void Apply(MapLayerManager mgr, MapPaintSpec spec, string why)
     {
         MapLayer template = null;
-        foreach (var l in mgr.mapLayers) if (l != null && l.GetMapLayerNameInDatabase() == spec.Layer) { template = l; break; }
+        foreach (var l in mgr.mapLayers)
+        {
+            if (l == null) continue;
+            var n = l.GetMapLayerNameInDatabase();
+            if (n != null && !n.StartsWith("ModKitPaint_", StringComparison.Ordinal)) _seen.Add(n);
+            if (template == null && n == spec.Layer) template = l;
+        }
         _drawn.TryGetValue(spec.Name, out var d);
         if (d != null && d.Clone == null) { d = null; _drawn.Remove(spec.Name); }   // the map scene was loaded again
-        if (template == null) { Once("layer:" + spec.Name, $"{spec.Mod}: {spec.Name}: the map has no layer {spec.Layer}; not drawn."); return; }
+        if (template == null)
+        {
+            // The game's layers are only those of the map shown now (the war table has none of the national map's). The
+            // editor checks that the layer is one of the game's; here it waits for a map that has it.
+            Shown[spec.Name] = "waiting for a map with its layer";
+            if (_told.Add("wait:" + spec.Name))
+                Log($"{spec.Mod}: {spec.Name}: the map shown now has no layer {spec.Layer}{(_seen.Contains(spec.Layer) ? " (an earlier one had)" : "")}; drawn when one has it.");
+            return;
+        }
 
         var held = new HashSet<string>(StringComparer.Ordinal);
         if (spec.HeldTiles != null)
@@ -112,6 +132,11 @@ static class MapPaintBridge
             var names = spec.Parts.Where(p => painted.Contains(p.Index)).Select(p => p.Name.Length > 0 ? p.Name : p.Index.ToString());
             Log($"{spec.Mod}: {spec.Name} drawn on {spec.Layer} ({why}): {painted.Count} of {spec.Parts.Count} part(s) painted ({string.Join(", ", names)}){(band ? ", with the band" : "")}; {LastStats}.");
         }
+        if (!d.Moved && (spec.OffsetX != 0 || spec.OffsetY != 0) && _regionSize.TryGetValue(spec.Regions, out var rs0))
+        {
+            Move(d.Clone, template.gameObject, spec.OffsetX / (float)rs0.w, spec.OffsetY / (float)rs0.h, spec.Name);
+            d.Moved = true;
+        }
         SetShown(d, true);
         Ensure(d, spec.Name);
         _verify = 30;
@@ -154,6 +179,51 @@ static class MapPaintBridge
         if (ml != null) ml.SetMapLayerState(on); else d.Clone.SetActive(on);
     }
 
+    /// <summary>
+    /// Moves a paint's copy by these fractions of its texture along the texture's u (right) and v (up) axes, in world
+    /// space. The axes come from the mesh's UVs when the mesh can be read, else from the mesh's bounds (a quad: u along
+    /// its local x, v along its local y), else from the layer's renderer bounds (the maps lie flat: u east, v north).
+    /// </summary>
+    static void Move(GameObject clone, GameObject template, float fu, float fv, string name)
+    {
+        var mf = clone.GetComponentInChildren<MeshFilter>(true);
+        Vector3 du = Vector3.zero, dv = Vector3.zero;
+        string how = "the mesh's UVs";
+        try
+        {
+            var mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh != null && mesh.isReadable)
+            {
+                var uv = mesh.uv; var v = mesh.vertices;
+                for (int i = 0; i < v.Length && (du == Vector3.zero || dv == Vector3.zero); i++)
+                    for (int j = 0; j < v.Length; j++)
+                    {
+                        float dU = uv[j].x - uv[i].x, dV = uv[j].y - uv[i].y;
+                        if (du == Vector3.zero && Mathf.Abs(dU) > 0.5f && Mathf.Abs(dV) < 0.001f) du = mf.transform.TransformVector((v[j] - v[i]) / dU);
+                        if (dv == Vector3.zero && Mathf.Abs(dV) > 0.5f && Mathf.Abs(dU) < 0.001f) dv = mf.transform.TransformVector((v[j] - v[i]) / dV);
+                    }
+            }
+        }
+        catch (Exception e) { Log($"{name}: the mesh's UVs can't be read ({e.Message})."); }
+        if ((du == Vector3.zero || dv == Vector3.zero) && mf != null && mf.sharedMesh != null)
+        {
+            var size = mf.sharedMesh.bounds.size;
+            du = mf.transform.TransformVector(new Vector3(size.x, 0, 0));
+            dv = mf.transform.TransformVector(new Vector3(0, size.y, 0));
+            how = "the mesh's bounds";
+        }
+        if (du == Vector3.zero)
+        {
+            var r = template.GetComponentInChildren<Renderer>(true);
+            du = new Vector3(r != null ? r.bounds.size.x : 0, 0, 0);
+            dv = new Vector3(0, 0, r != null ? r.bounds.size.z : 0);
+            how = "the layer's bounds";
+        }
+        var by = du * fu + dv * fv;
+        clone.transform.position += by;
+        Log($"{name}: moved by {fu:0.###} of its picture's width and {fv:0.###} of its height ({by.x:0.####}, {by.y:0.####}, {by.z:0.####}), the axes from {how}.");
+    }
+
     static Texture2D Compose(MapLayer template, MapPaintSpec spec, HashSet<int> painted, bool band)
     {
         var layer = LayerPixels(template, spec);
@@ -161,13 +231,20 @@ static class MapPaintBridge
         if (w <= 0) return null;
         var regions = RegionPixels(spec, w, h);
         if (regions == null) return null;
-        var px = MapPaintKit.Compose(w, h, layer.px, regions, painted, spec.Fill, spec.Outside, band ? spec.Band : null);
+        var layerPx = layer.px;
+        if ((spec.OffsetX != 0 || spec.OffsetY != 0) && _regionSize.TryGetValue(spec.Regions, out var rs))
+        {
+            // the copy is moved by the offset, so its pixels lie over the layer's moved by as much
+            var (dx, dy) = MapPaintKit.LayerShift(spec.OffsetX, spec.OffsetY, rs.w, rs.h, w, h);
+            layerPx = MapPaintKit.Shift(layer.px, w, h, dx, dy);
+        }
+        var px = MapPaintKit.Compose(w, h, layerPx, regions, painted, spec.Fill, spec.Outside, band ? spec.Band : null);
         // What the picture holds, for the log: drawn pixels, of which in a painted part, and the layer's own drawn pixels.
         int drawn = 0, inParts = 0, layerDrawn = 0;
         for (int i = 0; i < w * h; i++)
         {
             if (px[i * 4 + 3] > 0) { drawn++; if (regions[i] != 0 && painted.Contains(regions[i])) inParts++; }
-            if (layer.px != null && layer.px[i * 4 + 3] > 0) layerDrawn++;
+            if (layerPx != null && layerPx[i * 4 + 3] > 0) layerDrawn++;
         }
         LastStats = $"{drawn} px drawn ({inParts} in painted parts), the layer draws {layerDrawn}";
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "ModKit paint " + spec.Name, wrapMode = TextureWrapMode.Clamp };
@@ -219,6 +296,7 @@ static class MapPaintBridge
             if (!ImageConversion.LoadImage(t, new Il2CppStructArray<byte>(File.ReadAllBytes(path)))) { Once("img:" + spec.Name, $"{spec.Mod}: {spec.Name}: the region picture can't be read."); return null; }
             var c = t.GetPixels32();
             int sw = t.width, sh = t.height;
+            _regionSize[spec.Regions] = (sw, sh);
             var rgba = new byte[sw * sh * 4];
             for (int i = 0; i < c.Length; i++) { var p = c[i]; rgba[i * 4] = p.r; rgba[i * 4 + 1] = p.g; rgba[i * 4 + 2] = p.b; rgba[i * 4 + 3] = p.a; }
             var px = MapPaintKit.Resample(rgba, sw, sh, w, h);

@@ -332,7 +332,7 @@ effects work like any place's.
 
 ### MapPaint (format 1)
 
-Part of a region of the national map painted in another colour while rules hold, with a front band:
+Part of a region of the national (or world) map painted in another colour while rules hold, with a front band:
 
 ```
 {"format": 1, "items": [{
@@ -345,7 +345,8 @@ Part of a region of the national map painted in another colour while rules hold,
   "heldTiles": "MyMod.Op_HeldTiles",       a war operation's "land tiles we hold" (a text: "3,17,42")
   "parts": [{"name": "North", "index": 1, "when": "", "tiles": ["3", "4"]}],
   "band": {"colour": "#f28434", "width": 6, "when": ""},
-  "order": 0}]}
+  "order": 0,
+  "offset": {"x": 0, "y": 0}}]}            optional: the paint drawn moved by this many pixels of the region picture
 ```
 
 A part is painted while its `when` holds and, when it names `tiles`, while the player holds one of them (by the
@@ -359,6 +360,13 @@ reads the layer's picture on the GPU (the game's art is never read from disk or 
 and recomposes only when the painted parts or the band change. A flat fill takes the region picture's shape, so it can
 paint where the layer draws nothing (an isle the layer leaves to its neighbour); the layer's own colours keep the
 layer's shape. Problems (no such picture, a part with no number, war tiles with no `heldTiles`) are reported at load.
+
+A region can reach past the layer's picture (the Kreleck isles lie just west of the world map's small Zille layer):
+draw the part in the region picture moved the other way, inside its frame, and give the move as `offset` (right and
+up, in the region picture's pixels; negative: left and down). The copy is moved by as much along the picture's axes
+(read from the mesh's UVs, else its bounds), and a `"layer"` fill reads the layer's colours where the copy lands. A map
+shown without the paint's layer (the war table has none of the national map's layers) leaves the paint waiting, with a
+line in the log, until a map with it is shown again.
 
 ### SceneOrder (format 1)
 
@@ -465,8 +473,10 @@ changed by hand. A war operation picks the map under its board, "Starts from".
 shore, defence, neighbours, centre, size and outline in map space), the unit types, the objectives, the game's
 operations in the kit format above (to copy from), and the war settings. The runtime writes it the first time a war
 board is set up (and again when the game or the runtime changes). Before that, `tools/war-index.py <game folder> <out>`
-derives the same file offline from the game's asset bundles (needs `UnityPy`, `numpy`, `lz4`); its tile outlines are
-traced the same way (`WarIndex.Shape`, checked in the self-test). Neither is shipped: it is the player's own game.
+derives the same file offline from the game's asset bundles (the packages in `tools/war-index-requirements.txt`); its
+tile outlines are traced the same way (`WarIndex.Shape`, checked in the self-test). The offline file holds each tile's
+defence as the game's data has it, the runtime's as the war that opened the table left it; a mod compiles the same from
+either (the release build uses the offline one). Neither is shipped: it is the player's own game.
 
 In the editor, a **war operation** is written like any other item (phases with "when and where", the board on the
 map, events, how it ends), and **New war** in the Write sidebar writes a whole war from a few answers: the operation,
@@ -534,7 +544,7 @@ cd tests/MergeTest && dotnet run -- --boundary <game json dir> <StoryMods dir> <
 cd tests/MergeTest && dotnet run -- --selftest                            # merge and edit cases on made-up data
 cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]
 cd tests/MergeTest && dotnet run -- --war-check <war-index.json> <mod>/kit/WarOperation.json   # build a mod's war boards offline
-tools/war-index.py <game folder> <out>                 # the war index from the game files (UnityPy, numpy, lz4)
+tools/war-index.py <game folder> <out>                 # the war index from the game files (packages: tools/war-index-requirements.txt)
 tools/run-headless.sh                                  # run the game with no window until the load report
 cd editor && npm install && npm run dev                # the editor; npm run build for the static site
 ```

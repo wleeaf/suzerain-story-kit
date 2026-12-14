@@ -208,6 +208,7 @@ static class WarSettleBridge
         // --- the phase ends, as after the map ---
         var gfm = mgr?.gameFlowManager ?? UnityEngine.Object.FindObjectOfType<GameFlowManager>();
         gfm.FinishStoryFragment(fragment, null);
+        try { Playtest.NoteSettled(fragment, phase); } catch (Exception e) { Log("playtest: " + e.Message); }
         bool last = phase >= phases.Count;
         bool early = !string.IsNullOrWhiteSpace(props.IsOperationFinishedEarly) && Holds(props.IsOperationFinishedEarly);
         var pm = UnityEngine.Object.FindObjectOfType<PersistenceManager>();

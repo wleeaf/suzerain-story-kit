@@ -3,10 +3,12 @@
 usage: war-index.py <game folder or StandaloneWindows64 bundle folder> <out war-index.json> [stamp]
 
 The runtime writes the same file from the running game (runtime/WarIndex.cs); this script makes it offline, for the
-kit's own tests and for players who want the map in the editor before their first war. Needs UnityPy and numpy
-(pip install --user UnityPy numpy). It reads only the bundles that hold the war (found by scanning each bundle block
-by block, so memory stays small), never writes game data anywhere but <out>, and the file it writes is the player's
-own: it is not shipped with the kit.
+kit's own tests, for players who want the map in the editor before their first war, and for release/build.sh, which
+compiles story mods against it (the same game files give the same file; the runtime's copy holds the tiles' defences as
+the war that opened the table left them). Needs the packages in war-index-requirements.txt (UnityPy). It reads only
+the bundles that hold the war (found by scanning each bundle block by block; every size: the Marine unit's bundle is
+over 5 MB), about 1.5 GB at the peak, never writes game data anywhere but <out>, and the file it writes is the
+player's own: it is not shipped with the kit.
 
 Map coordinates: the war map's own space (the map prefab's root), x to the right, y up, in Unity units. A tile is a
 quad (centre and size) whose mask texture gives its shape; the shape is traced on a 128x128 grid of the 512x512 mask
@@ -191,7 +193,7 @@ def main():
     stamp = sys.argv[3] if len(sys.argv) > 3 else 'offline'
     d = bundle_dir(src)
     names = sorted(n for n in os.listdir(d) if n.endswith('.bundle'))
-    pick = [os.path.join(d, n) for n in names if os.path.getsize(os.path.join(d, n)) < 4_000_000 and bundle_has(os.path.join(d, n), WANT)]
+    pick = [os.path.join(d, n) for n in names if bundle_has(os.path.join(d, n), WANT)]
     print(f'{len(pick)} of {len(names)} bundles hold war assets', file=sys.stderr)
     env = UnityPy.load(*pick)
 

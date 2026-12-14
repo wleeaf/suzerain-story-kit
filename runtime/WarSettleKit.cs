@@ -215,11 +215,29 @@ public static class WarSettleKit
         return lost.OrderBy(n => n, Comparer<string>.Create(WarIndex.CompareTiles)).ToList();
     }
 
+    /// <summary>The enemy's land tile on the front (beside the player's ground, not a city) nearest to
+    /// <paramref name="target"/> over land, as a list of one (none when the enemy holds no such tile).</summary>
+    public static List<string> FrontNearest(IDictionary<string, WarKit.BoardTile> b, string target, ISet<string> cities)
+    {
+        if (target == null || !b.ContainsKey(target)) return new List<string>();
+        var dist = new Dictionary<string, int>(StringComparer.Ordinal) { [target] = 0 };
+        var q = new Queue<string>(); q.Enqueue(target);
+        while (q.Count > 0)
+        {
+            var c = q.Dequeue();
+            foreach (var nb in b[c].Neighbours)
+                if (!dist.ContainsKey(nb) && b.TryGetValue(nb, out var t) && Land(t)) { dist[nb] = dist[c] + 1; q.Enqueue(nb); }
+        }
+        var best = dist.Keys.Where(t => t != target && Theirs(b, t) && !cities.Contains(t) && b[t].Neighbours.Any(n => Ours(b, n)))
+            .OrderBy(t => dist[t]).ThenBy(t => t, Comparer<string>.Create(WarIndex.CompareTiles)).FirstOrDefault();
+        return best == null ? new List<string>() : new List<string> { best };
+    }
+
     /// <summary>
     /// The tiles that change hands for an outcome, in order, as (tile, new owner). The targets are those the enemy holds,
     /// nearest first (by the road to them). "all": every target, the road to it and <c>rings</c> rings of tiles around both;
     /// "nearest": the nearest target the same way; "halfway": half the road to the nearest target (never the target) and
-    /// the rings around that stretch; "none": nothing; "fallback": the player's front facing the nearest target falls back
+    /// the rings around that stretch (a target with no ground on the way: the next one; none has: the front tile nearest it); "none": nothing; "fallback": the player's front facing the nearest target falls back
     /// <c>rings</c> deep, and with "lose a city" the nearest city the player holds next to the enemy is lost.
     /// The board is changed as it goes.
     /// </summary>
@@ -253,9 +271,18 @@ public static class WarSettleKit
             }
             case "halfway" when focus != null:
             {
-                var road = Road(b, focus, cities, out _);
-                int n = road.Count <= 1 ? 0 : Math.Min(road.Count - 1, Math.Max(1, road.Count / 2));
-                var gained = road.Take(n).Where(t => !cities.Contains(t)).ToList();
+                // The nearest target with ground on the way to it. A target the player's ground already touches on
+                // every side (a city held encircled, as a 3.1 board resumed from its save has them) leaves no road to
+                // walk half of: then the front advances where it stands nearest that target.
+                var gained = new List<string>();
+                foreach (var target in left)
+                {
+                    var road = Road(b, target, cities, out _);
+                    int n = road.Count <= 1 ? 0 : Math.Min(road.Count - 1, Math.Max(1, road.Count / 2));
+                    gained = road.Take(n).Where(t => !cities.Contains(t)).ToList();
+                    if (gained.Count > 0) break;
+                }
+                if (gained.Count == 0) gained = FrontNearest(b, focus, cities);
                 var band = Band(b, gained, o.Rings, cities);
                 Set(gained, "Player"); Set(band, "Player");
                 break;

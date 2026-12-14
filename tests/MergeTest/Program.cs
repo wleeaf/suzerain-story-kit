@@ -1204,6 +1204,14 @@ static class SelfTest
             var b2 = Strip();
             var half = WarSettleKit.Ground(b2, new[] { "6" }, new SettleOutcome { Ground = "halfway", Rings = 0 }, cities);
             Ok(Show(half) == "3+,4+", "halfway: half the road, never the city: " + Show(half));
+            // A target the player's ground already surrounds (a city held encircled, as on a 3.1 board resumed from its
+            // save) has no road to walk half of: the next target with one, else the front tile nearest the target.
+            var b8 = Strip(); b8["5"].Owner = "Player";
+            var aside = WarSettleKit.Ground(b8, new[] { "6", "7" }, new SettleOutcome { Ground = "halfway", Rings = 0 }, new HashSet<string> { "2", "6", "7" });
+            Ok(Show(aside) == "3+", "halfway, the nearest target encircled: half the road to the next one: " + Show(aside));
+            var b9 = Strip(); b9["5"].Owner = "Player";
+            var near = WarSettleKit.Ground(b9, new[] { "6" }, new SettleOutcome { Ground = "halfway", Rings = 1 }, cities);
+            Ok(Show(near) == "4+,3+,8+", "halfway, the only target encircled: the front tile nearest it and a ring: " + Show(near));
             var b3 = Strip();
             var noneMoved = WarSettleKit.Ground(b3, new[] { "6" }, new SettleOutcome { Ground = "none" }, cities);
             Ok(noneMoved.Count == 0, "held: nothing changes hands");
@@ -1389,7 +1397,9 @@ static class SelfTest
 {"format": 1, "items": [
   {"name": "Mod_Divided", "layer": "MapLayer_Zille_Brenas", "regions": "mod:m/zille", "fill": "layer", "heldTiles": "Set.Held", "when": "Set.War",
    "parts": [{"name": "North", "index": 1, "tiles": ["3", "4"]}, {"name": "South", "index": 2, "when": "no"}], "band": {"colour": "#102030", "width": 1}},
-  {"name": "Mod_Bad", "layer": "L", "regions": "mod:m/x", "fill": "pink", "parts": [{"name": "A", "tiles": ["1"]}, {"name": "B", "index": 3, "tiles": ["1"]}]}
+  {"name": "Mod_Bad", "layer": "L", "regions": "mod:m/x", "fill": "pink", "parts": [{"name": "A", "tiles": ["1"]}, {"name": "B", "index": 3, "tiles": ["1"]}]},
+  {"name": "Mod_Isles", "layer": "MapLayer_World_Zille_Rizia", "regions": "mod:m/isles", "fill": "average", "offset": {"x": -64}, "parts": [{"name": "Wals", "index": 2}]},
+  {"name": "Mod_Far", "layer": "L", "regions": "mod:m/x", "offset": {"x": 9000}, "parts": [{"name": "A", "index": 1}]}
 ]}
 """);
             var ps = MapPaintKit.Parse(doc.RootElement, "m", probs);
@@ -1413,6 +1423,14 @@ static class SelfTest
             Ok(avg[0] == 10 && avg[3] == 255 && avg[4] == 9 && avg[7] == 255, "a flat fill paints the region picture's shape where the layer draws nothing (an isle), band and all");
             var rs = MapPaintKit.Resample(new byte[] { 5, 0, 0, 255, 7, 0, 0, 0 }, 2, 1, 4, 1);
             Ok(rs.SequenceEqual(new byte[] { 5, 5, 0, 0 }), "the region picture is stretched to the layer; clear pixels belong to no part");
+            // A paint moved off the layer's picture (the world map's Kreleck isles lie west of its Zille layer).
+            var isles = ps.FirstOrDefault(x => x.Name == "Mod_Isles");
+            Ok(isles != null && isles.OffsetX == -64 && isles.OffsetY == 0 && probs.Any(x => x.Contains("Mod_Far") && x.Contains("x")), "an offset reads; one beyond 4096 pixels is reported: " + string.Join(" | ", probs.Where(x => x.Contains("Mod_Far"))));
+            Ok(MapPaintKit.LayerShift(-64, 32, 256, 256, 512, 1024) == (-128, 128), "an offset in the region picture's pixels, in the layer's (another size)");
+            var strip = new byte[] { 1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255, 4, 0, 0, 255 };
+            var moved = MapPaintKit.Shift(strip, 4, 1, -1, 0);
+            Ok(moved[0] == 0 && moved[3] == 0 && moved[4] == 1 && moved[8] == 2 && moved[12] == 3, "moved one pixel left, the paint's pixel 1 lies over the layer's pixel 0; beyond the layer it is clear");
+            Ok(MapPaintKit.Shift(strip, 4, 1, 0, 0) == strip && MapPaintKit.Shift(new byte[] { 0, 0, 0, 0, 5, 0, 0, 255 }, 1, 2, 0, 1)[0] == 5, "no offset keeps the layer; up reads the row above");
         }
 
         Case("credits: kit/Credits.json reads, and the rows go into the story's roll");
