@@ -264,9 +264,9 @@ Totals:
 | 1 | The road to war after Konstantium, the balcony speech, the King's reply at the AN, the Zille war map, Phase I with its garrison tiers and result reports | Done (stage 1) |
 | 2 | The AN route (F1 rest): the injected AN branch, the homecoming, war state flags (F2), city capture and loss events (F11) | Done (stage 2) |
 | 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Done (stage 3) |
-| 4 | Supply war, calls and attitudes (F12–F15, F30) | The calls now fit (gap 9); their music cues wait on gap 6 |
+| 4 | Supply war, calls and attitudes (F12–F15, F30) | Next. The calls now fit (gap 9); their music cues wait on gap 6. The war room's naval orders are what the council and the landings already read (Plan_Navy, Plan_SubsOut, the Lespian patrols) |
 | 5 | Decrees and lasting modifiers (F17–F19) | |
-| 6 | News, reports, codex and text overrides (F22–F25) | Text versions cover sentences chosen by rules |
+| 6 | News, reports, codex and text overrides (F22–F25) | Text versions cover sentences chosen by rules; the dispatch that changes with play (F10) is the open part of gap 1 |
 | 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Needs gaps 2 and 3 for full parity |
 | 8 | The vanilla conversation patches (F16, F27) | Mostly automatic; can run in parallel with slices 3–7 |
 
