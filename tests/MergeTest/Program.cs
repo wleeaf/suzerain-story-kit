@@ -1055,6 +1055,63 @@ static class SelfTest
             Ok(anchor == "1" && placed.Single().tile == "2", "the player's landings go on the player's free ground: " + anchor + " " + string.Join(",", placed));
         }
 
+        Case("war board: a phase settled without the map (settle): parsing, the outcome, the ground and the losses");
+        {
+            var probs = new List<string>();
+            var op = One("""{"items": [{"operation": "Mod_Settle", "settle": {"when": "Set.Staff", "enemy": "Set.Enemy", "boost": "Set.Fit / 100", "luck": 10, "ratio": "Set.Ratio", "outcome": "Set.Outcome", "settled": "Set.Settled", "forces": [{"unit": "LandUnit_Infantry", "weight": 1}, {"unit": "LandUnit_Armor", "weight": 1.5, "when": "Set.Tanks"}, {"unit": "bad name!"}], "targets": [{"tile": "6"}, {"tile": 4, "when": "Set.Far"}], "outcomes": [{"name": "won", "atLeast": 1.0, "ground": "all", "rings": 1, "lossShare": 4, "enemyShare": 40}, {"name": "held", "atLeast": 0.55, "ground": "none", "lossShare": 3}, {"name": "routed", "ground": "fallback", "rings": 2, "loseCity": true, "lossShare": 2, "atLeastOne": false}, {"name": "odd", "ground": "sideways"}]}}]}""", probs);
+            var st = op?.Settle;
+            Ok(st != null && st.When == "Set.Staff" && st.Enemy == "Set.Enemy" && st.Boost == "Set.Fit / 100" && st.Luck == 10 && st.Ratio == "Set.Ratio" && st.Outcome == "Set.Outcome" && st.Settled == "Set.Settled",
+                "the settle rule, the strengths, the luck and its memory items are read");
+            Ok(st.Forces.Count == 2 && st.Forces[1].Weight == 1.5 && st.Forces[1].When == "Set.Tanks" && st.Targets.Select(t => t.Tile).SequenceEqual(new[] { "6", "4" }) && st.Targets[1].When == "Set.Far",
+                "forces (a bad unit name left out) and targets (a tile written as a number forgiven)");
+            Ok(st.Outcomes.Count == 4 && st.Outcomes[2].LoseCity && !st.Outcomes[2].AtLeastOne && st.Outcomes[0].EnemyShare == 40 && st.Outcomes[3].Ground == "none",
+                "outcomes, an unknown ground read as none");
+            Ok(probs.Any(p => p.Contains("unit")) && probs.Any(p => p.Contains("sideways")), "problems reported: " + string.Join(" | ", probs));
+            var none = new List<string>();
+            var s2 = One("""{"items": [{"operation": "Mod_S2", "settle": {"forces": [], "outcomes": []}}]}""", none);
+            Ok(s2 != null && s2.Settle == null && none.Any(p => p.Contains("\"when\"")) && none.Any(p => p.Contains("enemy")) && none.Any(p => p.Contains("forces")) && none.Any(p => p.Contains("outcomes")) && none.Any(p => p.Contains("left out")),
+                "a settle with no rule, enemy, forces or outcomes is reported and left out; the operation stays: " + string.Join(" | ", none));
+            var resolved = WarKit.Resolve(One("""{"items": [{"operation": "Mod_S3", "settle": {"when": "x", "enemy": "1", "forces": [{"unit": "LandUnit_Infantry"}], "outcomes": [{"name": "a"}]}}]}"""), Template(), _ => true, Units, new List<string>());
+            Ok(resolved.Settle?.When == "x", "the settle spec is carried to the plan");
+
+            // The outcome: the first whose "at least" is reached and whose rule holds; else the worst that holds.
+            bool H(string r) => r != "no";
+            var outs = new List<SettleOutcome> { new() { Name = "two", AtLeast = 1.15, When = "no" }, new() { Name = "won", AtLeast = 1.0 }, new() { Name = "held", AtLeast = 0.55 }, new() { Name = "routed", When = "" } };
+            Ok(WarSettleKit.Pick(1.2, outs, H).Name == "won" && WarSettleKit.Pick(0.7, outs, H).Name == "held" && WarSettleKit.Pick(0.1, outs, H).Name == "routed",
+                "the outcome follows the ratio, skipping one whose rule doesn't hold");
+            double l1 = WarSettleKit.LuckFactor(10, "Op", 2, 5), l2 = WarSettleKit.LuckFactor(10, "Op", 2, 5), l3 = WarSettleKit.LuckFactor(10, "Op", 3, 5);
+            Ok(l1 == l2 && l1 >= 0.9 && l1 <= 1.1 && l1 != l3 && WarSettleKit.LuckFactor(0, "Op", 2, 5) == 1, $"luck: the same phase and turn give the same factor ({l1:0.000}), another phase another ({l3:0.000})");
+            var lost = WarSettleKit.Losses(new Dictionary<string, int> { ["Inf"] = 9, ["Tank"] = 3, ["Mil"] = 0 }, 4, true);
+            Ok(lost.Count == 1 && lost["Inf"] == 2, "losses: one in four of each kind (3 tanks lose none)");
+            var one = WarSettleKit.Losses(new Dictionary<string, int> { ["Inf"] = 2, ["Tank"] = 3 }, 5, true);
+            Ok(one.Count == 1 && one["Tank"] == 1 && WarSettleKit.Losses(new Dictionary<string, int> { ["Inf"] = 2 }, 5, false).Count == 0,
+                "at least one unit of the biggest kind, unless the outcome says not");
+
+            // A strip 1-2-3-4-5-6 with a side row 7-8-9 (7 by 3, 8 by 4, 9 by 5): the player holds 1 and 2; cities on 2 and 6.
+            Dictionary<string, WarKit.BoardTile> Strip()
+            {
+                WarKit.BoardTile T(string n, string owner, params string[] nb) => new() { Name = n, Owner = owner, Neighbours = nb.ToList() };
+                return new[] { T("1", "Player", "2"), T("2", "Player", "1", "3"), T("3", "Enemy", "2", "4", "7"), T("4", "Enemy", "3", "5", "8"),
+                    T("5", "Enemy", "4", "6", "9"), T("6", "Enemy", "5"), T("7", "Enemy", "3", "8"), T("8", "Enemy", "7", "4", "9"), T("9", "Enemy", "8", "5") }.ToDictionary(t => t.Name);
+            }
+            var cities = new HashSet<string> { "2", "6" };
+            string Show(List<(string tile, string owner)> c) => string.Join(",", c.Select(x => x.tile + (x.owner == "Player" ? "+" : "-")));
+            var b1 = Strip();
+            var won = WarSettleKit.Ground(b1, new[] { "6" }, new SettleOutcome { Ground = "all", Rings = 1 }, cities);
+            Ok(Show(won) == "3+,4+,5+,6+,7+,8+,9+", "won: the road to the target and a ring around it: " + Show(won));
+            var b2 = Strip();
+            var half = WarSettleKit.Ground(b2, new[] { "6" }, new SettleOutcome { Ground = "halfway", Rings = 0 }, cities);
+            Ok(Show(half) == "3+,4+", "halfway: half the road, never the city: " + Show(half));
+            var b3 = Strip();
+            var noneMoved = WarSettleKit.Ground(b3, new[] { "6" }, new SettleOutcome { Ground = "none" }, cities);
+            Ok(noneMoved.Count == 0, "held: nothing changes hands");
+            var b4 = Strip(); b4["3"].Owner = "Player"; b4["7"].Owner = "Player";
+            var back = WarSettleKit.Ground(b4, new[] { "6" }, new SettleOutcome { Ground = "fallback", Rings = 1, LoseCity = true }, cities);
+            Ok(Show(back) == "3-,7-,2-", "routed: the front facing the aim falls back and the nearest city on the front is lost: " + Show(back));
+            var b5 = Strip(); b5["6"].Owner = "Player";
+            Ok(WarSettleKit.Ground(b5, new[] { "6" }, new SettleOutcome { Ground = "all", Rings = 1 }, cities).Count == 0, "a target already held is no target");
+        }
+
         Case("war board: an event whose rule can't be run is left out and reported");
         {
             var mod = One("""{"items": [{"operation": "Mod_Op", "events": [{"on": "turn", "fragment": "X", "when": "broken ("}]}]}""");

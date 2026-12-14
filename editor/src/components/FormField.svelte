@@ -120,7 +120,7 @@
         <div class="grow"><textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>
           {#if top}<TextVersions bind:item key={f.key} label={f.label} />{/if}</div>
       {:else if f.kind === 'number'}
-        <input id="{uid}-in" class="num" type="number" min={f.min} max={f.max} placeholder={f.placeholder}
+        <input id="{uid}-in" class="num" type="number" min={f.min} max={f.max} step={f.step ?? 1} placeholder={f.placeholder}
           bind:value={() => item[f.key] ?? null, v => (item[f.key] = v == null || (v as any) === '' ? (f.blank ? null : 0) : Number(v))} />
       {:else if f.kind === 'yesno'}
         <select id="{uid}-in" bind:value={() => item[f.key] ? 'yes' : 'no', v => (item[f.key] = v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>

@@ -347,7 +347,6 @@ report.handMapped.push({ what: 'the report at the end of each phase', where: 'Zi
 for (const n of [
   { what: 'the War Council’s orders on the board (approach, navy, bombardment)', where: 'WarCouncil.cs, ZilleOperation.cs:200-245', why: 'every phase opens on the one board (Phases II and III resume it as it was left); the forts, barrages, breaches, drop zones and landing waters 3.1 rebuilt per phase from the orders are not on it. The orders do decide the Wehzek landings' },
   { what: 'holding the line at the first council', where: 'WarCouncil.cs:1304', why: 'the phases are fixed in order; when the King holds at the first council, Phase I is skipped and the next council offers Phase II on a board with no phase to resume from (not tested)' },
-  { what: 'phases fought by the General Staff (F9)', where: 'AutoResolve.cs', why: 'the council’s option to give the Staff full authority is kept, but its phases are still fought on the map: the kit has no auto-resolve (gap 2)' },
   { what: 'the liberation’s surrender of the last garrisons', where: 'ZilleCampaign.cs:473-497', why: 'the Rizian towns still occupied stay occupied after a liberation' },
 ]) report.notConverted.push(n);
 
@@ -480,6 +479,130 @@ const starts = new Map<string, string>([[K('ZilleCampaign', 'VarStrength'), Stri
 // three times (turns 4, 5 and 6), and the values are facts kept up to date by the game: lists of names, the first value
 // whose rule holds, copies of sums. What a value needs from the phase just fought (the map, the losses, the aim) is
 // kept when the council gives the order.
+// ---------------------------------------------------------------- F9: the General Staff fights a phase (settled without the map)
+// 3.1 (AutoResolve.cs) fought a phase off the map when the King gave the Staff full authority at the council: our weighted
+// divisions times the plan's fit and the standing, against the garrison the map would have set, decided one of seven
+// results, which moved the front, took each unit type's share of losses and ended the phase as the map does. The kit's
+// "settled without the war map" does the same from the operation's own fields; what 3.1 computed in C# (the plan's fit,
+// the enemy's size) is a facts item the game keeps up to date.
+function portStaff(V: Record<string, string>) {
+  // AutoResolve.Land, the weighted divisions: a table of (unit, weight) pairs, read off the source.
+  const arSrc = readFileSync(join(REPO, 'ZilleWar', 'AutoResolve.cs'), 'utf8');
+  const landSrc = /Land\s*=\s*\{([^}]*)\}/.exec(arSrc)?.[1] ?? '';
+  const land = [...landSrc.matchAll(/\("(\w+)",\s*([\d.]+)f\)/g)].map(m => ({ unit: m[1], weight: Number(m[2]) }));
+  if (!land.length) report.problems.push('AutoResolve.Land not found: the General Staff counts no units');
+  const unitOf = new Map((war.unitTypes as any[]).filter(u => u.totalVariable).map(u => [u.totalVariable as string, u.name as string]));
+  const typeOf = (u: string) => unitOf.get(`RiziaDLC.Army_Unit_${u}_Total`);
+  const ships = 'RiziaDLC.Army_Unit_Ship_Total', subs = 'RiziaDLC.Army_Unit_Submarine_Total';
+  const coastal = `${V.objective} != "Wall"`;
+  const strengthVar = K('ZilleCampaign', 'VarStrength');
+  const tier = [{ t: 'Strong', r: `${strengthVar} >= 8` }, { t: 'Default', r: `${strengthVar} >= 6` }, { t: 'Strained', r: `${strengthVar} >= 4` }];
+  const byTier = (vals: number[]) => ({ rows: tier.map((x, i) => ({ value: String(vals[i]), rule: x.r })), otherwise: String(vals[3]) });
+  const sf = (name: string) => `ZilleWar.Staff_${name}`;
+  const F = (flag: string, mode: string, o: any) => ({ flag, mode, rule: o.rule ?? '', rows: o.rows ?? [], otherwise: o.otherwise ?? '', value: o.value ?? '', join: 'and' });
+  const form = V.form, navy = V.navy, bombard = K('WarCouncil', 'VarBombard'), recalled = K('WarCouncil', 'VarFleetRecalled');
+  const unitsOf = (u: string) => `RiziaDLC.Army_Unit_${u}_Total`;
+  const zilleTotal = (z.interp.statics.get('ZilleData.Tiles')!.v as Rec[]).filter(r => r.props.Type === 'Land' && r.props.Region === 'zille').length;
+  const landTotal = board.tiles.filter(t => t.type === 'Land').length;
+  const rows = [
+    // The plan's fit (x100): its form for this aim, the fleet on the coast, Wehlen's warships against ours.
+    F(sf('FitBase'), 'first', { rows: [
+      { value: '110', rule: `${form} == "Feint"` },
+      ...[6, 5, 4, 3, 2].map(n => ({ value: String(100 + 5 * n), rule: `${form} == "Armor" && ${unitsOf('Tank')} >= ${n}` })),
+      { value: '115', rule: `${form} == "Landing" && ${coastal}` },
+      { value: '100', rule: `${form} == "Landing"` },
+      { value: '95', rule: `${form} == "Airborne" && ${V.objective} == "Harbor" && ${bombard} == false` },
+      ...[3, 2, 1].map(n => ({ value: String(105 + 5 * n), rule: `${form} == "Airborne" && ${unitsOf('Paratrooper')} >= ${n}` })),
+      { value: '105', rule: `${form} == "Airborne"` },
+      ...[3, 2, 1].map(n => ({ value: String(115 + 5 * n), rule: `${form} == "Mountain" && ${V.objective} == "Wall" && ${unitsOf('Mountaineer')} >= ${n}` })),
+      { value: '115', rule: `${form} == "Mountain" && ${V.objective} == "Wall"` },
+      { value: '105', rule: `${form} == "Mountain"` },
+      { value: '95', rule: `${V.adapt} == "units"` },
+    ], otherwise: '100' }),
+    F(sf('TierShips'), 'first', byTier([3, 3, 2, 1])),
+    F(sf('ShipsMod'), 'first', { rows: [
+      { value: '1', rule: `${recalled} == false && RiziaDLC.Diplomacy_Pales_Military_BlockDrillship == true` },
+      { value: '-1', rule: `${recalled} == true` }], otherwise: '0' }),
+    F(sf('EnemyShips'), 'copy', { value: `${sf('TierShips')} - ZilleWar.Lever_RoyalNavy - ZilleWar.Lever_Lespia + ${sf('ShipsMod')}` }),
+    F(sf('CoastShip'), 'first', { rows: [{ value: '1', rule: `${navy} == "Coast"` }], otherwise: '0' }),
+    // Wehlen's warships the fleet faces, less ours (ships, half the submarines), doubled to stay whole.
+    F(sf('ShipGap2'), 'copy', { value: `2 * ${sf('EnemyShips')} - 2 * ${sf('CoastShip')} - 2 * ${ships} - ${subs}` }),
+    F(sf('FitSea'), 'first', { rows: [
+      { value: '-15', rule: `${coastal} && ${sf('ShipGap2')} >= 6 && ${navy} != "Coast"` },
+      ...[[5, -13], [4, -10], [3, -8], [2, -5], [1, -3]].map(([g, v]) => ({ value: String(v), rule: `${coastal} && ${sf('ShipGap2')} >= ${g} && ${navy} != "Coast"` })),
+      { value: '-5', rule: `${coastal} && ${sf('ShipGap2')} >= 6` },
+      ...[[5, -3], [4, 0], [3, 2], [2, 5], [1, 7]].map(([g, v]) => ({ value: String(v), rule: `${coastal} && ${sf('ShipGap2')} >= ${g}` })),
+      { value: '10', rule: `${coastal} && ${navy} == "Coast"` },
+    ], otherwise: '0' }),
+    F(sf('Fit'), 'copy', { value: `${sf('FitBase')} + ${sf('FitSea')}` }),
+    // The standing (x100): power projection.
+    F(sf('Standing'), 'first', { rows: [
+      { value: '115', rule: 'RiziaDLC.Situation_Diplomacy_PowerProjection_Overwhelming == true' },
+      { value: '105', rule: 'RiziaDLC.Situation_Diplomacy_PowerProjection_Strong == true' },
+      { value: '90', rule: 'RiziaDLC.Situation_Diplomacy_PowerProjection_Weak == true' }], otherwise: '100' }),
+    // Wehlen: the garrison the map would set (Garrison.Build): 20 units x the tier's size x the share of Zille it holds,
+    // the feint's time, what crosses the strait, its replacements from Phase II, less the barrage's toll.
+    F(sf('Size20'), 'first', byTier([24, 21, 17, 13])),
+    F(sf('Extra'), 'copy', { value: `${sf('Feint')} + ${sf('Strait')} + ${sf('Refill')} - ${sf('Barrage')}` }),
+    F(sf('Tanks'), 'first', { rows: tier.map((x, i) => ({ value: String([6, 5, 4, 3][i] - 0), rule: `${x.r} && ${form} != "Direct"` })).concat(
+      tier.map((x, i) => ({ value: String(Math.max(3, [6, 5, 4, 3][i] - 1)), rule: x.r }))), otherwise: '3' }),
+    F(sf('Militia'), 'first', byTier([20, 33, 50, 65])),
+  ];
+  // The parts of the garrison's size, before the facts that add them up.
+  rows.splice(rows.findIndex(r => r.flag === sf('Extra')), 0,
+    F(sf('Feint'), 'first', { rows: [{ value: '1', rule: `${form} == "Feint"` }], otherwise: '0' }),
+    F(sf('Strait'), 'first', { rows: [
+      { value: '0', rule: `${navy} == "Strait"` },
+      { value: '1', rule: `ZilleWar.Lespia_StraitClosed == false && ${V.subsOut} == true` },
+      { value: '2', rule: 'ZilleWar.Lespia_StraitClosed == false' },
+      { value: '1', rule: `ZilleWar.Lespia_StraitThin == true && ${V.subsOut} == false` }], otherwise: '0' }),
+    F(sf('Refill'), 'first', { rows: [
+      { value: '2', rule: `${facts3.phases.name} >= 1 && ${strengthVar} >= 8` },
+      { value: '1', rule: `${facts3.phases.name} >= 1 && ${strengthVar} >= 6` }], otherwise: '0' }),
+    F(sf('Barrage'), 'first', { rows: [{ value: '2', rule: `${bombard} == true` }], otherwise: '0' }));
+  const vars = rows.map(r => r.flag);
+  for (const v of vars) ownVars.set(v, 'Integer');
+  const staffFacts = Object.assign(newItem(mod, typeById('facts')!, 'What the General Staff weighs'), { facts: rows });
+  staffFacts.key = 'ZilleWar_Facts_Staff'; staffFacts.autoKey = false;
+  mod.items.push(staffFacts);
+
+  // The towns each aim takes, and their tiles.
+  const tileOf = new Map(board.cities.map(c => [c.town, c.tile]));
+  const two = `${V.objective} == "Ports" && ${captured('Nanta')} == false && ${captured('Isor')} == false`;
+  // The fleet fought if it had a standing order or carried a landing to a coastal aim (AutoResolve.ApplyLosses): a ship when
+  // Wehlen's warships match ours, one more for a landing into unsilenced batteries, one more when routed.
+  const lose1 = `${ships} -= 1;\nRiziaDLC.Army_Unit_Ship_Dead += 1;\nRiziaDLC.Army_Unit_GrandTotal_Total -= 1;`;
+  const landing = `${coastal} && ${form} == "Landing"`;
+  const fought = `${ships} > 0 && (${navy} != "Home" || (${landing}))`;
+  const facing = `${sf('EnemyShips')} - ${sf('CoastShip')}`;
+  const fleet = (routed = false) => [
+    `if ${fought} && ${facing} > 0 && ${facing} >= ${ships} then\n${lose1}\nend`,
+    `if ${ships} > 0 && ${landing} && ${navy} != "Coast" && ${bombard} == false then\n${lose1}\nend`,
+    ...(routed ? [`if ${fought} then\n${lose1}\nend`] : []),
+  ].join('\n');
+  const O = (name: string, atLeast: number, when: string, ground: string, rings: number, lossShare: number, enemyShare: number, extra: Partial<any> = {}) =>
+    ({ name, atLeast, when, ground, rings, loseCity: false, lossShare, atLeastOne: name !== 'decisive', enemyShare, instruction: fleet(), ...extra });
+  Object.assign(op, {
+    settleWhen: `${K('WarCouncil', 'VarDelegated')} == true`,
+    settleForces: land.map(l => ({ unit: typeOf(l.unit), weight: l.weight, when: l.unit === 'Marine' ? `${coastal} && ${ships} >= 1` : '' })).filter(f => f.unit),
+    settleBoost: `${sf('Fit')} * ${sf('Standing')} / 10000`,
+    settleEnemy: `(${sf('Size20')} * (${landTotal} - ${facts3.tilesHeld.name}) / ${zilleTotal} + ${sf('Extra')} - ${sf('Tanks')}) * (200 - ${sf('Militia')}) / 200 + ${sf('Tanks')} * 1.5`,
+    settleLuck: 0,
+    settleTargets: SEQUENCE.flatMap(o => townsOf(o).map(t => ({ tile: tileOf.get(t) ?? '', when: `${V.objective} == "${o}"` }))).filter(t => t.tile),
+    settleOutcomes: [
+      O('decisive', 1.55, two, 'all', 2, 5, 50), O('decisive', 1.4, `!(${two})`, 'all', 2, 5, 50),
+      O('won', 1.15, two, 'all', 1, 4, 40), O('won', 1.0, `!(${two})`, 'all', 1, 4, 40),
+      O('partial', 0.8, two, 'nearest', 1, 3, 25), O('advance', 0.8, `!(${two})`, 'halfway', 1, 3, 25),
+      O('held', 0.55, '', 'none', 1, 3, 15), O('repulsed', 0.4, '', 'fallback', 1, 2, 10),
+      O('routed', 0, '', 'fallback', 2, 2, 5, { loseCity: true, instruction: fleet(true) }),
+    ],
+  });
+  report.converted.push({ what: `phases fought by the General Staff under the King’s full authority: settled without the war map while ${op.settleWhen}; ${op.settleForces.length} kinds of units counted with 3.1’s weights, the plan’s fit and the standing as ${rows.length} facts, the garrison the map would set as the enemy’s strength, ${op.settleOutcomes.length} outcomes (3.1’s seven results, two of them split by the two-city aim)`,
+    from: 'AutoResolve.Assess, Move, ApplyLosses (AutoResolve.cs:122-489)', to: `${op.key} (settled without the war map), facts ${staffFacts.key}`, route: 'hand-mapped' });
+  report.handMapped.push({ what: 'the General Staff’s phase, as the kit settles it', where: 'AutoResolve.cs:122-489',
+    why: `the strengths and results are 3.1’s; the garrison’s size is not rounded and not kept at its tanks plus two, Wehlen’s warships are not kept at zero or more, the share of Zille it holds counts every land tile of the board the player doesn’t hold (${landTotal} land tiles, ${zilleTotal} of them Zille’s), and the game has no paratroopers or marines on its war table (3.1 counted them; they are always none). Units on ground that is lost are lost with it; 3.1 sent the deployed units back to the reserve first. Scenes of city events are not opened in a settled phase` });
+}
+
 const ownVars = new Map<string, 'Boolean' | 'Integer' | 'String'>();
 const own = (name: string, type: 'Boolean' | 'Integer' | 'String') => { ownVars.set(`ZilleWar.Council_${name}`, type); return `ZilleWar.Council_${name}`; };
 for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
@@ -591,6 +714,8 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
       { value: 'inland', rule: `${V.approach} == "Landing" && ${V.objective} == "Wall"` },
     ], otherwise: '' }),
     fact(V.lastAdapt, 'copy', { value: V.opAdapt, rule: `${V.fought} > 0` }),
+    // The phase just fought was fought by the General Staff (3.1: the phase's Staff flag): the operation's war fact.
+    fact(W('VarLastStaff'), 'mirror', { rule: `${V.fought} > 0 && ${facts3.settled.name} == true` }),
     // One matter per progress meeting, in rotation (or rest, after a month on hold).
     fact(V.matter, 'first', { rows: [{ value: 'Rest', rule: `${V.waited} == true` }, { value: 'Morale', rule: meet(1) }, { value: 'Supply', rule: meet(2) }], otherwise: 'Reinforce' }),
   ];
@@ -603,6 +728,7 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
   const councilFacts = Object.assign(newItem(mod, typeById('facts')!, 'What the War Council talks about'), { facts: rows });
   councilFacts.key = 'ZilleWar_Facts_Council'; councilFacts.autoKey = false;
   mod.items.push(councilFacts);
+  portStaff(V);
 
   // The conversation, structured from the 3.1 nodes.
   const conv = W('Conv');

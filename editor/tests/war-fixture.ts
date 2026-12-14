@@ -24,8 +24,8 @@ export function warFixture(): WarIndex {
     format: 1, stamp: 'test', source: 'offline',
     map: { name: 'Map_Test', pack: 'StoryPack_Rizia', bounds: [0, -0.75, 1.25, 0], tiles },
     unitTypes: [
-      { name: 'LandUnit_Infantry', title: 'Infantry', class: 'LandUnit', side: 'RizianArmy' },
-      { name: 'LandUnit_Armor', title: 'Tank', class: 'LandUnit', side: 'RizianArmy' },
+      { name: 'LandUnit_Infantry', title: 'Infantry', class: 'LandUnit', side: 'RizianArmy', totalVariable: 'RiziaDLC.Army_Unit_Infantry_Total' },
+      { name: 'LandUnit_Armor', title: 'Tank', class: 'LandUnit', side: 'RizianArmy', totalVariable: 'RiziaDLC.Army_Unit_Tank_Total' },
       { name: 'NavalUnit_MilitaryShip', title: 'Warship', class: 'NavalUnit', side: 'RizianArmy' },
       { name: 'AirUnit_Bomber', title: 'Bomber', class: 'AirUnit', side: 'RizianArmy' },
       { name: 'City_Alpha', title: 'Alpha', class: 'City', side: 'RizianArmy', capturedVariable: 'RiziaDLC.War_Objective_Captured_Pales' },

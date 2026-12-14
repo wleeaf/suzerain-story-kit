@@ -25,7 +25,7 @@ import { sampleEdits } from './sample-edits.ts';
 import { execFileSync } from 'node:child_process';
 import { warFixture } from './war-fixture.ts';
 import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBoard, warStore, compareTiles } from '../src/lib/warindex.ts';
-import { newEvent, phaseKey, warFacts } from '../src/lib/types/warop.ts';
+import { newEvent, newOutcome, phaseKey, warFacts } from '../src/lib/types/warop.ts';
 import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
@@ -1053,6 +1053,35 @@ if (process.env.MODKIT_DX) {
     ok(has(lp(e => { e.near = []; }), 'says nowhere to land'), 'a landing needs a place');
     ok(has(lp(e => { e.near = [{ tile: '12' }]; }), 'lands near tile 12, which doesn’t take part'), 'a landing near a tile off the board is an error');
     ok(has(lp(e => { e.phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'a landing in a phase that doesn’t exist');
+  }
+  {
+    // A phase settled without the war map: the form compiles to the kit's "settle", with the operation's own memory items.
+    const settled = (f?: (op: any) => void) => warMod(m => {
+      const op = wop(m);
+      Object.assign(op, { settleWhen: 'RiziaDLC.Resources_Budget > 3', settleBoost: 'RiziaDLC.Resources_Budget / 2', settleEnemy: 'RiziaDLC.Resources_Budget + 4', settleLuck: 10,
+        settleForces: [{ unit: 'LandUnit_Infantry', weight: 1, when: '' }, { unit: 'LandUnit_Armor', weight: 1.5, when: 'RiziaDLC.Resources_Budget > 5' }],
+        settleTargets: [{ tile: '6', when: '' }],
+        settleOutcomes: [{ ...newOutcome(), name: 'won', atLeast: 1, ground: 'all', lossShare: 4, enemyShare: 40 }, { ...newOutcome(), name: 'held', atLeast: 0, ground: 'none', instruction: 'RiziaDLC.Resources_Budget -= 1;' }] });
+      f?.(op);
+    });
+    const so = compile(settled(), ix, null, wf);
+    ok(so.problems.length === 0, 'a phase settled without the map compiles with no problems: ' + so.problems.map(p => p.text).join(' / '));
+    const ks = so.kit.WarOperation.items[0].settle;
+    ok(ks && ks.when === 'RiziaDLC.Resources_Budget > 3' && ks.enemy.includes('+ 4') && ks.boost.includes('/ 2') && ks.luck === 10 && ks.forces.length === 2 && ks.forces[1].weight === 1.5 && ks.forces[1].when &&
+      ks.targets[0].tile === '6' && ks.outcomes[0].ground === 'all' && ks.outcomes[0].lossShare === 4 && ks.outcomes[1].instruction.includes('-= 1') &&
+      ks.ratio === 'BridgeMod.War_IronGate_SettleRatio' && ks.outcome === 'BridgeMod.War_IronGate_SettleOutcome' && ks.settled === 'BridgeMod.War_IronGate_PhaseSettled',
+      'the kit format of a settled phase, with its war facts: ' + JSON.stringify(ks));
+    ok(so.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_SettleOutcome' && v.type === 'String'), 'the outcome of the last settled phase is a war fact');
+    ok(!('settle' in compile(warMod(), ix, null, wf).kit.WarOperation.items[0]), 'an operation fought on the map has no "settle"');
+    const sp = (f: (op: any) => void) => compile(settled(f), ix, null, wf).problems.map(p => p.text);
+    ok(has(sp(op => { op.settleForces = []; }), 'counts none of our units'), 'no forces is an error');
+    ok(has(sp(op => { op.settleForces[0].unit = 'City_Alpha'; }), 'isn’t a unit type of the player’s army'), 'a city is no force');
+    ok(has(sp(op => { op.settleEnemy = ''; }), 'needs the enemy’s strength'), 'no enemy strength is an error');
+    ok(has(sp(op => { op.settleTargets[0].tile = '12'; }), 'Aim 1 is tile 12, which doesn’t take part'), 'an aim off the board is an error');
+    ok(has(sp(op => { op.settleOutcomes = []; }), 'has no outcomes'), 'no outcomes is an error');
+    ok(has(sp(op => { op.settleOutcomes.reverse(); }), 'never reached'), 'outcomes out of order are warned about');
+    ok(has(sp(op => { op.settleEnemy = 'RiziaDLC.Resources_Budget +'; }), 'enemy’s strength'), 'a broken strength is an error');
+    ok(has(compile(warMod(m => { wop(m).settleOutcomes = [newOutcome()]; }), ix, null, wf).problems.map(p => p.text), 'no rule for when that happens'), 'outcomes without a rule are warned about');
   }
   const obj = (m: Mod) => m.items.find(i => i.type === 'objective')!;
   {

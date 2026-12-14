@@ -33,6 +33,9 @@ export function warFacts(mod: { id: string }, it: { key: string; title: string }
     tilesLost: { name: f('PhaseTilesLost'), type: 'Integer' as const, label: `${t}: land tiles we lost this phase`, description: `Made by the editor: how many land tiles the player held when this phase of “${t}” began and holds no more, kept up to date while it is fought (and as the last phase ended).` },
     phaseOurLosses: { name: f('PhaseOurLosses'), type: 'Integer' as const, label: `${t}: our losses this phase`, description: `Made by the editor: our units lost since this phase of “${t}” began (as the last phase ended, once it has).` },
     phaseEnemyLosses: { name: f('PhaseEnemyLosses'), type: 'Integer' as const, label: `${t}: enemy losses this phase`, description: `Made by the editor: enemy units lost since this phase of “${t}” began (as the last phase ended, once it has).` },
+    settled: { name: f('PhaseSettled'), type: 'Boolean' as const, label: `${t}: the last phase was settled without the map`, description: `Made by the editor: yes when the last phase of “${t}” was settled without the war map, no when it was fought on it.` },
+    settleRatio: { name: f('SettleRatio'), type: 'Integer' as const, label: `${t}: strength ratio of the last settled phase (×100)`, description: `Made by the editor: our strength against the enemy's (×100, so 120 is 1.2) when the last phase of “${t}” was settled without the map.` },
+    settleOutcome: { name: f('SettleOutcome'), type: 'String' as const, label: `${t}: outcome of the last settled phase`, description: `Made by the editor: the name of the outcome of the last phase of “${t}” settled without the map.` },
     phaseStart: { name: f('PhaseStart'), type: 'String' as const, label: `${t}: where this phase began`, description: `Made by the editor: kept by the game for the phase facts (the tiles held and the losses when the phase of “${t}” began).` },
   };
 }
@@ -58,6 +61,11 @@ export const newEvent = () => ({ on: 'turn', phase: 1, turn: 1, tile: '', to: 'P
 export const newLandUnit = () => ({ unit: '', when: '' });
 export const newNearTile = () => ({ tile: '' });
 export const newObjective = () => ({ objective: '', start: true });
+export const GROUNDS: [string, string][] = [['all', 'takes every aim, the road to it and the ground around'], ['nearest', 'takes the nearest aim, the road to it and the ground around'],
+  ['halfway', 'gets half way to the nearest aim'], ['none', 'nothing changes hands'], ['fallback', 'the front facing the aim falls back']];
+export const newForce = () => ({ unit: '', weight: 1, when: '' });
+export const newTarget = () => ({ tile: '', when: '' });
+export const newOutcome = () => ({ name: '', atLeast: 1, when: '', ground: 'none', rings: 1, loseCity: false, lossShare: 3, atLeastOne: true, enemyShare: 15, instruction: '' });
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 export const roman = (n: number) => ROMAN[n - 1] ?? String(n);
@@ -82,6 +90,13 @@ const landUnits: Source = (_ix, mod) => {
   return (w?.unitTypes ?? []).filter(u => u.class === 'LandUnit' || u.class === 'NavalUnit')
     .map(u => ({ value: u.name, label: unitLabel(w, u.name), detail: `${u.class === 'NavalUnit' ? 'Naval unit' : 'Land unit'}${(u as any).mine ? ' · yours' : ''}` }));
 };
+/** The player's army: unit types the game (or the mod) counts in a memory item, which a settled phase reads and books. */
+const armyUnitsOf = (mod: Mod, war?: WarIndex | null) => {
+  const w = withModUnits(war ?? getWar(), mod);
+  return (w?.unitTypes ?? []).filter(u => (u as any).totalVariable && u.class !== 'City')
+    .map(u => ({ value: u.name, label: unitLabel(w, u.name), detail: `${u.class === 'NavalUnit' ? 'Naval unit' : u.class === 'AirUnit' ? 'Air unit' : 'Land unit'} · counted in ${(u as any).totalVariable}` }));
+};
+const armyUnits: Source = (_ix, mod) => armyUnitsOf(mod);
 /** Scenes a war event can open: the mod's decisions and conversations, and the game's war decisions. */
 const scenes: Source = (ix, mod) => [
   ...mod.items.filter(i => i.type === 'decision').map(i => ({ value: i.key, label: i.title || i.key, detail: 'Your decision' })),
@@ -148,6 +163,36 @@ export const warop: ContentType = {
           { key: 'when', kind: 'rule', label: 'Once this holds', hint: 'Checked at the start of every war turn from that turn on: they land, once, the first time it holds.', empty: 'At that turn', show: e => e.on === 'land' },
         ] },
     ] },
+    { title: 'Settled without the war map', fields: [
+      { key: 'settleWhen', kind: 'rule', label: 'Settled without the map while', hint: 'While this holds, a phase the player opens is settled at once: no war map, the outcome is worked out from the strength of both sides, and the phase ends as it would on the map (its ending changes, war facts and reports follow). Empty: every phase is fought on the map.', empty: 'Never: always on the map' },
+      { key: 'settleForces', kind: 'list', label: 'Our strength: units counted', hint: 'Each kind of the player’s units counted, with its weight (a tank 1.5, militia 0.5). Units in reserve and on the board both count. These are also the units that take losses.', addLabel: '+ Add a kind of unit', itemLabel: 'Units', make: newForce, show: it => !!String(it.settleWhen ?? '').trim(),
+        fields: [
+          { key: 'unit', kind: 'pick', source: armyUnits, label: 'Unit', hint: 'A unit type of the player’s army.', placeholder: 'Pick a unit type' },
+          { key: 'weight', kind: 'number', min: 0, max: 100, step: 0.05, label: 'Weight', hint: 'How much one unit counts (1 is a plain infantry unit).' },
+          { key: 'when', kind: 'rule', label: 'Only if', hint: 'Counted only while this holds (marines only when the aim is a port, say).', empty: 'Always' },
+        ] },
+      { key: 'settleBoost', kind: 'text', label: 'Our strength is multiplied by', hint: 'A number or a sum of memory items in the game’s syntax (the plan’s fit, the standing), e.g. Set.Fit * Set.Standing / 10000. Empty: 1.', placeholder: 'e.g. Set.Fit / 100', show: it => !!String(it.settleWhen ?? '').trim() },
+      { key: 'settleEnemy', kind: 'text', label: 'The enemy’s strength', hint: 'A number or a sum of memory items in the game’s syntax, counted like ours (one infantry unit is 1).', placeholder: 'e.g. Set.Garrison * 105 / 100', show: it => !!String(it.settleWhen ?? '').trim() },
+      { key: 'settleLuck', kind: 'number', min: 0, max: 90, label: 'Chance (%)', hint: 'The strength ratio is moved by a random amount within this many percent, the same each time the same phase is settled in the same turn. 0: no chance, the strengths alone decide.', show: it => !!String(it.settleWhen ?? '').trim() },
+      { key: 'settleTargets', kind: 'list', label: 'Aims', hint: 'The tiles a settled phase aims at, each while its rule holds (the aim the council chose, say). Those the enemy still holds count.', addLabel: '+ Add an aim', itemLabel: 'Aim', make: newTarget, show: it => !!String(it.settleWhen ?? '').trim(),
+        fields: [
+          { key: 'tile', kind: 'pick', source: tiles, label: 'Tile', hint: 'A tile that takes part in the operation, usually a city.', placeholder: 'Pick a tile' },
+          { key: 'when', kind: 'rule', label: 'While', hint: 'The tile is an aim only while this holds.', empty: 'Always' },
+        ] },
+      { key: 'settleOutcomes', kind: 'list', label: 'Outcomes', hint: 'Best first. The phase gets the first outcome whose ratio (our strength ÷ the enemy’s) is reached and whose rule holds; the last should take any ratio.', addLabel: '+ Add an outcome', itemLabel: 'Outcome', make: newOutcome, show: it => !!String(it.settleWhen ?? '').trim(),
+        fields: [
+          { key: 'name', kind: 'text', label: 'Name', hint: 'A short word kept in the war fact “outcome of the last settled phase”, for texts to read (won, held, routed).', placeholder: 'e.g. won' },
+          { key: 'atLeast', kind: 'number', min: 0, max: 20, step: 0.05, label: 'Ratio at least', hint: 'Our strength divided by the enemy’s, e.g. 1 for even, 1.4 for clearly stronger.' },
+          { key: 'when', kind: 'rule', label: 'Only if', hint: 'This outcome is possible only while the rule holds (two cities left, say).', empty: 'Always' },
+          { key: 'ground', kind: 'select', options: GROUNDS, label: 'Ground', hint: 'What changes hands. Cities change hands only as aims (or the city lost in a fall back).' },
+          { key: 'rings', kind: 'number', min: 0, max: 9, label: 'Rings of ground', hint: 'For an advance: rings of tiles taken around the road. For a fall back: how many tiles deep the front falls back.' },
+          { key: 'loseCity', kind: 'yesno', label: 'Loses a city', hint: 'For a fall back: the nearest city the player holds on the front is lost too.' },
+          { key: 'lossShare', kind: 'number', min: 0, max: 99, label: 'Our losses: one in', hint: 'Each kind of unit counted loses one in this many (4: a quarter). 0: none. Units on ground that is lost are lost too.' },
+          { key: 'atLeastOne', kind: 'yesno', label: 'At least one unit lost', hint: 'Yes: when the share comes to nothing, one unit of the biggest kind is lost anyway.' },
+          { key: 'enemyShare', kind: 'number', min: 0, max: 100, label: 'Enemy losses (% of its strength)', hint: 'The enemy loses this share of its strength, in units.' },
+          { key: 'instruction', kind: 'changes', label: 'Changes', hint: 'Anything else this outcome changes (a ship lost, a note for the report).', empty: 'Nothing else' },
+        ] },
+    ] },
     { title: 'How it ends', fields: [
       { key: 'resultRule', kind: 'rule', label: 'Won if', hint: 'Checked when the operation ends. If it is true, the operation is won.', empty: 'Pick what winning means' },
       { key: 'winReport', kind: 'pick', source: reports, label: 'Report when won', hint: 'Shown when the operation ends and is won.', placeholder: 'Pick a report' },
@@ -188,6 +233,7 @@ export const warop: ContentType = {
     objectives: [], resultVar: '', enemyDead: '', playerDead: '',
     turnLimit: null, reinforcementThreshold: null, reinforcementCount: null, paratrooperChance: null, airStrikeDamage: null, airSupportValue: null,
     enemyAirStrikeChance: null, enemyAirStrikeChanceIncrease: null, musicIntro: '', musicLoop: '',
+    settleWhen: '', settleForces: [], settleBoost: '', settleEnemy: '', settleLuck: 0, settleTargets: [], settleOutcomes: [],
   }),
   migrate: it => {
     const b = it.board;
@@ -197,6 +243,10 @@ export const warop: ContentType = {
     if (typeof b.setup !== 'object' || !b.setup) b.setup = {};
     if (!Array.isArray(b.variants)) b.variants = [];
     for (const p of it.phases ?? []) if (typeof p.onEnd !== 'string') p.onEnd = '';
+    if (typeof it.settleWhen !== 'string') it.settleWhen = '';
+    for (const k of ['settleForces', 'settleTargets', 'settleOutcomes']) if (!Array.isArray(it[k])) it[k] = [];
+    for (const k of ['settleBoost', 'settleEnemy']) if (typeof it[k] !== 'string') it[k] = '';
+    if (typeof it.settleLuck !== 'number') it.settleLuck = 0;
     for (const e of it.events ?? []) {
       if (!Array.isArray(e.units)) e.units = [];
       if (!Array.isArray(e.near)) e.near = [];
@@ -288,6 +338,7 @@ export const warop: ContentType = {
       }
       ctx.checkExpr(`The “only if” rule of ${name.toLowerCase()}`, e.when, 'condition');
     });
+    checkSettle(it, ctx, inOp);
     it.objectives.forEach((o: any, i: number) => {
       const name = `Objective ${i + 1}`;
       const def = ctx.mod.items.find(x => x.key === o.objective);
@@ -364,9 +415,63 @@ export const warop: ContentType = {
       }),
       ...(it.objectives.length ? { objectives: it.objectives.filter((o: any) => o.objective).map((o: any) => ({ name: o.objective, startWithOperation: !!o.start })) } : {}),
       ...(Object.keys(settings).length ? { settings } : {}),
+      ...(String(it.settleWhen ?? '').trim() ? { settle: {
+        when: it.settleWhen.trim(), boost: String(it.settleBoost ?? '').trim(), enemy: String(it.settleEnemy ?? '').trim(), luck: Math.round(it.settleLuck || 0),
+        ratio: f.settleRatio.name, outcome: f.settleOutcome.name, settled: f.settled.name,
+        forces: (it.settleForces ?? []).filter((x: any) => x.unit).map((x: any) => ({ unit: x.unit, weight: Number(x.weight) || 0, ...(x.when?.trim() ? { when: x.when.trim() } : {}) })),
+        targets: (it.settleTargets ?? []).filter((x: any) => x.tile).map((x: any) => ({ tile: x.tile, ...(x.when?.trim() ? { when: x.when.trim() } : {}) })),
+        outcomes: (it.settleOutcomes ?? []).map((o: any) => ({ name: String(o.name ?? '').trim(), atLeast: Number(o.atLeast) || 0, ...(o.when?.trim() ? { when: o.when.trim() } : {}),
+          ground: o.ground, rings: Math.round(o.rings ?? 1), loseCity: !!o.loseCity, lossShare: Math.round(o.lossShare ?? 0), atLeastOne: o.atLeastOne !== false,
+          enemyShare: Math.round(o.enemyShare ?? 0), ...(o.instruction?.trim() ? { instruction: o.instruction.trim() } : {}) })),
+      } } : {}),
     });
   },
 };
+
+/** The checks of “settled without the war map”. */
+function checkSettle(it: Item, ctx: Ctx, inOp: Set<string> | null) {
+  if (!String(it.settleWhen ?? '').trim()) {
+    if ((it.settleOutcomes ?? []).length || (it.settleForces ?? []).length) ctx.warn('It has outcomes or forces for settling a phase without the map, but no rule for when that happens, so every phase is fought on the map. Say when under “Settled without the war map”.');
+    return;
+  }
+  const f = warFacts(ctx.mod, it);
+  ctx.checkExpr('The “settled without the map while” rule', it.settleWhen, 'condition');
+  const forces = (it.settleForces ?? []) as { unit: string; weight: number; when: string }[];
+  if (!forces.length) ctx.err('A settled phase counts none of our units, so our strength is always 0. Add the kinds of units counted under “Our strength”.');
+  const army = new Map(armyUnitsOf(ctx.mod, ctx.war).map(u => [u.value, u]));
+  const seen = new Set<string>();
+  forces.forEach((x, i) => {
+    if (!x.unit) ctx.err(`Units ${i + 1} of our strength have no unit type. Pick one.`);
+    else if ((ctx.war ?? getWar()) && !army.has(x.unit)) ctx.err(`Units ${i + 1} of our strength are “${x.unit}”, which isn’t a unit type of the player’s army the game counts.`);
+    else if (seen.has(x.unit) && !x.when?.trim()) ctx.warn(`“${x.unit}” is counted twice in our strength.`);
+    seen.add(x.unit);
+    if (!(Number(x.weight) > 0)) ctx.warn(`Units ${i + 1} of our strength weigh nothing, so they don’t count.`);
+    ctx.checkExpr(`The rule of units ${i + 1} of our strength`, x.when ?? '', 'condition');
+  });
+  if (String(it.settleBoost ?? '').trim()) ctx.checkExpr('What our strength is multiplied by', `${f.settleRatio.name} = ${it.settleBoost}`, 'instruction');
+  if (!String(it.settleEnemy ?? '').trim()) ctx.err('A settled phase needs the enemy’s strength. Write it under “The enemy’s strength”.');
+  else ctx.checkExpr('The enemy’s strength', `${f.settleRatio.name} = ${it.settleEnemy}`, 'instruction');
+  const targets = (it.settleTargets ?? []) as { tile: string; when: string }[];
+  if (!targets.length) ctx.warn('A settled phase has no aims, so no outcome moves the front. Add the tiles it aims at under “Aims”.');
+  targets.forEach((x, i) => {
+    if (!x.tile) ctx.err(`Aim ${i + 1} has no tile. Pick one.`);
+    else if (inOp && !inOp.has(x.tile)) ctx.err(`Aim ${i + 1} is tile ${x.tile}, which doesn’t take part in the operation.`);
+    ctx.checkExpr(`The rule of aim ${i + 1}`, x.when ?? '', 'condition');
+  });
+  const outs = (it.settleOutcomes ?? []) as any[];
+  if (!outs.length) ctx.err('A settled phase has no outcomes. Add them under “Outcomes”, best first.');
+  outs.forEach((o, i) => {
+    const n = `Outcome ${i + 1}${o.name ? ` (“${o.name}”)` : ''}`;
+    if (!GROUNDS.some(([g]) => g === o.ground)) ctx.err(`${n} changes the ground in a way this editor doesn’t know. Pick one under “Ground”.`);
+    if (i > 0 && Number(o.atLeast) > Number(outs[i - 1].atLeast) && !o.when?.trim() && !outs[i - 1].when?.trim())
+      ctx.warn(`${n} needs a higher ratio than the outcome before it, so it is never reached. Put the outcomes best first.`);
+    if (o.ground !== 'fallback' && o.loseCity) ctx.warn(`${n} loses a city, but only a fall back does that.`);
+    ctx.checkExpr(`The rule of ${n.toLowerCase()}`, o.when ?? '', 'condition');
+    ctx.checkExpr(`The changes of ${n.toLowerCase()}`, o.instruction ?? '', 'instruction');
+  });
+  const lastOut = outs.at(-1);
+  if (lastOut && (Number(lastOut.atLeast) > 0 || lastOut.when?.trim())) ctx.warn('The last outcome needs a ratio or a rule, so a phase can end with none: it then takes the worst outcome whose rule holds. Make the last outcome take any ratio (0).');
+}
 
 // Objectives were written inside the operation before they were their own items: each becomes a war objective item
 // (with the internal name the runtime knew it by), and the operation's row names it.

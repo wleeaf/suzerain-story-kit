@@ -627,6 +627,30 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'warsettle',
+    title: 'Let a war phase be settled without the map',
+    minutes: 6,
+    summary: 'The generals fight the phase: strengths are weighed, an outcome is picked, the front moves and both sides lose men.',
+    body: [
+      { p: 'Sometimes the player hands a battle to the generals. A war operation can **settle a phase without the war map** while a rule holds: when the player opens the phase, the kit weighs both sides, picks an **outcome**, moves the front, books the losses and ends the phase as the map would.' },
+      { terms: [
+        ['Forces', 'Our unit types and what each is worth: the reserve and the units on the board are counted, each times its weight.'],
+        ['Multiplier and enemy', 'Our strength is multiplied by the multiplier (the plan, the weather, morale) and set against the enemy’s strength. Both can be sums of your mod’s values.'],
+        ['Ratio', 'Ours divided by theirs. With luck, it moves up or down by up to that share, the same way every time for the same phase and turn.'],
+        ['Outcomes', 'Tried in order: the first whose ratio is reached and whose rule holds is the one. Each says how the ground moves (every aim taken, the nearest, half the road, none, or falling back), which share of our units and of the enemy’s is lost, and its own changes.'],
+      ] },
+      { steps: [
+        'Open a war operation and find **Settled without the war map**.',
+        'Write the rule, for example the yes/no a decision sets when the player hands over command.',
+        'Add our forces: infantry 1, tanks 1.5.',
+        'Write the enemy’s strength, add the aims (the tiles to take), and add outcomes from the best down: won at 1.0, held at 0.6, and falling back at 0.',
+      ] },
+      { p: 'The ratio and the outcome are kept as the operation’s war facts, so a report or the next conversation can tell the player how it went.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make the rule hold, then open the phase from the war’s place: no map opens, the phase ends, and the report and the reserves show what happened.') },
+    ],
+  },
+  {
     id: 'objective',
     title: 'Give the player a war objective',
     minutes: 3,

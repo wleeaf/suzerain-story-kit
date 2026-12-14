@@ -86,11 +86,35 @@ static class WarBridge
         wop.warOperationData = data;
         ops.Add(wop);
         _current = opName; _plan = plan;
+        // Fought on the map: the war fact "the last phase was settled without the map" says no.
+        if (spec.Settle?.Settled != null) try { VeinsLuaHelper.RunInstant($"{spec.Settle.Settled} = false;"); } catch { }
         WarMapBridge.Operation = wop;
         ApplySettings(plan.Settings, mgr);
         Log($"{spec.Mod}: built {opName} on {(map != null ? "the mod war map " + map.Name : spec.Template)}: {plan.Tiles.Count} tiles, {plan.SupplyLines.Count} supply lines, " +
             $"{plan.EnemyUnits.Sum(g => g.Units.Count)} enemy units in {plan.EnemyUnits.Count} layout(s), {plan.Events.Count} event(s), " +
             $"{plan.Objectives.Count} objective(s){(plan.Settings?.Any == true ? ", own settings" : "")}.");
+    }
+
+    /// <summary>An operation's board as it would be set up now (its rules checked), for a phase settled without the map.
+    /// <paramref name="map"/> is the mod war map it is fought on, or null for the game's map.</summary>
+    internal static WarOpSpec PlanNow(WarOpSpec spec, Managers mgr, Dictionary<string, WarUnitTypeData> units, List<string> problems, out WarMapSpec map)
+    {
+        map = null;
+        WarOperation template = null;
+        if (spec.Map != null) { if (!Kit.WarMaps.TryGetValue(spec.Map, out map)) { problems.Add($"the war map {spec.Map} is not loaded"); return null; } }
+        else if (mgr?.operations != null)
+            foreach (var o in mgr.operations) if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == spec.Template) { template = o; break; }
+        return WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template.warOperationData) : null,
+            cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
+            name => Kit.Objectives.TryGetValue(name, out var o) ? o : null, UnitBridge.ClassOf);
+    }
+
+    /// <summary>No mod operation is on the table any more (a phase was settled without the map): the phase facts and
+    /// landings stop following the old board.</summary>
+    internal static void Forget()
+    {
+        RestoreSettings();
+        _current = null; _plan = null;
     }
 
     static GameObject Holder()
@@ -104,7 +128,7 @@ static class WarBridge
     }
 
     // --- unit types: every one the game's war data references, by asset name ---
-    static Dictionary<string, WarUnitTypeData> UnitTypes(Managers mgr)
+    internal static Dictionary<string, WarUnitTypeData> UnitTypes(Managers mgr)
     {
         var d = new Dictionary<string, WarUnitTypeData>(StringComparer.Ordinal);
         void Add(WarUnitTypeData u) { if (u != null && !string.IsNullOrEmpty(u.name)) d.TryAdd(u.name, u); }
@@ -701,7 +725,7 @@ static class WarBridge
         };
     }
 
-    static string TileName(WarTile t)
+    internal static string TileName(WarTile t)
     {
         var n = t.gameObject.name;
         if (n.StartsWith("Tile_", StringComparison.Ordinal)) return n.Substring(5);

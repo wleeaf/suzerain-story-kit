@@ -17,6 +17,7 @@
     <Compile Include="../../runtime/DialogueIndex.cs" />
     <Compile Include="../../runtime/ConversationEdits.cs" />
     <Compile Include="../../runtime/WarKit.cs" />
+    <Compile Include="../../runtime/WarSettleKit.cs" />
     <Compile Include="../../runtime/WarMapKit.cs" />
     <Compile Include="../../runtime/KitFiles.cs" />
     <Compile Include="../../runtime/WarIndex.cs" />

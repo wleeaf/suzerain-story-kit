@@ -82,6 +82,10 @@ public sealed class WarOpSpec
     /// <summary>The phase as fought, kept by the runtime in number memory items: land tiles the player took and lost
     /// against the board the phase began with, and each side's losses since it began; and where it began (a text item).</summary>
     public string TilesTaken, TilesLost, PhaseOurLosses, PhaseEnemyLosses, PhaseStart;
+    /// <summary>Phases settled without the war map while a rule holds (<see cref="WarSettleKit"/>), or null.</summary>
+    public SettleSpec Settle;
+    /// <summary>Problems that leave a part out but keep the operation (reported with the file's problems).</summary>
+    public List<string> Notes = new();
 }
 
 public static class WarKit
@@ -120,6 +124,7 @@ public static class WarKit
             if (op.Operation != null) where = $"operation '{op.Operation}'";
             if (op.Operation != null && !seen.Add(op.Operation)) mine.Add("appears twice in the file");
             if (mine.Count > 0) { problems.Add($"{where}: {string.Join("; ", mine)}; skipped"); continue; }
+            foreach (var note in op.Notes) problems.Add($"{where}: {note}");
             list.Add(op);
         }
         return list;
@@ -203,6 +208,15 @@ public static class WarKit
                 if (x.Tile == null) { p.Add($"objective '{x.Name}' has no tile"); continue; }
                 op.Objectives.Add(x);
             }
+        }
+        if (it.TryGetProperty("settle", out var se) && se.ValueKind != JsonValueKind.Null)
+        {
+            var sp = new List<string>();
+            op.Settle = WarSettleKit.Read(se, sp);
+            op.Notes.AddRange(sp.Select(x => $"settled without the map: {x}"));
+            // Without a rule, the enemy's strength, forces or outcomes, nothing can be settled: that part is left out.
+            if (op.Settle != null && (string.IsNullOrWhiteSpace(op.Settle.When) || string.IsNullOrWhiteSpace(op.Settle.Enemy) || op.Settle.Forces.Count == 0 || op.Settle.Outcomes.Count == 0))
+            { op.Settle = null; op.Notes.Add("settled without the map: left out; the phases are fought on the map"); }
         }
         if (it.TryGetProperty("settings", out var st))
         {
@@ -481,6 +495,7 @@ public static class WarKit
             r.Objectives.Add(o);
         }
         r.Settings = mod.Settings;
+        r.Settle = mod.Settle;
         r.TilesHeld = mod.TilesHeld;
         r.TilesTaken = mod.TilesTaken; r.TilesLost = mod.TilesLost; r.PhaseOurLosses = mod.PhaseOurLosses;
         r.PhaseEnemyLosses = mod.PhaseEnemyLosses; r.PhaseStart = mod.PhaseStart;

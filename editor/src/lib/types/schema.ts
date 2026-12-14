@@ -22,7 +22,7 @@ interface FieldBase {
 }
 export type Field =
   | FieldBase & { kind: 'text' | 'longtext'; placeholder?: string; rows?: number }
-  | FieldBase & { kind: 'number'; min?: number; max?: number; placeholder?: string; blank?: boolean }
+  | FieldBase & { kind: 'number'; min?: number; max?: number; placeholder?: string; blank?: boolean; step?: number }
   | FieldBase & { kind: 'yesno' }
   /** An uploaded picture of the mod (lib/images.ts), stored by name; `fit` is the size the game shows it at. */
   | FieldBase & { kind: 'image'; fit?: import('../images.ts').ImageFit; empty?: string }
