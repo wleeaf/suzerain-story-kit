@@ -643,6 +643,8 @@ public static class Playtest
         {
             try { VeinsLuaHelper.RunInstant(a.Lua); Say($"  lua: {a.Lua.Replace("\n", " ")}"); }
             catch (Exception e) { Say($"  lua failed: {e.Message}"); }
+            // what a scene's end would redraw from the values just set
+            try { MapPaintBridge.Refresh("a playtest action set values"); } catch (Exception e) { Say($"  map paints: {e.Message}"); }
         }
         if (!string.IsNullOrEmpty(a.Enact))
         {

@@ -398,27 +398,42 @@ static class WarBridge
     /// <summary>The last landing, for the playtest's probes.</summary>
     public static string LastLanding = "";
 
+    /// <summary>Counts the land tiles the player holds into the operation's "tiles held" and "held tiles" items, while
+    /// the board is on the table (between phases, and once the game has begun leaving the war map, the counts stay as
+    /// the board last had them).</summary>
     static void CountTiles()
     {
-        if (_plan?.TilesHeld == null) return;
-        int n = 0;
-        var all = Managers.Instance?.WarTileManager?.allTiles;
-        if (all == null) return;
-        foreach (var t in all)
-            if (t != null && t.gameObject.activeInHierarchy && t.GetTileType() == WarTile.TileType.Land && t.GetTileAllegiance() == WarToken.WarAllegiance.Player) n++;
-        try { VeinsLuaHelper.RunInstant($"{_plan.TilesHeld} = {n};"); } catch (Exception x) { Warn($"{_current}: {_plan.TilesHeld}: {x.Message}"); }
+        if (_plan == null || (_plan.TilesHeld == null && _plan.HeldTiles == null)) return;
+        var held = HeldTiles();
+        if (held == null) return;
+        if (_plan.TilesHeld != null)
+            try { VeinsLuaHelper.RunInstant($"{_plan.TilesHeld} = {held.Count};"); } catch (Exception x) { Warn($"{_current}: {_plan.TilesHeld}: {x.Message}"); }
+        if (_plan.HeldTiles != null)
+            try { VeinsLuaHelper.RunInstant($"Variable[\"{_plan.HeldTiles}\"] = \"{WarKit.HeldList(held)}\""); } catch (Exception x) { Warn($"{_current}: {_plan.HeldTiles}: {x.Message}"); }
     }
 
-    /// <summary>The land tiles the player holds on the board now.</summary>
+    /// <summary>The land tiles the player holds on the board now, or null when no board is on the table: the war map
+    /// is not the one shown, or its tiles are switched off or already gone (the game destroys the war map's objects
+    /// as it goes back to the national map, before the phase finishes).</summary>
     static List<string> HeldTiles()
     {
-        var held = new List<string>();
+        var mm = Managers.Instance?.mapManager;
+        try { if (mm == null || mm.GetCurrentMapType() != MapConfiguration.MapType.War) return null; } catch { return null; }
         var all = Managers.Instance?.WarTileManager?.allTiles;
-        if (all == null) return held;
+        if (all == null) return null;
+        var held = new List<string>();
+        int live = 0;
         foreach (var t in all)
-            if (t?.currentWarTileData != null && t.gameObject.activeInHierarchy && t.GetTileType() == WarTile.TileType.Land && t.GetTileAllegiance() == WarToken.WarAllegiance.Player)
-                held.Add(t.currentWarTileData.tileName);
-        return held;
+        {
+            try
+            {
+                if (t == null || t.WasCollected || t.currentWarTileData == null || !t.gameObject.activeInHierarchy) continue;
+                live++;
+                if (t.GetTileType() == WarTile.TileType.Land && t.GetTileAllegiance() == WarToken.WarAllegiance.Player) held.Add(t.currentWarTileData.tileName);
+            }
+            catch { }   // a tile destroyed under us
+        }
+        return live == 0 ? null : held;
     }
 
     static string GetText(string name)
@@ -446,10 +461,12 @@ static class WarBridge
         if (wf == null) return;
         if (!WarKit.ReadSnapshot(GetText(_plan.PhaseStart), out int was, out _, out _, out _) || was != phase)
         {
-            var snap = WarKit.PhaseSnapshot(phase, wf.OperationPlayerDeadVariableCount, wf.OperationEnemyDeadVariableCount, HeldTiles());
+            var board = HeldTiles();
+            if (board == null) return;
+            var snap = WarKit.PhaseSnapshot(phase, wf.OperationPlayerDeadVariableCount, wf.OperationEnemyDeadVariableCount, board);
             try { VeinsLuaHelper.RunInstant($"Variable[\"{_plan.PhaseStart}\"] = \"{snap}\""); }
             catch (Exception x) { Warn($"{_current}: {_plan.PhaseStart}: {x.Message}"); return; }
-            Log($"{_current}: phase {phase} begins with {HeldTiles().Count} land tiles held.");
+            Log($"{_current}: phase {phase} begins with {board.Count} land tiles held.");
         }
         PhaseFacts();
     }
@@ -460,11 +477,22 @@ static class WarBridge
         if (_plan?.PhaseStart == null) return;
         var wf = Managers.Instance?.WarFlowManager;
         if (wf == null || !WarKit.ReadSnapshot(GetText(_plan.PhaseStart), out _, out int our, out int enemy, out var start)) return;
-        var (taken, lost) = WarKit.PhaseGround(start, HeldTiles());
-        SetNumber(_plan.TilesTaken, taken);
-        SetNumber(_plan.TilesLost, lost);
         SetNumber(_plan.PhaseOurLosses, Math.Max(0, wf.OperationPlayerDeadVariableCount - our));
         SetNumber(_plan.PhaseEnemyLosses, Math.Max(0, wf.OperationEnemyDeadVariableCount - enemy));
+        var now = HeldTiles();
+        if (now == null) return;   // no board on the table: the ground stays as last counted
+        var (taken, lost) = WarKit.PhaseGround(start, now);
+        SetNumber(_plan.TilesTaken, taken);
+        SetNumber(_plan.TilesLost, lost);
+    }
+
+    /// <summary>The player pressed "end the phase": the board is still on the table (the game then goes back to the
+    /// national map, which destroys the war map's objects, and finishes the phase later). The ground is counted now.</summary>
+    public static void OnPhaseEnding()
+    {
+        if (_current == null || _plan == null) return;
+        CountTiles();
+        PhaseFacts();
     }
 
     /// <summary>A war phase is about to finish (its changes are run next): its war facts as it ends.</summary>
@@ -785,6 +813,16 @@ static class WarLandings
 
 /// <summary>A tile changing hands in play (with its events): the tiles held, and capture events that make changes.</summary>
 /// <summary>A story fragment is finishing: a mod war phase's war facts are brought up to date before its changes run.</summary>
+/// <summary>The first step of the "end the phase" coroutine, while the war map is still on the table.</summary>
+[HarmonyPatch(typeof(WarFlowManager._EndWarFragmentButtonClickCoroutine_d__110), nameof(WarFlowManager._EndWarFragmentButtonClickCoroutine_d__110.MoveNext))]
+static class WarPhaseEnding
+{
+    static void Prefix(WarFlowManager._EndWarFragmentButtonClickCoroutine_d__110 __instance)
+    {
+        try { if (__instance.__1__state == 0) WarBridge.OnPhaseEnding(); } catch (Exception e) { Plugin.Log.Error("War: the phase's ground as it ends: " + e.Message); }
+    }
+}
+
 [HarmonyPatch(typeof(GameFlowManager), nameof(GameFlowManager.FinishStoryFragment))]
 static class WarPhaseFinishing
 {

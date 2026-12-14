@@ -1110,6 +1110,19 @@ static class SelfTest
             Ok(Show(back) == "3-,7-,2-", "routed: the front facing the aim falls back and the nearest city on the front is lost: " + Show(back));
             var b5 = Strip(); b5["6"].Owner = "Player";
             Ok(WarSettleKit.Ground(b5, new[] { "6" }, new SettleOutcome { Ground = "all", Rings = 1 }, cities).Count == 0, "a target already held is no target");
+
+            // The enemy's units move onto the ground it took; a deployment tile no unit can reach stays the player's.
+            var b6 = Strip(); b6["3"].Owner = "Player"; b6["7"].Owner = "Player";
+            var fell = WarSettleKit.Ground(b6, new[] { "6" }, new SettleOutcome { Ground = "fallback", Rings = 1 }, cities);
+            var tok = new List<SettleUnit> { new() { Tile = "4", Side = "Enemy" }, new() { Tile = "6", Side = "Enemy", City = true } };
+            var givenBack = WarSettleKit.Advance(b6, fell, tok, new HashSet<string> { "3", "7" });
+            Ok(tok[0].Tile == "3" && tok[1].Tile == "6" && givenBack.SequenceEqual(new[] { "7" }) && b6["7"].Owner == "Player" && Show(fell) == "3-",
+                $"advance: the nearest unit holds the first tile taken (now on {tok[0].Tile}), the city stays; tile 7 has no unit left and is given back: {Show(fell)}, back {string.Join(",", givenBack)}");
+            var b7 = Strip(); b7["3"].Owner = "Player"; b7["7"].Owner = "Player";
+            var fell7 = WarSettleKit.Ground(b7, new[] { "6" }, new SettleOutcome { Ground = "fallback", Rings = 1 }, cities);
+            var back7 = WarSettleKit.Advance(b7, fell7, new List<SettleUnit> { new() { Tile = "4", Side = "Enemy" } }, new HashSet<string>());
+            Ok(back7.Count == 0 && Show(fell7) == "3-,7-", "advance: ground off the deployment tiles is kept with no unit on it (the save keeps its owner)");
+            Ok(WarKit.HeldList(new[] { "12", "S2", "3", "3" }) == "3,12,S2" && WarKit.Bare("Tile_17") == "17" && WarKit.Bare("17") == "17", "held tiles in tile order; the game's token tile names read bare");
         }
 
         Case("war board: an event whose rule can't be run is left out and reported");
@@ -1265,6 +1278,39 @@ static class SelfTest
             Ok(SceneOrderKit.TurnEndBlocker(new[] { "Conv_B", "M1_Call3" }, specs) == "M1_Call3" && SceneOrderKit.TurnEndBlocker(new[] { "Conv_B" }, specs) == null, "call 3 blocks the end of the turn while it waits");
             var circle = new Dictionary<string, SceneOrderSpec> { ["A"] = new() { Name = "A", After = { "B" } }, ["B"] = new() { Name = "B", After = { "A" } } };
             Ok(string.Join(",", SceneOrderKit.Held(new[] { "B", "A" }, circle, _ => false)) == "A", "in a circle the first one is let through");
+        }
+
+        Case("map paints: kit/MapPaint.json reads; the parts painted follow rules and war tiles; the picture and its band");
+        {
+            var probs = new List<string>();
+            using var doc = JsonDocument.Parse("""
+{"format": 1, "items": [
+  {"name": "Mod_Divided", "layer": "MapLayer_Zille_Brenas", "regions": "mod:m/zille", "fill": "layer", "heldTiles": "Set.Held", "when": "Set.War",
+   "parts": [{"name": "North", "index": 1, "tiles": ["3", "4"]}, {"name": "South", "index": 2, "when": "no"}], "band": {"colour": "#102030", "width": 1}},
+  {"name": "Mod_Bad", "layer": "L", "regions": "mod:m/x", "fill": "pink", "parts": [{"name": "A", "tiles": ["1"]}, {"name": "B", "index": 3, "tiles": ["1"]}]}
+]}
+""");
+            var ps = MapPaintKit.Parse(doc.RootElement, "m", probs);
+            var d = ps.FirstOrDefault(x => x.Name == "Mod_Divided");
+            Ok(d != null && d.Parts.Count == 2 && d.Parts[0].Tiles.SequenceEqual(new[] { "3", "4" }) && d.Band?.R == 0x10 && d.Band.Width == 1 && d.HeldTiles == "Set.Held",
+                "a map paint reads: its parts, their war tiles and the band");
+            Ok(probs.Any(x => x.Contains("fill")) && probs.Any(x => x.Contains("index")) && probs.Any(x => x.Contains("heldTiles")),
+                "a bad fill, a part with no number and war tiles with no held-tiles item are reported: " + string.Join(" | ", probs));
+            var on = MapPaintKit.Painted(d, r => r != "no", new HashSet<string> { "4" });
+            var off = MapPaintKit.Painted(d, r => r != "no", new HashSet<string> { "9" });
+            Ok(on.SetEquals(new[] { 1 }) && off.Count == 0, "a part is painted while the player holds one of its tiles and its rule holds");
+            // A 4x1 strip: part 1, part 1, part 2, part 2; the layer red with full alpha.
+            var layer = new byte[] { 200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255 };
+            var px = MapPaintKit.Compose(4, 1, layer, new byte[] { 1, 1, 2, 2 }, new HashSet<int> { 1 }, "layer", "clear", new PaintBand { R = 1, G = 2, B = 3, Width = 1 });
+            Ok(px[0] == 200 && px[3] == 255 && px[4] == 200 && px[8] == 1 && px[11] == 255 && px[12] == 0 && px[15] == 0,
+                "painted pixels take the layer's colour, the band goes on the next pixel of the region, the rest stays clear");
+            var flat = MapPaintKit.Compose(2, 1, layer.Take(8).ToArray(), new byte[] { 1, 0 }, new HashSet<int> { 1 }, "#0a0b0c", "layer", null);
+            Ok(flat[0] == 10 && flat[1] == 11 && flat[2] == 12 && flat[4] == 200, "a colour fill; outside the parts the layer is kept when asked");
+            var clearLayer = new byte[8];
+            var avg = MapPaintKit.Compose(2, 1, clearLayer, new byte[] { 1, 2 }, new HashSet<int> { 1 }, "#0a0b0c", "clear", new PaintBand { R = 9, G = 9, B = 9, Width = 1 });
+            Ok(avg[0] == 10 && avg[3] == 255 && avg[4] == 9 && avg[7] == 255, "a flat fill paints the region picture's shape where the layer draws nothing (an isle), band and all");
+            var rs = MapPaintKit.Resample(new byte[] { 5, 0, 0, 255, 7, 0, 0, 0 }, 2, 1, 4, 1);
+            Ok(rs.SequenceEqual(new byte[] { 5, 5, 0, 0 }), "the region picture is stretched to the layer; clear pixels belong to no part");
         }
 
         Case("war maps: kit/WarMap.json loads; operations fight on it; masks follow the outline");

@@ -39,6 +39,8 @@ export type Field =
   /** A war operation's board, drawn on the Pales war map from the war index (item.board). */
   | FieldBase & { kind: 'warboard' }
   | FieldBase & { kind: 'warmap' }
+  /** A map paint's preview: its region picture with the parts ticked painted and the band. */
+  | FieldBase & { kind: 'mappaint' }
   /** The decree panel's councillors, one row each. */
   | FieldBase & { kind: 'reactions' }
   /** A game conversation as a script, with the edits attached to its lines (game conversation edits). */

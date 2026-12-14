@@ -36,6 +36,7 @@ export function warFacts(mod: { id: string }, it: { key: string; title: string }
     settled: { name: f('PhaseSettled'), type: 'Boolean' as const, label: `${t}: the last phase was settled without the map`, description: `Made by the editor: yes when the last phase of “${t}” was settled without the war map, no when it was fought on it.` },
     settleRatio: { name: f('SettleRatio'), type: 'Integer' as const, label: `${t}: strength ratio of the last settled phase (×100)`, description: `Made by the editor: our strength against the enemy's (×100, so 120 is 1.2) when the last phase of “${t}” was settled without the map.` },
     settleOutcome: { name: f('SettleOutcome'), type: 'String' as const, label: `${t}: outcome of the last settled phase`, description: `Made by the editor: the name of the outcome of the last phase of “${t}” settled without the map.` },
+    heldTiles: { name: f('HeldTiles'), type: 'String' as const, label: `${t}: the land tiles we hold`, description: `Made by the editor: the land tiles of “${t}” the player holds, as a list (“3,17,42”), kept up to date while it is fought or settled and kept as the last phase left them. A map paint can follow it.` },
     phaseStart: { name: f('PhaseStart'), type: 'String' as const, label: `${t}: where this phase began`, description: `Made by the editor: kept by the game for the phase facts (the tiles held and the losses when the phase of “${t}” began).` },
   };
 }
@@ -396,7 +397,7 @@ export const warop: ContentType = {
     if (it.musicLoop.trim()) settings.musicLoop = it.musicLoop.trim();
     ctx.kit('WarOperation', {
       operation: it.key, tilesHeld: f.tilesHeld.name, tilesTaken: f.tilesTaken.name, tilesLost: f.tilesLost.name, phaseOurLosses: f.phaseOurLosses.name,
-      phaseEnemyLosses: f.phaseEnemyLosses.name, phaseStart: f.phaseStart.name, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
+      phaseEnemyLosses: f.phaseEnemyLosses.name, phaseStart: f.phaseStart.name, heldTiles: f.heldTiles.name, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
       events: it.events.map((e: any) => {
         const base = { on: e.on, ...(e.when.trim() ? { when: e.when.trim() } : {}), once: !!e.once };
         switch (e.on) {

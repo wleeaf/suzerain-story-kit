@@ -280,9 +280,30 @@ Totals:
   stops holding, if the game had shown it.
 - **A game text edit's text can have versions or be made of parts**, kept up to date or written once.
 
+### Closed in stage 7
+
+- **Gap 3, map painting (F26).** A new kit type, the map paint (`kit/MapPaint.json`), paints part of a region of the
+  national map while rules hold. It is drawn over one of the game's map layers, in its shape, from a region picture of
+  the mod: each part of the region has its own red value. A part is painted while its rule holds and, when it names war
+  tiles, while the player holds one of them. A front band can run along the edge of what is painted. The colours come
+  from the layer itself, read in the game, so a mod carries only its region picture. The editor has a form with a
+  preview (tick parts on and off, try a list of tiles held), compiler checks, a lesson and docs. Runtime:
+  `MapPaintKit.cs` (the model, in the self-test) and `MapPaintBridge.cs`.
+- **A war operation keeps the land tiles the player holds by name** (a new war fact, `heldTiles`, "1,4,17"). It is kept
+  while a phase is fought or settled, and stays as the last phase left it. Map paints read it.
+- **A settled phase's ground is carried onto the next phase's war map.** There were three causes. The settlement wrote
+  its units to the war save without the `Tile_` prefix the game looks tokens up by, so no unit came back. It didn't mark
+  the operation in progress, so the war flow could clear the save. And the game gives every deployment tile with no
+  unit on it back to the player when a phase opens. The settlement now writes the game's tile names, keeps the
+  operation in progress between phases, and moves the nearest free enemy unit onto each tile it took (a tile no unit
+  can reach goes back to the player, as the map would have it). The model is in `WarSettleKit.Advance`, in the
+  self-test.
+- **The phase facts' NullReferenceException and "tiles held 0" between phases.** The phase facts were counted after the
+  game had destroyed the war map's tiles. They are now counted when the end-phase button is pressed, while the board is
+  still live, and never from a board that is gone.
+
 ### Open
 
-3. **Map painting (F26).** The kit cannot paint part of a national-map region in another colour, or show a front band.
 6. **Links from a mod's own conversation into a game conversation.** Links from an edit's lines are done (gap 9). The
    music part of this gap is closed (stage 4), and no conversation of the mod needs such a link.
 8. **The 4096-pixel picture cap.** The Zille map sheet is 11,761 pixels wide. It is scaled to 4,096, which is legible on
@@ -305,7 +326,7 @@ Totals:
 | 4b | The dispatch that changes with play (F10, the open part of gap 1) | Done (stage 5) |
 | 5 | Decrees and lasting modifiers (F17–F19), Alvarez's call after the war | Done (stage 5) |
 | 6 | News, reports, codex and text overrides (F22–F25), and auto-resolve (F9) | Done (stage 6), except the phase coverage and the press 3.1 kept as of the day it ran (see slice 6 in detail) |
-| 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Needs gaps 2 and 3 for full parity |
+| 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Done (stage 7), except the treaty's news, the world map's isles, the end-of-game rows and the election count (see slice 7 in detail) |
 | 8 | The vanilla conversation patches (F16, F27) | Mostly automatic; can run in parallel with slices 3–7 |
 
 ## Slice 1 in detail
@@ -786,13 +807,66 @@ Open from these runs:
 Runs: 31 min (stopped by the leak), 22 min and 15 min. Evidence (transcripts, probes, screenshots, the game log and a
 memory trace) was kept outside the repository.
 
+Closed in stage 7 (see below).
+
+## Slice 7 in detail: the treaty, the war's end, the victory scenes and the national map (F20, F21, F26)
+
+The importer's new part, `late.ts`, ports what 3.1 built from C# after the war.
+
+| 3.1 source | In the port |
+|---|---|
+| `ZilleTreaty.Panels`, `Install`: three paged panels (Kreleck, Mave Nortus, Wraclawitz) | 3 choice panels, 19 pages, 75 terms. Each option sets its term and moves the "Negotiation Leverage" bar; the conditions (Rico held, Mave Nortus occupied, a city held) are the 3.1 rules with the kit's city flags |
+| `ZilleTreaty.RegisterTalk` and the lines `ReactionsForeign` adds to it | One conversation of 408 nodes (27 shared sections, 5 action options): the hub before the draft, the panel the outcome calls for, the recount, the verdict, the trims and threats, the signing read aloud clause by clause. Nothing left out. It opens the port's panels by name |
+| `ZilleTreaty.Schedule`: the turn after the war, from step 9, until held | Placed with a scene of step 9 of each turn from 5 to 10, titled per outcome (18 scenes in all), shown while the war is over, no treaty is held and the turn is later than the war's last |
+| `ZilleTreaty.OnStep`, `ApplyMap` | Routines: Auremina to Rizia, Mave Nortus freed, Rizia's troops out of the Zille cities after a recognition; the threat made at the table kept for the perception rows |
+| `ZilleTreaty.Publish`: the papers on the signing | Not converted: each article joins a list of sentences chosen by the terms (`string.Join` over a filtered array), which the translator can't write as a text yet |
+| `VictoryParade.OnWarEnded` | A routine: +6 opinion for a liberation, +2 with Zille city held, -1 after a ceasefire the King sought, -3 for a lost war |
+| `VictoryParade.RegisterTalk`, `OnStep` | The parade in Zille (after a liberation) or the homecoming in Zille city (after a divided war): one conversation of 48 nodes, placed in step 10 of turns 5 to 9 and the first step of turns 6 to 9, shown once after the treaty |
+| `StrategicMap.ApplyLayer`, `Compose` | Two map paints (Brenas colours, or the Crown's after the Turn 7 administration choice) over the game's Zille layers, from 3.1's district index picture: 45 districts, the four cities' districts following their city flags (a treaty can cede them), the others the land tiles the operation leaves Rizia; the orange Wehzek band, 7 pixels wide |
+| `StrategicMap.ApplyIsles` | Two map paints: Rotsla and Wals in the layer's main colour once the Treaty of Kreleck returns them. The world map's isles are not converted (its Zille layer doesn't cover them) |
+| `StrategicMap.OnStep`: badges and Zille city's token | Map place statuses: Front Line on the Zille event while the war is fought, Divided Territory after it while Rizia holds a Zille city, Under Occupation on Mave Nortus and Jales while Wehlen holds them. Routines show Zille city's token under military, then civil administration |
+
+Mapped by hand, and why:
+
+- The kit's statuses are records of the mod: Under Occupation has its own line of text in the game's icon and colour.
+- Divided Territory reads the four Zille city flags: ground held without a city doesn't show it.
+- The Mave Nortus talks keep the subtitle "Schoolhouse on the armistice line" whether or not the town is occupied.
+
+Not converted, for later slices: the war counted in the Turn 6 House of Delegates election (a change to a game
+conversation's script, slice 8), the phase-by-phase public opinion, the treaty's news, the end-of-game summary rows and
+the compass title (F21), and the credits line.
+
+## Stage 7 in the game
+
+Three runs, headless, with the editor's export of the port installed. Run A played a new campaign from turn 1 to turn
+6; run B started from run A's turn 6 save; run C from run B's turn 7 save.
+
+| What | Run | What it showed |
+|---|---|---|
+| Phase I settled, then Phase II on the map | A | Phase I settled at turn 5 ("repulsed; tiles 75, 84, 86 taken"). Phase II opened with 51 land tiles held, the number the settlement left (stage 6: 54), with Wehzek units standing on 75, 84 and 86 in the screenshot. The held tiles read 51 between the phases (stage 6: 0), and no phase facts error |
+| The kept list of tiles held | A | `War_Op_NorthernCrown_HeldTiles` lists the 51 tiles after the settlement, gains 1, 11, 22, 33 and 39 as they are taken in Phase II, and keeps the 32 the phase ends with |
+| The national map, painted | A, C | Zille in Brenas colours only where the war tiles held say so, the rest of the region in the game's own colours for land Rizia doesn't hold, and the orange front band along the edge. With the tiles changed by a playtest action, the painted ground and the band followed: five districts round Zille city, two, then nine in the south-west |
+| The paint after the war | B | After the ceasefire, the war's end and the unsigned treaty, the paint stays on the ground Rizia holds (the probes). The map place badges (Front Line, Divided Territory, Under Occupation) were not looked at in these runs |
+| The treaty | B | The ceasefire the King asked for, then the armistice talks at turn 7 step 9: the hub, the Mave Nortus panel (5 pages, the leverage bar moving with each term), the recount, Smolak's refusal and the King walking away. `Treaty_Kind` "none", the refusal kept |
+| The homecoming | B | The turn 7 step 10 scene after a divided war: no parade, the walk to the harbour, the old square's sign back on the wall. `Victory_ParadeOffered` set, the war's-end opinion applied once |
+
+Found and fixed by the runs:
+
+- The paint's first picture showed the whole layer. The copy of the layer was given its own material before it was
+  first switched on, and showing it put the layer's own material back. The paint's material now goes on after the copy
+  is shown, and is checked for a few frames after.
+- A flat fill took the layer's shape, so a part where the layer draws nothing (an isle the layer leaves to its
+  neighbour) was never painted. A flat fill now takes the region picture's shape (in the self-test).
+
+Runs: 21 min (A), 9 min (B), 2 and 2 min (C, before and after the fix). The game used 3 to 4.4 GB while playing; loading
+a save peaks higher for a few seconds. Evidence was kept outside the repository.
+
 ### Next
 
-- **Slice 7: the treaty, the endings, the victory scenes and the national map (F20, F21, F26).** Needs gap 3, map
-  painting: part of a national-map region in another colour, and a front band.
+- **Slice 8: the vanilla conversation patches (F16, F27)**, with the Turn 6 election's count of the war.
+- The treaty's news: a text built from a list of sentences chosen by rules (the translator's `string.Join`).
 - Slice 6's open items: the phase coverage in the papers (extend the dispatch's reading of the phase), the game
   articles kept as of the day they ran (needs each record's "shown" item in the dialogue index), and the phase
   histories in the codex.
-- A settled phase's ground carried onto the next phase's war map (above).
 - Slice 5's open items: a decree's text and cost with versions, the decree panel's "new decree" notice, and HUD line
   conditions in the game index.

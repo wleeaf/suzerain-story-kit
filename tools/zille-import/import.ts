@@ -28,6 +28,10 @@
 // Slice 5: the royal decrees (F17: the wartime, post-war, every-game and action point decrees, with what signing them does),
 // what they keep in force (F19: HUD lines and Overview cards as facts, recount rows as lasting changes, step functions as
 // routines; the war's own HUD lines and cards), the edits of the game's decrees (F18), and Alvarez's call after the war.
+// Slice 6: news, reports, codex and the game's texts in a war game (F22-F25), and auto-resolve (F9).
+// Slice 7: the treaty (F20: its three panels of terms, the talks, the map changes and the papers on the signing), the
+// public's verdict at the war's end and the victory parade or homecoming (F21), and the national map (F26: the part of
+// Zille Rizia holds painted with a front band, the Kreleck isles, the badges, Zille city's token). See late.ts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -42,6 +46,7 @@ import { measure, summary, type Db31 } from './refs.ts';
 import { dispatchParts, SEQUENCE } from './dispatch.ts';
 import { portPress } from './press.ts';
 import { portDecrees } from './decrees.ts';
+import { portLate } from './late.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { EnumVal, TypeRef } from './interp.ts';
 import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
@@ -1081,6 +1086,8 @@ const slice5 = { z, mod, ix, dx, report, rewrite, ownVars, turn: CUR, gameEntry:
 const s5 = portDecrees(slice5);
 // Slice 6: news, reports, codex and the game's texts in a war game.
 if (!process.env.NO_PRESS) portPress(slice5, s5);
+// Slice 7: the treaty, the victory scenes, the war's end and the national map.
+portLate(slice5, s5, { op, captured, rename, gameLink, tokenName, scenes, cur: CUR, declared, active, mapDir: MAPDIR, here: HERE, repo: REPO });
 
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }

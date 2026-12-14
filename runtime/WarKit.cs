@@ -79,6 +79,10 @@ public sealed class WarOpSpec
     public WarSettings Settings;
     /// <summary>A number memory item kept at the count of land tiles the player holds while the operation is on the table.</summary>
     public string TilesHeld;
+    /// <summary>A text memory item kept at the land tiles the player holds ("3,17,42"), written whenever the tiles are
+    /// counted (on the war map and when a phase is settled) and kept after the operation ends, so a rule or a map paint
+    /// can follow the ground (<see cref="HeldList"/>).</summary>
+    public string HeldTiles;
     /// <summary>The phase as fought, kept by the runtime in number memory items: land tiles the player took and lost
     /// against the board the phase began with, and each side's losses since it began; and where it began (a text item).</summary>
     public string TilesTaken, TilesLost, PhaseOurLosses, PhaseEnemyLosses, PhaseStart;
@@ -151,7 +155,7 @@ public static class WarKit
             return v;
         }
         op.TilesTaken = Var("tilesTaken"); op.TilesLost = Var("tilesLost"); op.PhaseOurLosses = Var("phaseOurLosses");
-        op.PhaseEnemyLosses = Var("phaseEnemyLosses"); op.PhaseStart = Var("phaseStart");
+        op.PhaseEnemyLosses = Var("phaseEnemyLosses"); op.PhaseStart = Var("phaseStart"); op.HeldTiles = Var("heldTiles");
         if (it.TryGetProperty("tiles", out var t)) op.Tiles = StrList(t, "tiles", p);
         if (it.TryGetProperty("supplyLines", out var sl))
         {
@@ -498,7 +502,7 @@ public static class WarKit
         r.Settle = mod.Settle;
         r.TilesHeld = mod.TilesHeld;
         r.TilesTaken = mod.TilesTaken; r.TilesLost = mod.TilesLost; r.PhaseOurLosses = mod.PhaseOurLosses;
-        r.PhaseEnemyLosses = mod.PhaseEnemyLosses; r.PhaseStart = mod.PhaseStart;
+        r.PhaseEnemyLosses = mod.PhaseEnemyLosses; r.PhaseStart = mod.PhaseStart; r.HeldTiles = mod.HeldTiles;
         return r;
     }
 
@@ -506,6 +510,13 @@ public static class WarKit
     /// tiles the player held). Kept in the save, so a phase loaded half-way is still compared with its start.</summary>
     public static string PhaseSnapshot(int phase, int ourLosses, int enemyLosses, IEnumerable<string> held) =>
         $"{phase}|{ourLosses}|{enemyLosses}|{string.Join(",", held.OrderBy(t => t, StringComparer.Ordinal))}";
+
+    /// <summary>The land tiles the player holds, as the "held tiles" memory item keeps them: "1,4,17", in tile order.</summary>
+    public static string HeldList(IEnumerable<string> held) =>
+        string.Join(",", held.Distinct().OrderBy(t => t, Comparer<string>.Create(WarIndex.CompareTiles)));
+
+    /// <summary>A tile's name as the kit writes it ("17"), from the game's token saves ("Tile_17") or the kit's own.</summary>
+    public static string Bare(string tile) => tile != null && tile.StartsWith("Tile_", StringComparison.Ordinal) ? tile.Substring(5) : tile;
 
     /// <summary>Reads <see cref="PhaseSnapshot"/>; false when the text is empty or not one.</summary>
     public static bool ReadSnapshot(string s, out int phase, out int ourLosses, out int enemyLosses, out HashSet<string> held)

@@ -88,6 +88,7 @@ static class PlaytestProbe
         Part("texts", Texts);
         Part("fragments", Fragments);
         Part("war", War);
+        Part("mapPaints", () => { var o = new JsonObject(); foreach (var (k, v) in MapPaintBridge.Shown) o[k] = v; return o; });
         var path = Path.Combine(dir, $"probe-{++_n:D3}-{Safe(label)}.json");
         Files.WriteAtomic(path, doc.ToJsonString(Files.JsonIndented));
         return path;

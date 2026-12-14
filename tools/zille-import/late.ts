@@ -1,0 +1,317 @@
+// Slice 7 of the Zille War import: the treaty, the victory scenes, the war's end and the national map (F20, F21, F26).
+//
+// 3.1 built these from C#: the treaty talks with Smolak (ZilleTreaty: three paged panels of terms with a leverage bar,
+// a conversation that opens the right one and reads the signed treaty aloud, a schedule, the map changes and the news of
+// the signing), the victory parade or homecoming in Zille (VictoryParade), the public's verdict when the war ends, and
+// the national map (StrategicMap: the part of Zille Rizia holds painted with a front band, the badges, Zille city's token,
+// the Kreleck isles). Here the panels become choice panels, the conversations conversations placed in the steps 3.1 offered
+// them in, the C# step functions routines, and the map map paints, map place statuses and routines.
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import type { Conversation, Item } from '../../editor/src/lib/model.ts';
+import { newItem, typeById } from '../../editor/src/lib/types/index.ts';
+import { warFacts } from '../../editor/src/lib/types/warop.ts';
+import { pngSize, toBase64 } from '../../editor/src/lib/images.ts';
+import { structure, type GameLink } from './structure.ts';
+import { TypeRef } from './interp.ts';
+import type { Slice5, portDecrees } from './decrees.ts';
+import type { Scene } from './scenes.ts';
+
+type S5 = ReturnType<typeof portDecrees>;
+
+export interface LateCtx {
+  op: Item;
+  captured: (town: string) => string;
+  rename: Map<string, string>;
+  gameLink: GameLink;
+  tokenName: (smk: string) => string;
+  scenes: Scene[];
+  cur: string;
+  declared: string;
+  active: string;
+  /** Where the importer keeps the pictures it makes (map.py's folder). */
+  mapDir: string;
+  here: string;
+  repo: string;
+}
+
+export function portLate(c: Slice5, s5: S5, x: LateCtx) {
+  const { z, mod, report, rewrite: rw } = c;
+  const it = z.interp;
+  const K = (cls: string, name: string) => it.member(new TypeRef(cls), name);
+  const S = (cls: string, m: string, ...a: any[]) => it.runStatic(cls, m, a);
+  const { tr, own, at, attempt } = s5;
+  const CUR = x.cur;
+  const add = (type: string, title: string, key: string, props: Record<string, any>): Item => {
+    const i = Object.assign(newItem(mod, typeById(type)!, title), props);
+    i.key = key; i.autoKey = false;
+    mod.items.push(i);
+    return i;
+  };
+  const routine = (key: string, title: string, when: 'once' | 'turn' | 'step', rule: string, changes: string) => add('routine', title, key, { when, rule: rw(rule), changes: rw(changes) });
+  const nodesOf = (conv: string) => z.talks.filter(t => t.conv === conv).flatMap(t => t.nodes);
+
+  // ---- the war's state, as the 3.1 LateKit read it
+  const over: string = K('WarFlags', 'Over'), lib: string = K('ZilleCampaign', 'VarLiberated'), cityHeld: string = K('WarFlags', 'ZilleCityHeld');
+  const cease: string = K('WarFlow', 'VarCeasefire');
+  const LIB = `${lib} == true`, PART = `${over} == true && ${lib} == false && ${cityHeld} == true`;
+  const endTurn: string = K('WorldSystems', 'VarEndTurn');
+  const zilleCities: string[] = [...K('AfterAction', 'ZilleCities')];
+
+  // ================================================================ F21: the public's verdict when the war ends
+  {
+    const applied: string = own(K('VictoryParade', 'VarOpinionApplied'), 'Boolean');
+    const op = 'RiziaDLC.Country_PublicOpinion';
+    const r = routine('ZilleWar_Routine_WarEndOpinion', 'The end of the war moves public opinion', 'once', `${x.declared} == true && ${over} == true && ${applied} == false`, [
+      `${applied} = true;`,
+      `if ${LIB} then`, `${op} += 6;`, `elseif ${x.captured('Zille')} == true then`, `${op} += 2;`, `elseif ${cease} == true then`, `${op} -= 1;`, 'else', `${op} -= 3;`, 'end',
+    ].join('\n'));
+    report.converted.push({ what: 'the public’s verdict when the war ends: +6 for a liberation, +2 with Zille city held, -1 after a ceasefire the King sought, -3 for a lost war', from: `VictoryParade.OnWarEnded (${at('VictoryParade', 'OnWarEnded')})`, to: `routine ${r.key}`, route: 'hand-mapped' });
+  }
+
+  // ================================================================ F20: the treaty
+  const T = (n: string): string => K('ZilleTreaty', n);
+  const term = (key: string): string => S('ZilleTreaty', 'Term', key);
+  const kind = own(T('VarKind'), 'String'), signed = own(T('VarSigned'), 'Boolean'), leverage = own(T('VarLeverage'), 'Integer');
+  own(T('VarLeverageAtDraft'), 'Integer');
+  const panelKey = new Map<string, string>();
+  {
+    // The three panels, from ZilleTreaty.Panels: one per outcome, each a choice panel whose options set their term and move
+    // the leverage bar (the conversation recounts the leverage from the terms after the panel, as 3.1 did).
+    const panels: any[] = [...K('ZilleTreaty', 'Panels')];
+    const p = (o: any, k: string) => it.member(o, k);
+    let nOpts = 0, nPages = 0;
+    for (const panel of panels) {
+      const name: string = p(panel, 'Name'), bar: number = p(panel, 'Bar');
+      const key = `ZilleWar_Panel_${name.replace(/^Panel_ZilleWar_/, '')}`;
+      panelKey.set(name, key);
+      const pages = [...p(panel, 'Pages')].map((g: any) => {
+        nPages++;
+        const min: number = p(g, 'Min'), max: number = p(g, 'Max');
+        const one = min === 1 && max === 1;
+        return {
+          kind: one ? 'one' : 'many', title: p(g, 'Title'), subtitle: p(g, 'Subtitle'), min: one ? 1 : Math.max(0, min), max: one ? 1 : max < 0 ? null : max, picture: '',
+          options: [...p(g, 'Options')].map((o: any) => {
+            nOpts++;
+            const lev: number = p(o, 'Lev'), title: string = p(o, 'Title');
+            const sign = lev >= 0 ? `+${lev}` : String(lev);
+            return { title: lev === 0 ? title : `${title} [${sign} Leverage]`, description: '', cond: rw(p(o, 'Condition') ?? ''), effects: `${term(p(o, 'Key'))} = true;`, bar: lev, counter: 0 };
+          }),
+        };
+      });
+      add('choicepanel', p(panel, 'Title'), key, {
+        description: p(panel, 'Description'), pages, barText: 'Negotiation Leverage', barVar: leverage, barMin: -bar, barMax: bar,
+        counterText: '', counterVar: '', next: '', then: '', mustChange: false,
+      });
+    }
+    report.converted.push({ what: `the treaty’s three panels of terms (${nPages} pages, ${nOpts} terms) with the leverage bar`, from: `ZilleTreaty.Panels, Install (${at('ZilleTreaty', 'Install')})`, to: `choice panels ${[...panelKey.values()].join(', ')}`, route: 'automatic' });
+  }
+
+  // The talks: ZilleTreaty's conversation and the lines ReactionsForeign adds to it, one graph.
+  {
+    const conv: string = T('Conv');
+    const ns = nodesOf(conv);
+    const start = ns.find(n => n.hooks.some(h => h.at.sel === 'start' && h.at.conv === conv)) ?? ns[0];
+    if (!start) report.problems.push(`${conv}: not found in the 3.1 source`);
+    else {
+      const r = structure(ns, start.name, x.rename, x.gameLink);
+      r.problems = r.problems.filter(q => !q.includes('compares with nil'));
+      // the panels by the port's names
+      const fixPanels = (o: any): any => {
+        if (typeof o === 'string') { let s = o; for (const [a, b] of panelKey) s = s.split(`"${a}"`).join(`"${b}"`); return s; }
+        if (Array.isArray(o)) return o.map(fixPanels);
+        if (o && typeof o === 'object') { for (const k of Object.keys(o)) o[k] = fixPanels(o[k]); return o; }
+        return o;
+      };
+      const body = fixPanels(r.body), sections = fixPanels(r.sections);
+      // The table opens the turn after the war ends, in its ninth step (after that turn's Derdian and Rumburg talks), and
+      // on any later turn until the talks are held: placed with a scene of step 9 of each turn from 5 to 10.
+      const STEP9 = ['Turn05_FPnT_MorellaNegotiationsFeedback', 'Turn06_P_LucitaAzaroUpdate', 'Turn07_FPnT_RumburgMeeting', 'Turn08_A_RustyPhoneCall', 'Turn9_FPnT_ZilleReferendum', 'Turn10_War_Pales_Loss'];
+      const due = `${x.declared} == true && ${over} == true && ${kind} == "" && ${endTurn} > 0 && ${CUR} > ${endTurn}`;
+      const looks: [string, string, string][] = [
+        ['Lib', 'The Treaty of Kreleck', 'A Wehzek ferry, Strait of Kreleck'],
+        ['Part', 'The Mave Nortus Treaty', 'Schoolhouse on the armistice line'],
+        ['Lost', 'The Terms of Wraclawitz', 'Presidential Palace, Wraclawitz'],
+      ];
+      const ruleOf: Record<string, string> = { Lib: LIB, Part: PART, Lost: `${over} == true && ${lib} == false && ${cityHeld} == false` };
+      const token = x.tokenName('Rizia_Country_Wehlen');
+      const times = looks.flatMap(([w, title, subtitle]) => STEP9.map((fragment, i) => ({
+        key: `ZilleWar_Treaty_${w}${i ? `_${i + 1}` : ''}`, title, subtitle, placement: { mode: 'with' as const, fragment }, token, condition: `${due} && ${ruleOf[w]}`,
+      })));
+      const [first, ...more] = times;
+      const c: Conversation = {
+        key: first.key, autoKey: false, title: first.title, subtitle: first.subtitle, type: 'ForeignPolicyAndTrade', token, placement: first.placement, condition: first.condition,
+        onBegin: '', onEnd: '', body, sections, repeats: more,
+      };
+      mod.conversations.push(c);
+      for (const q of r.problems) report.notConverted.push({ what: `${conv}: a line or link`, why: q });
+      report.converted.push({ what: `the treaty talks with Smolak (${ns.length} nodes, with ReactionsForeign’s; ${r.sections.length} shared sections, ${r.actions} action options, ${r.cues} music cues): the hub before the draft, the panel, the verdict, the trims and threats, the signing read aloud`, from: `${conv} (ZilleTreaty.RegisterTalk ${at('ZilleTreaty', 'RegisterTalk')}, ReactionsForeign.cs)`, to: `conversation ${c.key} with ${more.length} more times`, route: 'automatic' });
+      report.handMapped.push({ what: 'when the treaty talks come up', where: `ZilleTreaty.Schedule (${at('ZilleTreaty', 'Schedule')})`, why: `3.1 added the scene from C# the turn after the war ended, from step 9, until the talks were held; the port places it with a scene of step 9 of each turn from 5 to 10 (${STEP9.join(', ')}), shown when ${due}, titled per outcome (Kreleck, Mave Nortus, Wraclawitz)` });
+      report.handMapped.push({ what: 'the subtitle of the Mave Nortus talks while Mave Nortus is occupied', where: at('ZilleTreaty', 'Schedule'), why: '3.1 chose “Schoolhouse north of Mave Nortus” when the town was Rizian; the port keeps “Schoolhouse on the armistice line”' });
+    }
+  }
+
+  // The treaty's step function: the threat made at the table, kept for the perception rows; the map changes once signed.
+  {
+    const threat: string = own(T('VarThreat'), 'String'), gas: string = own(T('VarThreatGas'), 'Boolean'), armed: string = own(T('VarThreatArmed'), 'Boolean');
+    routine('ZilleWar_Routine_TreatyThreatGas', 'A threat of nerve agent at the table', 'once', `${threat} == "gas" && ${gas} == false`, `${gas} = true;`);
+    routine('ZilleWar_Routine_TreatyThreatArmed', 'A threat of arms at the table', 'once', `(${threat} == "missiles" || ${threat} == "invasion") && ${armed} == false`, `${armed} = true;`);
+    // ApplyMap: Auremina to Rizia, Mave Nortus freed, and a recognition withdraws Rizia's troops from the Zille cities.
+    const occ = (t: string): string => S('WarFlags', 'Occupied', t);
+    const withdrawn: string = own(T('VarWithdrawn'), 'String');
+    const recog = zilleCities.filter(t => t !== 'Zille');
+    const changes = [
+      `if ${term('Aure')} == true then`, `${x.captured('Auremina')} = true;`, 'end',
+      `if (${term('Mave')} == true && (${kind} == "recognized" || ${kind} == "terms")) || ${term('MaveBack')} == true then`, `${occ('Mave Nortus')} = false;`, 'end',
+      `if ${kind} == "recognized" then`,
+      ...zilleCities.map(t => `if ${x.captured(t)} == true then\n${x.captured(t)} = false;\nend`),
+      'end',
+    ].join('\n');
+    const applied: string = own(T('VarMapApplied'), 'Boolean');
+    const r = routine('ZilleWar_Routine_TreatyMap', 'The signed treaty redraws the map', 'once', `${signed} == true && ${applied} == false`, `${applied} = true;\n${changes}`);
+    report.converted.push({ what: 'what the signed treaty does to the map: Auremina to Rizia, Mave Nortus freed, Rizia’s troops out of the Zille cities after a recognition; and the threat made at the table, for the perception rows', from: `ZilleTreaty.OnStep, ApplyMap (${at('ZilleTreaty', 'ApplyMap')})`, to: `routines ${r.key}, ZilleWar_Routine_TreatyThreatGas, ZilleWar_Routine_TreatyThreatArmed`, route: 'hand-mapped' });
+    report.notConverted.push({ what: `the list of cities withdrawn after a recognition (${withdrawn})`, where: at('ZilleTreaty', 'Withdrawn'), why: `3.1 kept their names for later texts; nothing in the port reads it yet (${recog.join(', ')} are the candidates)` });
+  }
+
+  // The papers on the signing, per kind of treaty (ZilleTreaty.Publish), once.
+  {
+    const done: string = own(T('VarNewsDone'), 'Boolean');
+    let ok = 0;
+    const KINDS = ['renounced', 'border', 'accord', 'recognized', 'terms'];
+    for (const k of KINDS) {
+      const r = attempt(`the papers on the treaty (${k})`, at('ZilleTreaty', 'Publish'), () => {
+        tr.where = at('ZilleTreaty', 'Publish');
+        const ch = tr.changes(tr.method('ZilleTreaty', 'Publish'), [k]);
+        if (!ch.trim()) throw new Error('no changes');
+        return routine(`ZilleWar_Routine_TreatyNews_${k}`, `The papers on the treaty: ${k}`, 'once', `${kind} == "${k}" && ${done} == false`, `${done} = true;\n${ch}`);
+      });
+      if (r) ok++;
+    }
+    report.converted.push({ what: `the papers on the signed treaty: ${ok} of its ${KINDS.length} kinds`, from: `ZilleTreaty.Publish (${at('ZilleTreaty', 'Publish')})`, to: 'routines ZilleWar_Routine_TreatyNews_*', route: 'automatic' });
+  }
+
+  // ================================================================ F21: the victory parade, or the homecoming
+  {
+    const conv: string = K('VictoryParade', 'Conv');
+    const ns = nodesOf(conv);
+    const start = ns.find(n => n.hooks.some(h => h.at.sel === 'start' && h.at.conv === conv)) ?? ns[0];
+    if (!start) report.problems.push(`${conv}: not found in the 3.1 source`);
+    else {
+      const r = structure(ns, start.name, x.rename, x.gameLink);
+      r.problems = r.problems.filter(q => !q.includes('compares with nil'));
+      const offered: string = own(K('VictoryParade', 'VarOffered'), 'Boolean');
+      // The turn after the war, once the talks are held (the step after them at the earliest), up to turn 9.
+      const STEP10 = ['Turn05_P_ManusVinaTalk', 'Turn06_FPnT_PalesDealSigning', 'Turn07_FPnT_DukeVisit', 'Turn08_Decision_RRGNationalization', 'Turn9_FPnT_ZilleReferendumInterference'];
+      const FIRST = ['Turn06_Decision_MalenyevistWorkersStrike', 'Turn07_Decision_OP1_MilitiaJoinsWar', 'Turn08_Decision_VendonesamLoses', 'Turn9_FPnT_Mediation'];
+      const due = `${x.declared} == true && ${over} == true && ${offered} == false && ${kind} != "" && ${endTurn} > 0 && ${CUR} > ${endTurn} && ${CUR} <= 9`;
+      const token = x.tokenName('Rizia_City_Zille');
+      const looks: [string, string, string, string][] = [['Parade', 'Victory Parade in Zille', 'Fedo Square, Zille', LIB], ['Homecoming', 'Homecoming in Zille City', 'Zille City', PART]];
+      const times = looks.flatMap(([w, title, subtitle, rule]) => [...STEP10, ...FIRST].map((fragment, i) => ({
+        key: `ZilleWar_Victory_${w}${i ? `_${i + 1}` : ''}`, title, subtitle, placement: { mode: 'with' as const, fragment }, token, condition: `${due} && ${rule}`,
+      })));
+      const [first, ...more] = times;
+      const c: Conversation = {
+        key: first.key, autoKey: false, title: first.title, subtitle: first.subtitle, type: 'Personal', token, placement: first.placement, condition: first.condition,
+        onBegin: `${offered} = true;`, onEnd: '', body: r.body, sections: r.sections, repeats: more,
+      };
+      mod.conversations.push(c);
+      for (const q of r.problems) report.notConverted.push({ what: `${conv}: a line or link`, why: q });
+      report.converted.push({ what: `the victory parade in Zille, or the homecoming in Zille city (${ns.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options, ${r.cues} music cues)`, from: `${conv} (VictoryParade.RegisterTalk ${at('VictoryParade', 'RegisterTalk')})`, to: `conversation ${c.key} with ${more.length} more times`, route: 'automatic' });
+      report.handMapped.push({ what: 'when the parade or the homecoming comes up', where: `VictoryParade.OnStep (${at('VictoryParade', 'OnStep')})`, why: `3.1 added it from C# at any step of the turns after the war, once the talks were held, up to turn 9; the port places it in step 10 of turns 5 to 9 (the step after the talks) and in the first step of turns 6 to 9, shown when ${due} and the outcome fits` });
+    }
+    report.notConverted.push({ what: 'the war counted in the Turn 6 House of Delegates election and the phase-by-phase public opinion', where: `VictoryParade.Register, OnPhaseResult (${at('VictoryParade', 'OnPhaseResult')})`, why: 'the election is a change to a game conversation’s script (slice 8, the game conversation patches); the per-phase opinion is not ported yet' });
+  }
+
+  // ================================================================ F26: the national map
+  {
+    const pictures = mapPictures(x);
+    for (const [name, file] of pictures) {
+      const png = new Uint8Array(readFileSync(file));
+      const sz = pngSize(png);
+      if (typeof sz === 'string') { report.problems.push(`${file}: ${sz}`); continue; }
+      mod.images.push({ name, w: sz.w, h: sz.h, data: toBase64(png) });
+    }
+    const held = warFacts(mod, x.op).heldTiles.name;
+    const vZilleAdmin: string = own(K('EarlyT7', 'VarZilleAdmin'), 'String');
+    // the colours of the Zille layer the game shows: Brenas, or the Crown's own administration (MapChange_Zille)
+    const crown = `(RiziaDLC.MapLayer_Zille_OwnState == true || (RiziaDLC.MapLayer_Zille_Brenas == false && ${vZilleAdmin} == "imperii"))`;
+    const divided = `${x.declared} == true && ${lib} == false && RiziaDLC.ZilleReturn_Success == false`;
+    // Zille's districts (index i+1 is tile tiles[i]); a city's district follows its city flag (a treaty can cede it),
+    // the others the land tiles the operation leaves Rizia.
+    const tiles: string[] = JSON.parse(readFileSync(join(x.repo, 'art/build/strategic/zille_tile_index.json'), 'utf8')).tiles;
+    const townOf = new Map(zilleCities.map(t => [S('ZilleCampaign', 'TownTile', t) as string, t]));
+    const parts = tiles.map((t, i) => townOf.has(t)
+      ? { name: `${townOf.get(t)} (tile ${t})`, index: i + 1, when: `${x.captured(townOf.get(t)!)} == true`, tiles: '' }
+      : { name: `Tile ${t}`, index: i + 1, when: '', tiles: t });
+    const band = { band: true, bandColour: '#f28434', bandWidth: 7, bandWhen: '' };
+    const paints: Item[] = [];
+    for (const [w, layer, rule] of [['Brenas', 'MapLayer_Zille_Brenas', `!${crown}`], ['Crown', 'MapLayer_Zille_OwnState', crown]] as const) {
+      paints.push(add('mappaint', `Divided Zille (${w} colours)`, `ZilleWar_Paint_Divided${w}`, {
+        layer, regions: 'zille_districts', fill: 'layer', colour: '#6b8f5a', outside: 'layer', when: `${divided} && ${rule}`, heldTiles: held, parts: structuredClone(parts), ...band, order: 0,
+      }));
+      paints.push(add('mappaint', `The Kreleck isles (${w} colours)`, `ZilleWar_Paint_Isles${w}`, {
+        layer, regions: 'kreleck_isles', fill: 'average', colour: '#6b8f5a', outside: 'clear', when: `${signed} == true && ${rule}`, heldTiles: '',
+        parts: [{ name: 'Rotsla', index: 1, when: `${term('Isles')} == true`, tiles: '' }, { name: 'Wals', index: 2, when: `${term('Isles')} == true || ${term('IslesWals')} == true`, tiles: '' }],
+        band: false, bandColour: '#f28434', bandWidth: 6, bandWhen: '', order: 1,
+      }));
+    }
+    report.converted.push({ what: `the part of Zille Rizia holds, painted in the colours of the Zille layer the game shows (Brenas or the Crown’s), with the orange Wehzek band along the front (${parts.length} districts: ${parts.filter(p => p.when).length} follow their city, the rest the land tiles the operation leaves Rizia), and the Kreleck isles once the Treaty of Kreleck returns them`,
+      from: `StrategicMap.ApplyLayer, Compose, ApplyIsles (${at('StrategicMap', 'ApplyLayer')}); art/build/strategic/zille_tile_index.png, zille_isles_index.png`, to: `map paints ${paints.map(p => p.key).join(', ')}; pictures zille_districts, kreleck_isles (the mod’s own index pictures; the layer’s colours are read in the game)`, route: 'hand-mapped' });
+    report.notConverted.push({ what: 'the Kreleck isles on the world map', where: at('StrategicMap', 'ApplyIsles'), why: 'the world map’s Zille layer is a small texture that does not cover the isles; 3.1 shifted a clone of it. Map paints draw inside a layer’s own picture' });
+
+    // Badges: "Front Line" on the Zille event while the war is fought, "Divided Territory" after it while Rizia holds part
+    // of Zille, "Under Occupation" on the Rizian towns Wehlen holds.
+    const anyHeld = `(${zilleCities.map(t => `${x.captured(t)} == true`).join(' || ')})`;
+    const zilleEvent = 'Rizia_Event_Zille';
+    const badges: Item[] = [];
+    badges.push(add('mapstatus', 'Front Line', 'ZilleWar_Status_FrontLine', {
+      place: zilleEvent, text: 'Rizian and Wehzek troops trade fire across the region. Every offensive redraws the line and puts towns under a new flag.',
+      icon: 'Icons/ui_icon_flag', color: 'RedNegative', show: 'rule', rule: `${x.active} == true && ${lib} == false`, progress: false, turns: 2, onFull: '', onAdd: '', onRemove: '',
+    }));
+    badges.push(add('mapstatus', 'Divided Territory', 'ZilleWar_Status_Divided', {
+      place: zilleEvent, text: 'An uneasy line of contact splits the region, watched by Alliance observers. Rizia administers the districts it took, while Wehlen keeps its grip on the rest.',
+      icon: 'Icons/ui_icon_flag', color: 'OrangeMild', show: 'rule', rule: `${divided} && ${x.active} == false && ${anyHeld}`, progress: false, turns: 2, onFull: '', onAdd: '', onRemove: '',
+    }));
+    // StrategicMap.RizianCities (a list of C# tuples, written out here): the Rizian towns with a token of their own.
+    const RIZIAN: [string, string][] = [['Mave Nortus', 'Rizia_City_MaveNortus'], ['Jales', 'Rizia_City_Jales']];
+    for (const [town, tok] of RIZIAN) {
+      badges.push(add('mapstatus', 'Under Occupation', `ZilleWar_Status_Occupied_${town.replace(/\W/g, '')}`, {
+        place: x.tokenName(tok), text: `Wehzek troops hold ${town}. Its people wait behind the line for the army to come back.`,
+        icon: 'Icons/ui_icon_flag', color: 'RedNegative', show: 'rule', rule: `${S('WarFlags', 'Occupied', town)} == true`, progress: false, turns: 2, onFull: '', onAdd: '', onRemove: '',
+      }));
+    }
+    report.converted.push({ what: `the map’s badges: Front Line and Divided Territory on the Zille event, Under Occupation on ${RIZIAN.length} Rizian towns while Wehlen holds them`, from: `StrategicMap.OnStep, EnsureBadges (${at('StrategicMap', 'OnStep')})`, to: `map place statuses ${badges.map(b => b.key).join(', ')}`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'Divided Territory: “Rizia holds part of Zille”', where: at('StrategicMap', 'HeldZilleTiles'), why: '3.1 counted the Zille tiles Rizia held; the badge reads the four Zille city flags, so ground held without a city does not show it' });
+    report.handMapped.push({ what: 'Under Occupation', where: at('StrategicMap', 'OnStep'), why: '3.1 put the game’s own status on the towns; a map place status of the kit is a record of the mod, with its own text in the game’s icon and colour' });
+
+    // Zille city's own token: shown under military administration (civil after the decree) while Rizia holds the city.
+    const tokenState: string = own('ZilleWar.Map_ZilleToken', 'String');
+    const civil = 'ZilleWar.Decree_CivilAdmin';
+    const want = (s: string) => `${tokenState} != "${s}"`;
+    const r1 = routine('ZilleWar_Routine_ZilleTokenMilitary', 'Zille city under military administration', 'step', `${divided} && ${cityHeld} == true && ${civil} == false && ${want('military')}`,
+      `${tokenState} = "military";\nEnableToken("Rizia_City_Zille");\nUpdateCitySubtitle("Rizia_City_Zille", "Military Administration");`);
+    const r2 = routine('ZilleWar_Routine_ZilleTokenCivil', 'Zille city under civil administration', 'step', `${divided} && ${cityHeld} == true && ${civil} == true && ${want('civil')}`,
+      `${tokenState} = "civil";\nEnableToken("Rizia_City_Zille");\nUpdateCitySubtitle("Rizia_City_Zille", "Civil Administration");`);
+    const r3 = routine('ZilleWar_Routine_ZilleTokenOff', 'Zille city in Wehzek hands', 'step', `${divided} && ${cityHeld} == false && ${tokenState} != "" && ${want('off')}`,
+      `${tokenState} = "off";\nDisableToken("Rizia_City_Zille");`);
+    report.converted.push({ what: 'Zille city’s own token while Rizia holds the city (military, then civil administration)', from: at('StrategicMap', 'OnStep'), to: `routines ${[r1, r2, r3].map(r => r.key).join(', ')}`, route: 'hand-mapped' });
+  }
+}
+
+/** The 3.1 index pictures as the kit reads them (red = part number, 8-bit RGBA); made once by a small Python step. */
+function mapPictures(x: LateCtx): [string, string][] {
+  const out: [string, string][] = [['zille_districts', join(x.mapDir, 'zille_districts.png')], ['kreleck_isles', join(x.mapDir, 'kreleck_isles.png')]];
+  if (out.every(([, f]) => existsSync(f))) return out;
+  const src = join(x.repo, 'art/build/strategic');
+  const py = [
+    'import sys', 'from PIL import Image',
+    'def go(a, b):', '  im = Image.open(a)', '  im = im.convert("L") if im.mode in ("L", "P", "I") else im.split()[0]',
+    '  px = im.load(); w, h = im.size', '  o = Image.new("RGBA", (w, h))', '  op = o.load()',
+    '  for y in range(h):', '    for x in range(w):', '      v = px[x, y]', '      op[x, y] = (v, 0, 0, 255 if v else 0)',
+    '  o.save(b, optimize=True)',
+    `go(sys.argv[1] + "/zille_tile_index.png", sys.argv[3])`, `go(sys.argv[1] + "/zille_isles_index.png", sys.argv[4])`,
+  ].join('\n');
+  execFileSync('python3', ['-I', '-c', py, src, '', out[0][1], out[1][1]], { stdio: 'inherit' });
+  return out;
+}

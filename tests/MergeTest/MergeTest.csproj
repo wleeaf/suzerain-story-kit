@@ -22,5 +22,6 @@
     <Compile Include="../../runtime/KitFiles.cs" />
     <Compile Include="../../runtime/WarIndex.cs" />
     <Compile Include="../../runtime/KitTypes.cs" />
+    <Compile Include="../../runtime/MapPaintKit.cs" />
   </ItemGroup>
 </Project>

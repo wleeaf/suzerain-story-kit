@@ -25,6 +25,10 @@ public sealed class SettleOutcome
     /// <summary>The enemy loses this share (in %) of its strength, in units.</summary>
     public int EnemyShare;
 }
+/// <summary>A token on a board being settled: where it stands, its side, whether it is a city (cities never move) and
+/// whether it was lost.</summary>
+public class SettleUnit { public string Tile, Side; public bool City, Gone; }
+
 public sealed class SettleSpec
 {
     /// <summary>A phase is settled without the war map while this holds (checked when the player opens it).</summary>
@@ -275,5 +279,49 @@ public static class WarSettleKit
             }
         }
         return changed;
+    }
+
+    /// <summary>
+    /// The enemy's units move onto the ground it took, as they do on the map (a tile is taken by a unit moving in). The game
+    /// sets a later phase's tiles from its war save but gives every deployment tile back to the player unless a unit of
+    /// the other side stands on it (<c>WarTileManager.GetTileSetupAllegiance</c>, then <c>WarToken.Setup</c> claims the
+    /// tile for its side), so ground the enemy took with no unit on it would be the player's again on the next map.
+    /// For each tile the enemy took (in order), the nearest free enemy unit (not a city, not already holding taken
+    /// ground) moves onto it. A deployment tile no unit can reach is given back here at once, so the settled phase
+    /// counts the ground the next map will show. Returns the tiles given back.
+    /// </summary>
+    public static List<string> Advance(IDictionary<string, WarKit.BoardTile> b, List<(string tile, string owner)> changed, IList<SettleUnit> units, ISet<string> deployment)
+    {
+        var back = new List<string>();
+        var holding = new HashSet<SettleUnit>();
+        foreach (var (tile, owner) in changed.ToList())
+        {
+            if (owner != "Enemy") continue;
+            if (units.Any(u => !u.Gone && u.Side == "Enemy" && u.Tile == tile)) { holding.UnionWith(units.Where(u => !u.Gone && u.Tile == tile)); continue; }
+            // Nearest first: steps over the board from the tile taken.
+            var dist = new Dictionary<string, int>(StringComparer.Ordinal) { [tile] = 0 };
+            var q = new Queue<string>(); q.Enqueue(tile);
+            while (q.Count > 0)
+            {
+                var c = q.Dequeue();
+                if (!b.TryGetValue(c, out var bt)) continue;
+                foreach (var n in bt.Neighbours) if (!dist.ContainsKey(n) && b.TryGetValue(n, out var nt) && Land(nt)) { dist[n] = dist[c] + 1; q.Enqueue(n); }
+            }
+            var mover = units.Where(u => !u.Gone && u.Side == "Enemy" && !u.City && !holding.Contains(u) && u.Tile != null && dist.ContainsKey(u.Tile))
+                .OrderBy(u => dist[u.Tile]).ThenBy(u => u.Tile, Comparer<string>.Create(WarIndex.CompareTiles)).FirstOrDefault();
+            if (mover != null)
+            {
+                if (b.TryGetValue(mover.Tile, out var from) && from.Unit == "Enemy") from.Unit = null;
+                mover.Tile = tile;
+                b[tile].Unit = "Enemy";
+                holding.Add(mover);
+                continue;
+            }
+            if (!deployment.Contains(tile)) continue;
+            b[tile].Owner = "Player";
+            changed.Remove((tile, owner));
+            back.Add(tile);
+        }
+        return back;
     }
 }

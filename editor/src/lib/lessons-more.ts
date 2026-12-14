@@ -316,6 +316,26 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'mappaint',
+    title: 'Paint part of a region',
+    minutes: 6,
+    summary: 'Colour part of a province while a rule holds, or while your army holds it, with a front band.',
+    body: [
+      { p: 'A **map paint** colours part of a region of the national map: the ground an army holds, a city state carved out of a province. It is drawn over one of the game’s **map layers**, in its shape. You make a **region picture** the shape of that layer: each part of the region painted in its own red value (red 1, red 2, ...), the rest black. In the game each part is painted while its rule holds.' },
+      { steps: [
+        'Under **Map paints**, click **+ New map paint**. Name it “The occupied north”.',
+        'Under **Over the map layer**, pick the layer that shows the region the way you want the painted parts to look, such as **Zille Brenas** (Zille as part of Brenas).',
+        'Upload your region picture. Leave **Painted in** at the layer’s own colours.',
+        'Add a part for each red value of the picture, with its rule. A part of a war can name **war tiles**: pick the war under **Follows the war** and the part is painted while the player holds one of its tiles.',
+        'Answer yes to **Has a front band** and give it a colour and a width: it runs along the edge of what is painted, on the side not painted.',
+        'Under **Preview**, tick parts on and off to see the paint and its band.',
+      ] },
+      { p: 'The game’s layer art is read in the game itself, so your mod carries only the region picture.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make a part’s rule true (or take its war tiles), then look at the region on the national map: the part is painted, with the band along its edge.') },
+    ],
+  },
+  {
     id: 'mapstatus',
     title: 'Put a status on a place',
     minutes: 4,

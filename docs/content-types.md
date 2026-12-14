@@ -80,6 +80,7 @@ Each type lists: the form (what a writer fills in), what it compiles to, and whe
 | Objective | name, description, tile, on start, on complete | objective injection | F3 |
 | War map | map image panels, tiles (shape mask, terrain, neighbours, sea or shore, fort), camera bounds | tile builder on the war map setup | F5 (134 tiles) |
 | New map place | type, title, image, position on the national map | clones a token object and places it | F26 isles |
+| Map paint | the game's map layer it is drawn over, a region picture (each part of the region in its own red value), the fill (the layer's colours, its main colour, or a colour), what happens outside the parts, a rule, the war operation it follows, parts (red value, rule, war tiles), a front band (colour, width, rule), drawing order | clones the layer's object on `MapLayerManager.Setup`, reads the layer's picture on the GPU, composes the parts and the band (`MapPaintKit.Compose`), and redraws when a scene ends or a turn begins and the painted parts change | F26 divided Zille, the Kreleck isles |
 | Image | an uploaded PNG | image key hook (`mod:` keys) | gallery, slides, logos |
 
 The **war wizard** in the editor creates a whole war in one go: the operation, its phases, reports, result variables,
@@ -104,6 +105,7 @@ features, the same for every mod:
 | F31 saves | runtime; mod state lives in variables and entity updates the game already saves |
 | F32 expression plumbing | the editor compiler (already checks against the game's Lua rules) |
 | F33 diagnostics | the load report + playtest driver |
+| F26 the national map in a war | Map paint (parts that follow the operation's “land tiles we hold” or a rule, and a front band), map place statuses, routines for tokens |
 
 ## 5. Runtime work, in order
 

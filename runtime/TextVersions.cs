@@ -150,7 +150,11 @@ public static class TurnStart
 [HarmonyPatch(typeof(GameFlow), nameof(GameFlow.AdvanceTurn))]
 static class TurnStartFacts
 {
-    static void Postfix() { try { TurnStart.Refresh(); } catch (Exception e) { Plugin.Log.Warning("Turn start: " + e.Message); } }
+    static void Postfix()
+    {
+        try { TurnStart.Refresh(); } catch (Exception e) { Plugin.Log.Warning("Turn start: " + e.Message); }
+        try { MapPaintBridge.Refresh("a turn began"); } catch (Exception e) { Plugin.Log.Warning("Map paint: " + e.Message); }
+    }
 }
 
 [HarmonyPatch(typeof(GameFlow), nameof(GameFlow.RunTurnStartInstruction))]

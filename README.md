@@ -154,7 +154,7 @@ and again (the house opinions, the economy, ...). `tools/upgrade-index.py` adds 
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `SceneOrder`; pictures go in `images/`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -308,6 +308,36 @@ the base (up to 5; neighbouring cities are about 0.05 to 0.1 apart). `kind` (opt
 Information"). Without it the copy keeps its base's kind, so a copy of a city says "Open City Information". Everything else is the game's own: the place shows while its `MapTokenData` is enabled
 (`EnableToken`/`DisableToken`), fragments assigned to it (`AssignedToken`) are listed when it is clicked, and its status
 effects work like any place's.
+
+### MapPaint (format 1)
+
+Part of a region of the national map painted in another colour while rules hold, with a front band:
+
+```
+{"format": 1, "items": [{
+  "name": "MyMod_NorthHeld",
+  "layer": "MapLayer_Zille_Brenas",        the game's map layer (MapLayerData) it is drawn over, in its shape
+  "regions": "mod:my-mod/north_parts",     a picture of the mod: each part of the region in its own red value (1-255)
+  "fill": "layer",                         "layer" (its own colours), "average" (its main colour, flat) or "#rrggbb"
+  "outside": "clear",                      pixels in no part: "clear" or "layer" (drawn as the layer has them)
+  "when": "MyMod.War_Declared == true",    the whole paint shows while this holds and a part is painted
+  "heldTiles": "MyMod.Op_HeldTiles",       a war operation's "land tiles we hold" (a text: "3,17,42")
+  "parts": [{"name": "North", "index": 1, "when": "", "tiles": ["3", "4"]}],
+  "band": {"colour": "#f28434", "width": 6, "when": ""},
+  "order": 0}]}
+```
+
+A part is painted while its `when` holds and, when it names `tiles`, while the player holds one of them (by the
+operation's `heldTiles` list, which the runtime keeps from the board while a phase is fought or settled and leaves as
+the last phase left it). The band is drawn on the region's pixels that are not painted, within `width` pixels of
+painted ones. The region picture is stretched to the layer's picture; a clear pixel belongs to no part.
+
+The runtime copies the layer's object on `MapLayerManager.Setup` (one copy per paint, drawn a hair above the layers),
+reads the layer's picture on the GPU (the game's art is never read from disk or written out), composes the paint
+(`MapPaintKit.Compose`), and shows it while its rule holds. It checks again when a scene ends and when a turn begins,
+and recomposes only when the painted parts or the band change. A flat fill takes the region picture's shape, so it can
+paint where the layer draws nothing (an isle the layer leaves to its neighbour); the layer's own colours keep the
+layer's shape. Problems (no such picture, a part with no number, war tiles with no `heldTiles`) are reported at load.
 
 ### SceneOrder (format 1)
 

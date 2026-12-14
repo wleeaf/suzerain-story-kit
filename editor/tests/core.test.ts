@@ -35,6 +35,7 @@ import { LESSONS } from '../src/lib/lessons.ts';
 import { newMod } from '../src/lib/model.ts';
 import { recountOf } from '../src/lib/types/lasting.ts';
 import { planNarrativeWar } from '../src/lib/narrativewar.ts';
+import { paintPreview } from '../src/lib/mappaint.ts';
 
 const ix = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 let fails = 0;
@@ -1222,6 +1223,23 @@ if (process.env.MODKIT_DX) {
   const hidden = sampleMod(); hidden.items[0].options[0].effects = hidden.items[0].options[0].effects.replace('EnableToken("BridgeMod_TheOldBridge");', '');
   ok(compile(hidden, ix).problems.some(p => p.text.includes('no change shows it')), 'a hidden place nothing shows is a warning');
   ok(parseChanges('EnableToken("BridgeMod_TheOldBridge");')?.[0]?.act === 'showplace', 'show map place reads as a change row');
+
+  // A map paint: kit/MapPaint.json, its checks, and the preview's picture.
+  const pm = sampleMod();
+  pm.items.push({ ...newItem(pm, typeById('mappaint')!, 'North Painted'), layer: 'MapLayer_Zille_Brenas', regions: 'havas_bridge', when: 'BaseGame.Test == true',
+    parts: [{ name: 'North', index: 1, when: '', tiles: '' }, { name: 'South', index: 2, when: 'RiziaDLC.Resources_Budget > 2', tiles: '' }], band: true, bandColour: '#f28434', bandWidth: 5, bandWhen: '' });
+  const pmo = compile(pm, ix);
+  const kp = pmo.kit.MapPaint?.items?.[0];
+  ok(kp?.name === 'BridgeMod_NorthPainted' && kp.layer === 'MapLayer_Zille_Brenas' && kp.regions === 'mod:bridge-mod/havas_bridge' && kp.parts.length === 2 && kp.parts[1].when.includes('Budget')
+    && kp.band?.width === 5 && kp.fill === 'layer' && !('heldTiles' in kp), 'a map paint goes to kit/MapPaint.json: ' + JSON.stringify(kp));
+  const pbad = sampleMod();
+  pbad.items.push({ ...newItem(pbad, typeById('mappaint')!, 'Bad Paint'), layer: 'MapLayer_Nowhere', regions: '', fill: 'colour', colour: 'green', parts: [{ name: 'A', index: 300, when: '', tiles: '3, 4' }] });
+  const pb = compile(pbad, ix).problems.map(p => p.text).join(' / ');
+  ok(pb.includes('isn’t a map layer') && pb.includes('no region picture') && pb.includes('“green”') && pb.includes('1 to 255') && pb.includes('follows no war'),
+    'a map paint\'s layer, picture, colour, red values and war are checked: ' + pb);
+  const parts = new Uint8Array([1, 1, 2, 2]);
+  const pv = paintPreview(parts, 4, 1, new Set([1]), [10, 20, 30], { r: 1, g: 2, b: 3, width: 1 });
+  ok(pv[0] === 10 && pv[4] === 10 && pv[8] === 1 && pv[11] === 255 && pv[12] === 120, 'the preview paints part 1, puts the band next to it and shows part 2 faint');
 }
 
 // War maps of the mod: neighbours from the outlines, the board on the map, the kit files.

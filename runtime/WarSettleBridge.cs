@@ -106,8 +106,9 @@ static class WarSettleBridge
         var tiles = new Dictionary<string, WarKit.BoardTile>(StringComparer.Ordinal);
         var tokens = new List<Tok>();
         var cityTiles = new HashSet<string>(StringComparer.Ordinal);
-        BuildBoard(plan, map, units, resume ? prior : null, tiles, tokens);
-        foreach (var t in tokens) if (WarKit.ClassOf(t.Unit, UnitBridge.ClassOf) == "City") cityTiles.Add(t.Tile);
+        var deployment = new HashSet<string>(StringComparer.Ordinal);
+        BuildBoard(plan, map, units, resume ? prior : null, tiles, tokens, deployment);
+        foreach (var t in tokens) { t.City = WarKit.ClassOf(t.Unit, UnitBridge.ClassOf) == "City"; if (t.City) cityTiles.Add(t.Tile); }
         var heldBefore = tiles.Values.Where(t => !t.Sea && t.Owner == "Player").Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
 
         // --- the strength of both sides ---
@@ -145,6 +146,9 @@ static class WarSettleBridge
                 if (t.Side == "Player") { lostTokens.Add(t); ourDead++; } else theirDead++;
             }
         foreach (var t in lostTokens) BookDeployedLoss(units, t.Unit, 1);
+        // The enemy's units move onto the ground it took, so the next phase's map keeps it (see WarSettleKit.Advance).
+        var givenBack = WarSettleKit.Advance(tiles, changed, tokens.Cast<SettleUnit>().ToList(), deployment);
+        if (givenBack.Count > 0) Log($"{spec.Operation}: no enemy unit could hold tile(s) {string.Join(", ", givenBack)}, so they stay the player's.");
         var share = outcome == null ? new Dictionary<string, int>() : WarSettleKit.Losses(counts, outcome.LossShare, outcome.AtLeastOne);
         foreach (var (unit, n0) in share)
         {
@@ -163,7 +167,9 @@ static class WarSettleBridge
             ourDead += fromReserve + fromBoard;
         }
         int enemyShare = outcome == null ? 0 : (int)Math.Round(enemy * outcome.EnemyShare / 100.0);
-        foreach (var t in tokens.Where(t => t.Side == "Enemy" && !t.Gone && WarKit.ClassOf(t.Unit, UnitBridge.ClassOf) != "City").Take(Math.Max(0, enemyShare - theirDead))) t.Gone = true;
+        // The enemy's losses come from units not holding ground it just took (those keep it for the next map).
+        var tookNow = changed.Where(c => c.owner == "Enemy").Select(c => c.tile).ToHashSet(StringComparer.Ordinal);
+        foreach (var t in tokens.Where(t => t.Side == "Enemy" && !t.Gone && !t.City).OrderBy(t => tookNow.Contains(t.Tile) ? 1 : 0).Take(Math.Max(0, enemyShare - theirDead))) t.Gone = true;
         theirDead = Math.Max(theirDead, enemyShare);
         AddInt(props.TotalPlayerDeadVariable, ourDead);
         AddInt(props.TotalEnemyDeadVariable, theirDead);
@@ -174,6 +180,7 @@ static class WarSettleBridge
         if (spec.PhaseStart != null) Run($"Variable[\"{spec.PhaseStart}\"] = \"{WarKit.PhaseSnapshot(phase, deadOursBefore, deadTheirsBefore, heldBefore)}\"", spec.PhaseStart);
         var (taken, lost) = WarKit.PhaseGround(heldBefore, heldNow);
         SetInt(spec.TilesHeld, heldNow.Count);
+        if (!string.IsNullOrEmpty(spec.HeldTiles)) Run($"Variable[\"{spec.HeldTiles}\"] = \"{WarKit.HeldList(heldNow)}\"", spec.HeldTiles);
         SetInt(spec.TilesTaken, taken);
         SetInt(spec.TilesLost, lost);
         SetInt(spec.PhaseOurLosses, ourDead);
@@ -203,7 +210,10 @@ static class WarSettleBridge
         var pm = UnityEngine.Object.FindObjectOfType<PersistenceManager>();
         if (!last && !early)
         {
+            // As after a phase fought on the map: the board stays in the save and the operation stays in progress, so the
+            // game keeps the save when it loads (WarFlowManager.Setup clears it otherwise) and the next phase resumes it.
             pm?.SetWarSaveData(ToSave(fragment.NameInDatabase, tiles, tokens, units, resume ? prior : null));
+            InProgress(mgr, true);
             return;
         }
         // The operation ends: units still on the board go back to the reserve, the board is cleared, the result is worked
@@ -216,6 +226,7 @@ static class WarSettleBridge
                 AddInt(Grand(u.unitTotalCountVariableName, "Deployed"), -n); AddInt(Grand(u.unitTotalCountVariableName, "Total"), n);
             }
         pm?.SetWarSaveData(new WarSaveData());
+        InProgress(mgr, false);
         props.IsFinished = true;
         ConditionalInstructionData ci = null;
         foreach (var c in EntityDataManager.ConditionalInstructionData) if (c?.NameInDatabase == props.ResultConditionalInstruction) { ci = c; break; }
@@ -229,6 +240,14 @@ static class WarSettleBridge
         if (report != null)
             try { UnityEngine.Object.FindObjectOfType<ReportPanel>()?.SetupWithoutCycling(report); }
             catch (Exception e) { Warn($"the {(won ? "win" : "lose")} report could not be shown: {e.Message}"); }
+    }
+
+    /// <summary>The game's "an operation is in progress" item (a memory item named by the war configuration).</summary>
+    static void InProgress(Managers mgr, bool on)
+    {
+        var wf = mgr?.WarFlowManager;
+        if (wf == null) return;
+        try { wf.IsAnyOperationInProgress = on; } catch (Exception e) { Warn("the operation's in-progress mark: " + e.Message); }
     }
 
     /// <summary>Units of a kind lost from the board: deployed count down, dead count up.</summary>
@@ -252,18 +271,17 @@ static class WarSettleBridge
     }
 
     /// <summary>A token of the board being settled.</summary>
-    sealed class Tok
+    sealed class Tok : SettleUnit
     {
-        public string Unit, Tile, Side, Guid;
+        public string Unit, Guid;
         public int Organization = -1;
         public float Rotation;
-        public bool Gone;
         public WarSaveData.WarTokenSaveData From;
     }
 
     /// <summary>The board: tiles (owner, sea, neighbours) and tokens, from the save of the last phase or from the plan.</summary>
     static void BuildBoard(WarOpSpec plan, WarMapSpec map, Dictionary<string, WarUnitTypeData> units, WarSaveData prior,
-        Dictionary<string, WarKit.BoardTile> tiles, List<Tok> tokens)
+        Dictionary<string, WarKit.BoardTile> tiles, List<Tok> tokens, HashSet<string> deployment)
     {
         // The tiles as the board sets them up now (the first setup whose rule holds, and the first change that holds).
         var setup = plan.TileSetups.FirstOrDefault(g => Holds(g.When)) ?? plan.TileSetups.Last();
@@ -275,6 +293,7 @@ static class WarSettleBridge
         {
             var t = byTile.TryGetValue(n, out var x) ? x : new TileSetup { Tile = n, Type = "Land", Owner = "Player" };
             tiles[n] = new WarKit.BoardTile { Name = n, Owner = t.Owner, Sea = t.Type == "Sea" };
+            if (t.Flags != null && t.Flags.Contains("deployment")) deployment.Add(n);
         }
         // Neighbours: the mod's war map, or the game's tiles.
         if (map != null)
@@ -300,7 +319,7 @@ static class WarSettleBridge
                 if (ts != null && tiles.TryGetValue(ts.tileName ?? "", out var b)) b.Owner = ts.allegiance.ToString();
             if (prior.warTokenSaveData != null)
                 foreach (var t in prior.warTokenSaveData)
-                    if (t != null) tokens.Add(new Tok { Unit = t.unitTypeName, Tile = t.tileName, Side = t.allegiance.ToString(), Guid = t.guid, Organization = t.remainingOrganization, Rotation = t.rotation, From = t });
+                    if (t != null) tokens.Add(new Tok { Unit = t.unitTypeName, Tile = WarKit.Bare(t.tileName), Side = t.allegiance.ToString(), Guid = t.guid, Organization = t.remainingOrganization, Rotation = t.rotation, From = t });
         }
         else
         {
@@ -345,11 +364,13 @@ static class WarSettleBridge
         {
             var ts = t.From ?? new WarSaveData.WarTokenSaveData
             {
-                guid = System.Guid.NewGuid().ToString(), unitTypeName = t.Unit, tileName = t.Tile, rotation = 0,
+                guid = System.Guid.NewGuid().ToString(), unitTypeName = t.Unit, tileName = "Tile_" + t.Tile, rotation = 0,
                 remainingOrganization = units.TryGetValue(t.Unit, out var u) ? u.organization : 1, isDeployedWithInstruction = false,
                 tokenStatusEffects = new IlList.List<WarToken.WarTokenStatusEffectType>(),
             };
             if (Enum.TryParse<WarToken.WarAllegiance>(t.Side, out var a)) ts.allegiance = a;
+            // The game finds a saved token's tile by the tile object's name ("Tile_17"), as it writes them itself.
+            ts.tileName = "Tile_" + t.Tile;
             w.warTokenSaveData.Add(ts);
         }
         return w;

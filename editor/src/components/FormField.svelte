@@ -12,6 +12,7 @@
   import GameOriginal from './GameOriginal.svelte';
   import WarBoard from './WarBoard.svelte';
   import WarMapEditor from './WarMapEditor.svelte';
+  import MapPaintPreview from './MapPaintPreview.svelte';
   import ImageField from './ImageField.svelte';
   import TextVersions from './TextVersions.svelte';
   import { app, dxFor, warNow } from '../lib/state.svelte.ts';
@@ -71,6 +72,11 @@
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
     <WarMapEditor bind:item />
+  </div>
+{:else if f.kind === 'mappaint'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <MapPaintPreview bind:item />
   </div>
 {:else if f.kind === 'list'}
   <div class="band">
