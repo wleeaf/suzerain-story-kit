@@ -1,5 +1,6 @@
 <script lang="ts">
   // A text field that suggests values from a list. Typing picks an exact or only match; emptying the field clears it.
+  import { fitDropdown } from '../lib/dropdown.ts';
   export interface Option { value: string; label?: string; detail?: string; /** shown in small print instead of the value */ code?: string }
   let { value = $bindable(''), options, placeholder = '', onpick }: {
     value?: string; options: Option[]; placeholder?: string; onpick?: (o: Option) => void;
@@ -64,10 +65,10 @@
   <span class="chev" aria-hidden="true"></span>
   {#if !open && current?.detail}<div class="hint">{current.detail}</div>{/if}
   {#if open && typed && query.trim() && !shown.length}
-    <p class="dropdown none" role="status">Nothing matches “{query.trim()}”. Try fewer letters or another word.</p>
+    <p class="dropdown none" role="status" use:fitDropdown>Nothing matches “{query.trim()}”. Try fewer letters or another word.</p>
   {/if}
   {#if open && shown.length}
-    <ul class="dropdown" role="listbox" id="{uid}-list" bind:this={list}>
+    <ul class="dropdown" role="listbox" id="{uid}-list" bind:this={list} use:fitDropdown>
       {#each shown as o, i (o.value)}
         <li class:active={i === at} class:sel={o.value === value} role="option" aria-selected={i === at}>
           <button type="button" tabindex="-1" onmousedown={() => pick(o)} onmouseenter={() => (active = i)}>

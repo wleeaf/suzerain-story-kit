@@ -34,6 +34,20 @@ import { saveimport } from './saveimport.ts';
 export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
+/** The families the Write sidebar groups the types into, each type in one; `conversations`: the family that also lists
+ *  the mod's conversations. */
+export interface Family { id: string; name: string; types: string[]; conversations?: boolean }
+export const FAMILIES: Family[] = [
+  { id: 'story', name: 'Story', conversations: true, types: ['decision', 'choicepanel', 'report', 'codex', 'ending', 'credits'] },
+  { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'lasting', 'relation'] },
+  { id: 'press', name: 'Press', types: ['newspaper', 'news'] },
+  { id: 'map', name: 'Map', types: ['mapplace', 'mapstatus', 'mappaint'] },
+  { id: 'war', name: 'War', types: ['warop', 'warmap', 'objective', 'unittype'] },
+  { id: 'gameedits', name: 'Game edits', types: ['convedit', 'textedit', 'decreeedit', 'rowsedit'] },
+  { id: 'advanced', name: 'Advanced', types: ['facts', 'routine', 'scenegate', 'instgate', 'saveimport'] },
+];
+export const familyOf = (typeId: string) => FAMILIES.find(f => f.types.includes(typeId));
+
 /** A new item of a type, with its defaults and a unique internal name. */
 export function newItem(mod: Mod, ty: ContentType, title = ty.title.fresh): Item {
   let t = title, n = 2;

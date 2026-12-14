@@ -118,6 +118,38 @@ export function modSet(mod: { id: string }): string {
   return /^[A-Za-z_]/.test(s) ? s : 'Mod' + s;
 }
 
+/** A folder name from a mod's name: "Hugo’s Secrets" -> "hugos-secrets"; empty when the name has no letters or digits. */
+export function folderFor(name: string): string {
+  return name.normalize('NFKD').replace(/[\u0300-\u036f’'`]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+}
+
+/** The folder name is still the editor's own: the new mod's "my-mod", or the one made from the mod's name. */
+export const folderIsAuto = (mod: { id: string; name: string }) => mod.id === 'my-mod' || mod.id === folderFor(mod.name);
+
+/** What is named after the folder, so that renaming the folder would cut it off: memory items (declared, or used by a
+ *  rule, a change or any other text of the mod, under the mod's set, e.g. "MyMod.MetHugo") and pictures ("mod:my-mod/x"). */
+export function folderTies(mod: Mod): { memory: string[]; pictures: number } {
+  const set = modSet(mod), memory = new Set<string>();
+  const re = new RegExp(`(?<![A-Za-z0-9_.])${set}\\.[A-Za-z_][A-Za-z0-9_]*`, 'g');
+  const walk = (v: unknown) => {
+    if (typeof v === 'string') { for (const m of v.matchAll(re)) memory.add(m[0]); }
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk([mod.variables, mod.conversations, mod.items]);
+  return { memory: [...memory].sort(), pictures: mod.images?.length ?? 0 };
+}
+
+/** A new name for the mod. Its folder name follows while it is the editor's own and nothing is named after it yet;
+ *  returns whether it followed. Memory items keep their names, so a folder with ties stays as it is. */
+export function renameMod(mod: Mod, name: string): boolean {
+  const follow = folderIsAuto(mod) && !hasTies(mod);
+  mod.name = name;
+  if (follow) mod.id = folderFor(name) || 'my-mod';
+  return follow;
+}
+const hasTies = (mod: Mod) => { const t = folderTies(mod); return t.memory.length > 0 || t.pictures > 0; };
+
 let counter = 0;
 export function uid(): string {
   counter = (counter + 1) % 0xffff;

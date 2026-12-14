@@ -3,14 +3,15 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { compile } from '../src/lib/compile.ts';
 import { Preview } from '../src/lib/preview.ts';
 import { refs, parse, isTrue, run, tokenize, toLua, exprLua, sharedRules, canHold, neverTaken, type Env, type Value } from '../src/lib/expr.ts';
-import { type Mod, keyFor, migrateMod } from '../src/lib/model.ts';
+import { type Mod, keyFor, migrateMod, renameMod, folderFor, folderTies, folderIsAuto } from '../src/lib/model.ts';
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
 import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex } from '../src/lib/gameindex.ts';
 import { artImage, sampleMod } from './sample-mod.ts';
 import { addImage, fromBase64, imageName, pngSize } from '../src/lib/images.ts';
-import { TYPES, newItem, typeById } from '../src/lib/types/index.ts';
+import { TYPES, FAMILIES, newItem, typeById } from '../src/lib/types/index.ts';
+import { placeList } from '../src/lib/dropdown.ts';
 import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
@@ -1727,6 +1728,46 @@ if (process.env.MODKIT_DX) {
   ok(['decision', 'bill', 'choicepanel', 'decree', 'news', 'newspaper', 'report', 'codex', 'mapplace', 'mapstatus', 'situation', 'resource', 'lasting', 'relation', 'ending', 'warop', 'warmap', 'objective', 'unittype', 'convedit', 'textedit', 'decreeedit']
     .every(t => TYPES.some(x => x.id === t)) && TYPES.every(t => LESSONS.some(l => l.id === t.id || (t.id === 'situation' && l.id === 'situation') || (t.id === 'newspaper' && l.id === 'pictures'))),
     'every content type has a lesson');
+}
+
+// The sidebar's families hold every content type once.
+{
+  const all = FAMILIES.flatMap(f => f.types);
+  ok(all.length === TYPES.length && TYPES.every(t => all.filter(x => x === t.id).length === 1), 'every content type is in exactly one sidebar family');
+  ok(FAMILIES.filter(f => f.conversations).length === 1, 'one family lists the conversations');
+}
+
+// The folder name follows the mod's name while it is the editor's own and nothing is named after it.
+{
+  const m = newMod();
+  ok(folderFor('Hugo’s Secrets') === 'hugos-secrets' && folderFor('Çağrı  Gölü!') === 'cagr-golu' && folderFor('—') === '', 'folder names from mod names: ' + folderFor('Çağrı  Gölü!'));
+  ok(renameMod(m, 'Hugo’s Secrets') && m.id === 'hugos-secrets' && m.name === 'Hugo’s Secrets', 'a new mod’s folder follows its name');
+  ok(renameMod(m, 'Hugo’s Secret Visit') && m.id === 'hugos-secret-visit', 'and keeps following while it is the editor’s own');
+  ok(renameMod(m, '') && m.id === 'my-mod', 'an emptied name gives the default folder');
+  renameMod(m, 'Hugo');
+  // prose that only mentions the name is no tie; a rule using a memory item of the mod's set is
+  m.conversations.push({ key: 'Hugo_Visit', autoKey: true, title: 'Visit', body: [{ t: 'line', id: 'a', speaker: '', text: 'Hugo. Hugo, and Hugo_x. “Hugo.”' }], sections: [] } as any);
+  ok(folderTies(m).memory.length === 0 && renameMod(m, 'Hugo Visits') && m.id === 'hugo-visits', 'prose naming the mod does not stop the folder following');
+  m.conversations[0].body.push({ t: 'set', id: 'b', code: 'HugoVisits.MetHugo = true; RiziaDLC.HugoVisits.X = 1;' } as any);
+  ok(JSON.stringify(folderTies(m).memory) === '["HugoVisits.MetHugo"]', 'a memory item used in a change ties the folder: ' + JSON.stringify(folderTies(m)));
+  ok(!renameMod(m, 'Something Else') && m.id === 'hugo-visits' && m.name === 'Something Else', 'with a tie the name changes but the folder stays');
+  const v = newMod();
+  v.variables.push({ name: 'MyMod.Signed_X', type: 'Boolean', value: 'False', description: '' } as any);
+  ok(!renameMod(v, 'Decree Mod') && v.id === 'my-mod', 'a declared memory item of the set ties the folder');
+  const p = newMod(); p.images.push({ name: 'x', w: 1, h: 1, data: '' });
+  ok(!renameMod(p, 'Pictures') && p.id === 'my-mod', 'pictures (named mod:<folder>/…) tie the folder');
+  const t = newMod(); t.id = 'my-own'; ok(!folderIsAuto(t) && !renameMod(t, 'Other') && t.id === 'my-own', 'a folder name the writer typed stays');
+}
+
+// Suggestion lists open upward near the bottom of the window, and fit the room they have.
+{
+  const area = { top: 70, bottom: 768 };
+  const down = placeList({ top: 200, bottom: 236 }, area, 300);
+  ok(!down.up && down.max === 300, 'room below: the list opens downward at full height');
+  const up = placeList({ top: 700, bottom: 736 }, area, 300);
+  ok(up.up && up.max === 300, 'near the bottom: it opens upward');
+  const tight = placeList({ top: 300, bottom: 336 }, { top: 70, bottom: 500 }, 300);
+  ok(tight.up && tight.max === 218, 'little room either way: the larger side, capped to it: ' + JSON.stringify(tight));
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

@@ -1,8 +1,14 @@
+<script lang="ts" module>
+  // Which families of the sidebar the writer opened or closed, kept while the page is open (until another mod opens).
+  const toggled: Record<string, boolean> = $state({});
+  const forgetToggles = () => { for (const k of Object.keys(toggled)) delete toggled[k]; };
+</script>
+
 <script lang="ts">
   import { app, build, dxFor } from '../lib/state.svelte.ts';
   import { route, go } from '../lib/router.svelte.ts';
-  import { newConversation, keyFor, newMod, migrateMod, usedKeys } from '../lib/model.ts';
-  import { TYPES, typeById, newItem, searchText, type ContentType } from '../lib/types/index.ts';
+  import { newConversation, keyFor, newMod, migrateMod, usedKeys, renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
+  import { TYPES, FAMILIES, familyOf, typeById, newItem, searchText, type ContentType, type Family } from '../lib/types/index.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import ItemForm from '../components/ItemForm.svelte';
   import ItemPreview from '../components/ItemPreview.svelte';
@@ -27,14 +33,30 @@
   const ofType = (ty: ContentType) => app.mod.items.filter(i => i.type === ty.id);
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
 
+  // The sidebar groups the kinds of content into families. A family the mod uses is open, the others closed (their
+  // summary names what is inside); the writer can open or close any, and the family of what is open opens itself.
+  const famTypes = (f: Family) => f.types.map(t => typeById(t)!).filter(Boolean);
+  const famCount = (f: Family) => (f.conversations ? app.mod.conversations.length : 0) + app.mod.items.filter(i => f.types.includes(i.type)).length;
+  const famKinds = (f: Family) => [...(f.conversations ? ['Conversations'] : []), ...famTypes(f).map(t => t.plural)].map((k, i) => i ? k.toLowerCase() : k).join(', ');
+  const famOpen = (f: Family) => toggled[f.id] ?? (famCount(f) > 0 || (f.id === 'story' && total === 0));
+  const currentFamily = $derived(conv ? 'story' : item ? familyOf(item.type)?.id : sub === 'war' ? 'war' : sub === 'narrativewar' ? 'story' : undefined);
+  $effect(() => { if (currentFamily) toggled[currentFamily] = true; });
+
   function addItem(ty: ContentType) {
     const it = newItem(app.mod, ty);
+    const f = familyOf(ty.id); if (f) toggled[f.id] = true;
     app.mod.items.push(it);
     go(`/write/item/${it.id}`);
     focusForm();
   }
-  /** After a new item or conversation opens, the cursor goes to its first box (its title), for keyboard users too. */
-  function focusForm() { setTimeout(() => sheet?.querySelector<HTMLElement>('input:not([type=search]), textarea')?.focus({ preventScroll: true }), 60); }
+  /** After a new item or conversation opens, the cursor goes to its first box (its title), for keyboard users too; the
+   *  title it was given is selected, so typing replaces it. */
+  function focusForm() {
+    setTimeout(() => {
+      const el = sheet?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:not([type=search]), textarea');
+      el?.focus({ preventScroll: true }); el?.select();
+    }, 60);
+  }
   function removeItem(id: string) {
     const it = app.mod.items.find(i => i.id === id);
     if (!it || !confirm(`Delete “${it.title || 'Untitled'}”? This can’t be undone.`)) return;
@@ -57,6 +79,7 @@
     let n = 2;
     while (app.mod.conversations.some(o => o.title === c.title) || usedKeys(app.mod).has(c.key)) { c.title = `New conversation ${n}`; c.key = keyFor(app.mod, c.title); n++; }
     app.mod.conversations.push(c);
+    toggled.story = true;
     go(`/write/${app.mod.conversations.length - 1}`);
     focusForm();
   }
@@ -87,17 +110,27 @@
       const m = JSON.parse(await f.text());
       if (!isProject(m)) throw new Error();
       if ((app.mod.conversations.length || app.mod.items.length) && !confirm('Open this project? It replaces the mod you are editing now.')) return;
-      app.mod = migrateMod({ ...newMod(typeof m.pack === 'string' ? m.pack : undefined), ...m, variables: m.variables ?? [] }); goNow('/write');
+      app.mod = migrateMod({ ...newMod(typeof m.pack === 'string' ? m.pack : undefined), ...m, variables: m.variables ?? [] }); forgetToggles(); goNow('/write');
     } catch { alert('That file isn’t a Story Kit project. Pick the file called project.modkit.json from inside a mod folder.'); }
   }
   // The folder name: lowercase letters, digits and dashes, never empty.
   const folderId = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   function fresh() {
     if (!confirm('Start a new, empty mod? The one you are editing now is replaced. Download it first if you want to keep it.')) return;
-    app.mod = newMod(app.mod.pack); goNow('/write');
+    app.mod = newMod(app.mod.pack); forgetToggles(); goNow('/write');
     window.scrollTo(0, 0);
   }
   const packs = $derived(app.index?.storypacks ?? []);
+  /** Why the folder name stays as it is although the name changed: what is named after it. Renaming those everywhere
+   *  could break rules and saves, so the folder keeps its name and the writer decides. */
+  const folderStuck = $derived.by(() => {
+    if (!folderIsAuto(app.mod) || app.mod.id === (folderFor(app.mod.name) || 'my-mod')) return '';
+    const t = folderTies(app.mod);
+    const n = t.memory.length;
+    const what = [n === 1 ? `a memory item (${t.memory[0]})` : n ? `${n} memory items (${t.memory[0]} and ${n - 1} more)` : '',
+      t.pictures === 1 ? 'a picture' : t.pictures ? `${t.pictures} pictures` : ''].filter(Boolean).join(' and ');
+    return what ? `Your mod already has ${what} named after the folder “${app.mod.id}”, so the folder keeps its name and nothing breaks. You can still type another folder name here; then check Part C for problems.` : '';
+  });
   /** The common things a new writer comes to make, each with what starts it and the lesson that shows how. */
   const STARTS: { what: string; how: string; lesson: string; start: () => void }[] = [
     { what: 'A scene: someone visits, the player answers', how: 'A new conversation with lines and a choice; each answer can change a value.', lesson: 'first', start: () => addConversation() },
@@ -131,37 +164,45 @@
           <a class="nav" class:on={f.on} href={f.href} title={f.title || 'Untitled'}><span class="no" aria-hidden="true">{f.mark}</span><span class="t">{f.title || 'Untitled'}</span></a>
         {:else}<p class="nores">Nothing in your mod matches “{query.trim()}”.</p>{/each}
       {:else}
-      <div class="label">Conversations</div>
-      <div class="convlist">
-        {#each app.mod.conversations as c, i}
-          <div class="item" class:on={index === i}>
-            <a class="nav" href="#/write/{i}" title={c.title || 'Untitled'}>
-              <span class="no" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-              <span class="t">{c.title || 'Untitled'}</span>
-              {#if problemCount(i)}<span class="bad" title="Has problems">●</span>{/if}
-            </a>
-            <button class="ghost small x" title="Delete" aria-label="Delete {c.title || 'Untitled'}" onclick={() => remove(i)}>✕</button>
-          </div>
-        {/each}
-      </div>
-      <button class="small new" onclick={addConversation}>+ New conversation</button>
-      {#each TYPES as ty (ty.id)}
-        <div class="label">{ty.plural}</div>
-        <div class="convlist">
-          {#each ofType(ty) as it, k (it.id)}
-            <div class="item" class:on={itemId === it.id}>
-              <a class="nav" href="#/write/item/{it.id}" title={it.title || 'Untitled'}>
-                <span class="no" aria-hidden="true">{ty.icon}{k + 1}</span>
-                <span class="t">{it.title || 'Untitled'}</span>
-                {#if itemProblems(it.id)}<span class="bad" title="Has problems">●</span>{/if}
-              </a>
-              <button class="ghost small x" title="Delete" aria-label="Delete {it.title || 'Untitled'}" onclick={() => removeItem(it.id)}>✕</button>
+      {#each FAMILIES as f (f.id)}
+        {@const n = famCount(f)}
+        <details class="fam" open={famOpen(f)}>
+          <summary onclick={e => { e.preventDefault(); toggled[f.id] = !famOpen(f); }}><span class="fn">{f.name}</span>{#if n}<small class="cnt" aria-label="{n} in your mod">{n}</small>{/if}<span class="kinds">{famKinds(f)}</span></summary>
+          {#if f.conversations}
+            <div class="label">Conversations</div>
+            <div class="convlist">
+              {#each app.mod.conversations as c, i}
+                <div class="item" class:on={index === i}>
+                  <a class="nav" href="#/write/{i}" title={c.title || 'Untitled'}>
+                    <span class="no" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+                    <span class="t">{c.title || 'Untitled'}</span>
+                    {#if problemCount(i)}<span class="bad" title="Has problems">●</span>{/if}
+                  </a>
+                  <button class="ghost small x" title="Delete" aria-label="Delete {c.title || 'Untitled'}" onclick={() => remove(i)}>✕</button>
+                </div>
+              {/each}
             </div>
+            <button class="small new" onclick={addConversation}>+ New conversation</button>
+          {/if}
+          {#each famTypes(f) as ty (ty.id)}
+            <div class="label">{ty.plural}</div>
+            <div class="convlist">
+              {#each ofType(ty) as it, k (it.id)}
+                <div class="item" class:on={itemId === it.id}>
+                  <a class="nav" href="#/write/item/{it.id}" title={it.title || 'Untitled'}>
+                    <span class="no" aria-hidden="true">{ty.icon}{k + 1}</span>
+                    <span class="t">{it.title || 'Untitled'}</span>
+                    {#if itemProblems(it.id)}<span class="bad" title="Has problems">●</span>{/if}
+                  </a>
+                  <button class="ghost small x" title="Delete" aria-label="Delete {it.title || 'Untitled'}" onclick={() => removeItem(it.id)}>✕</button>
+                </div>
+              {/each}
+            </div>
+            <button class="small new" onclick={() => addItem(ty)}>+ New {ty.label}</button>
+            {#if ty.id === 'warop'}<a class="small new btn" class:on={sub === 'war'} href="#/write/war">+ New war (wizard)</a>{/if}
+            {#if ty.id === 'decision'}<a class="small new btn" class:on={sub === 'narrativewar'} href="#/write/narrativewar">+ New war told in decisions</a>{/if}
           {/each}
-        </div>
-        <button class="small new" onclick={() => addItem(ty)}>+ New {ty.label}</button>
-        {#if ty.id === 'warop'}<a class="small new btn" class:on={sub === 'war'} href="#/write/war">+ New war (wizard)</a>{/if}
-        {#if ty.id === 'decision'}<a class="small new btn" class:on={sub === 'narrativewar'} href="#/write/narrativewar">+ New war told in decisions</a>{/if}
+        </details>
       {/each}
       {/if}
       <div class="label">Your mod</div>
@@ -201,17 +242,18 @@
               <li><button class="ghost start" onclick={s.start}><b>{s.what}</b><span>{s.how}</span></button><a class="lesson" href="#/learn/{s.lesson}">How, step by step</a></li>
             {/each}
           </ul>
-          <p class="hint">Everything else the kit can make is in the list on the left, from bills to endings and wars; each kind has a lesson under <a href="#/learn">Learn</a>. When you are done, download the mod at the bottom of this page (Part D).</p>
+          <p class="hint">Everything else the kit can make is in the list on the left, from bills to endings and wars, in groups: Story, Government, Press, Map, War, Game edits and Advanced; each kind has a lesson under <a href="#/learn">Learn</a>. When you are done, download the mod at the bottom of this page (Part D).</p>
         </details>
         <h2 class="part"><span class="pn">Part A</span>Particulars</h2>
         <div class="boxes form">
-          <label class="box"><span>1. Name</span><input bind:value={app.mod.name} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.</small></label>
+          <label class="box"><span>1. Name</span><input bind:value={() => app.mod.name, v => renameMod(app.mod, v)} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.</small></label>
           <label class="box"><span>2. Story</span>
             <select bind:value={app.mod.pack} disabled={!packs.length}>
               {#each packs as p}<option value={p.NameInDatabase}>{p.DisplayName}</option>{/each}
               {#if !packs.length}<option value={app.mod.pack}>{app.mod.pack.replace('StoryPack_', '')}</option>{/if}
             </select><small>Your conversations happen in this story. The lessons use Rizia.</small></label>
-          <label class="box"><span>3. Folder name</span><input bind:value={() => app.mod.id, v => (app.mod.id = folderId(v))} onchange={() => { app.mod.id = app.mod.id.replace(/^-+|-+$/g, '') || 'my-mod'; }} spellcheck="false" /><small>The name of your mod’s folder in StoryMods. Lowercase letters, digits and dashes.</small></label>
+          <label class="box"><span>3. Folder name</span><input bind:value={() => app.mod.id, v => (app.mod.id = folderId(v))} onchange={() => { app.mod.id = app.mod.id.replace(/^-+|-+$/g, '') || 'my-mod'; }} spellcheck="false" /><small>The name of your mod’s folder in StoryMods. Lowercase letters, digits and dashes.{#if folderIsAuto(app.mod) && !folderStuck}{' '}It follows the name until you type one here.{/if}</small>
+            {#if folderStuck}<small class="note" role="note"><b>No longer follows the name.</b> {folderStuck}</small>{/if}</label>
           <label class="box"><span>4. Version</span><input bind:value={app.mod.version} /><small>Raise it when you share an update, e.g. 0.2.0.</small></label>
           <label class="box wide"><span>5. Description</span><textarea bind:value={app.mod.description} rows="3" placeholder="What your mod adds, in a sentence or two"></textarea></label>
         </div>
@@ -296,7 +338,7 @@
     flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 0; padding: .6rem .6rem 1.2rem;
     background-color: var(--c-card); background-image: var(--grain), linear-gradient(#0000 0 2.15rem, #c9463f 2.15rem calc(2.15rem + 1px), #0000 0),
       repeating-linear-gradient(#0000 0 calc(1.9rem - 1px), #6f9fc233 calc(1.9rem - 1px) 1.9rem);
-    background-position: 0 0, 0 0, 0 .6rem;
+    background-position: 0 0, 0 0, 0 .6rem; background-attachment: local; /* the ruling scrolls with the card */
     box-shadow: 0 1px 2px #0004, 0 14px 26px -14px #0008; border-radius: 2px;
   }
   .cardhead { display: flex; justify-content: space-between; margin: 0 .2rem .9rem; font: 700 .7rem/1.35rem var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); }
@@ -310,6 +352,22 @@
   .label { font: 700 .7rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); margin: 1.3rem .3rem .4rem; display: flex; align-items: center; gap: .5rem; }
   .label::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
   .convlist { display: flex; flex-direction: column; }
+  /* families: folders in the register, each with a tab of its own */
+  .fam { margin: .9rem 0 0; }
+  .fam + .fam { margin-top: .35rem; }
+  .fam > summary {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45rem; padding: .4rem .35rem .4rem .3rem; border-top: 2px solid var(--form);
+    font: 800 .92rem/1.1 var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--typed); transition: background-color .15s;
+  }
+  .fam > summary:hover { background: #ffffff9c; }
+  .fam > summary:focus-visible { outline: 2px solid var(--form); outline-offset: 1px; }
+  .fam .fn { flex: 1; }
+  .fam .kinds { flex-basis: 100%; padding: .2rem 0 0 1.05rem; font: italic 400 .78rem/1.3 var(--type); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .fam[open] .kinds { display: none; }
+  .fam[open] { padding-bottom: .5rem; }
+  .fam .label { margin-top: .85rem; }
+  .fam .new { display: flex; width: 100%; }
+  .fam .label:first-of-type { margin-top: .5rem; }
   .nav {
     display: flex; align-items: center; gap: .5rem; padding: .38rem .4rem; color: var(--text); text-decoration: none; min-width: 0; font: 400 .95rem/1.25 var(--type);
     transition: background-color .15s, color .15s;
@@ -332,6 +390,7 @@
   .bad { color: var(--bad); font-size: .7rem; }
   .new { margin: .35rem 0 0; justify-content: center; border-style: dashed; font-size: .86rem; padding: .2rem .5rem; }
   .find { display: block; margin: .9rem 0 0; }
+  .box .note { display: block; margin-top: .4rem; padding: .35rem .5rem; border-left: 3px solid var(--warn); background: #fff6d8; color: var(--text); }
   .find input { font-size: .9rem; padding: .35rem .5rem; background: #ffffffc0; }
   .nores { margin: .3rem .4rem; color: var(--muted); font: italic 400 .88rem/1.35 var(--type); }
   h3.group { margin: 1.3rem 0 .5rem; font: 700 .8rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }

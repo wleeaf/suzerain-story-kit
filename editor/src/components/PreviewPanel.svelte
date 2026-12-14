@@ -148,7 +148,7 @@
 </div>
 
 <style>
-  .pv { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .pv { display: flex; flex-direction: column; flex: 1; } /* never squeezed under its paper and keys: the side panel scrolls instead */
 
   /* the paper comes up out of the machine; the newest line is always next to the platen */
   .feed { flex: 1; min-height: 16rem; overflow: auto; display: flex; flex-direction: column; padding: 0 .4rem; scrollbar-color: #ffffff40 transparent; }

@@ -278,6 +278,9 @@ details > summary:focus-visible { outline-offset: 2px; }
 .dropdown > li { border-bottom: 1px solid #a9c4d84d; }
 .dropdown > li:last-child { border-bottom: none; }
 @keyframes drawer { from { opacity: 0; transform: translateY(-8px) scaleY(.94); } }
+/* near the bottom of the window it opens upward (lib/dropdown.ts) */
+.dropdown.up { top: auto; bottom: calc(100% + 4px); transform-origin: bottom center; animation-name: drawer-up; box-shadow: 0 1px 0 #fff inset, 0 -16px 30px -12px #1d222066, 0 -3px 8px -4px #1d222040; }
+@keyframes drawer-up { from { opacity: 0; transform: translateY(8px) scaleY(.94); } }
 
 * { scrollbar-width: thin; }
 

@@ -3,6 +3,7 @@
   import { app } from '../lib/state.svelte.ts';
   import { parse } from '../lib/expr.ts';
   import { storyVariables } from '../lib/vars.svelte.ts';
+  import { fitDropdown } from '../lib/dropdown.ts';
   let { value = $bindable(''), kind = 'condition', placeholder = '' }: { value?: string; kind?: 'condition' | 'instruction'; placeholder?: string } = $props();
   let el: HTMLTextAreaElement;
   let word = $state(''), open = $state(false), active = $state(0);
@@ -59,7 +60,7 @@
     oninput={update} onkeydown={key} onclick={update} onblur={() => setTimeout(() => (open = false), 150)}></textarea>
   {#if error}<div class="err">{error}</div>{/if}
   {#if open && shown.length}
-    <ul class="dropdown">
+    <ul class="dropdown" use:fitDropdown>
       {#each shown as s, i (s.name)}
         <li class:active={i === active}><button type="button" tabindex="-1" onmousedown={() => insert(s.name, s.fn)} onmouseenter={() => (active = i)}><code class:fn={s.fn}>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
       {/each}

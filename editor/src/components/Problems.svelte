@@ -18,7 +18,7 @@
     <span class="staple" aria-hidden="true"></span>
     <div class="eh" aria-hidden="true"><span>Errata slip</span><span>{list.length ? `${list.length} item${list.length === 1 ? '' : 's'}` : 'Nil'}</span></div>
     {#key `${errors}-${list.length}`}
-      <span class="verdict">
+      <span class="verdict" class:inflow={list.length > 0}>
         {#if errors}<Stamp text="Returned for correction" tone="red" rot={-4} size={compact ? .66 : .95} />
         {:else if list.length}<Stamp text="Received" tone="violet" rot={-5} size={compact ? .7 : .95} date />
         {:else}<Stamp text="Approved" tone="green" rot={-7} size={compact ? .8 : 1.05} />{/if}
@@ -57,9 +57,10 @@
   .staple { position: absolute; left: 1.2rem; top: -.55rem; width: 1.6rem; height: .32rem; border-radius: 2px; background: linear-gradient(#e9ece8, #8d938e); box-shadow: 0 1px 1px #0005; rotate: -4deg; }
   .eh { display: flex; justify-content: space-between; gap: 1rem; font: 700 .7rem/1 var(--caps); letter-spacing: .18em; text-transform: uppercase; color: var(--form); padding: .2rem 0 .5rem; border-bottom: 1px solid var(--rule-2); margin-bottom: .6rem; padding-right: 0; }
   .verdict { position: absolute; right: .9rem; top: 1.75rem; pointer-events: none; z-index: 1; }
+  /* with problems listed, the stamp gets a line of its own under the heading, so it never covers their text */
+  .verdict.inflow { position: static; display: flex; justify-content: flex-end; margin: -.3rem .1rem .15rem; }
   ol { list-style: none; margin: 0; padding: 0; counter-reset: e; }
   li { counter-increment: e; display: flex; gap: .55rem; font-size: .92rem; line-height: 1.45; padding: .45rem .2rem; border-bottom: 1px dashed var(--rule-2); animation: rise .3s var(--ease) backwards; }
-  li:first-child { padding-right: 14rem; min-height: 3rem; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
   li::before { content: counter(e) "."; flex: none; width: 1.4rem; font: 700 .9rem/1.6 var(--type); color: var(--typed); }
   .icon { flex: none; font-size: .7rem; padding-top: .22rem; }
@@ -71,9 +72,8 @@
   .legend { font: 600 .74rem/1 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: .7rem 0 0; display: flex; gap: 1rem; flex-wrap: wrap; }
   .small { font-size: .9rem; }
   .compact { padding: .5rem .8rem .7rem; }
-  .compact .verdict { top: 1.6rem; right: .6rem; }
+  .compact .verdict:not(.inflow) { top: 1.6rem; right: .6rem; }
   .compact li { font-size: .86rem; }
-  .compact li:first-child { padding-right: 9rem; }
   .compact .ok { padding-right: 6rem; font-size: .92rem; }
-  @media (max-width: 560px) { li:first-child { padding-right: .2rem; padding-top: 2.6rem; } .verdict { top: 1.9rem; } }
+  @media (max-width: 560px) { .verdict:not(.inflow) { top: 1.9rem; } }
 </style>
