@@ -24,6 +24,15 @@
     <KitLoaderDir Condition="'$(KitLoaderDir)' == ''">$(GamePath)/KitLoader/core</KitLoaderDir>
     <DefineConstants Condition="'$(KitHost)' == 'MelonLoader'">$(DefineConstants);MELON</DefineConstants>
     <DefineConstants Condition="'$(KitHost)' == 'KitLoader'">$(DefineConstants);KITLOADER</DefineConstants>
+    <!-- Reproducible: the same source gives the same DLL on any machine and at any commit (no local paths, no commit
+         hash), so a released and virus-scanned build can be rebuilt and checked byte for byte. -->
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <DebugType>embedded</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <OutputPath>bin/$(KitHost)/$(Configuration)/</OutputPath>
     <IntermediateOutputPath>obj/$(KitHost)/$(Configuration)/</IntermediateOutputPath>
   </PropertyGroup>
