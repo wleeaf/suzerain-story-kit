@@ -6,7 +6,7 @@
   import Typeahead from './Typeahead.svelte';
   import { app } from '../lib/state.svelte.ts';
   import { scheduleOf } from '../lib/gameindex.ts';
-  import { newOrder, type Anchor, type Order } from '../lib/model.ts';
+  import { hasOrder, newOrder, type Anchor, type Order } from '../lib/model.ts';
   import { typeById } from '../lib/types/index.ts';
   import { sources } from '../lib/types/schema.ts';
 
@@ -57,7 +57,13 @@
     const a = app.mod.conversations.find(c => c.key === key)?.placement ?? app.mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === key)?.placement ?? app.mod.items.find(i => i.key === key)?.placement;
     return !!a && a.mode === 'with' && a.fragment === placement?.fragment;
   }
-  const ordered = $derived(!!order && !!(order.after || order.before || order.blocksWar || order.blocksTurnEnd));
+  const ordered = $derived(hasOrder(order));
+  /** A list of scene names edited as rows: the last, empty row adds one; emptying a row takes it out. */
+  function setAt(list: string[], i: number, v: string) {
+    if (i >= list.length) { if (v.trim()) list.push(v); }
+    else if (!v.trim()) list.splice(i, 1);
+    else list[i] = v;
+  }
   const uid = $props.id();
 </script>
 
@@ -96,14 +102,18 @@
       <div class="inner">
         <p class="hint">A step can hold several scenes, and the player opens them in any order. Here the {word} can wait for another scene, make another scene wait for it, or keep the player from the war table or the end of the turn until it is done.</p>
         {#if order}
-          <div class="srow">
-            <span class="slab">Opens only after</span>
-            <div class="sctl"><div class="grow"><Typeahead bind:value={order.after} options={sameStep.filter(e => e.value !== self)} placeholder="Optional: a scene of the same step" /></div></div>
-          </div>
-          <div class="srow">
-            <span class="slab">Comes before</span>
-            <div class="sctl"><div class="grow"><Typeahead bind:value={order.before} options={sameStep.filter(e => e.value !== self)} placeholder="Optional: a scene that waits for this one" /></div></div>
-          </div>
+          {@const o = order}
+          {#each [['after', 'Opens only after', 'Optional: a scene of the same step', 'and after'], ['before', 'Comes before', 'Optional: a scene that waits for this one', 'and before']] as [k, label, hint, more]}
+            {@const list = o[k as 'after' | 'before']}
+            <div class="srow">
+              <span class="slab">{label}</span>
+              <div class="sctl names">
+                {#each [...list, ''] as name, i (i)}
+                  <div class="grow"><Typeahead bind:value={() => name, v => setAt(list, i, v)} options={sameStep.filter(e => e.value !== self)} placeholder={i === 0 ? hint : `Optional: ${more} another scene`} /></div>
+                {/each}
+              </div>
+            </div>
+          {/each}
           <label class="chk"><input type="checkbox" bind:checked={order.blocksWar} /> The war table waits until it is done</label>
           <label class="chk"><input type="checkbox" bind:checked={order.blocksTurnEnd} /> The player can’t end the turn until it is done</label>
         {/if}
@@ -120,4 +130,5 @@
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
   .chk { display: flex; gap: .5rem; align-items: center; margin: .45rem 0 0; font-size: .92rem; }
   .hint { color: var(--muted); font-size: .88rem; margin: .1rem 0 .4rem; }
+  .names { flex-direction: column; align-items: stretch; gap: .35rem; }
 </style>

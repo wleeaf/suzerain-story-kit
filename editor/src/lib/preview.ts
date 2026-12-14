@@ -4,6 +4,7 @@
 // the player gets a menu. Variables start at their defaults and can be changed before a run.
 import type { FlowGraph, FlowNode } from './compile.ts';
 import { type Env, type Value, isTrue, parseDefault, run } from './expr.ts';
+import { cueText } from './rules.ts';
 
 export type Step =
   | { k: 'line'; speaker: string; text: string; stage?: string }
@@ -41,7 +42,7 @@ export class Preview {
     return {
       get: k => this.vars.get(k),
       set: (k, v) => { changes.push(`${k}: ${fmt(this.vars.get(k))} → ${fmt(v)}`); this.vars.set(k, v); },
-      call: (fn, args) => { if (fn !== 'End') out.push({ k: 'call', text: `${fn}(${args.map(a => JSON.stringify(a)).join(', ')})` }); return fn === 'End' ? END : undefined; },
+      call: (fn, args) => { if (fn !== 'End') out.push({ k: 'call', text: cueText(fn, args) ?? `${fn}(${args.map(a => JSON.stringify(a)).join(', ')})` }); return fn === 'End' ? END : undefined; },
     };
   }
 
@@ -158,7 +159,7 @@ export class GamePreview {
     return {
       get: k => this.vars.get(k),
       set: (k, v) => { changes.push(`${k}: ${fmt(this.vars.get(k))} → ${fmt(v)}`); this.vars.set(k, v); },
-      call: (fn, args) => { if (fn !== 'End') out.push({ k: 'call', text: `${fn}(${args.map(a => JSON.stringify(a)).join(', ')})` }); return fn === 'End' ? END : undefined; },
+      call: (fn, args) => { if (fn !== 'End') out.push({ k: 'call', text: cueText(fn, args) ?? `${fn}(${args.map(a => JSON.stringify(a)).join(', ')})` }); return fn === 'End' ? END : undefined; },
     };
   }
 

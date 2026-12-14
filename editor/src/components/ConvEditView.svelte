@@ -11,7 +11,7 @@
   import type { GameLines, Item } from '../lib/model.ts';
   import { dxConversation, dxGraph, dxNodes } from '../lib/dialogue.ts';
   import { scriptRows, type Row } from '../lib/script.ts';
-  import { describeCondition, describeChanges, ACTIONS } from '../lib/rules.ts';
+  import { describeCondition, describeChanges, ACTIONS, CUES } from '../lib/rules.ts';
   import { friendly } from '../lib/vars.svelte.ts';
   import { EDIT_LABELS, actionsFor, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
@@ -116,7 +116,7 @@
   }
   const rule = (src: string) => describeCondition(src, friendly);
   const changes = (src: string) => {
-    const r = describeChanges(src, c => c.act ? `${ACTIONS.find(a => a.id === c.act)?.label ?? c.act} “${c.v}”` : `${friendly(c.v)} ${c.op === 'set' ? '→' : c.op === 'add' ? '+' : '−'} ${c.val.replace(/^"|"$/g, '')}`, friendly);
+    const r = describeChanges(src, c => c.act ? `${ACTIONS.find(a => a.id === c.act)?.label ?? CUES.find(a => a.id === c.act)?.label ?? c.act}${c.v ? ` “${c.v}”` : ''}` : `${friendly(c.v)} ${c.op === 'set' ? '→' : c.op === 'add' ? '+' : '−'} ${c.val.replace(/^"|"$/g, '')}`, friendly);
     if (!r) return src.trim().replace(/\s*\n\s*/g, ' ');
     return r.join('; ');
   };

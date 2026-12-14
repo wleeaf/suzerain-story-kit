@@ -1222,10 +1222,56 @@ if (process.env.MODKIT_DX) {
   ok(JSON.stringify(ord.map((o: any) => o.name)) === JSON.stringify(['HavasTreaty_CallFromWehlen', 'HavasTreaty_CallFromHavas', 'HavasTreaty_CallFromTheEngineers', 'HavasTreaty_WehlenCallsBack'])
     && ord[0].before[0] === 'Turn01_A_TorasPoliticalOverview' && ord[0].blocksTurnEnd === true && ord[1].after[0] === 'HavasTreaty_CallFromWehlen' && ord[3].blocksWar === true && !('blocksWar' in ord[0]),
     'scene orders: written to kit/SceneOrder.json: ' + JSON.stringify(ord));
-  const selfish = structuredClone(story); selfish.conversations[0].order = { after: 'Nowhere_Scene', before: selfish.conversations[0].key, blocksWar: false, blocksTurnEnd: false };
+  const selfish = structuredClone(story); selfish.conversations[0].order = { after: ['Nowhere_Scene'], before: [selfish.conversations[0].key], blocksWar: false, blocksTurnEnd: false };
   const sp = compile(selfish, ix, edx).problems.map(p => p.text).join(' / ');
   ok(sp.includes('comes before itself') && sp.includes('“Nowhere_Scene”, which is neither'), 'scene orders: problems in plain words: ' + sp);
   ok(migrateMod({ ...structuredClone(story), conversations: [{ ...structuredClone(story.conversations[0]), order: 'x' }] }).conversations[0].order === null, 'scene orders: a broken saved order is dropped');
+  {
+    // Several scenes, a conversation standing for all its times, its order holding for every time it comes up, and
+    // an order saved by an older editor (one name as a text).
+    const m = structuredClone(story);
+    const [a, b, c] = m.conversations;
+    a.repeats = [{ key: `${a.key}_2`, title: 'Again', subtitle: '', placement: { mode: 'with', fragment: 'Turn02_A_CouncilMeeting' }, token: a.token, condition: '' }];
+    c.order = { after: [a.key, b.key], before: [], blocksWar: false, blocksTurnEnd: false };
+    a.order = { after: [], before: [c.key], blocksWar: false, blocksTurnEnd: false };
+    const os = (compile(m, ix, edx).kit.SceneOrder?.items ?? []) as any[];
+    const oc = os.find(o => o.name === c.key), oa = os.filter(o => o.before?.includes(c.key));
+    ok(JSON.stringify(oc?.after) === JSON.stringify([a.key, `${a.key}_2`, b.key]), 'scene orders: a conversation named stands for every time it comes up: ' + JSON.stringify(oc));
+    ok(oa.map(o => o.name).join() === `${a.key},${a.key}_2`, 'scene orders: a conversation’s order holds for its other times: ' + JSON.stringify(oa));
+    const old = migrateMod({ ...structuredClone(story), conversations: [{ ...structuredClone(story.conversations[0]), order: { after: 'X', before: '', blocksWar: true, blocksTurnEnd: false } }] }).conversations[0].order;
+    ok(JSON.stringify(old) === JSON.stringify({ after: ['X'], before: [], blocksWar: true, blocksTurnEnd: false }), 'scene orders: an older order (one name) becomes a list: ' + JSON.stringify(old));
+  }
+  {
+    // Music, sound and camera cues: rows of changes, written as the game's own scenes write them.
+    const src = 'PlayMusic("R_Crisis", "R_Crisis_Loop");\nPlaySoundEffect("GavelBang");\nStopMusic();\nLookAt("Rizia_City_PorteDrazon");\nLookAtModeOff();';
+    const rows = parseChanges(src);
+    ok(rows?.map(r => `${r.act}:${r.v}`).join() === 'music:R_Crisis,sound:GavelBang,stopmusic:,look:Rizia_City_PorteDrazon,lookoff:' && formatChanges(rows!) === src, 'cues: parsed as rows and written back: ' + JSON.stringify(rows));
+    ok(parseChanges('PlayMusic("A", "B");') === null, 'cues: music whose loop isn’t “_Loop” stays code');
+    const m = structuredClone(story);
+    m.conversations[0].body.unshift({ t: 'set', id: 'cue1', code: 'PlayMusic("R_Crisis", "R_Crisis_Loop");\nLookAt("Nowhere");' } as any);
+    const cx = compile({ ...m }, { ...ix, audio: { music: ['R_Crisis', 'R_Crisis_Loop'], sounds: [] } }, edx);
+    const g = Object.values(cx.graphs)[0] as any;
+    const exprs = (cx.files.FlowInstructionData?.items ?? []).map((n: any) => n.Expression);
+    ok(exprs.some((e: string) => e.startsWith('PlayMusic("R_Crisis", "R_Crisis_Loop");')) && !!g, 'cues: compiled to an instruction node, as vanilla Rizia plays music');
+    ok(!cx.problems.some(p => p.text.includes('R_Crisis')) && cx.problems.some(p => p.text.includes('“Nowhere”, which is not a place')), 'cues: a known track passes, an unknown place is a warning: ' + cx.problems.map(p => p.text).join(' / '));
+    const cy = compile({ ...m, conversations: [{ ...m.conversations[0], body: [{ t: 'set', id: 'cue2', code: 'PlayMusic("R_Nope", "R_Nope_Loop");' } as any, ...m.conversations[0].body] }, ...m.conversations.slice(1)] }, { ...ix, audio: { music: ['R_Crisis'], sounds: [] } }, edx);
+    ok(cy.problems.some(p => p.level === 'warning' && p.text.includes('“R_Nope”')), 'cues: a track no scene of the game plays is a warning');
+  }
+  {
+    // Routines: once (a yes/no of its own) and once every turn (the turn it last ran), checked after scenes and steps.
+    const m = newMod('StoryPack_Rizia');
+    m.id = 'rt'; m.name = 'Routines';
+    m.variables.push({ name: 'Rt.Blockade', type: 'Boolean', value: 'False', description: '' });
+    const r1 = Object.assign(newItem(m, typeById('routine')!, 'Bites'), { when: 'turn', rule: 'Rt.Blockade == true', changes: 'RiziaDLC.Resources_Budget -= 1;' });
+    const r2 = Object.assign(newItem(m, typeById('routine')!, 'Recall'), { when: 'once', rule: 'Rt.Blockade == true', changes: 'RiziaDLC.Diplomacy_Wehlen_NegotiatingPower -= 2;' });
+    m.items.push(r1, r2);
+    const rc = compile(m, ix);
+    const cis = (rc.files.ConditionalInstructionData?.items ?? []) as any[];
+    const c1 = cis.find(x => x.NameInDatabase === r1.key)?.ConditionalInstructionProperties, c2 = cis.find(x => x.NameInDatabase === r2.key)?.ConditionalInstructionProperties;
+    ok(rc.errors.length === 0 && c1?.ConditionalInstructions[0].Condition.includes('< RiziaDLCSetup.CurrentTurn && (Rt.Blockade == true)') && c1.ConditionalInstructions[0].Instruction.includes('= RiziaDLCSetup.CurrentTurn;')
+      && c1.CheckPerStep && c1.CheckPerStoryFragment && !c1.IsOneTime, 'routine: every turn, guarded by the turn it last ran: ' + JSON.stringify(c1) + rc.errors.join());
+    ok(c2?.ConditionalInstructions[0].Condition.endsWith('== false && (Rt.Blockade == true)') && /= true;\nRiziaDLC\.Diplomacy_Wehlen_NegotiatingPower -= 2;$/.test(c2.ConditionalInstructions[0].Instruction), 'routine: once, guarded by a yes/no: ' + JSON.stringify(c2));
+  }
 
   // Narrative war (wizard): a bundle of decisions, a situation, news and the enemy's relation.
   const nw = story.items.filter(i => /ZilleBorderWar|Zille/.test(i.key));

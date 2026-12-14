@@ -383,7 +383,13 @@ changes when it ends.
 
 A **conversation** can come up more than once: each further time is its own scene (title, subtitle, moment, map
 place, rule) opening the same lines. **Facts** keep yes/no items, and also texts (a list of the names whose rule
-holds, joined "A, B and C"; the first value whose rule holds) and numbers (the first that holds; a copy of a sum).
+holds, joined "A, B and C"; the first value whose rule holds) and numbers (the first that holds; a copy of a sum). A
+**routine** makes changes with no scene to carry them: once, the first time its rule holds, or once every turn (as the
+turn begins) while it holds. Changes can also play **music and sounds** and move the **camera**, as the game's own
+scenes do (`PlayMusic("R_Crisis", "R_Crisis_Loop")`, `PlaySoundEffect`, `StopMusic`, `LookAt`): the editor offers the
+tracks the game's scenes play (game index format 7), and a playtest writes each cue to the transcript. A scene's
+**order** can name several scenes it waits for or comes before; naming a conversation of the mod names every time it
+comes up, and further times keep the first time's order.
 
 ## Playtest
 

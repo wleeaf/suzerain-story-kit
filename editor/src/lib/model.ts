@@ -43,11 +43,12 @@ export interface ChoiceOption {
 }
 
 export type Anchor = { mode: 'with' | 'before' | 'after'; fragment: string };
-/** The order of a scene within its step (kit/SceneOrder.json): it opens only once `after` is done, `before` waits
- *  until it is done, and it can hold the war table or the end of the turn until it is done. */
-export interface Order { after: string; before: string; blocksWar: boolean; blocksTurnEnd: boolean }
-export const newOrder = (): Order => ({ after: '', before: '', blocksWar: false, blocksTurnEnd: false });
-export const hasOrder = (o: Order | null | undefined): o is Order => !!o && !!(o.after || o.before || o.blocksWar || o.blocksTurnEnd);
+/** The order of a scene within its step (kit/SceneOrder.json): it opens only once the scenes `after` names are done,
+ *  the scenes `before` names wait until it is done, and it can hold the war table or the end of the turn until it is
+ *  done. A name may be a conversation of the mod: it stands for every time that conversation comes up. */
+export interface Order { after: string[]; before: string[]; blocksWar: boolean; blocksTurnEnd: boolean }
+export const newOrder = (): Order => ({ after: [], before: [], blocksWar: false, blocksTurnEnd: false });
+export const hasOrder = (o: Order | null | undefined): o is Order => !!o && !!(o.after.some(x => x.trim()) || o.before.some(x => x.trim()) || o.blocksWar || o.blocksTurnEnd);
 
 export interface Conversation {
   key: string;           // NameInDatabase, unique in the game
@@ -205,7 +206,11 @@ export const itemMigrators: Record<string, (item: any) => void> = {};
 function fixOrder(o: any) {
   if (o.order == null) return;
   if (typeof o.order !== 'object') { o.order = null; return; }
-  for (const k of ['after', 'before'] as const) if (typeof o.order[k] !== 'string') o.order[k] = '';
+  // Older projects named one scene each (a text); now each names a list.
+  for (const k of ['after', 'before'] as const) {
+    const v = o.order[k];
+    o.order[k] = typeof v === 'string' ? (v.trim() ? [v.trim()] : []) : Array.isArray(v) ? v.filter((x: unknown) => typeof x === 'string') : [];
+  }
   for (const k of ['blocksWar', 'blocksTurnEnd'] as const) o.order[k] = o.order[k] === true;
 }
 

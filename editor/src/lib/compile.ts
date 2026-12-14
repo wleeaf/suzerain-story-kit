@@ -6,7 +6,7 @@ import { parse, changesHaveIf, toLua, exprLua } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
-import { ACTIONS } from './rules.ts';
+import { ACTIONS, gameAudio } from './rules.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 import { placeholders, variantFields, variantMemory, withVariants, type TextVariant } from './textvariants.ts';
@@ -153,6 +153,10 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   };
   const storyName = ix.storypacks.find(p => p.NameInDatabase === mod.pack)?.DisplayName ?? mod.pack;
   const fnArity = new Map(ix.luaFunctions.map(f => [f.name, f.params.length]));
+  // Music and sounds: the tracks the game's own scenes play, known from an index of format 7 (with the story's
+  // dialogue index); a track outside them may not exist in the game's files, so it is a warning, never an error.
+  const audio = ix.audio ? gameAudio(ix.audio, dx ? [dx as any] : []) : null;
+  const places = new Set([...(ix.entities.MapTokenData ?? []).map(e => e.name), ...mod.items.filter(i => i.type === 'mapplace').map(i => i.key)]);
   const keys = new Set<string>();
   const hidden: string[] = [];   // flags the editor makes for "only once" options
   const existing = new Set(Object.values(ix.entities).flat().map(e => e.name));
@@ -204,6 +208,11 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           else if (!mine && !game) err(`${where}: “${act.label}” names “${target}”, which is neither in your mod nor in the game.`);
           else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);
         }
+        const lit0 = n.n === 'call' && n.args[0]?.n === 'lit' && typeof n.args[0].v === 'string' ? n.args[0].v as string : null;
+        if (lit0 !== null && audio && n.fn === 'PlayMusic' && !audio.music.includes(lit0)) warn(`${where} plays the music “${lit0}”, which none of the game's scenes plays. Check the name: a track the game doesn't have stays silent.`);
+        if (lit0 !== null && audio && n.fn === 'PlayMusic' && n.args[1]?.n === 'lit' && n.args[1].v !== `${lit0}_Loop` && !audio.music.includes(String(n.args[1].v))) warn(`${where} loops the music “${n.args[1].v}”, which none of the game's scenes plays.`);
+        if (lit0 !== null && audio && n.fn === 'PlaySoundEffect' && !audio.sounds.includes(lit0)) warn(`${where} plays the sound “${lit0}”, which none of the game's scenes plays. Check the name: a sound the game doesn't have stays silent.`);
+        if (lit0 !== null && n.fn === 'LookAt' && !places.has(lit0)) warn(`${where}: the camera looks at “${lit0}”, which is not a place on the map.`);
         if (n.n === 'call' && !fnArity.has(n.fn)) warn(`${where} uses ${n.fn}(), which the game doesn't have.`);
         else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warn(`${where}: ${n.fn}() needs ${fnArity.get(n.fn)} value(s), but gets ${n.args.length}.`);
         Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(walk) : walk(v));
@@ -460,17 +469,23 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       const a = appends.get(k) ?? { file, name, group, field, values: [] };
       a.values.push(...values); appends.set(k, a);
     },
-    order: (key, o) => {
+    order: (key, o, self = [key]) => {
       if (!hasOrder(o)) return;
       const fragments = new Set<string>([...FRAGMENT_TYPES.flatMap(f => (ix.entities[f] ?? []).map(e => e.name)),
         ...mod.conversations.flatMap(sceneKeys), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
+      const lists: Record<'after' | 'before', string[]> = { after: [], before: [] };
       for (const [k, word] of [['after', 'opens only after'], ['before', 'comes before']] as const) {
-        const n = o[k].trim();
-        if (!n) continue;
-        if (n === key) err(`It ${word} itself. Pick another scene under “In its step”.`);
-        else if (!fragments.has(n)) err(`It ${word} “${n}”, which is neither a scene of the game nor one of yours. Pick again under “In its step”.`);
+        for (const raw of o[k]) {
+          const n = raw.trim();
+          if (!n) continue;
+          if (self.includes(n)) { err(`It ${word} itself. Pick another scene under “In its step”.`); continue; }
+          if (!fragments.has(n)) { err(`It ${word} “${n}”, which is neither a scene of the game nor one of yours. Pick again under “In its step”.`); continue; }
+          // A conversation of the mod stands for every time it comes up (only the one in the same step matters).
+          const conv = mod.conversations.find(c => c.key === n);
+          for (const x of conv ? sceneKeys(conv) : [n]) if (!lists[k].includes(x)) lists[k].push(x);
+        }
       }
-      const item = { name: key, ...(o.after.trim() ? { after: [o.after.trim()] } : {}), ...(o.before.trim() ? { before: [o.before.trim()] } : {}),
+      const item = { name: key, ...(lists.after.length ? { after: lists.after } : {}), ...(lists.before.length ? { before: lists.before } : {}),
         ...(o.blocksWar ? { blocksWar: true } : {}), ...(o.blocksTurnEnd ? { blocksTurnEnd: true } : {}) };
       ctx.kit('SceneOrder', item);
     },
@@ -540,7 +555,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     add(a.file, { NameInDatabase: a.name, $patch: true, [a.group]: { $append: { [a.field]: values } } });
   }
   // Scene orders within a step, of conversations and items.
-  for (const c of mod.conversations) { at = { conv: mod.conversations.indexOf(c) }; ctx.order(c.key, c.order); }
+  // A conversation's order holds for every time it comes up.
+  for (const c of mod.conversations) { at = { conv: mod.conversations.indexOf(c) }; for (const k of sceneKeys(c)) ctx.order(k, c.order, sceneKeys(c)); }
   for (const it of mod.items) if (typeById(it.type)?.placeable) { at = { item: it.id }; ctx.order(it.key, it.order); }
   at = {};
 

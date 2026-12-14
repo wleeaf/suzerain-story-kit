@@ -7,9 +7,10 @@
   import VarPicker from './VarPicker.svelte';
   import ExprInput from './ExprInput.svelte';
   import Typeahead from './Typeahead.svelte';
-  import { parseChanges, formatChanges, ACTIONS, DECREE_ACTION, type ActionId, type Change, type ChangeOp } from '../lib/rules.ts';
+  import { parseChanges, formatChanges, ACTIONS, CUES, DECREE_ACTION, gameAudio, type ActionId, type CueId, type Change, type ChangeOp } from '../lib/rules.ts';
   import { vars } from '../lib/vars.svelte.ts';
-  import { app, warNow } from '../lib/state.svelte.ts';
+  import { app, warNow, dxFor } from '../lib/state.svelte.ts';
+  import { sources } from '../lib/types/schema.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { ofStory } from '../lib/types/schema.ts';
 
@@ -38,9 +39,17 @@
   const canRows = $derived(parseChanges(value) !== null);
 
   // --- action rows ---
-  const ACT_LABEL: Record<ActionId, string> = Object.fromEntries([...ACTIONS.map(a => [a.id, a.label]), [DECREE_ACTION.id, DECREE_ACTION.label]]) as any;
+  const ACT_LABEL: Record<ActionId | CueId, string> = Object.fromEntries([...ACTIONS.map(a => [a.id, a.label]), ...CUES.map(c => [c.id, c.label]), [DECREE_ACTION.id, DECREE_ACTION.label]]) as any;
+  const bare = (act: ActionId | CueId) => CUES.some(c => c.id === act && c.arg === null);
+  /** The music and sounds the game's own scenes play (the game index, and the story's dialogue index). */
+  const audio = $derived(gameAudio((app.index as any)?.audio, [dxFor(app.mod.pack)].filter(Boolean) as any[]));
   /** What an action can name: the mod's own items of that kind first, then the game's of this story. */
-  function targets(act: ActionId) {
+  function targets(act: ActionId | CueId) {
+    const cue = CUES.find(c => c.id === act);
+    if (cue?.arg === 'music') return audio.music.map(t => ({ value: t, label: t, detail: 'Music the game plays' }));
+    if (cue?.arg === 'sound') return audio.sounds.map(t => ({ value: t, label: t, detail: 'A sound the game plays' }));
+    if (cue?.arg === 'place') return sources.places(app.index, app.mod);
+    if (cue) return [];
     if (act === 'decree') return app.mod.items.filter(i => i.type === 'decree').map(i => ({
       value: decreeFlag(app.mod, i.key), label: i.title || i.key, detail: i.unlock === 'change' ? 'Your decree' : 'Your decree · set “Available” to “once a change makes it available”' }));
     const a = ACTIONS.find(x => x.id === act)!;
@@ -50,7 +59,7 @@
       ...(act === 'objective' ? (warNow()?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: `Game objective · tile ${o.tile}` })) : []),
     ];
   }
-  function addAction(act: ActionId) { rows.push(act === 'decree' ? { act, v: '', op: 'set', val: 'true' } : { act, v: '', op: 'set', val: '' }); }
+  function addAction(act: ActionId | CueId) { rows.push(act === 'decree' ? { act, v: '', op: 'set', val: 'true' } : { act, v: '', op: 'set', val: '' }); if (bare(act)) commit(); }
   let adding = $state('');
 </script>
 
@@ -81,8 +90,9 @@
           {#if r.act === 'decision' || r.act === 'forcedecision'}
             <select class="actlab" aria-label="What to do with the decision" bind:value={r.act} onchange={commit}>
               <option value="decision">Offer decision ▸</option><option value="forcedecision">Start decision at once ▸</option></select>
-          {:else}<span class="actlab">{ACT_LABEL[r.act]} ▸</span>{/if}
-          <div class="v"><Typeahead bind:value={() => r.v, v => { r.v = v; commit(); }} options={targets(r.act)} placeholder="Pick which one" /></div>
+          {:else}<span class="actlab">{ACT_LABEL[r.act]}{bare(r.act) ? '' : ' ▸'}</span>{/if}
+          {#if bare(r.act)}<div class="v"></div>
+          {:else}<div class="v"><Typeahead bind:value={() => r.v, v => { r.v = v; commit(); }} options={targets(r.act)} placeholder={r.act === 'music' ? 'Pick a track, e.g. R_Crisis' : r.act === 'sound' ? 'Pick a sound' : 'Pick which one'} /></div>{/if}
           <button class="ghost small x" title="Remove this action" onclick={() => { rows.splice(i, 1); commit(); }}>✕</button>
         </div>
       {:else}
@@ -105,10 +115,13 @@
     {/each}
     <div class="row">
       <button class="small" onclick={() => rows.push({ v: '', op: 'set', val: 'true' })}>+ Add a change</button>
-      <select class="small addact" aria-label="Add an action" bind:value={adding} onchange={() => { if (adding) addAction(adding as ActionId); adding = ''; }}>
+      <select class="small addact" aria-label="Add an action" bind:value={adding} onchange={() => { if (adding) addAction(adding as ActionId | CueId); adding = ''; }}>
         <option value="">+ Add an action…</option>
         {#each ACTIONS.filter(a => a.id !== 'forcedecision') as a}<option value={a.id}>{a.label}</option>{/each}
         <option value="decree">{DECREE_ACTION.label}</option>
+        <optgroup label="Music, sound and camera">
+          {#each CUES as c}<option value={c.id} title={c.hint}>{c.label}</option>{/each}
+        </optgroup>
       </select>
       {#if depth < 3}<button class="small" title="Changes that happen only while a rule holds, and others when it doesn't" onclick={() => { rows.push({ v: '', op: 'set', val: '', iff: { then: '', else: '' } }); }}>+ If … then … otherwise</button>{/if}
       <button class="ghost small" onclick={() => (code = true)}>Write as code</button>

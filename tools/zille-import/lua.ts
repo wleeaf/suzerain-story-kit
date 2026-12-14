@@ -241,3 +241,24 @@ export function luaScript(src: string, vars: Map<string, string> = new Map()): L
 function simplify(s: string): string {
   return s.replace(/(^|[(&|!] ?|\s)([A-Z][A-Za-z0-9_]*\.[A-Za-z0-9_.]+) == true\b/g, '$1$2').replace(/(^|[(&| ]\s?)([A-Z][A-Za-z0-9_]*\.[A-Za-z0-9_.]+) != true\b/g, '$1!$2');
 }
+
+/**
+ * A 3.1 Pixel Crushers sequence (a node's "Sequence" field) as kit changes: the cues 4.0 plays from a scene's
+ * instructions. 3.1 used one sequencer command with an effect, PlaySceneMusic(<Category>), which named the game's
+ * scene music by category; 4.0 names the same tracks S_<Category> (an intro, and its "_Loop"), as Sordland's own
+ * scenes play them (PlayMusic("S_Security", "S_Security_Loop")). WaitForMessage(Continue) only kept the line up until
+ * the player clicked Continue, as every 4.0 line does, and Continue() moved on at once, as a node without a line does:
+ * neither needs a cue. Anything else is reported.
+ */
+export function sequenceCues(seq: string): LuaResult & { dropped: string[] } {
+  const problems: string[] = [], dropped: string[] = [], code: string[] = [];
+  for (const raw of seq.split(';')) {
+    const cmd = raw.trim();
+    if (!cmd) continue;
+    const music = /^PlaySceneMusic\(\s*([A-Za-z]+)\s*\)$/.exec(cmd);
+    if (music) { code.push(`PlayMusic("S_${music[1]}", "S_${music[1]}_Loop");`); continue; }
+    if (/^WaitForMessage\(\s*Continue\s*\)$/.test(cmd) || /^Continue\(\s*\)$/.test(cmd)) { dropped.push(cmd); continue; }
+    problems.push(`a sequencer command with no cue in 4.0: ${cmd}`);
+  }
+  return { code: code.join('\n'), problems, dropped };
+}

@@ -23,6 +23,9 @@ export interface GameIndex {
   flowRoots: { id: string; name: string }[];
   entities: Record<string, IndexEntity[]>;
   luaFunctions: { name: string; params: { name: string; type: string }[]; returns: string }[];
+  /** Index format 7: the music tracks and sound effects the game's own scenes play (PlayMusic intros and loops,
+   *  PlaySoundEffect), from every story's dialogue; older indexes lack it. */
+  audio?: { music: string[]; sounds: string[] };
 }
 
 export function charactersOf(ix: GameIndex, pack: string): IndexEntity[] {

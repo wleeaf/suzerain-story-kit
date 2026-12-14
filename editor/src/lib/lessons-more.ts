@@ -266,6 +266,31 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'routine',
+    title: 'Make changes by themselves',
+    minutes: 3,
+    summary: 'Changes the game makes with no scene to carry them: once when a rule comes true, or every turn while it holds.',
+    body: [
+      { p: 'Most changes happen in a scene: an option, a decision, the end of a conversation. Some belong to no scene: the step a war is declared, a neighbour recalls its ambassador; every turn a blockade lasts, the enemy grows weaker. A **routine** makes such changes by itself.' },
+      { steps: [
+        'Under **Routines**, click **+ New routine**.',
+        'Pick when it runs: **once, the first time the rule holds**, or **once every turn, while the rule holds**.',
+        'Write the rule, then add the changes.',
+      ] },
+      { p: 'A routine is checked when a turn begins and after every scene and step. One that runs every turn runs as the turn begins, before its first scene, so the turn’s scenes already see what it changed.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make the rule true. After the next scene (or, for every turn, at the start of each turn) the changes have happened: look at the resource or the memory item they change.') },
+    ],
+    tryIt: {
+      label: 'Add this routine',
+      build: mod => {
+        const toll = memory(mod, 'BridgeTolled', 'Boolean', 'The bridge is tolled.');
+        const r = made(mod, 'routine', 'The bridge toll pays each turn', { when: 'turn', rule: `${toll} == true`, changes: 'RiziaDLC.Resources_Budget += 1;' });
+        return { items: [r] };
+      },
+    },
+  },
+  {
     id: 'mapplace',
     title: 'Add a place to the map',
     minutes: 5,
@@ -500,8 +525,8 @@ export const MORE_LESSONS: Lesson[] = [
         };
         const a = mk('A Call from Havas', '“The mayor of Havas is on the line, Romus. He wants the fair to open early.”');
         const b = mk('A Second Call', '“Now the merchants are calling. They heard about the mayor’s call.”');
-        a.order = { after: '', before: '', blocksWar: false, blocksTurnEnd: true };
-        b.order = { after: a.key, before: '', blocksWar: false, blocksTurnEnd: false };
+        a.order = { after: [], before: [], blocksWar: false, blocksTurnEnd: true };
+        b.order = { after: [a.key], before: [], blocksWar: false, blocksTurnEnd: false };
         return { conversations: [a, b] };
       },
     },

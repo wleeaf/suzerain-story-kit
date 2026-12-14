@@ -28,14 +28,14 @@ export function sampleStory(ix: GameIndex): Mod {
     ],
     conversations: [
       // The call scheduler: four calls, in a set order, across three steps.
-      call(`${S}_CallFromWehlen`, 'A Call from Wehlen', 'Turn01_A_TorasPoliticalOverview', { after: '', before: 'Turn01_A_TorasPoliticalOverview', blocksWar: false, blocksTurnEnd: true },
+      call(`${S}_CallFromWehlen`, 'A Call from Wehlen', 'Turn01_A_TorasPoliticalOverview', { after: [], before: ['Turn01_A_TorasPoliticalOverview'], blocksWar: false, blocksTurnEnd: true },
         ['The ambassador of Wehlen is on the line, Your Majesty.', 'Wehlen offers to share the cost of a new bridge at Havas, in return for a treaty.'],
         `ShowPagedDecisionsPanel("${S}_TermsOfTheTreaty");`),
-      call(`${S}_CallFromHavas`, 'A Call from Havas', 'Turn01_A_TorasPoliticalOverview', { after: `${S}_CallFromWehlen`, before: '', blocksWar: false, blocksTurnEnd: false },
+      call(`${S}_CallFromHavas`, 'A Call from Havas', 'Turn01_A_TorasPoliticalOverview', { after: [`${S}_CallFromWehlen`], before: [], blocksWar: false, blocksTurnEnd: false },
         ['The mayor of Havas called after the ambassador.', 'The town hopes the treaty will bring the bridge at last.']),
-      call(`${S}_CallFromTheEngineers`, 'A Call from the Engineers', 'Turn01_EnT_CouncilBriefing', { after: '', before: 'Turn01_EnT_CouncilBriefing', blocksWar: false, blocksTurnEnd: false },
+      call(`${S}_CallFromTheEngineers`, 'A Call from the Engineers', 'Turn01_EnT_CouncilBriefing', { after: [], before: ['Turn01_EnT_CouncilBriefing'], blocksWar: false, blocksTurnEnd: false },
         ['The engineers say the river is low this month.', 'If the treaty is ratified, they can start at once.']),
-      call(`${S}_WehlenCallsBack`, 'Wehlen Calls Back', 'Turn01_Decision_RoyaltyConcertEvent', { after: 'Turn01_Decision_RoyaltyConcertEvent', before: '', blocksWar: true, blocksTurnEnd: false },
+      call(`${S}_WehlenCallsBack`, 'Wehlen Calls Back', 'Turn01_Decision_RoyaltyConcertEvent', { after: ['Turn01_Decision_RoyaltyConcertEvent'], before: [], blocksWar: true, blocksTurnEnd: false },
         ['The ambassador of Wehlen called again.', 'Wehlen is pleased with the terms and will send its own engineers.']),
       {
         key: `${S}_LastWord`, autoKey: false, title: 'The Last Word', subtitle: 'Havas', type: 'Diplomacy', token: 'Rizia_City_Havas',

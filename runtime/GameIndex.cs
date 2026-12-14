@@ -19,8 +19,9 @@ public static class GameIndex
     static string IndexPath => Path.Combine(Plugin.ModsDir, "game-index.json");
     // 4: character, statVariable, logo and panel on the entities that have them; 5: dialogueIndexes; 6: kind (map places),
     // image and color (place statuses), topic and category (codex), every/resets/calls (conditional instructions),
-    // epilogue (story pack details), segments (summaries); the epilogue in the dialogue indexes
-    const int IndexFormat = 6;
+    // epilogue (story pack details), segments (summaries); the epilogue in the dialogue indexes; 7: audio (the music and
+    // sounds the game's scenes play)
+    const int IndexFormat = 7;
     /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
     /// update that keeps the game's version number.</summary>
     static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)
@@ -48,14 +49,20 @@ public static class GameIndex
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var written = new JsonArray();
+        JsonObject audio = null;
         try
         {
+            var texts = new List<string>();
             foreach (var (pack, text) in DialogueIndex.Build(new GameDatabaseTexts(db), stamp))
             {
                 var name = DialogueIndex.FilePrefix + pack + ".json";
                 Files.WriteAtomic(Path.Combine(Plugin.ModsDir, name), text);
                 written.Add(name);
+                texts.Add(text);
             }
+            // The music and sounds the game's scenes play, for the editor's cue pickers (from every story's dialogue).
+            var (music, sounds) = DialogueIndex.Audio(texts);
+            audio = new JsonObject { ["music"] = new JsonArray(music.Select(x => (JsonNode)x).ToArray()), ["sounds"] = new JsonArray(sounds.Select(x => (JsonNode)x).ToArray()) };
             log.Msg($"Dialogue index written for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} in {sw.ElapsedMilliseconds} ms.");
         }
         catch (Exception e) { log.Warning("Dialogue index failed: " + e.Message); }
@@ -109,6 +116,7 @@ public static class GameIndex
         catch (Exception e) { log.Warning("Game index: flow roots unavailable: " + e.Message); }
         root["flowRoots"] = top;
         root["dialogueIndexes"] = written;
+        if (audio != null) root["audio"] = audio;
         root["entities"] = entities;
         _pending = root;
         log.Msg($"Game index collected in {sw.ElapsedMilliseconds} ms ({entities.Count} entity types).");

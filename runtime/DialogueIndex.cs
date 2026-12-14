@@ -57,6 +57,31 @@ public static class DialogueIndex
         public List<(string id, string json)> Nodes = new();
     }
 
+    static readonly System.Text.RegularExpressions.Regex MusicCall =
+        new(@"PlayMusic\(\\""([^\\""]+)\\""(?:\s*,\s*\\""([^\\""]+)\\"")?", System.Text.RegularExpressions.RegexOptions.Compiled);
+    static readonly System.Text.RegularExpressions.Regex SoundCall =
+        new(@"PlaySoundEffect\(\\""([^\\""]+)\\""", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>The music tracks (intros and loops) and sound effects the game's own scenes play, read from dialogue
+    /// index texts (their instruction nodes and stage directions, where a quote is written \"): the names the editor
+    /// offers for a mod's music and sound cues (game index format 7).</summary>
+    public static (SortedSet<string> music, SortedSet<string> sounds) Audio(IEnumerable<string> indexTexts)
+    {
+        var music = new SortedSet<string>(StringComparer.Ordinal);
+        var sounds = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var t in indexTexts)
+        {
+            if (t == null) continue;
+            foreach (System.Text.RegularExpressions.Match m in MusicCall.Matches(t))
+            {
+                music.Add(m.Groups[1].Value);
+                if (m.Groups[2].Success) music.Add(m.Groups[2].Value);
+            }
+            foreach (System.Text.RegularExpressions.Match m in SoundCall.Matches(t)) sounds.Add(m.Groups[1].Value);
+        }
+        return (music, sounds);
+    }
+
     /// <summary>One file text per story pack that has conversations (pack name → JSON).</summary>
     public static Dictionary<string, string> Build(IDatabaseTexts db, string stamp)
     {

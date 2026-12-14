@@ -7,10 +7,12 @@
 // options lead back to becomes a question menu. Links into the game's own conversations are written as "Continue at" a
 // game line when the caller can resolve them (edits of a game conversation), and reported otherwise.
 import { type Block, type ChoiceOption, type Section, uid } from '../../editor/src/lib/model.ts';
-import { luaCondition, luaScript } from './lua.ts';
+import { luaCondition, luaScript, sequenceCues } from './lua.ts';
 import { ROMUS, ROMUS_ACTION, type Sel, type TNode } from './zille31.ts';
 
-export interface StructResult { body: Block[]; sections: Section[]; problems: string[]; copies: number; actions: number }
+export interface StructResult { body: Block[]; sections: Section[]; problems: string[]; copies: number; actions: number;
+  /** Sequencer cues turned into changes (music), and those that need none in 4.0 (a wait for Continue). */
+  cues: number; cuesDropped: number }
 /** Resolves a link into the game's own conversation to a line of it (id and fingerprint), or null. */
 export type GameLink = (s: Sel) => { id: string; expect: string } | null;
 
@@ -54,7 +56,17 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
 
   const conv = (s: string) => { const r = luaCondition(s, vars); for (const p of r.problems) problems.push(p); return r.code; };
   const fx = (s: string) => { const r = luaScript(s, vars); for (const p of r.problems) problems.push(p); return r.code; };
-  let actions = 0;
+  let actions = 0, cues = 0, cuesDropped = 0;
+  /** A node's sequence as changes (its music cue), its other commands reported. */
+  const seqFx = (n: TNode): string => {
+    if (!n.sequence.trim()) return '';
+    const r = sequenceCues(n.sequence);
+    for (const p of r.problems) note(n, p);
+    if (r.code) cues++;
+    cuesDropped += r.dropped.length;
+    return r.code;
+  };
+  const joinCode = (...xs: string[]) => xs.filter(x => x.trim()).join('\n');
   const isPlayer = (n: TNode) => n.kind === 'choice' || n.speaker === ROMUS || n.speaker === ROMUS_ACTION;
   // Nodes written once as a shared section. Found by writing the conversation out: a node met a second time joins the
   // set, and the conversation is written again until no node is met twice. Sections are written only for the nodes
@@ -84,8 +96,8 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
     if (isPlayer(n)) return [menuBlock(n, [n], stops, loops, false, depth)];
     const out: Block[] = [];
     const script = n.kind === 'end' ? n.script.replace(/\bEnd\(\);?/, '') : n.script;
-    if (n.sequence.trim()) note(n, `a sequence the kit has no field for: ${n.sequence.trim()}`);
-    const code = fx(script);
+    // The cue plays as the line comes up (3.1 ran a node's sequence as its line showed): changes just before it.
+    const code = joinCode(seqFx(n), fx(script));
     if (code) out.push({ t: 'set', id: uid(), code });
     if (n.kind === 'end') { out.push({ t: 'end', id: uid() }); return out; }
     if (n.kind === 'line') out.push({ t: 'line', id: uid(), speaker: n.speaker, text: n.text });
@@ -147,10 +159,9 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
       // the option's own children (its node is the option)
       const kidsBlocks = children({ ...p, next: p.next }, repeat ? new Set([...stops, n.name]) : stops, loops, depth + 1);
       body.push(...kidsBlocks);
-      const opt: ChoiceOption = { id: uid(), menu: p.menu || p.text, text: p.menu ? p.text : p.text, cond: conv(p.cond), effects: fx(p.script), body };
+      const opt: ChoiceOption = { id: uid(), menu: p.menu || p.text, text: p.menu ? p.text : p.text, cond: conv(p.cond), effects: joinCode(fx(p.script), seqFx(p)), body };
       if (repeat) opt.leave = leave;
       if (p.speaker === ROMUS_ACTION) (opt as any).action = true;
-      if (p.sequence.trim()) note(p, `a sequence the kit has no field for: ${p.sequence.trim()}`);
       return opt;
     });
     const b: Block = { t: 'choice', id: uid(), options };
@@ -174,7 +185,7 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
   let body: Block[] = [], sections: Section[] = [];
   for (let pass = 0; pass <= byName.size + 1; pass++) {
     settled = new Set(shared); emitted = new Set(); sectionIds = new Map(); queue = []; again = false;
-    problems.length = 0; actions = 0;
+    problems.length = 0; actions = 0; cues = 0; cuesDropped = 0;
     body = emit(start, new Set(), new Set(), 0);
     sections = [];
     for (let i = 0; i < queue.length; i++) {
@@ -196,7 +207,7 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
     used.add(name);
     sec.name = name;
   }
-  return { body, sections, problems: [...new Set(problems)], copies: shared.size, actions };
+  return { body, sections, problems: [...new Set(problems)], copies: shared.size, actions, cues, cuesDropped };
 }
 
 export function selText(s: Sel): string {

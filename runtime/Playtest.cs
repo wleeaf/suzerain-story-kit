@@ -129,6 +129,9 @@ public static class Playtest
     /// <summary>The story is ending (an "end" action ran): every epilogue line is photographed, and the run stops at the summary.</summary>
     static bool _ending;
 
+    /// <summary>A cue (music, sound, camera) the game played, for the transcript.</summary>
+    public static void Cue(string s) { if (Armed) Say("    ♪ " + s); }
+
     static void Say(string s)
     {
         Plugin.Log.Msg("[Playtest] " + s);
@@ -1037,6 +1040,17 @@ static class PtChoice1 { static void Postfix(ConversationHandler __instance, Il2
 static class PtChoice2 { static void Postfix(PrologueEpilogueConversationHandler __instance, Il2CppSystem.Collections.Generic.List<Choice> responses) => Playtest.OnChoices(__instance, responses); }
 [HarmonyPatch(typeof(NarrationConversationHandler), nameof(NarrationConversationHandler.OnConversationResponseMenu))]
 static class PtChoice3 { static void Postfix(NarrationConversationHandler __instance, Il2CppSystem.Collections.Generic.List<Choice> responses) => Playtest.OnChoices(__instance, responses); }
+
+/// <summary>Music, sounds and the camera, as a scene's cues play them: written to the transcript. (Whether the game has
+/// the track shows in the game's own log: a name it doesn't have is reported there by the AudioManager.)</summary>
+[HarmonyPatch(typeof(AudioManager), nameof(AudioManager.PlayMusic), new[] { typeof(string), typeof(string) })]
+static class PtMusic { static void Postfix(string introTrackName, string loopTrackName) { try { Playtest.Cue($"Music: {introTrackName} / {loopTrackName}"); } catch { } } }
+[HarmonyPatch(typeof(AudioManager), nameof(AudioManager.PlaySoundEffect))]
+static class PtSound { static void Postfix(string trackName) { try { Playtest.Cue("Sound: " + trackName); } catch { } } }
+[HarmonyPatch(typeof(AudioManager), nameof(AudioManager.StopMusic))]
+static class PtStopMusic { static void Postfix() { try { Playtest.Cue("Music stopped"); } catch { } } }
+[HarmonyPatch(typeof(CameraManager), nameof(CameraManager.LookAt), new[] { typeof(string) })]
+static class PtLookAt { static void Postfix(string targetTransformName) { try { Playtest.Cue("Camera looks at " + targetTransformName); } catch { } } }
 
 /// <summary>A fragment the game finishes is remembered at once (the step may move on before the driver looks).</summary>
 [HarmonyPatch(typeof(GameFlowManager), nameof(GameFlowManager.FinishStoryFragment))]

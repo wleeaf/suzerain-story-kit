@@ -15,7 +15,7 @@ export type ChangeOp = 'set' | 'add' | 'sub';
  * action, `v` is the item it names (a news article's internal name, ...), or for "make decree available" the decree's
  * flag, which the row sets to yes.
  */
-export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId; iff?: IfRow }
+export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId | CueId; iff?: IfRow }
 /**
  * An "if" row: when the rule `v` (a condition) holds, the changes `then` happen, otherwise those in `else` (both as
  * changes in the game's notation, each its own list of rows). "Otherwise if" is an "if" row alone in `else`.
@@ -36,6 +36,42 @@ export const ACTIONS: { id: ActionId; fn: string; type: string; file: string; la
   { id: 'hideplace', fn: 'DisableToken', type: 'mapplace', file: 'MapTokenData', label: 'Hide map place', hint: 'It is taken off the map.' },
   { id: 'objective', fn: 'StartObjective', type: 'objective', file: 'WarObjectiveData', label: 'Start war objective', hint: 'It shows in the list of objectives on the war map (only during a war).' },
 ];
+/**
+ * Cues: music, sounds and the camera, as the game's own scenes use them (vanilla Rizia plays them from instruction nodes:
+ * PlayMusic("R_Crisis", "R_Crisis_Loop"); Sordland from a line's stage directions). A music track is named by its intro,
+ * whose loop is the same name with "_Loop" (every track the game's scenes play is a pair like that). The camera looks at
+ * a map place until it is sent back.
+ */
+export type CueId = 'music' | 'sound' | 'stopmusic' | 'look' | 'lookoff';
+export const CUES: { id: CueId; fn: string; label: string; hint: string; arg: 'music' | 'sound' | 'place' | null }[] = [
+  { id: 'music', fn: 'PlayMusic', label: 'Play music', hint: 'It plays from here on, looping, until other music plays or it is stopped.', arg: 'music' },
+  { id: 'sound', fn: 'PlaySoundEffect', label: 'Play sound', hint: 'It plays once.', arg: 'sound' },
+  { id: 'stopmusic', fn: 'StopMusic', label: 'Stop the music', hint: 'The music fades out.', arg: null },
+  { id: 'look', fn: 'LookAt', label: 'Camera looks at', hint: 'The map turns to this place and stays there until the camera is sent back.', arg: 'place' },
+  { id: 'lookoff', fn: 'LookAtModeOff', label: 'Camera back to the map', hint: 'The player can move the map again.', arg: null },
+];
+export const isCue = (act: string | undefined): act is CueId => !!act && CUES.some(c => c.id === act);
+/** A cue call as a few words ("Music: R_Crisis"), for previews and summaries; null when it isn't a cue. */
+export function cueText(fn: string, args: unknown[]): string | null {
+  const c = CUES.find(x => x.fn === fn);
+  if (!c) return null;
+  const a = typeof args[0] === 'string' ? args[0] : '';
+  return c.id === 'music' ? `Music: ${a}` : c.id === 'sound' ? `Sound: ${a}` : c.id === 'look' ? `Camera looks at ${a}` : c.label;
+}
+/** The music tracks and sound effects the game's own scenes play, from the game index (format 7) and the dialogue
+ *  indexes given (their instruction nodes and stage directions), sorted. */
+export function gameAudio(audio: { music?: string[]; sounds?: string[] } | undefined, dialogues: { dialogues?: { nodes: { x?: string; sd?: string }[] }[] }[]):
+  { music: string[]; sounds: string[] } {
+  const music = new Set(audio?.music ?? []), sounds = new Set(audio?.sounds ?? []);
+  for (const d of dialogues) for (const g of d.dialogues ?? []) for (const n of g.nodes) for (const t of [n.x, n.sd]) {
+    if (!t || !/Play(Music|SoundEffect)/.test(t)) continue;
+    for (const m of t.matchAll(/PlayMusic\(\s*"([^"]+)"/g)) music.add(m[1]);
+    for (const m of t.matchAll(/PlaySoundEffect\(\s*"([^"]+)"/g)) sounds.add(m[1]);
+  }
+  const sort = (x: Set<string>) => [...x].sort((a, b) => a.localeCompare(b));
+  return { music: sort(music), sounds: sort(sounds) };
+}
+
 /** "Make decree available": sets the decree's flag (see decreeFlag in model.ts) to yes. */
 export const DECREE_ACTION = { id: 'decree' as const, label: 'Make decree available', hint: 'It is listed on the decree panel from now on.' };
 export const isDecreeFlag = (name: string) => /^[A-Za-z_]\w*\.DecreeAvailable_\w+$/.test(name);
@@ -96,6 +132,15 @@ export function parseChanges(src: string): Change[] | null {
       continue;
     }
     if (s.n === 'call') {
+      const cue = CUES.find(x => x.fn === s.fn);
+      if (cue) {
+        const strs = s.args.map(a => (a.n === 'lit' && typeof a.v === 'string' ? a.v : null));
+        if (strs.some(x => x === null)) return null;
+        if (cue.arg === null && strs.length === 0) { out.push({ act: cue.id, v: '', op: 'set', val: '' }); continue; }
+        if (cue.id === 'music' && strs.length === 2 && strs[1] === `${strs[0]}_Loop`) { out.push({ act: cue.id, v: strs[0]!, op: 'set', val: '' }); continue; }
+        if (cue.arg !== null && cue.id !== 'music' && strs.length === 1) { out.push({ act: cue.id, v: strs[0]!, op: 'set', val: '' }); continue; }
+        return null;
+      }
       const a = ACTIONS.find(x => x.fn === s.fn);
       if (!a || s.args.length !== 1 || s.args[0].n !== 'lit' || typeof s.args[0].v !== 'string') return null;
       out.push({ act: a.id, v: s.args[0].v, op: 'set', val: '' });
@@ -115,12 +160,15 @@ export function parseChanges(src: string): Change[] | null {
 
 export function formatChanges(list: Change[]): string {
   const indent = (t: string) => t.split('\n').filter(l => l.trim()).map(l => '  ' + l).join('\n');
-  return list.filter(c => c.v || (c.iff && (c.iff.then.trim() || c.iff.else.trim()))).map(c => {
+  const bare = (c: Change) => CUES.some(x => x.id === c.act && x.arg === null);
+  return list.filter(c => c.v || bare(c) || (c.iff && (c.iff.then.trim() || c.iff.else.trim()))).map(c => {
     if (c.iff) {
       const then = indent(c.iff.then), els = indent(c.iff.else);
       return `if ${c.v.trim() || 'true'} then${then ? '\n' + then : ''}${els ? '\nelse\n' + els : ''}\nend`;
     }
     if (c.act === 'decree') return `${c.v} = true;`;
+    const cue = CUES.find(x => x.id === c.act);
+    if (cue) return cue.arg === null ? `${cue.fn}();` : cue.id === 'music' ? `${cue.fn}(${JSON.stringify(c.v)}, ${JSON.stringify(c.v + '_Loop')});` : `${cue.fn}(${JSON.stringify(c.v)});`;
     const a = c.act && ACTIONS.find(x => x.id === c.act);
     if (a) return `${a.fn}(${JSON.stringify(c.v)});`;
     return `${c.v} ${c.op === 'set' ? '=' : c.op === 'add' ? '+=' : '-='} ${c.val || '0'};`;

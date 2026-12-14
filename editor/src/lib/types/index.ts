@@ -24,8 +24,9 @@ import { relation } from './relation.ts';
 import { codex } from './codex.ts';
 import { lasting } from './lasting.ts';
 import { facts } from './facts.ts';
+import { routine } from './routine.ts';
 
-export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, situation, resource, lasting, facts, relation, ending, warop, warmap, objective, unittype, convedit, textedit, decreeedit];
+export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, situation, resource, lasting, facts, routine, relation, ending, warop, warmap, objective, unittype, convedit, textedit, decreeedit];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** A new item of a type, with its defaults and a unique internal name. */

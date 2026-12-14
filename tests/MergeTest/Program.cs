@@ -967,6 +967,16 @@ static class SelfTest
             Ok(r.Tiles.Count == 2 && t["1"].Type == "Land" && t["1"].Owner == "Player" && t["S1"].Owner == "EmptySea", "defaults: land held by the player, empty sea");
         }
 
+        Case("game index: the music and sounds the game's scenes play, read from the dialogue indexes");
+        {
+            var idx = """{"dialogues":[{"nodes":[{"id":"1","k":"do","x":"PlayMusic(\"R_Crisis\", \"R_Crisis_Loop\");\nAddConversant(\"X\");"},""" +
+                      """{"id":"2","k":"line","t":"Hi","sd":"PlayMusic(\"S_Security\",\"S_Security_Loop\"); PlaySoundEffect(\"GavelBang\")"},""" +
+                      """{"id":"3","k":"do","x":"PlaySoundEffect(\"Rain\");"}]}]}""";
+            var (music, sounds) = DialogueIndex.Audio(new[] { idx, null });
+            Ok(string.Join(",", music) == "R_Crisis,R_Crisis_Loop,S_Security,S_Security_Loop", "music intros and loops: " + string.Join(",", music));
+            Ok(string.Join(",", sounds) == "GavelBang,Rain", "sounds: " + string.Join(",", sounds));
+        }
+
         Case("every game hook in the runtime is installed by the plugin");
         {
             // A [HarmonyPatch] class that no Patch(...) call names never runs, and nothing says so in the game.

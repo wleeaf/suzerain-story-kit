@@ -98,7 +98,7 @@ export interface Ctx {
   /** Adds values (names, or whole rows) to a list of a game record, by "$patch" + "$append" (merged per record). */
   append: (file: string, name: string, group: string, field: string, values: any[]) => void;
   /** The scene order of a story fragment of the mod (kit/SceneOrder.json); checks the scenes it names. */
-  order: (key: string, order: import('../model.ts').Order | null | undefined) => void;
+  order: (key: string, order: import('../model.ts').Order | null | undefined, self?: string[]) => void;
   err: (text: string) => void;
   warn: (text: string) => void;
   checkExpr: (where: string, src: string, kind: 'condition' | 'instruction') => void;

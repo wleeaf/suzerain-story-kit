@@ -8,7 +8,7 @@
   import { gameReactions } from '../lib/types/decreeedit.ts';
   import { DEFAULT_ANSWER } from '../lib/types/ending.ts';
   import type { TextVariant } from '../lib/textvariants.ts';
-  import { ACTIONS, describeCondition, describeChanges, type ActionId } from '../lib/rules.ts';
+  import { ACTIONS, CUES, describeCondition, describeChanges, type ActionId, type CueId } from '../lib/rules.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { friendly } from '../lib/vars.svelte.ts';
   import { councillors, readable, sources } from '../lib/types/schema.ts';
@@ -25,12 +25,12 @@
   const rule = (src: string) => describeCondition(src, friendly);
   const paras = (t: string) => (t || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const changes = (src: string) => {
-    const rows = describeChanges(src, r => r.act ? `${ACT_WORD[r.act]} “${actTitle(r.act, r.v)}”`
+    const rows = describeChanges(src, r => r.act ? (CUES.some(c => c.id === r.act) ? `${ACT_WORD[r.act]}${r.v ? ` “${r.v}”` : ''}` : `${ACT_WORD[r.act]} “${actTitle(r.act as ActionId, r.v)}”`)
       : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`, friendly);
     if (!rows) return src.trim() ? ['(changes written as code)'] : [];
     return rows;
   };
-  const ACT_WORD: Record<ActionId, string> = { news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', bill: 'Sends', panel: 'Opens', codex: 'Unlocks', objective: 'Starts objective', showplace: 'Shows on the map', hideplace: 'Takes off the map', decree: 'Makes available' };
+  const ACT_WORD: Record<ActionId | CueId, string> = { music: 'Plays music', sound: 'Plays the sound', stopmusic: 'Stops the music', look: 'The camera looks at', lookoff: 'The camera goes back to the map', news: 'Publishes', report: 'Shows', decision: 'Offers', forcedecision: 'Starts', bill: 'Sends', panel: 'Opens', codex: 'Unlocks', objective: 'Starts objective', showplace: 'Shows on the map', hideplace: 'Takes off the map', decree: 'Makes available' };
   /** The title of what an action names: the mod's item, or the game's. */
   function actTitle(act: ActionId, v: string) {
     if (act === 'decree') return app.mod.items.find(i => i.type === 'decree' && decreeFlag(app.mod, i.key) === v)?.title ?? v;

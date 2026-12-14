@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Adds the index format 4 and 6 fields to a game-index.json written by an older runtime, from the game's database JSON,
-the same way runtime/GameIndex.cs writes them, so the editor can be tested before the game regenerates its index.
+"""Adds the index format 4, 6 and 7 fields to a game-index.json written by an older runtime, from the game's database JSON,
+the same way runtime/GameIndex.cs writes them (format 7's audio from the dialogue indexes beside the game index), so the editor can be tested before the game regenerates its index.
 
     tools/upgrade-index.py <game-index.json> <game json dir> <out.json>
 
-Only for testing: the runtime rewrites the real index (format 6) the next time the game starts."""
+Only for testing: the runtime rewrites the real index (format 7) the next time the game starts."""
 import json, os, re, sys
 
 FIELDS = {  # entity file -> [(property group, property, index field)]
@@ -20,6 +20,8 @@ FIELDS = {  # entity file -> [(property group, property, index field)]
     'SummaryData': [('SummaryProperties', 'Segments', 'segments')],
 }
 RESET = re.compile(r'^\s*([A-Za-z_][\w.]*)\s*=\s*-?\d+(\.\d+)?\s*;?\s*$', re.M)
+MUSIC = re.compile(r'PlayMusic\(\\"([^\\"]+)\\"(?:\s*,\s*\\"([^\\"]+)\\")?')
+SOUND = re.compile(r'PlaySoundEffect\(\\"([^\\"]+)\\"')
 CALL = re.compile(r'EvaluateConditionalInstruction\(\s*"([^"]+)"\s*\)')
 
 
@@ -66,8 +68,20 @@ def main(index_path, data_dir, out_path):
                     e[field] = v
             if file == 'ConditionalInstructionData' and isinstance(rec.get('ConditionalInstructionProperties'), dict):
                 recompute(rec['ConditionalInstructionProperties'], e)
-    ix['format'] = 6
-    ix['stamp'] = ix.get('stamp', '') + ' (upgraded to 6 offline)'
+    # format 7: as DialogueIndex.Audio, over the raw text of every dialogue index (a quote inside a node is \")
+    music, sounds = set(), set()
+    for name in ix.get('dialogueIndexes') or []:
+        path = os.path.join(os.path.dirname(index_path), name)
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        for m in MUSIC.finditer(text):
+            music.update(g for g in m.groups() if g)
+        sounds.update(SOUND.findall(text))
+    ix['audio'] = {'music': sorted(music), 'sounds': sorted(sounds)}
+    ix['format'] = 7
+    ix['stamp'] = ix.get('stamp', '') + ' (upgraded to 7 offline)'
     with open(out_path, 'w', encoding='utf-8') as f:
         json.dump(ix, f, ensure_ascii=False)
 
