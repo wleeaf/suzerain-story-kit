@@ -294,7 +294,7 @@ export function portDecrees(c: Slice5) {
   report.converted.push({ what: `${decrees.length} royal decrees (wartime, after the war, every game, action points): title, text, cost, rules, blocks, the councillors’ reactions; what signing does beyond the script (${effects} with news or the garrison) as changes; ${gates} extra 3.1 gates folded into their rules`,
     from: 'WarDecrees.Decrees (WarDecrees.cs:107), RegisterPostWar (WarDecreesPostWar.cs:68), RegisterRoyal (RoyalDecrees.cs), RegisterActionPointDecrees (ActionPointDecrees.cs:34)', to: `decrees ${decrees.map(d => decreeKey(f(d, 'Key'))).join(', ')}; ${newsKeys.length} news articles`, route: 'automatic' });
   if (leverageItems.length) report.converted.push({ what: `the treaty leverage the decrees give while in force (${leverageItems.length})`, from: 'Decree.Leverage, summed in WarDecrees.Compute (WarDecrees.cs:924)', to: `lasting changes of ${leverage}: ${leverageItems.map(x => x.key).join(', ')}`, route: 'automatic' });
-  report.notConverted.push({ what: 'the decree panel’s notification when a mod decree first becomes available', where: at('WarDecrees', 'Notify'), why: 'the kit has no change that lights the panel’s notification; the decrees are listed without it' });
+  report.handMapped.push({ what: 'the decree panel’s notification when a mod decree first becomes available', where: at('WarDecrees', 'Notify'), why: 'the game (4.0) lights it itself when a decree turns available during play (ChangeNotifications.EvaluateDecrees, read in its code), so the port sets nothing; not yet seen in a run (no war decree turned available in the runs)' });
 
   // ---------------------------------------------------------------- F19: HUD lines and Overview cards of the decrees
   const valueFacts: any[] = [], cardFacts: any[] = [];
@@ -566,6 +566,7 @@ export function portDecrees(c: Slice5) {
       const a = allEdits.get(name), e = warEdits.get(name);
       const orParts: string[] = [], andParts: string[] = [], enact: string[] = [];
       const blocked: { rule: string; message: string }[] = [], changedBlocks: { from: string; rule: string }[] = [], graded: { councillor: string; rows: { approval: number; rule: string }[] }[] = [];
+      const x0 = { cost: '' };
       const x: any = { decree: ref, expects: decreeExpects(c.dx, ref), newTitle: g(a, 'Title') ?? '', newDescription: g(a, 'Description') ?? '', appendDescription: g(a, 'Append') ?? '', newCost: g(a, 'Cost') ?? '',
         category: '', newRule: g(a, 'EnabledReplace') ?? '', orIf: '', alsoIf: '', fromTurn: null, fromStep: null, blocked, changedBlocks, onEnact: '', reactions: [], graded };
       // every game
@@ -580,7 +581,17 @@ export function portDecrees(c: Slice5) {
         });
         if (fx?.length) enact.push(fx.join('\n'));
       }
-      if (g(a, 'CostFn')) priceCosts.push(name);
+      // the cost line as the world price (or a memory item) stands: a version per case, the game's line when none holds
+      const variants: Record<string, { id: string; rule: string; text: string }[]> = {};
+      const version = (k: string, rule: string, text: string) => (variants[k] ??= []).push({ id: `${k}${(variants[k]?.length ?? 0) + 1}`, rule, text });
+      if (g(a, 'CostFn')) {
+        const cs = attempt(`the cost line of the game decree ${name}, as the world price stands`, where('VanillaDecreesAll'), () => {
+          tr.where = where('VanillaDecreesAll');
+          return chainOf(tr.value(g(a, 'CostFn'))).map(cs => { if (typeof cs.v !== 'string') tr.fail('a cost line built from a value read from the game'); return { when: cs.when, v: cs.v as string }; });
+        });
+        if (!cs) priceCosts.push(name);
+        else for (const x of cs) { if (x.when === 'true') x0.cost = x.v; else version('newCost', rw(x.when), x.v); }
+      }
       for (const t of list(a, 'Errors')) { blocked.push({ message: String(t.items[0]), rule: String(t.items[1]) }); blockedFirst++; }
       for (const t of list(a, 'Replace')) changedBlocks.push({ from: String(t.items[0]), rule: String(t.items[1]) });
       for (const t of list(a, 'ReplaceFn')) {
@@ -611,7 +622,27 @@ export function portDecrees(c: Slice5) {
         const [from, to] = t.items.map(String);
         changedBlocks.push({ from, rule: or(and(D, par(to)), and(ND, par(from))) });
       }
-      for (const k of ['Title', 'Description', 'Append', 'Cost']) if (g(e, k)) textsInWar.push(`${name} (${k === 'Append' ? 'a paragraph' : k.toLowerCase()})`);
+      // texts in a war game only: a version while the war is declared, the every-game text (or the game's) otherwise
+      if (x0.cost && !x.newCost) x.newCost = x0.cost;
+      for (const [k, field] of [['Title', 'newTitle'], ['Description', 'newDescription'], ['Cost', 'newCost']] as const) {
+        if (!g(e, k)) continue;
+        (variants[field] ??= []).unshift({ id: `${field}War`, rule: D, text: g(e, k) });
+        textsInWar.push(`${name} (${k.toLowerCase()})`);
+      }
+      if (g(e, 'Append')) {
+        const base = String(x.appendDescription ?? '');
+        if (!base && !x.newDescription) (variants.appendDescription ??= []).unshift({ id: 'appendWar', rule: D, text: g(e, 'Append') });
+        else if (!x.newDescription) (variants.appendDescription ??= []).unshift({ id: 'appendWar', rule: D, text: `${base}\n\n${g(e, 'Append')}` });
+        else (variants.newDescription ??= []).unshift({ id: 'descWar', rule: D, text: `${x.newDescription.trimEnd()}${base ? `\n\n${base}` : ''}\n\n${g(e, 'Append')}` });
+        textsInWar.push(`${name} (a paragraph)`);
+      }
+      // A version that is itself the every-game text adds nothing
+      for (const [k, list] of Object.entries(variants)) {
+        variants[k] = list.filter(v => v.text !== x[k]);
+        for (const v of variants[k]) v.rule = rw(v.rule);
+        if (!variants[k].length) delete variants[k];
+      }
+      if (Object.keys(variants).length) x.variants = variants;
       x.orIf = rw(orParts.length ? or(...orParts.map(par)) : '');
       x.alsoIf = rw(andParts.length ? and(...andParts.map(par)) : '');
       x.onEnact = rw(enact.join('\n'));
@@ -623,9 +654,30 @@ export function portDecrees(c: Slice5) {
     report.converted.push({ what: `the game’s own decrees edited (${edits.length}): in every game (costs and texts that match their scripts, energy at the world price, arms sales, approvals in grades, swapped reactions), and in a war game (arms sales closed, works in occupied towns blocked, the war tax, the Wehzek market, the gold stake)`,
       from: 'VanillaDecreesAll.Register (VanillaDecreesAll.cs:46-460), VanillaDecrees.Register (VanillaDecrees.cs:210-330), ApplyFields (VanillaDecrees.cs:422)', to: `game decree edits ${edits.map(x => x.key).join(', ')}`, route: 'automatic' });
     if (blockedFirst) report.handMapped.push({ what: `reasons a game decree is blocked added by the mod (${blockedFirst})`, where: 'VanillaDecrees.ErrorFirst, VanillaDecreesAll.ErrorFirst', why: '3.1 put them first in the decree’s list, so their message showed before the game’s; the kit adds them after the game’s, so when a game reason also holds its message shows' });
-    if (textsInWar.length) report.notConverted.push({ what: `texts of game decrees changed only in a war game: ${textsInWar.join(', ')}`, where: 'VanillaDecrees.Register (VanillaDecrees.cs:210-330)', why: 'a decree’s title, description and cost line are one text for every game in the kit; peace games keep the game’s text (the war’s rules, blocks and effects are converted)' });
+    if (textsInWar.length) report.converted.push({ what: `texts of game decrees changed only in a war game (${textsInWar.length}): ${textsInWar.join(', ')}`, from: 'VanillaDecrees.Register (VanillaDecrees.cs:210-330), ApplyFields (VanillaDecrees.cs:422)', to: 'versions of the game decree edits’ wording, shown while the war is declared; a peace game shows the game’s own text', route: 'automatic' });
+    const priced = edits.filter(x => (x as any).variants?.newCost?.some((v: any) => v.id.startsWith('newCost'))).length;
+    if (priced) report.converted.push({ what: `cost lines that follow the world energy price or a memory item (${priced})`, from: 'VanillaDecreesAll.CostFn (VanillaDecreesAll.cs:139, 160, 290, 451)', to: 'versions of the game decree edits’ cost line, one per price (or value) case, the line at the average price as the text itself', route: 'automatic' });
     if (priceCosts.length) report.notConverted.push({ what: `cost lines that follow the world energy price or a memory item: ${priceCosts.join(', ')}`, where: 'VanillaDecreesAll.CostFn (VanillaDecreesAll.cs:139, 160, 290, 451)', why: 'a decree’s cost line is one text in the kit; it keeps the game’s line (what enacting the decree does, and when it is blocked, do follow the price)' });
-    report.notConverted.push({ what: 'the papers’ articles on the levies and on arms purchases rewritten for a war game, and the game’s decree news slips fixed', where: 'VanillaDecrees.DecreePress (VanillaDecrees.cs:59), VanillaDecreesAll.FixDecreeNews (VanillaDecreesAll.cs:79)', why: 'the articles keep the war’s state of the day they ran (SweepEarlyKit.News), like the other game articles of that kind (see the press); the slips (an article switched on by another decree’s item, two texts that say the wrong thing) are fixes of the game’s own content, kept for the vanilla patches (slice 8)' });
+    // The game's decree news slips that say the wrong thing (VanillaDecreesAll.FixDecreeNews): phrases replaced in the
+    // game's text, in every game (the Royal Decrees are the one part of a peace game the mod changes).
+    {
+      const fixes: [string, [string, string][]][] = [
+        ['RD_RH_Buy_BomberPlanesOne', [['a fleet of cutting-edge military support vehicles', 'a fleet of modern bomber aircraft'], ['aims to fortify', 'strengthens'], ['logistics and supply chain capabilities', 'air power']]],
+        ['RD_V_BuildMaveNortusOilField', [['The Mave Nortus Oil Field has officially begun production, promising economic growth and energy security.', 'Construction has begun on the Mave Nortus Oil Field, which the government promises will bring economic growth and energy security.']]],
+      ];
+      const done: string[] = [];
+      for (const [name, edits] of fixes) {
+        const game = (c.dx?.entities ?? []).find((e: any) => e.file === 'NewsData' && e.name === name)?.fields?.['NewsProperties.Description'];
+        if (typeof game !== 'string') { report.notConverted.push({ what: `the game’s decree news slip ${name} corrected`, where: 'VanillaDecreesAll.FixDecreeNews (VanillaDecreesAll.cs:79)', why: 'the game (4.0) has no such article' }); continue; }
+        let text = game;
+        for (const [a, b] of edits) text = text.split(a).join(b);
+        if (text === game) { report.notConverted.push({ what: `the game’s decree news slip ${name} corrected`, where: 'VanillaDecreesAll.FixDecreeNews (VanillaDecreesAll.cs:79)', why: 'the 4.0 text no longer has the phrases 3.1 replaced' }); continue; }
+        add('textedit', `Decree news slip corrected: ${name}`, `ZilleWar_SlipFix_${name}`, { target: `NewsData/${name}`, field: 'NewsProperties.Description', mode: 'replace', text, when: 'always', rule: '', expects: {} });
+        done.push(name);
+      }
+      if (done.length) report.converted.push({ what: `the game’s decree news slips that say the wrong thing, corrected (${done.length})`, from: 'VanillaDecreesAll.FixDecreeNews (VanillaDecreesAll.cs:79)', to: `game text edits ${done.map(n => `ZilleWar_SlipFix_${n}`).join(', ')}`, route: 'hand-mapped' });
+      report.notConverted.push({ what: 'the Nurity state religion article switched on by the Zpana dam’s item', where: 'VanillaDecreesAll.FixDecreeNews (VanillaDecreesAll.cs:90)', why: 'a fix of which memory item shows a game article; a game text edit changes texts, not that item' });
+    }
 
     // watchers: a game flag turned on (a decree signed, a project completed); its effect runs once, then (war-only ones only
     // in a war game). A memory item of the mod's own follows the flag, so a flag turned off and on again runs it again.

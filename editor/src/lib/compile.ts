@@ -447,7 +447,9 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const appends = new Map<string, { file: string; name: string; group: string; field: string; values: any[] }>();
   const def = packDef(ix, mod.pack);
   const ctx: Ctx = {
-    mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, add, err, warn, checkExpr, opened,
+    mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, err, warn, checkExpr, opened,
+    // last: a conditional instruction checked after every other of the mod's (a text written once reads the facts current)
+    add: (file, item, last) => { if (last && file === 'ConditionalInstructionData') writtenLast.push(item); else add(file, item); },
     dx: dx && dx.pack === mod.pack ? dx : null, player, actor,
     blocks: (key, mk, end, scope) => blocks(key, 'This edit', mk, end, scope),
     speakerProblem: sp => {

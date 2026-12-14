@@ -107,6 +107,15 @@ export const decreeedit: ContentType = {
     if (!Array.isArray(it.changedBlocks)) it.changedBlocks = [];
   },
   summary: it => it.decree ? nameOf(it.decree) : 'no decree picked',
+  // Wording with versions: a name, description or cost whose own text is left empty shows the game's while no version
+  // holds ("the war's cost line, else the game's"); an added paragraph with versions is added only while one holds.
+  gameText: (it, key) => {
+    const field = ({ newTitle: 'Title', newDescription: 'Description', newCost: 'CostText' } as Record<string, string>)[key];
+    if (!field || !it.decree) return null;
+    const path = `${P}.${field}`;
+    return { file: 'DecreeData', name: nameOf(it.decree), field: path, ...(it.expects?.[path] ? { expect: it.expects[path] as string } : {}) };
+  },
+  textLead: (_it, key) => key === 'appendDescription' ? '\n\n' : '',
 
   check(it, ctx) {
     if (!it.decree) { ctx.err('Pick the decree of the game to change.'); return; }
@@ -148,6 +157,12 @@ export const decreeedit: ContentType = {
       if (String(b.from ?? '').trim() && !gameBlocks.some(g => String(g.ErrorCondition ?? '').trim() === String(b.from).trim()))
         ctx.err(`Changed reason ${i + 1}: the game’s decree has no reason it is blocked with the rule “${String(b.from).trim()}”. Copy the rule as the game has it.`);
     });
+    for (const [k, field] of [['newTitle', 'Title'], ['newDescription', 'Description'], ['newCost', 'CostText']] as const) {
+      const versions = (it.variants?.[k] ?? []).length > 0 || (it.assembly?.[k]?.parts ?? []).length > 0;
+      const game = rec.fields[`${P}.${field}`];
+      if (versions && !String(it[k] ?? '').trim() && typeof game === 'string' && /\{[^{}]*\}/.test(game))
+        ctx.warn(`The game’s ${plain(`${P}.${field}`)} has a placeholder in braces; while none of your versions holds, the game shows it as it is, braces and all.`);
+    }
     const now = decreeExpects(ctx.dx, it.decree);
     const changed = usedPaths(it).filter(p => it.expects[p] && now[p] !== it.expects[p]);
     if (changed.length) ctx.err(`The game changed this decree since you wrote your change (${changed.map(plain).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
@@ -165,7 +180,9 @@ export const decreeedit: ContentType = {
     };
     if (it.newTitle.trim()) set('Title', it.newTitle.trim());
     const para = String(it.appendDescription ?? '').trim();
-    if (it.newDescription.trim()) set('Description', para ? `${it.newDescription.trimEnd()}\n\n${para}` : it.newDescription);
+    // A paragraph with versions reaches this as one placeholder whose text brings its own separator (textLead).
+    const sep = isSlot(para) ? '' : '\n\n';
+    if (it.newDescription.trim()) set('Description', para ? `${it.newDescription.trimEnd()}${sep}${para}` : it.newDescription);
     if (it.newCost.trim()) set('CostText', it.newCost);
     if (it.category) set('DecreeCategoryString', it.category);
     if (it.fromTurn != null) { const h = hiddenUntil(it.fromTurn, it.fromStep); set('HiddenUntilTurnNo', h.HiddenUntilTurnNo); set('HiddenUntilStepNo', h.HiddenUntilStepNo); }
@@ -199,7 +216,7 @@ export const decreeedit: ContentType = {
       }));
     }
     if (Object.keys(props).length || ruleChanged) ctx.add('DecreeData', { ...patch, $expect: expect, ...(Object.keys(props).length ? { [P]: props } : {}) });
-    if (para && !it.newDescription.trim()) ctx.add('DecreeData', { NameInDatabase: name, $patch: true, $appendText: { [`${P}.Description`]: '\n\n' + para } });
+    if (para && !it.newDescription.trim()) ctx.add('DecreeData', { NameInDatabase: name, $patch: true, $appendText: { [`${P}.Description`]: sep + para } });
     const enact = it.onEnact.trim();
     if (enact && changesHaveIf(enact)) {
       // Changes with an "if" can't be added to the game's own text (which is not Lua): they go in a conditional
@@ -251,14 +268,18 @@ export const decreeedit: ContentType = {
   },
 };
 
+/** A field the versions compiler made one placeholder ("{Set.Text_…}"). */
+const isSlot = (s: string) => /^\{[A-Za-z_]\w*\.\w+\}$/.test(s);
+
 /** The decree fields an edit replaces (whose fingerprints matter). */
 function usedPaths(it: any): string[] {
   const out: string[] = [];
-  if (it.newTitle.trim()) out.push(`${P}.Title`);
-  if (it.newDescription.trim()) out.push(`${P}.Description`);
+  const has = (k: string) => !!String(it[k] ?? '').trim() || (it.variants?.[k] ?? []).length > 0 || (it.assembly?.[k]?.parts ?? []).length > 0;
+  if (has('newTitle')) out.push(`${P}.Title`);
+  if (has('newDescription')) out.push(`${P}.Description`);
   if (String(it.orIf ?? '').trim() || String(it.newRule ?? '').trim()) out.push(`${P}.IsEnabled`);
   if ((it.changedBlocks ?? []).length) out.push(`${P}.ErrorValidationDatas`);
-  if (it.newCost.trim()) out.push(`${P}.CostText`);
+  if (has('newCost')) out.push(`${P}.CostText`);
   if (it.category) out.push(`${P}.DecreeCategoryString`);
   if (it.alsoIf.trim()) out.push(`${P}.IsEnabled`);
   if (it.fromTurn != null) out.push(`${P}.HiddenUntilTurnNo`);

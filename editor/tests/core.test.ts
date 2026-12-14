@@ -733,7 +733,7 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
     ] }],
     entities: [
       { file: 'NewsData', name: 'News_A', fields: { 'NewsProperties.Title': 'Old title', 'NewsProperties.Description': 'Old text' } },
-      { file: 'DecreeData', name: 'Decree_A', fields: { 'DecreeProperties.Title': 'A decree', 'DecreeProperties.IsEnabled': 'RiziaDLC.Resources_Budget > 1', 'DecreeProperties.OnDecreeEnact': 'RiziaDLC.Resources_Budget -= 1;', 'DecreeProperties.DecreeApprovals': ['AP_Hugo_A', 'AP_Angelica_Shared'],
+      { file: 'DecreeData', name: 'Decree_A', fields: { 'DecreeProperties.Title': 'A decree', 'DecreeProperties.CostText': '-1 Budget', 'DecreeProperties.IsEnabled': 'RiziaDLC.Resources_Budget > 1', 'DecreeProperties.OnDecreeEnact': 'RiziaDLC.Resources_Budget -= 1;', 'DecreeProperties.DecreeApprovals': ['AP_Hugo_A', 'AP_Angelica_Shared'],
         'DecreeProperties.ErrorValidationDatas': [{ ErrorMessage: 'Low budget', ErrorCondition: 'RiziaDLC.Resources_Budget <= 1' }, { ErrorMessage: 'Low authority', ErrorCondition: 'RiziaDLC.Resources_Authority <= 1' }] } },
       { file: 'DecreeData', name: 'Decree_B', fields: { 'DecreeProperties.Title': 'B decree', 'DecreeProperties.IsEnabled': '', 'DecreeProperties.DecreeApprovals': ['AP_Angelica_Shared'] } },
       { file: 'DecreeApprovalData', name: 'AP_Hugo_A', fields: { 'DecreeApprovalProperties.DecreeApprovalCharacter': 'DecreeApproval_HugoToras', 'DecreeApprovalProperties.DecreeApprovalConditions': [{ Approval: 1, Condition: '' }] } },
@@ -883,6 +883,19 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
     ok(tp.errors.length === 0 && tpi.includes('local s = Variable["EditTest.Text_EditTest_News_text"]') && tpi.includes('"\\n\\n" .. s') && !tp.warnings.some(w => w.includes('Your text is empty')),
       'a game text edit made of parts, while a rule holds: ' + tp.errors.join(' / ') + tpi);
     ok(compile(editMod([], [te({ mode: 'hide', when: 'always', target: 'DecisionData/Dec_A', field: '', text: '' })]), ix, dxf).errors.some(e => e.includes('A decision can’t be hidden')), 'a decision can\'t be hidden');
+    // Written the day the game shows it: one instruction, after the facts, that writes the parts once when the record's
+    // own "shown" item turns yes (and the rule holds then); the shown text starts as the game's.
+    const ts = compile(editMod([], [te({ when: 'shown', rule: 'TestMod.Met == true', text: '', assembly: { text: { written: '', parts: [{ id: 'p1', para: true, choices: [{ id: 'c1', rule: 'TestMod.Count > 1', text: 'Many {TestMod.Count:N0}.' }, { id: 'c2', rule: '', text: 'Few.' }] }] } } })]), ix, dxf);
+    const tsv = ts.files._Variables.items;
+    const tsc = ts.files.ConditionalInstructionData.items;
+    const tsi = tsc.at(-1).ConditionalInstructionProperties.ConditionalInstructions;
+    ok(ts.errors.length === 0 && ts.files.NewsData.items[0].NewsProperties.Description === '{EditTest.Text_News}' && tsc.length === 1 && tsi.length === 1
+      && tsi[0].Condition === 'EditTest.Seen_News == false' && tsi[0].Instruction.startsWith('if Variable[Variable["EditTest.ShownBy_News"]] == true then Variable["EditTest.Seen_News"] = true if ')
+      && tsi[0].Instruction.includes('Variable["EditTest.Text_News"] = s') && !tsi[0].Instruction.includes(';')
+      && tsv.find((v: any) => v.name === 'EditTest.ShownBy_News')?.$valueFrom.field === 'NewsProperties.IsEnabledVariable' && tsv.find((v: any) => v.name === 'EditTest.Text_News')?.$valueFrom.field === 'NewsProperties.Description'
+      && !tsv.some((v: any) => v.name.startsWith('EditTest.Text_EditTest_News')),
+      'a game text written the day the game shows it, made of parts: ' + ts.errors.join(' / ') + JSON.stringify(tsi));
+    ok(compile(editMod([], [te({ when: 'shown', target: 'DecisionData/Dec_A', field: 'DecisionProperties.Title' })]), ix, dxf).errors.some(e => e.includes('no “shown” item')), 'a decision can\'t be written the day it is shown');
   }
 
   // Game decree edits.
@@ -928,6 +941,19 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
       && r6[0].$expect['DecreeProperties.ErrorValidationDatas'] && r6.at(-1).DecreeProperties?.$append?.ErrorValidationDatas?.[0]?.ErrorMessage === 'Too many',
       'decree edit: a reason\'s rule changed (the list written whole, fingerprinted), a new reason added after: ' + JSON.stringify(r6) + e6.errors.join());
     ok(compile(editMod([], [de({ ...only, changedBlocks: [{ from: 'RiziaDLC.Resources_Budget <= 9', rule: 'TestMod.Met == true' }] })]), ix, dxf).errors.some(e => e.includes('no reason it is blocked with the rule')), 'a changed reason the game doesn\'t have is an error');
+    // Wording with versions: the cost line has a version while a rule holds and the game's own line otherwise (read
+    // from the game, never copied); an added paragraph with a version brings its own blank line, and nothing without.
+    const e7 = compile(editMod([], [de({ ...only, variants: { newCost: [{ id: 'v1', rule: 'TestMod.Met == true', text: '-3 Budget\nAt war' }], appendDescription: [{ id: 'v2', rule: 'TestMod.Count > 1', text: 'In the war.' }] } })]), ix, dxf);
+    const d7 = e7.files.DecreeData.items;
+    const cost7 = d7.find((x: any) => x.DecreeProperties?.CostText);
+    const app7 = d7.find((x: any) => x.$appendText?.['DecreeProperties.Description']);
+    const gv7 = e7.files._Variables.items.find((v: any) => v.name === 'EditTest.TextGame_EditTest_Decree_newCost');
+    const ci7 = e7.files.ConditionalInstructionData.items.map((x: any) => x.ConditionalInstructionProperties.ConditionalInstructions.map((r: any) => r.Instruction).join('|')).join('\n');
+    ok(e7.errors.length === 0 && cost7?.DecreeProperties.CostText === '{EditTest.Text_EditTest_Decree_newCost}' && cost7.$expect['DecreeProperties.CostText']
+      && gv7?.$valueFrom?.field === 'DecreeProperties.CostText' && gv7.$valueFrom.name === 'Decree_A' && gv7.value === ''
+      && ci7.includes('Variable["EditTest.TextGame_EditTest_Decree_newCost"]') && app7?.$appendText['DecreeProperties.Description'] === '{EditTest.Text_EditTest_Decree_appendDescription}'
+      && ci7.includes('"\\n\\n" .. s') && !e7.files._Variables.items.some((v: any) => v.name.includes('TextGame_EditTest_Decree_appendDescription')),
+      'decree edit: a cost line with versions, the game\'s line otherwise, and a paragraph with versions: ' + e7.errors.join(' / ') + JSON.stringify(d7) + ci7);
   }
 
   // Older projects: edits and items saved before fields existed are filled in; projects from before these types open as before.
@@ -1247,6 +1273,10 @@ if (process.env.MODKIT_DX) {
   ok(place.MapTokenProperties.ImagePath === 'mod:bridge-mod/havas_bridge' && place.MapTokenProperties.IsTokenEnabled === false && place.MapTokenProperties.Type === 'Event'
     && JSON.stringify(po.kit.MapPlace.items) === '[{"name":"BridgeMod_TheOldBridge","base":"Rizia_City_Havas","east":0.04,"north":-0.03,"kind":"Event"}]', 'a map place: its record and kit/MapPlace.json');
   ok(po.files.ConversationData.items.some((c: any) => JSON.stringify(c).includes('BridgeMod_TheOldBridge')), 'a conversation can be placed at the new place');
+  const onEvent = sampleMod();
+  onEvent.items.push({ id: 'evst', type: 'mapstatus', key: 'BridgeMod_OnTheOldBridge', autoKey: false, title: 'Closed', place: 'BridgeMod_TheOldBridge', text: 'Closed for repairs.',
+    icon: 'Icons/ui_icon_construction', color: 'Default', show: 'start', rule: '', progress: false, turns: 2, onFull: '', onAdd: '', onRemove: '' } as any);
+  ok(compile(onEvent, ix).errors.some(e => e.includes('no statuses on an event place')), 'a status on an event place is refused (the game never shows it)');
   const files = modFiles(sampleMod(), po);
   ok(files['images/havas_bridge.png'] instanceof Uint8Array && (files['images/havas_bridge.png'] as Uint8Array).length === fromBase64(artImage('havas_bridge').data).length
     && JSON.parse(files['project.modkit.json'] as string).images.length === 4, 'the mod folder has images/*.png, and the project keeps the pictures');

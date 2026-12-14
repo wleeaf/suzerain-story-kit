@@ -317,11 +317,18 @@ export function portPress(c: Slice5, s5: S5) {
       if (!gameHas('CodexEntryData', n)) { report.notConverted.push({ what: `the codex entry ${n} amended in a war game`, where: at('WorldCodex', 'Edit'), why: 'the game (4.0) has no such entry' }); continue; }
       const x = s5.attempt(`the codex entry ${n} amended in a war game`, at('WorldCodex', 'Edit'), () => {
         tr.where = at('WorldCodex', 'Edit');
-        const t = partsOf(chainOf(tr.value(tr.method('WorldCodex', 'Edit'), [n, ORIG])));
-        if (!t) tr.fail('an amendment with no text');
-        if (!t.append) tr.fail('an entry rewritten in place (a sentence of the game’s replaced)');
+        let t: ReturnType<typeof partsOf> = null;
+        try { t = partsOf(chainOf(tr.value(tr.method('WorldCodex', 'Edit'), [n, ORIG]))); } catch { /* read again from the game's text */ }
+        // an entry 3.1 rewrote in place (o.Replace, a sentence of the game's replaced): read from the game's text itself
+        if (!t || !t.append) {
+          const game = (c.dx?.entities ?? []).find((e: any) => e.file === 'CodexEntryData' && e.name === n)?.fields?.['CodexEntryProperties.Description'];
+          if (typeof game !== 'string' || !game) tr.fail('an amendment of a text the dialogue index doesn’t have');
+          t = partsOf(chainOf(tr.value(tr.method('WorldCodex', 'Edit'), [n, game])));
+          if (!t || (!t.assembly && t.text === game)) tr.fail('an amendment with no text');
+          t.append = false;
+        }
         return s5.add('textedit', `Codex in a war game: ${n}`, `ZilleWar_CodexEdit_${n}`, { target: `CodexEntryData/${n}`, field: 'CodexEntryProperties.Description',
-          mode: 'append', text: t.text, ...(t.assembly ? { assembly: t.assembly } : {}), when: 'rule', rule: rw(declared), expects: {} });
+          mode: t.append ? 'append' : 'replace', text: t.text, ...(t.assembly ? { assembly: t.assembly } : {}), when: 'rule', rule: rw(declared), expects: {} });
       });
       if (x) { made.push(x); edits++; }
     }
@@ -373,12 +380,71 @@ export function portPress(c: Slice5, s5: S5) {
     delete hooks.calls!['WorldText.OriginalText'];
   }
 
+  // ---------------------------------------------------------------- the game's press a war rewrites, as it read the day it ran
+  // SweepEarlyKit.News, Report, AppendNews, AppendReport (PalesIncidentPress among the callers): 3.1 kept the war's state
+  // in a text the step the game's item was first enabled in a declared war, and wrote the item from it. Here the state is
+  // a fact, and each text a game text edit written the day the game shows the item, as it reads that day.
+  {
+    const r0 = made.length;
+    const stateV = own('ZilleWar.SE_State', 'String');
+    const st = s5.attempt('the war’s state the press reads', at('SweepEarlyKit', 'State'), () => {
+      tr.where = at('SweepEarlyKit', 'State');
+      const cs = chainOf(tr.value(tr.method('SweepEarlyKit', 'State')));
+      const rows = cs.filter(x => x.when !== 'true').map(x => ({ value: String(x.v), rule: rw(x.when) }));
+      const other = cs.find(x => x.when === 'true');
+      if (cs.some(x => typeof x.v !== 'string')) tr.fail('a state that isn’t a word');
+      return s5.add('facts', 'The war’s state, as the papers read it', 'ZilleWar_Facts_PressState', { facts: [
+        { flag: stateV, mode: 'first', rule: '', rows, otherwise: String(other?.v ?? ''), value: '', join: 'and' }] });
+    });
+    if (st) made.push(st);
+    const stateSym = Object.assign(new Sym('s'), { e: stateV });
+    const keepP = hooks.calls!['SweepEarlyKit.P'];
+    hooks.calls!['SweepEarlyKit.P'] = args => paras(args.flat().filter((x: any) => x !== '' && x != null));
+    const press: any[] = [...(K('SweepEarlyKit', 'Press') ?? [])];
+    const p = (o: any, k: string) => { try { return it.member(o, k); } catch { return null; } };
+    let failed = 0, missing = 0;
+    for (const item of press) {
+      const kind: string = p(item, 'Kind'), name: string = p(item, 'Name');
+      const file = kind === 'news' ? 'NewsData' : 'ReportData', group = kind === 'news' ? 'NewsProperties' : 'ReportProperties';
+      const where = at('SweepEarlyKit', 'AddPress');
+      if (!gameHas(file, name)) { missing++; report.notConverted.push({ what: `a game ${kind === 'news' ? 'article' : 'report'} rewritten with the war’s state: ${name}`, where, why: 'the game (4.0) has no such record' }); continue; }
+      const ok = s5.attempt(`the game’s ${kind === 'news' ? 'article' : 'report'} ${name}, as it read the day it ran`, where, () => {
+        tr.where = where;
+        // its rule, the day it is shown: in a declared war, and what 3.1 asked of the state (by default, any state)
+        let when = `${stateV} != ""`;
+        const w = p(item, 'When');
+        if (w) { try { when = rw(and(`${stateV} != ""`, tr.rule(w, [stateSym]))); } catch { /* the default (s.Length > 0) */ } }
+        const out: Item[] = [];
+        for (const [field, fn, args] of [['Title', p(item, 'Title'), [stateSym]], ['Description', p(item, 'Text'), [stateSym, ORIG]]] as const) {
+          if (!fn) continue;
+          // 3.1 wrote most of them from the game's text ("o": the rest is added to it); a text it edited in place
+          // (o.Replace) or wrote whole in one case and added to in another is read again from the game's text itself.
+          let t: ReturnType<typeof partsOf> = null;
+          try { t = partsOf(chainOf(tr.value(fn, args as any[]))); } catch (e) { if (field === 'Title') throw e; }
+          const gameText = field === 'Description' ? (c.dx?.entities ?? []).find((e: any) => e.file === file && e.name === name)?.fields?.[`${group}.Description`] : undefined;
+          if (!t && typeof gameText === 'string' && gameText) {
+            t = partsOf(chainOf(tr.value(fn, [stateSym, gameText])));
+            if (t && !t.assembly && t.text === gameText) t = null;
+          }
+          if (!t) continue;
+          out.push(s5.add('textedit', `${kind === 'news' ? 'Article' : 'Report'} of the game, as it ran in a war: ${name} (${field === 'Title' ? 'title' : 'text'})`, `ZilleWar_Ran_${name}_${field}`,
+            { target: `${file}/${name}`, field: `${group}.${field}`, mode: t.append ? 'append' : 'replace', text: t.text, ...(t.assembly ? { assembly: t.assembly } : {}), when: 'shown', rule: when, expects: {} }));
+        }
+        if (!out.length) tr.fail('a text that comes out empty');
+        return out;
+      });
+      if (ok) made.push(...ok); else failed++;
+    }
+    if (keepP) hooks.calls!['SweepEarlyKit.P'] = keepP; else delete hooks.calls!['SweepEarlyKit.P'];
+    report.converted.push({ what: `the game’s articles and reports a war rewrites, kept as they read the day they ran: ${press.length - failed - missing} of ${press.length} (the Pales incident stories among them), ${made.length - r0 - (st ? 1 : 0)} text edits written the day the game shows them`,
+      from: 'SweepEarlyKit.News, Report, AppendNews, AppendReport, ApplyPress (SweepEarlyKit.cs:157-219), called from SweepEarly*, SweepMiddle and PalesIncidentPress', to: `game text edits ZilleWar_Ran_* (from the day the game shows them); facts ZilleWar_Facts_PressState`, route: 'automatic' });
+    report.handMapped.push({ what: 'the day a game article keeps', where: 'SweepEarlyKit.ApplyPress (SweepEarlyKit.cs:180)', why: '3.1 kept the war’s state the first step the item was enabled in a declared war, so an item shown before the declaration was rewritten when the war began; the port writes it the day the game first shows it, and an item shown before the declaration keeps the game’s text' });
+  }
+
   // ---------------------------------------------------------------- what this slice leaves
   report.notConverted.push(
     { what: 'the papers’ and the embassies’ coverage of each phase (the Herald, Geopolitico, the Voice and the Mark Farus column; the home front, the Staff, the border, the taken cities and the foreign reports)', where: 'NewsWire.PublishOperationResult, OperationReports (NewsWire.cs:940-2190), from ZilleCampaign.OnPhaseEnded',
       why: 'it reads the phase as the map fought it (AfterAction: the tiles, the cities, the losses, the landings), which the port has as the dispatch’s parts (dispatch.ts) and the phase’s war facts; the papers need the same reading extended to their texts (next step)' },
-    { what: 'the game’s articles and reports rewritten with the war’s state of the day they ran (about 43, among them the 16 Pales incident stories)', where: 'SweepEarlyKit.News, Report, AppendNews, AppendReport (SweepEarlyKit.cs:157-219), PalesIncidentPress.cs',
-      why: '3.1 kept the war’s state in a text when the game’s item was first shown; a kit text edit is kept up to date or written once by a rule, and the rule would need the game’s own “shown” memory item of each record, which the dialogue index doesn’t list yet' },
     { what: 'the decision texts and the texts of decrees, policies, situations and the journal rewritten in a war game (about 150 call sites)', where: 'SweepEarlyKit.Decision, SweepMiddle.Text, SweepLateKit TextEdit',
       why: 'they come with the vanilla reactions they belong to (slice 8)' });
   report.handMapped.push({ what: 'a story’s text as 3.1 printed it', where: 'NewsWire.Publish (NewsWire.cs:228)', why: 'an article or report whose paragraphs change with the war is a text made of parts written once, when it is published; a value 3.1 printed in a sentence (a name, a number) is shown from its memory item when the game shows the text, so it stays current' });

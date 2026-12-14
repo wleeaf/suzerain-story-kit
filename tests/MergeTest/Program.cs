@@ -443,6 +443,18 @@ static class SelfTest
         Ok(stat["HUDStatProperties"]!["$append"] == null && stat["Extra"]!["$append"] == null, "no \"$append\" field is left in the item");
         Ok(stat["Extra"]!["L"]!.AsArray().Count == 1, "$append inside a new group makes the list");
         Ok(recs.All(r => r.Problems.Count == 0), "nested $append is not a problem: " + string.Join("; ", recs.SelectMany(r => r.Problems)));
+
+        Case("$insert: rows put at a place in a list, in order, without duplicates");
+        sm = NewStoryMods("sem6");
+        Mod(sm, "1-a", M("a"), ("HUDStatData.json", """{"items": [{"NameInDatabase": "Stat_Budget", "$patch": true, "HUDStatProperties": {"$insert": {"Modifiers": {"at": 0, "values": ["First", "Second"]}}}}]}"""));
+        Mod(sm, "2-b", M("b"), ("HUDStatData.json", """{"items": [{"NameInDatabase": "Stat_Budget", "$patch": true, "HUDStatProperties": {"$insert": {"Modifiers": {"at": 3, "values": ["Third", "First"]}}}}]}"""));
+        Mod(sm, "3-c", M("c"), ("HUDStatData.json", """{"items": [{"NameInDatabase": "Stat_Budget", "$patch": true, "HUDStatProperties": {"$insert": {"Modifiers": {"at": 99, "values": ["Last"]}}}}]}"""));
+        (db, recs, _) = Load(sm);
+        stat = ItemBy(db, "HUDStatData", "NameInDatabase", "Stat_Budget")!;
+        mods = stat["HUDStatProperties"]!["Modifiers"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+        Ok(string.Join(",", mods) == "First,Second,Mod_A,Third,Last", "Modifiers: " + string.Join(",", mods));
+        Ok(stat["HUDStatProperties"]!["$insert"] == null, "no \"$insert\" field is left in the item");
+        Ok(recs.All(r => r.Problems.Count == 0), "$insert is not a problem: " + string.Join("; ", recs.SelectMany(r => r.Problems)));
     }
 
     static void Steps()
@@ -1387,6 +1399,25 @@ static class SelfTest
             Ok(avg[0] == 10 && avg[3] == 255 && avg[4] == 9 && avg[7] == 255, "a flat fill paints the region picture's shape where the layer draws nothing (an isle), band and all");
             var rs = MapPaintKit.Resample(new byte[] { 5, 0, 0, 255, 7, 0, 0, 0 }, 2, 1, 4, 1);
             Ok(rs.SequenceEqual(new byte[] { 5, 5, 0, 0 }), "the region picture is stretched to the layer; clear pixels belong to no part");
+        }
+
+        Case("credits: kit/Credits.json reads, and the rows go into the story's roll");
+        {
+            var probs = new List<string>();
+            using var doc = JsonDocument.Parse("""
+{"format": 1, "items": [
+  {"name": "Mine_Start", "pack": "StoryPack_X", "at": "start", "rows": [{"text": "The Bridge, a mod", "type": "primary-group-title"}, {"text": "Ada, Bo", "type": "primary-name"}]},
+  {"name": "Mine_End", "pack": "StoryPack_X", "at": "end", "rows": [{"text": "Thanks", "type": "primary-role"}]},
+  {"name": "Mine_Bad", "pack": "StoryPack_X", "rows": [{"text": "x", "type": "pink"}]}
+]}
+""");
+            var cs = CreditsKit.Parse(doc.RootElement, "m", probs);
+            Ok(cs.Count == 2 && probs.Any(p => p.Contains("Mine_Bad")), "two credits read, a row of an unknown type is reported: " + string.Join(" | ", probs));
+            var csv = "Text,Type\r\nStudio,primary-group-title\r\nSomeone,primary-name\r\n";
+            var got = CreditsKit.Compose(csv, "StoryPack_X", cs);
+            Ok(got == "Text,Type\r\nThe Bridge, a mod,primary-group-title\r\n\"Ada, Bo\",primary-name\r\nStudio,primary-group-title\r\nSomeone,primary-name\r\nThanks,primary-role\r\n".Replace("The Bridge, a mod", "\"The Bridge, a mod\""),
+                "the mod's rows after the header and at the end, quoted where they hold a comma: " + got);
+            Ok(CreditsKit.Compose(csv, "StoryPack_Other", cs) == null, "another story's roll is left alone");
         }
 
         Case("war maps: kit/WarMap.json loads; operations fight on it; masks follow the outline");

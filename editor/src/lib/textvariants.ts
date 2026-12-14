@@ -115,11 +115,27 @@ export function partsLua(a: TextParts, lua: (rule: string) => string): string {
   return out.join('\n');
 }
 
+/** The memory item that holds the game's own text of a field, for a field of a game record's edit whose versions fall
+ *  back on the game's text (ContentType.gameText): it starts with the game's text (the runtime's "$valueFrom"). */
+export const gameSlotName = (mod: Mod, it: Item, key: string) => `${modSet(mod)}.TextGame_${it.key}_${key}`;
+
+/** A field's fallback: the game's own text, when the field's own text is empty and the type knows the game's text. */
+function fallbackOf(mod: Mod, it: Item, ty: ContentType, key: string) {
+  if (String(it[key] ?? '').trim()) return null;
+  const from = ty.gameText?.(it, key);
+  return from ? { name: gameSlotName(mod, it, key), from } : null;
+}
+
 /** The memory items the versions and parts need: one text item per field with versions or parts, and a yes/no for a
  *  text written once. */
 export function variantMemory(mod: Mod, it: Item, ty: ContentType): ReturnType<NonNullable<ContentType['memory']>> {
+  if (ty.ownsText?.(it)) return [];
   const parts = partsFields(it, ty);
-  return [
+  const games = [...new Set([...variantFields(it, ty), ...parts])].flatMap(k => {
+    const f = fallbackOf(mod, it, ty, k);
+    return f ? [{ name: f.name, type: 'String' as const, value: '', description: `Made by the editor: the game’s own text of “${it.title || it.key}” (${k}), shown while no version holds.`, from: f.from }] : [];
+  });
+  return [...games,
     ...variantFields(it, ty).filter(k => !parts.includes(k)).map(k => ({
       name: slotName(mod, it, k), type: 'String' as const, value: '',
       description: `Made by the editor: the version of “${it.title || it.key}” (${k}) the game shows now.`,
@@ -139,15 +155,24 @@ export function variantMemory(mod: Mod, it: Item, ty: ContentType): ReturnType<N
  */
 export function withVariants(it: Item, ty: ContentType, mod: Mod, add: (key: string, rows: { Condition: string; Instruction: string }[], last?: boolean) => void,
   lua: (rule: string) => string = r => r): Item {
+  if (ty.ownsText?.(it)) return it;
   const parts = partsFields(it, ty);
   const fields = variantFields(it, ty).filter(k => !parts.includes(k));
   if (!fields.length && !parts.length) return it;
   const shown: Item = { ...it };
+  // A type may put a separator before a text that isn't empty (a paragraph added to a game text), and fall back on the
+  // game's own text when no version holds and the field's own text is empty (a game record's edit).
+  const leadOf = (k: string) => ty.textLead?.(it, k) ?? '';
+  const wrap = (k: string, expr: string) => {
+    const lead = leadOf(k), fb = fallbackOf(mod, it, ty, k);
+    if (!lead && !fb) return expr;
+    return `(function() local s = ${expr} if s == nil or s == "" then return ${fb ? `Variable[${luaString(fb.name)}] or ""` : '""'} end return ${lead ? `${luaString(lead)} .. ` : ''}s end)()`;
+  };
   for (const k of parts) {
     // One row: the text put together in Lua. Written once: only while its rule holds and it is not written yet, then
     // marked written; checked after the mod's facts (added last).
     const slot = slotName(mod, it, k), a = it.assembly[k] as TextParts, w = String(a.written ?? '').trim();
-    const set = `Variable[${luaString(slot)}] = ${partsLua(a, lua)}`;
+    const set = `Variable[${luaString(slot)}] = ${wrap(k, partsLua(a, lua))}`;
     if (w) add(`${it.key}_Text_${k}`, [{ Condition: `(${w}) && ${writtenName(mod, it, k)} == false`, Instruction: `${set}\nVariable[${luaString(writtenName(mod, it, k))}] = true -- written once` }], true);
     else add(`${it.key}_Text_${k}`, [{ Condition: 'true', Instruction: set }]);
     shown[k] = `{${slot}}`;
@@ -158,10 +183,10 @@ export function withVariants(it: Item, ty: ContentType, mod: Mod, add: (key: str
     const rows: { Condition: string; Instruction: string }[] = [];
     const earlier: string[] = [];
     for (const v of list) {
-      rows.push({ Condition: [`(${v.rule.trim()})`, ...earlier.map(r => `!(${r})`)].join(' && '), Instruction: `Variable[${luaString(slot)}] = ${textLua(v.text)}` });
+      rows.push({ Condition: [`(${v.rule.trim()})`, ...earlier.map(r => `!(${r})`)].join(' && '), Instruction: `Variable[${luaString(slot)}] = ${wrap(k, textLua(v.text))}` });
       earlier.push(v.rule.trim());
     }
-    rows.push({ Condition: earlier.map(r => `!(${r})`).join(' && ') || 'true', Instruction: `Variable[${luaString(slot)}] = ${textLua(String(it[k] ?? ''))}` });
+    rows.push({ Condition: earlier.map(r => `!(${r})`).join(' && ') || 'true', Instruction: `Variable[${luaString(slot)}] = ${wrap(k, textLua(String(it[k] ?? '')))}` });
     add(`${it.key}_Text_${k}`, rows);
     shown[k] = `{${slot}}`;
   }

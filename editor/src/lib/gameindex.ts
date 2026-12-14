@@ -15,6 +15,9 @@ export interface IndexEntity {
   every?: string; resets?: string[]; calls?: string[]; priority?: number;
   /** Index format 8: a conditional instruction's rows, each its rule (c) and its changes (i). Older indexes lack them. */
   rows?: { c: string; i: string }[];
+  /** Index format 9: a resource line's own rule (HUDPeriodicStatModifierData, "" when it has none); the rows of a
+   *  summary segment (SummarySegmentData) or of a compass title (CompassTitleData), each its rule (c) and text (t). */
+  rule?: string; lines?: { c: string; t: string }[];
 }
 export interface GameIndex {
   stamp: string; gameVersion: string; format: number;

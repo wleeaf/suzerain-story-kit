@@ -6,6 +6,10 @@
 // through the runtime's "$valueFrom", and the instruction reads it in Lua (Variable[Variable["…"]]).
 //   Always: a "$patch" of the field (or "$appendText"), with "$expect" holding the fingerprint of the game's text, so
 //   the runtime leaves the change out, and says so, if an update rewrote that text.
+//   From the day the game shows it: the text is written once, the first time the record is shown (its own "shown"
+//   item, read from the game's record with "$valueFrom", turns yes) and, if given, a rule holds that day; from then on
+//   the record keeps the text as it read that day (a newspaper article keeps the day it ran). Versions and parts are
+//   put together that day. A replaced text that comes out empty keeps the game's text.
 //   While a rule holds: the game fills "{Set.Name}" placeholders in these texts from memory items when it shows them
 //   (StringExtensions.ToVariableFormatted, as the game's own "{RiziaDLCText.…}" texts do). The field becomes a
 //   placeholder for a text memory item, and a repeating conditional instruction sets that item to the new text while
@@ -15,6 +19,7 @@ import { keyBody, modSet } from '../model.ts';
 import { fpText } from '../fingerprint.ts';
 import { GAME_FILES, gameRecord, madeOfParts, type ContentType, type Ctx, type Option } from './schema.ts';
 import { dxOf } from './schema.ts';
+import { partsLua, textLua, type TextParts, type TextVariant } from '../textvariants.ts';
 
 export const TEXT_FILES = ['NewsData', 'ReportData', 'DecisionData', 'SituationData', 'PolicyData', 'JournalEntryData', 'CodexEntryData'];
 
@@ -44,6 +49,8 @@ function hideNames(it: any, ctx: { set: string; mod: any }) {
   return { from: `${ctx.set}.ShownBy_${b}`, hidden: `${ctx.set}.Hidden_${b}` };
 }
 
+const seenName = (it: any, ctx: { set: string; mod: any }) => `${ctx.set}.Seen_${keyBody(ctx.mod, it.key)}`;
+
 /** The fingerprint the edit expects of the game's text: noted when the text was picked, else the game's now. */
 export function expectOf(it: any, ctx: Pick<Ctx, 'dx'>): string {
   return it.expects?.[it.field] || (typeof gameRecord(ctx.dx, it.target)?.fields[it.field] === 'string' ? fpText(gameRecord(ctx.dx, it.target)!.fields[it.field] as string) : '');
@@ -63,13 +70,16 @@ export const textedit: ContentType = {
     { title: 'Your change', fields: [
       { key: 'mode', kind: 'select', options: [['replace', 'Replace it with my text'], ['append', 'Add my text at the end'], ['hide', 'Hide it']], label: 'Change', hint: 'Adding keeps the game’s text and puts yours after it. Hiding keeps it out of the paper, the reports or the codex while your rule holds (a decision can’t be hidden this way).' },
       { key: 'text', kind: 'longtext', rows: 5, label: 'Your text', hint: 'A blank line starts a new paragraph.', placeholder: 'Write the new text', show: it => it.mode !== 'hide' },
-      { key: 'when', kind: 'select', options: [['always', 'Always'], ['rule', 'Only while a rule holds']], label: 'When', hint: 'With a rule, the game shows your text while the rule holds and its own text otherwise. A hidden text comes back when the rule stops holding.' },
-      { key: 'rule', kind: 'rule', label: 'While', hint: 'Checked at the start of every step and after every conversation.', empty: 'Pick a rule', show: it => it.when === 'rule' },
+      { key: 'when', kind: 'select', options: [['always', 'Always'], ['rule', 'Only while a rule holds'], ['shown', 'From the day the game shows it, as it read that day']], label: 'When', hint: 'With a rule, the game shows your text while the rule holds and its own text otherwise. A hidden text comes back when the rule stops holding. “From the day the game shows it”: your text is written once, the day the game first shows the record, and kept as it read then.' },
+      { key: 'rule', kind: 'rule', label: 'While', hint: 'Checked at the start of every step and after every conversation.', empty: 'Pick a rule', show: it => it.when === 'rule' && it.mode !== 'shown' },
+      { key: 'rule', kind: 'rule', label: 'Only if, that day', hint: 'Checked once, the day the game first shows it. If it doesn’t hold then, the game’s text stays for good.', empty: 'Always', show: it => it.when === 'shown' && it.mode !== 'hide' },
     ] },
   ],
   defaults: () => ({ target: '', field: '', mode: 'replace', text: '', when: 'always', rule: '', expects: {} as Record<string, string> }),
   migrate: it => { if (!it.expects || typeof it.expects !== 'object' || Array.isArray(it.expects)) it.expects = {}; },
-  summary: it => `${GAME_FILES[parts(it.target)[0]] ?? 'nothing picked'} · ${it.mode === 'hide' ? 'hidden' : `${it.mode === 'append' ? 'adds' : 'replaces'} ${fieldLabel(it.field || 'text').toLowerCase()}`}${it.when === 'rule' ? ' while a rule holds' : ''}`,
+  // Written the day it is shown: the edit puts its versions or parts together itself, that day.
+  ownsText: it => it.when === 'shown' && it.mode !== 'hide',
+  summary: it => `${GAME_FILES[parts(it.target)[0]] ?? 'nothing picked'} · ${it.mode === 'hide' ? 'hidden' : `${it.mode === 'append' ? 'adds' : 'replaces'} ${fieldLabel(it.field || 'text').toLowerCase()}`}${it.when === 'rule' ? ' while a rule holds' : it.when === 'shown' ? ', from the day it is shown' : ''}`,
   memory: (it, mod) => {
     if (it.mode === 'hide') {
       const [file, name] = parts(it.target);
@@ -78,6 +88,17 @@ export const textedit: ContentType = {
       return [
         { name: h.from, type: 'String', value: '', description: `Made by the editor: the memory item that shows “${it.title}” in the game.`, from: { file, name, field: `${HIDE_GROUP[file]}.IsEnabledVariable` } },
         { name: h.hidden, type: 'Boolean', value: 'False', description: `Made by the editor: “${it.title}” is hidden now.` },
+      ];
+    }
+    if (it.when === 'shown') {
+      const [file, name] = parts(it.target);
+      if (!HIDE_GROUP[file] || !name || !it.field) return [];
+      const n = names(it, { set: modSet(mod), mod }), h = hideNames(it, { set: modSet(mod), mod });
+      const game = { file, name, field: it.field, ...(it.expects?.[it.field] ? { expect: it.expects[it.field] as string } : {}) };
+      return [
+        { name: h.from, type: 'String', value: '', description: `Made by the editor: the memory item that shows “${it.title}” in the game.`, from: { file, name, field: `${HIDE_GROUP[file]}.IsEnabledVariable` } },
+        { name: seenName(it, { set: modSet(mod), mod }), type: 'Boolean', value: 'False', description: `Made by the editor: the game has shown “${it.title}”, and its text was written then.` },
+        { name: n.shown, type: 'String', value: '', description: `Made by the editor: the text shown for “${it.title}”, as it read the day the game first showed it.`, ...(it.mode === 'replace' ? { from: game } : {}) },
       ];
     }
     if (it.when !== 'rule' || !it.target || !it.field) return [];
@@ -106,6 +127,10 @@ export const textedit: ContentType = {
       return;
     }
     if (!it.field) ctx.err('Pick which part to change: its title or its text.');
+    if (it.when === 'shown') {
+      if (!HIDE_GROUP[file]) ctx.err('A decision has no “shown” item of its own, so it can’t be written the day it is shown. Pick “Always” or “Only while a rule holds”.');
+      ctx.checkExpr('The “only if, that day” rule', it.rule, 'condition');
+    }
     if (!it.text.trim() && !madeOfParts(it, 'text') && !(it.variants?.text ?? []).length) ctx.warn('Your text is empty.');
     if (it.when === 'rule') {
       if (!it.rule.trim()) ctx.err('Pick the rule that decides when your text shows.');
@@ -147,6 +172,32 @@ export const textedit: ContentType = {
     if (!expect) { ctx.err('The editor can’t tell which version of the game’s text you wrote this for. Connect the dialogue index and pick the text again.'); return; }
     const [group, field] = it.field.split('.');
     const patch: any = { NameInDatabase: name, $patch: true, $expect: { [it.field]: expect } };
+    if (it.when === 'shown') {
+      if (!HIDE_GROUP[file]) return;
+      const n = names(it, ctx), h = hideNames(it, ctx), seen = seenName(it, ctx);
+      if (it.mode === 'append') patch.$appendText = { [it.field]: `{${n.shown}}` };
+      else patch[group] = { [field]: `{${n.shown}}` };
+      ctx.add(file, patch);
+      // The text in Lua, put together that day: its parts, else its first version whose rule holds, else the text.
+      const asm = it.assembly?.text as TextParts | undefined;
+      const versions = ((it.variants?.text ?? []) as TextVariant[]).filter(v => String(v.rule ?? '').trim());
+      let text = textLua(String(it.text ?? ''));
+      if (asm?.parts?.length) text = partsLua(asm, ctx.luaRule);
+      else if (versions.length) text = `(function() ${versions.map((v, i) => `${i ? 'elseif' : 'if'} ${ctx.luaRule(v.rule)} then return ${textLua(v.text)}`).join(' ')} end return ${text} end)()`;
+      const sep = it.mode === 'append' ? `${sepFor(it.field) === ' ' ? '" "' : '"\\n\\n"'} .. ` : '';
+      const rule = String(it.rule ?? '').trim();
+      // no ";": the game splits instructions there; Lua needs none
+      const write = `local s = ${text} if s ~= nil and s ~= "" then Variable["${n.shown}"] = ${sep}s end`;
+      ctx.add('ConditionalInstructionData', ctx.entity(`${it.key}_Write`, {
+        ConditionalInstructionProperties: {
+          IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
+          CheckPerStoryFragment: true, ConditionalInstructions: [
+            { Condition: `${seen} == false`, Instruction: `if Variable[Variable["${h.from}"]] == true then Variable["${seen}"] = true ${rule ? `if ${ctx.luaRule(rule)} then ${write} end` : write} end` },
+          ],
+        },
+      }, `${ctx.prefix}/Conditional Instructions/${ctx.mod.name}`), true);
+      return;
+    }
     if (it.when !== 'rule') {
       if (it.mode === 'append') patch.$appendText = { [it.field]: sepFor(it.field) + it.text };
       else patch[group] = { [field]: it.text };

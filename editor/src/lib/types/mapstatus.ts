@@ -57,6 +57,13 @@ export const mapstatus: ContentType = {
   check(it, ctx) {
     if (!it.place) ctx.err('Pick the place of the map that shows it.');
     else if (!sources.places(ctx.ix, ctx.mod).some(p => p.value === it.place)) ctx.err(`“${it.place}” isn’t a place on ${ctx.storyName}’s map. Pick another.`);
+    else {
+      // The game shows statuses on cities and countries only: on an event place (and a map place copied as one) a status is
+      // never put on, silently (found in the game, 4.0; the game's own data puts none on an event place).
+      const kind = ctx.mod.items.find(i => i.type === 'mapplace' && i.key === it.place)?.kind
+        ?? (ofStory(ctx.ix, 'MapTokenData', ctx.mod.pack).find(t => t.name === it.place) as any)?.kind;
+      if (kind === 'Event') ctx.err('The game shows no statuses on an event place (only on cities and countries): a status put on it never appears. Pick a city or a country.');
+    }
     if (!it.icon) ctx.err('Pick an icon for the badge.');
     if (!STATUS_COLORS.some(([v]) => v === it.color)) ctx.err(`“${it.color}” isn’t a colour the game knows. Pick one from the list.`);
     if (!it.text.trim() && !madeOfParts(it, 'text')) ctx.warn('It has no text, so pointing at it only shows the title.');

@@ -1118,12 +1118,116 @@ Turn05_Decision_EastTradeReduced_Penalty can't show its gate on this save: its o
 Runs: M1 4 min, K1 4 min, A and B 2.5 min each. Evidence (transcripts, probes, logs and memory traces) was kept
 outside the repository.
 
-### Next
+Stage 11 took up the open items (below).
 
-- Slice 6's open items: the phase coverage in the papers (extend the dispatch's reading of the phase), the game
-  articles kept as of the day they ran (needs each record's "shown" item in the dialogue index), and the phase
-  histories in the codex.
-- Stage 7's open items: the world map's isles, the end-of-game summary rows and the compass title (F21), the map place
-  badges in the game, the credits line, the phase-by-phase public opinion.
-- Slice 5's open items: a decree's text and cost with versions, the decree panel's "new decree" notice, and HUD line
-  conditions in the game index.
+## Stage 11: the last parity items
+
+### New in the kit (forms, checks, compiler, runtime, tests, docs, lessons)
+
+- **Decree wording with versions.** A game decree edit's name, description, cost line and added paragraph can have
+  versions by rule (the text-versions block). With the field's own text left empty, the game's text is shown while no
+  version holds (`$valueFrom` of the game's field, never copied), so a peace game reads as the game wrote it; an added
+  paragraph with versions is added only while one holds. The check warns when the game's own text has `{…}` values and
+  versions fall back on it. The importer turns 3.1's war-only texts and its priced cost lines (`CostFn`, per energy
+  price) into versions: 5 war-only texts, 16 priced cost lines (2 cost lines it can't express keep the game's).
+- **HUD line conditions in the game index** (format 9): each `HUDPeriodicStatModifierData` line has its own `rule`. A
+  game line hidden while a rule holds gets the mod's rule as its own when it has none, and is still `(its rule) &&
+  !(rule)` when it has one. The form shows the line's rule.
+- **`$insert`** (runtime): rows put into one of the game's lists at a position, in order, skipping a row the list has;
+  MergeTest case. **Summary or title rows** (new type, form 5S): rows among a summary segment's or the ruler's title
+  rows, first or after a number of the game's; the form lists the game's rows (from the index, format 9) and where
+  yours go. A segment shows its first row that holds.
+- **Credits lines** (new type, form 6C; `kit/Credits.json`, runtime `CreditsKit`/`CreditsBridge`): a heading, names
+  and roles at the start or the end of a story's credits; the runtime gives the credits panel a copy of the story's CSV
+  with the rows in (quoted where they hold a comma). MergeTest case.
+- **Game text edit "from the day the game shows it"** (textedit `when: "shown"`): the text is written once, the first
+  time the record's own "shown" item turns yes (read with `$valueFrom` of its `IsEnabledVariable`), only if a rule holds
+  that day, and kept as it read then; versions and parts are put together that day, after the facts. An empty result
+  keeps the game's text. Decisions have no such item; the check says so. Test and lesson note.
+- **Map place statuses on an event place are refused** (check): the game (4.0) shows statuses on cities and countries
+  only. A status put on an event place is never put on, silently (seen in the game: `AddTokenStatusImmediately` on the
+  Zille event place leaves it bare; the game's own data puts none on an event place). Found in this stage's runs: the
+  Front Line badge of stage 7 was on the Zille event place and never showed. Test.
+- Playtest: a paged panel's picks can be given page by page (`"3|1||1|2,4"`); the probes now describe the summary
+  page (each segment's row that holds, the title), the credits as the game reads them, the statuses on the map places,
+  and each decree's notice.
+
+### The port (importer)
+
+| 3.1 | Now |
+|---|---|
+| War-only decree texts, priced cost lines (`VanillaDecrees`, `VanillaDecreesAll.CostFn`) | versions of the game decree edits' wording (above) |
+| `VanillaDecreesAll.FixDecreeNews`: two decree news slips | game text edits, always (Royal Decrees are the part of a peace game the mod changes) |
+| `LateState.UpdateSummary`: the war's rows on the summary page | summary rows before the game's on `Rizia_SummarySegment_2`: liberated, all cities back, divided along a new border or the armistice line, lost with or without cities; two list facts name the cities |
+| the summary's eight fact rows (casualties, treaty, prisoners …) | left out: a segment shows its first row that holds, and in an ended war one of 3.1's three war rows before them always holds, so 3.1 never showed them |
+| "the Restorer" (`LateState`) | a title row after the game's first three, while `ZilleWar.Title_Restorer` |
+| `CreditsLine` | credits lines at the head of Rizia's credits |
+| `VictoryParade.OnPhaseResult` | a routine: +1 for a phase that took its aim or won a city, -1 for one that lost a city, once per phase, booked when the War Council's facts on the last phase are current |
+| `SweepEarlyKit` press (97 articles and reports, the Pales incident stories among them) | 93 game text edits "from the day the game shows them" (109 edits, title and text), reading a fact of the war's state (`ZilleWar.SE_State`: active, won, divided, defeated, ceasefire); a text 3.1 edited in place (`o.Replace`) is read from the game's text in the dialogue index. 4 left: two read a list of the game's values, two compute a value with changes |
+
+Mapped by hand: 3.1 kept an item's state the first step it was enabled in a declared war, so an item shown before the
+declaration was rewritten when the war began; the port writes it the day the game first shows it, and an item shown
+before the declaration keeps the game's text. 3.1 also re-checked its rule each step; the port checks it that day.
+
+### In the game
+
+Four headless runs (MelonLoader), each from a save of the war route:
+
+| What | Run | Seen |
+|---|---|---|
+| Summary rows | E11 (turn 11, a lost war) | as saved, segment 2 shows row 5 of 16: "Rizia lost the war for Zille, leaving Wehlen with a tighter grip on the region."; with the war set to liberated, row 0: "After a quarter of a century under Wehzek rule, Rizia took Zille back by force of arms.", on the summary page (screenshot) |
+| The Restorer | E11 | with `Title_Restorer` yes, the title's first row that holds is row 3 of 17, "the Restorer" (the game's rows 0-2 don't hold) |
+| Credits | E11 | the Rizia CSV the panel reads starts "The Zille War (Wleeaf Edition)", "\"Wleeaf, Taceddin Sancak\"", then Torpor Games; the other stories' rolls unchanged |
+| Decree wording versions | T5 (turn 5, war) | the levies decree shows the war paragraph ("With the Kingdom at war, the dukes know …", screenshot); Pharmaceuticals, Timber, War Profits Tax their war paragraphs; Pharmaceuticals its war cost; the energy purchase its line at the day's price ("At Low Global Energy Prices") |
+| Papers as they ran | T5, T6 | `Turn05_Montaklar_ArmsExhibitionInLespia` reads the game's text until it is shown (step 3), then the war version; in T6 it was written at turn 6 with the war on, and after a ceasefire was set at turn 7 (`SE_State` "ceasefire") it still reads the war version |
+| Under Occupation | T6, B7 | on Mave Nortus, on the map (`IsStatusInToken`) |
+| Front Line | B7, B8 | on the Zille event place it never appears (a status added there by hand doesn't either); moved to Zille city's place, it is on the map at the next step while the war is fought |
+| Phase opinion | T6 | booked once for the last phase (`Council_OpinionPhase` 0 to 2) and not again |
+| Map place statuses | B7 | a status added on an event place by hand is not on it afterwards (the reason for the new check) |
+
+The other treaty kinds and a refused treaty were not run again: the saves of the war's end (turns 7 and 8 of the
+playtest campaign, ceasefire and signed treaty) were replaced when T6 played from turn 6 into turn 7 (the game keeps
+one turn save per turn of a campaign; the README now says so). Stage 10's signed treaty ("terms") stays the proof of
+the treaty in the game. The decree panel's notice was not seen either: no war decree turned available during a run
+(the probes report it per decree).
+
+Memory: 2.7 to 3.0 GB playing, peaks 3.5 to 3.6 GB at the merge or loading a save (stage 10: 2.6 to 2.9 GB, 3.5 GB); T7's peak was 3.9 GB, at the merge.
+Runs: E11 3 min, T5 2.5 min, T6 4 min, T7 3.5 min, B7 2 min, B8 2 min. Evidence was kept outside the repository.
+
+### What still differs from 3.1
+
+Each item, and why:
+
+- **The papers' and embassies' coverage of each phase** (`NewsWire.PublishOperationResult`, `OperationReports`): not
+  ported. 3.1 composes it from the operation's result as C# state; the importer would need the phase's result as facts
+  (the General Staff's dispatch, which reads its sentence choices from 13,119 runs, is ported).
+- **The editorials** (`WorldVoices.Editorials`) and the papers on a divided war's end and on the ceasefire: built over
+  the phases (`new Phase`, `Math.Min` of game values, the held-cities words in a text), which the translator can't express.
+- **Codex: 3 of 5 new entries with their phase histories** ("The Zille War", "Auremina", "Isor"): built over the phases
+  (`Enumerable.Range`); a kit text has parts by rule but no loop. 2 new entries and 18 of 22 amended game entries are
+  ported (2 more this stage: entries 3.1 rewrote in place are now read from the game's text). 4 amended entries are
+  left: two pick a text by index into a list, two replace a sentence of a value read from the game. The new entries
+  show no picture (the game's codex pictures are not copied).
+- **The Kreleck isles on the world map**: the world map's Zille layer is a small texture without the isles; 3.1 shifted
+  a clone of it. Map paints draw only inside a layer's own picture.
+- **Front Line and Divided Territory** are on Zille city's place, seen while Rizia holds the city: the game shows no
+  statuses on the Zille event place, where 3.1 had them. While Rizia holds no Zille city the map shows neither badge.
+- **4 of 97 sweep press items**: two read a list of the game's values (`Gossip_Winery`), two compute a value with
+  changes (the ATA and SO supply reports).
+- **Sweep press timing**: 3.1 rewrote an item the first step it was enabled in a declared war and re-checked its rule
+  each step; the port writes it the day the game first shows it and checks the rule that day, so an item shown before
+  the declaration keeps the game's text.
+- **Summary**: 3.1's eight fact rows are left out (never shown in 3.1 either, above).
+- **Decree costs**: 2 cost lines (removing the base and the increased income tax) are text built from a game value and
+  keep the game's line. 3.1's fix of which item shows the Nurity state religion article is not ported (a text edit
+  changes texts, not that item).
+- **The decree panel's notice**: left to the game (it lights it itself), not seen in a run.
+- **Shared sections in conversation edits** (about 1.6 copies of a node per edit): not changed. The design: a section
+  placed once at item level and linked by id from the other edits (the runtime's fill keeps ids that aren't `$` names);
+  a `$next` can't be shared, so the linking edits need their own exits.
+- **Gaps 6 and 8**: not taken up (not needed for parity with what players see).
+- Older items still listed in the report: the War Council's board between phases, holding the line at the first
+  council, the liberation's surrender of the last garrisons, the supply war's lever news and three of its stories, the
+  armistice, defeat and refugee cards naming towns, two recount rows, 13 lines that read the war's strength with 3.1's
+  default, and about 150 decision, decree, policy and journal texts rewritten in a war game (with the vanilla reactions
+  they belong to). The report (`kit-port/report.md`, 65 not converted) has each with its reason.

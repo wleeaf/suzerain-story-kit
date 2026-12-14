@@ -20,7 +20,7 @@ public static class GameIndex
     // image and color (place statuses), topic and category (codex), every/resets/calls (conditional instructions),
     // epilogue (story pack details), segments (summaries); the epilogue in the dialogue indexes; 7: audio (the music and
     // sounds the game's scenes play); 8: rows (a conditional instruction's rules and changes)
-    const int IndexFormat = 8;
+    const int IndexFormat = 9;
     /// <summary>The dialogue indexes' own format, raised only when they change: a new field of the game index alone then
     /// rewrites only the game index. Building the dialogue indexes holds the whole dialogue database while the game
     /// loads, its busiest moment for memory, so they are not rebuilt without need.</summary>
@@ -248,6 +248,12 @@ public static class GameIndex
             if (p.Name == "StoryPackConfigurationProperties") o["epilogue"] = S(p.Value, "EpilogueConversation");
             if (p.Name == "SummaryProperties" && p.Value.TryGetProperty("Segments", out var seg) && seg.ValueKind == JsonValueKind.Array) o["segments"] = JsonNode.Parse(seg.GetRawText());
             if (p.Name == "ConditionalInstructionProperties") Recompute(p.Value, o);
+            // Index format 9: a resource line's own rule (the editor hides a game line by adding to it, and a line with
+            // no rule needs another edit); the rows of a summary segment and of a compass title (rule and text), so a
+            // mod's rows can be put among them.
+            if (p.Name == "HUDPeriodicStatModifierProperties") o["rule"] = S(p.Value, "Condition") ?? "";
+            if (p.Name == "SummarySegmentProperties") o["lines"] = Lines(p.Value, "SegmentConditions", "Text");
+            if (p.Name == "CompassTitleProperties") o["lines"] = Lines(p.Value, "TitleConditions", "Text");
         }
         return o;
     }
@@ -284,6 +290,14 @@ public static class GameIndex
         if (resets.Count > 0) o["resets"] = resets;
         if (calls.Count > 0) o["calls"] = calls;
         if (p.TryGetProperty("Priority", out var pr) && pr.ValueKind == JsonValueKind.Number && pr.TryGetInt32(out var pri) && pri != 0) o["priority"] = pri;
+    }
+
+    static JsonArray Lines(JsonElement p, string list, string text)
+    {
+        var a = new JsonArray();
+        if (p.TryGetProperty(list, out var rows) && rows.ValueKind == JsonValueKind.Array)
+            foreach (var r in rows.EnumerateArray()) a.Add(new JsonObject { ["c"] = S(r, "Condition") ?? "", ["t"] = S(r, text) ?? "" });
+        return a;
     }
 
     static string S(JsonElement e, string name) =>

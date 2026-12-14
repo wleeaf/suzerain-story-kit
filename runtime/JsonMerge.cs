@@ -129,7 +129,7 @@ public static class JsonMerge
             if (remove == null || patch == null) { rec.Problems.Add($"{key}: \"$remove\" and \"$patch\" must be true or false; skipped"); continue; }
             var mode = remove.Value ? Mode.Remove : patch.Value ? Mode.Patch : Mode.Put;
             if (mode == Mode.Put)
-                foreach (var ctl in new[] { "$steps", "$append", "$expect", "$appendText", "$prependText", "$andRule" })
+                foreach (var ctl in new[] { "$steps", "$append", "$insert", "$expect", "$appendText", "$prependText", "$andRule" })
                     if (it.TryGetProperty(ctl, out _)) rec.Problems.Add($"{key}: \"{ctl}\" only works with \"$patch\": true; it was ignored");
             try
             {
@@ -457,6 +457,34 @@ public static class JsonMerge
         }
     }
 
+    /// <summary>"$insert": {"Field": {"at": n, "values": [...]}} puts values into a list field at position n (0: first;
+    /// past the end: last), skipping ones already there, in their order: a mod's rows among the game's own where the
+    /// game takes the first that holds (a summary segment's lines, a compass title's titles). Like "$append", at any
+    /// depth.</summary>
+    static void Insert(JsonObject target, JsonNode ins, MergeRecord rec)
+    {
+        if (ins is not JsonObject fields) { rec.Problems.Add("\"$insert\" must be an object {\"Field\": {\"at\": n, \"values\": [...]}}; ignored"); return; }
+        foreach (var (name, value) in fields)
+        {
+            if (value is not JsonObject spec || spec["values"] is not JsonArray add) { rec.Problems.Add($"\"$insert\": {name} must be {{\"at\": n, \"values\": [...]}}; ignored"); continue; }
+            int at = 0;
+            try { at = spec["at"]?.GetValue<int>() ?? 0; } catch { rec.Problems.Add($"\"$insert\": {name}: \"at\" must be a whole number; put first"); }
+            if (target[name] is not JsonArray arr)
+            {
+                if (target[name] != null) rec.Problems.Add($"\"$insert\": {name} was not a list; it is now one");
+                arr = new JsonArray(); target[name] = arr;
+            }
+            var have = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonNode x in arr) have.Add(Canon(x));
+            int pos = Math.Clamp(at, 0, arr.Count);
+            foreach (var v in add)
+            {
+                var node = v == null ? null : JsonNode.Parse(v.ToJsonString());
+                if (have.Add(Canon(node))) arr.Insert(pos++, node);
+            }
+        }
+    }
+
     static string Canon(JsonNode x) => x?.ToJsonString(Files.Json) ?? "null";
 
     /// <summary>Objects merge field by field, everything else replaces; "$" control fields are never copied, and an
@@ -474,6 +502,7 @@ public static class JsonMerge
             else target[k] = v == null ? null : JsonNode.Parse(v.ToJsonString());
         }
         if (patch["$append"] is JsonNode app) Append(target, app, rec);
+        if (patch["$insert"] is JsonNode ins) Insert(target, ins, rec);
     }
 
     /// <summary>Finds the "items" array of the root object: where its contents start and end, and each element's

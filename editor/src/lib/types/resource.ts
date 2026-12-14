@@ -7,8 +7,10 @@
 // It can instead hide one of the game's own lines while a rule holds (the Wehlen trade line once the war is declared;
 // the game's line replaced by one of the mod's in a war, so the two never count twice): a "$patch" of the game line
 // whose rule becomes "(<its rule>) && !(<the mod's rule>)", by "$prependText" / "$appendText", so the game's rule is
-// never copied and other mods' edits add up. Every game line has a rule; one with none would not read after the edit.
+// never copied and other mods' edits add up. A game line with no rule (the game index, format 9, lists each line's
+// rule) gets the mod's rule alone, "!(<rule>)", guarded by the fingerprint of the empty rule.
 import { keyBody, modSet } from '../model.ts';
+import { fpText } from '../fingerprint.ts';
 import { flagName, ofStory, sources, type ContentType, type Source } from './schema.ts';
 
 export const AMOUNT_FROM: [string, string][] = [['fixed', 'A fixed number'], ['memory', 'The value of a number memory item']];
@@ -33,6 +35,8 @@ export const resource: ContentType = {
     { title: 'Every turn', fields: [
       { key: 'kind', kind: 'select', options: LINE_KINDS, label: 'The line', hint: 'A line of your own, or one of the game’s lines that your mod hides while a rule holds (yours shows something else then).' },
       { key: 'gameLine', kind: 'pick', source: gameLines, label: 'Game line', hint: 'The game’s line to hide.', placeholder: 'Pick a line, e.g. Wehlen Trade', show: hides },
+      { key: 'gameRule', kind: 'preview', label: 'The game’s own rule for it', hint: 'From your game index. Your rule is added to it, never copied.', show: hides, empty: 'Pick a line (or connect a game index from a newer runtime to see its rule).',
+        rows: (it, ix, mod) => { const e = ix ? ofStory(ix, 'HUDPeriodicStatModifierData', mod.pack).find(x => x.name === it.gameLine) : undefined; return e?.rule === undefined ? [] : [{ text: e.rule.trim() || 'None: the game always counts it.' }]; } },
       { key: 'hideWhile', kind: 'rule', label: 'Hidden while', hint: 'While this rule is true the game’s line is not shown and doesn’t count. Otherwise it follows its own rule.', empty: 'Pick a rule', show: hides },
       { key: 'stat', kind: 'pick', source: sources.stats, label: 'Resource', hint: 'The resource on the top bar it changes.', placeholder: 'Pick a resource, e.g. Budget', show: it => !hides(it) },
       { key: 'amountFrom', kind: 'select', options: AMOUNT_FROM, label: 'Amount', hint: 'A fixed number, or the value of a number memory item that facts or changes keep up to date.', show: it => !hides(it) },
@@ -59,6 +63,7 @@ export const resource: ContentType = {
       if (!name) ctx.err('Pick the game’s line it hides.');
       else if (!ofStory(ctx.ix, 'HUDPeriodicStatModifierData', ctx.pack).some(e => e.name === name)) ctx.err(`“${name}” isn’t one of ${ctx.storyName}’s resource lines. Pick another.`);
       if (!String(it.hideWhile ?? '').trim()) ctx.err('It hides the line, but has no rule for when. Add the rule under “Hidden while”.');
+      if (name && ctx.ix.format < 9) ctx.warn('Your game index is older than this editor, so it can’t tell the line’s own rule; a line with no rule of its own is not hidden. Run the game once with the newest runtime, then connect it again.');
       ctx.checkExpr('The “hidden while” rule', it.hideWhile, 'condition');
       return;
     }
@@ -81,7 +86,10 @@ export const resource: ContentType = {
   compile(it, ctx) {
     if (hides(it)) {
       const name = String(it.gameLine ?? '').trim(), rule = String(it.hideWhile ?? '').trim();
-      if (name && rule) ctx.add('HUDPeriodicStatModifierData', { NameInDatabase: name, $patch: true, $prependText: { [COND]: '(' }, $appendText: { [COND]: `) && !(${rule})` } });
+      // A line with no rule of its own (index format 9 says so) gets the mod's alone: "() && !(…)" would not read.
+      const own = ofStory(ctx.ix, 'HUDPeriodicStatModifierData', ctx.pack).find(e => e.name === name)?.rule;
+      if (name && rule && own !== undefined && !own.trim()) ctx.add('HUDPeriodicStatModifierData', { NameInDatabase: name, $patch: true, $expect: { [COND]: fpText('') }, HUDPeriodicStatModifierProperties: { Condition: `!(${rule})` } });
+      else if (name && rule) ctx.add('HUDPeriodicStatModifierData', { NameInDatabase: name, $patch: true, $prependText: { [COND]: '(' }, $appendText: { [COND]: `) && !(${rule})` } });
       return;
     }
     const reason = it.reason.trim() || `{amount} per turn from ${it.title}`;

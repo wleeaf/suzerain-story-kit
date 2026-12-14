@@ -83,6 +83,14 @@ export interface ContentType {
   /** Internal names this item opens or shows by itself (a war's reports and event scenes), so they don't count as
    *  "never comes up". */
   opens?: (item: Item, mod: Mod) => string[];
+  /** A game record's edit: where the game's own text of a field is, so a field with versions (or made of parts) whose
+   *  own text is empty shows the game's text while no version holds (read by the runtime's "$valueFrom", never copied). */
+  gameText?: (item: Item, key: string) => { file: string; name: string; field: string; expect?: string } | null;
+  /** A separator put before a field's text when it isn't empty ("\n\n" before a paragraph added to a game's text). */
+  textLead?: (item: Item, key: string) => string;
+  /** The item puts its texts' versions and parts together itself (a text written the day the game shows it), so the
+   *  editor makes no memory items or instructions for them. */
+  ownsText?: (item: Item) => boolean;
   /** Brings an item saved by an older editor up to date, after the defaults are filled in. */
   migrate?: (item: any) => void;
 }
@@ -99,7 +107,7 @@ export interface Ctx {
   set: string;
   /** A deterministic record id from a stable path. */
   id: (path: string) => string;
-  add: (file: string, record: any) => void;
+  add: (file: string, record: any, last?: boolean) => void;
   /** Adds values (names, or whole rows) to a list of a game record, by "$patch" + "$append" (merged per record). */
   append: (file: string, name: string, group: string, field: string, values: any[]) => void;
   /** The scene order of a story fragment of the mod (kit/SceneOrder.json); checks the scenes it names. */

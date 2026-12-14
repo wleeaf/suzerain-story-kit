@@ -256,7 +256,6 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
       report.converted.push({ what: `the victory parade in Zille, or the homecoming in Zille city (${ns.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options, ${r.cues} music cues)`, from: `${conv} (VictoryParade.RegisterTalk ${at('VictoryParade', 'RegisterTalk')})`, to: `conversation ${c.key} with ${more.length} more times`, route: 'automatic' });
       report.handMapped.push({ what: 'when the parade or the homecoming comes up', where: `VictoryParade.OnStep (${at('VictoryParade', 'OnStep')})`, why: `3.1 added it from C# at any step of the turns after the war, once the talks were held, up to turn 9; the port places it in step 10 of turns 5 to 9 (the step after the talks) and in the first step of turns 6 to 9, shown when ${due} and the outcome fits` });
     }
-    report.notConverted.push({ what: 'the war counted in the Turn 6 House of Delegates election and the phase-by-phase public opinion', where: `VictoryParade.Register, OnPhaseResult (${at('VictoryParade', 'OnPhaseResult')})`, why: 'the election is a change to a game conversation’s script (slice 8, the game conversation patches); the per-phase opinion is not ported yet' });
   }
 
   // ================================================================ F26: the national map
@@ -296,10 +295,12 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
       from: `StrategicMap.ApplyLayer, Compose, ApplyIsles (${at('StrategicMap', 'ApplyLayer')}); art/build/strategic/zille_tile_index.png, zille_isles_index.png`, to: `map paints ${paints.map(p => p.key).join(', ')}; pictures zille_districts, kreleck_isles (the mod’s own index pictures; the layer’s colours are read in the game)`, route: 'hand-mapped' });
     report.notConverted.push({ what: 'the Kreleck isles on the world map', where: at('StrategicMap', 'ApplyIsles'), why: 'the world map’s Zille layer is a small texture that does not cover the isles; 3.1 shifted a clone of it. Map paints draw inside a layer’s own picture' });
 
-    // Badges: "Front Line" on the Zille event while the war is fought, "Divided Territory" after it while Rizia holds part
-    // of Zille, "Under Occupation" on the Rizian towns Wehlen holds.
+    // Badges: "Front Line" while the war is fought, "Divided Territory" after it while Rizia holds part of Zille, "Under
+    // Occupation" on the Rizian towns Wehlen holds. 3.1 put the first two on the Zille event place; the game (4.0) shows no
+    // statuses on an event place (found in the game: a status added there never appears), so they go on Zille city's own
+    // place, which the map shows while Rizia holds the city (the routines below).
     const anyHeld = `(${zilleCities.map(t => `${x.captured(t)} == true`).join(' || ')})`;
-    const zilleEvent = 'Rizia_Event_Zille';
+    const zilleEvent = 'Rizia_City_Zille';
     const badges: Item[] = [];
     badges.push(add('mapstatus', 'Front Line', 'ZilleWar_Status_FrontLine', {
       place: zilleEvent, text: 'Rizian and Wehzek troops trade fire across the region. Every offensive redraws the line and puts towns under a new flag.',
@@ -317,7 +318,8 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
         icon: 'Icons/ui_icon_flag', color: 'RedNegative', show: 'rule', rule: `${S('WarFlags', 'Occupied', town)} == true`, progress: false, turns: 2, onFull: '', onAdd: '', onRemove: '',
       }));
     }
-    report.converted.push({ what: `the map’s badges: Front Line and Divided Territory on the Zille event, Under Occupation on ${RIZIAN.length} Rizian towns while Wehlen holds them`, from: `StrategicMap.OnStep, EnsureBadges (${at('StrategicMap', 'OnStep')})`, to: `map place statuses ${badges.map(b => b.key).join(', ')}`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'Front Line and Divided Territory', where: at('StrategicMap', 'OnStep'), why: '3.1 put them on the Zille event place; the game (4.0) shows no statuses on an event place, so they are on Zille city’s place and seen while Rizia holds the city' });
+    report.converted.push({ what: `the map’s badges: Front Line and Divided Territory on Zille city, Under Occupation on ${RIZIAN.length} Rizian towns while Wehlen holds them`, from: `StrategicMap.OnStep, EnsureBadges (${at('StrategicMap', 'OnStep')})`, to: `map place statuses ${badges.map(b => b.key).join(', ')}`, route: 'hand-mapped' });
     report.handMapped.push({ what: 'Divided Territory: “Rizia holds part of Zille”', where: at('StrategicMap', 'HeldZilleTiles'), why: '3.1 counted the Zille tiles Rizia held; the badge reads the four Zille city flags, so ground held without a city does not show it' });
     report.handMapped.push({ what: 'Under Occupation', where: at('StrategicMap', 'OnStep'), why: '3.1 put the game’s own status on the towns; a map place status of the kit is a record of the mod, with its own text in the game’s icon and colour' });
 
@@ -332,6 +334,39 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
     const r3 = routine('ZilleWar_Routine_ZilleTokenOff', 'Zille city in Wehzek hands', 'step', `${divided} && ${cityHeld} == false && ${tokenState} != "" && ${want('off')}`,
       `${tokenState} = "off";\nDisableToken("Rizia_City_Zille");`);
     report.converted.push({ what: 'Zille city’s own token while Rizia holds the city (military, then civil administration)', from: at('StrategicMap', 'OnStep'), to: `routines ${[r1, r2, r3].map(r => r.key).join(', ')}`, route: 'hand-mapped' });
+  }
+
+  // ================================================================ the summary page, the ruler's title and the credits
+  {
+    // The summary's Zille segment (Rizia_SummarySegment_2) shows its first row that holds: 3.1 put the war's rows before
+    // the game's (LateState.UpdateSummary), and wrote the cities into the text each time; here two list facts name them.
+    const W = (cty: string) => cty === 'Zille' ? 'Zille city' : cty;
+    const held = own('ZilleWar.Sum_HeldWords', 'String'), wehzek = own('ZilleWar.Sum_WehzekWords', 'String');
+    add('facts', 'The cities the summary page names', 'ZilleWar_Facts_SummaryWords', { facts: [
+      { flag: held, mode: 'list', rule: '', rows: zilleCities.map(t => ({ value: W(t), rule: `${x.captured(t)} == true` })), otherwise: '', value: '', join: 'and' },
+      { flag: wehzek, mode: 'list', rule: '', rows: zilleCities.map(t => ({ value: W(t), rule: `${x.captured(t)} == false` })), otherwise: '', value: '', join: 'and' },
+    ] });
+    const LOST = `${over} == true && ${lib} == false && ${cityHeld} == false`;
+    const allHeld = zilleCities.map(t => `${x.captured(t)} == true`).join(' && ');
+    const anyHeld = zilleCities.map(t => `${x.captured(t)} == true`).join(' || ');
+    const rowsEd = add('rowsedit', 'The Zille War on the summary page', 'ZilleWar_Rows_Summary', {
+      target: 'SummarySegmentData/Rizia_SummarySegment_2', at: 'first', after: 0, rows: [
+        { text: 'After a quarter of a century under Wehzek rule, Rizia took Zille back by force of arms.', rule: LIB },
+        { text: 'By the close of the Zille War, every city in the province was back in Rizian hands, the last of them returned under the Mave Nortus Treaty.', rule: `${PART} && ${allHeld}` },
+        { text: `The Zille War divided the province along a new border, leaving {${held}} in Rizian hands and {${wehzek}} still Wehzek.`, rule: `${PART} && ${kind} == "border"` },
+        { text: `The Zille War divided the province along the armistice line, leaving {${held}} in Rizian hands and {${wehzek}} still Wehzek.`, rule: PART },
+        { text: `Rizia lost the war for Zille: Zille city remained under Wehzek control, even though {${held}} stayed behind Rizian lines.`, rule: `${LOST} && (${anyHeld})` },
+        { text: 'Rizia lost the war for Zille, leaving Wehlen with a tighter grip on the region.', rule: LOST },
+      ] });
+    const restorer: string = own(K('LateState', 'VarTitleRestorer'), 'Boolean');
+    const titleEd = add('rowsedit', 'The Restorer among the ruler’s titles', 'ZilleWar_Rows_Title', {
+      target: 'CompassTitleData/Rizia_Compass_Title', at: 'after', after: 3, rows: [{ text: 'the Restorer', rule: `${restorer} == true` }] });
+    report.converted.push({ what: 'the Zille War on the summary page (liberated, divided along the armistice line or a new border, lost) and “the Restorer” among the ruler’s titles', from: `LateState.UpdateSummary, UpdateTitle (${at('LateState', 'UpdateSummary')})`, to: `summary or title rows ${rowsEd.key}, ${titleEd.key}; facts ZilleWar_Facts_SummaryWords`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'the summary’s eight fact rows (casualties, the operation, the ceasefire, the treaty, prisoners, the embargo, the square, the strait)', where: at('LateState', 'UpdateSummary'),
+      why: 'a summary segment shows only its first row that holds, and in an ended war one of 3.1’s three war rows before them always holds, so 3.1 never showed them; the port leaves them out' });
+    const cr = add('credits', 'The Zille War in the credits', 'ZilleWar_Credits', { at: 'start', rows: [
+      { text: 'The Zille War (Wleeaf Edition)', kind: 'primary-group-title' }, { text: 'Wleeaf, Taceddin Sancak', kind: 'primary-name' }] });
+    report.converted.push({ what: 'the credits line: the mod’s title and its makers at the head of Rizia’s credits', from: 'CreditsLine (CreditsLine.cs)', to: `credits lines ${cr.key}`, route: 'hand-mapped' });
   }
 }
 

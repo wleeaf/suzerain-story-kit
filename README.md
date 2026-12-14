@@ -69,9 +69,12 @@ compute the same values.
  "$expect": {"NewsProperties.Description": "1a2b3c4d"},          field path -> fingerprint of the game's value
  "NewsProperties": {"Title": "A new title"},
  "$appendText": {"NewsProperties.Description": "\n\nMore text."}, adds to a text field ("$prependText" puts it before)
+ "SummarySegmentProperties": {"$insert": {"SegmentConditions": {"at": 0, "values": [ ... ]}}}}   rows put at a place in a list
  "DecreeProperties": {"$append": {"ErrorValidationDatas": [ ... ]}}}
 ```
 
+`$insert` puts rows into one of the game's lists at a position (counted in the list as it stands when the mod is
+merged; past the end, they go last), in order, and skips a row the list already has; `$append` puts them at the end.
 If any `$expect` field differs from the game's value, the whole item is skipped and the report lists it under
 `notChanged` with the field. If the game's value matches but an earlier mod changed it, the item is applied and the
 report notes it. Paths are dotted and may index lists (`Group.List.0.Field`). A `_Variables` item may take its
@@ -172,7 +175,7 @@ older index offline.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`; pictures go in `images/`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -377,6 +380,21 @@ enabled fragments (`GameFlow.EnabledNotDoneStoryFragments`) each time the step i
 does not count as open; it comes back as soon as nothing holds it. When every enabled fragment would wait (orders in
 a circle), the first one is let through. Orders naming fragments that don't exist are dropped and reported.
 
+### Credits (format 1)
+
+Lines of the mod in a story's credits (the roll after the ending, and **Credits** in the main menu):
+
+```
+{"format": 1, "items": [
+  {"name": "MyMod_Credits", "pack": "StoryPack_Rizia", "at": "start",
+   "rows": [{"text": "The Bridge (a story mod)", "type": "primary-group-title"}, {"text": "Ada Lovell", "type": "primary-name"}]}]}
+```
+
+The game reads a story's credits from a CSV of `Text,Type` rows; the runtime gives it a copy with the mods' rows in,
+after the header row (`at: "start"`) or after the last row (`"end"`), each mod in load order. A row's type is one the
+game styles: `primary-group-title` (a heading), `primary-name` or `primary-role`. A row with a comma is quoted for the
+game's reader. A row of another type, a row over several lines or a story that doesn't exist is reported at load.
+
 ### WarMap (format 1)
 
 A war map of the mod: a picture with tiles drawn on it, fought on instead of the Pales map by any `WarOperation` that
@@ -457,9 +475,9 @@ older than one hour is ignored and deleted, and the playtest hooks are only inst
 It answers setup screens with defaults, opens story fragments (targets first), picks responses by seed, and stops when
 every target is done. The transcript and screenshots go to `StoryMods/playtest/`. With `tools/run-headless.sh` this
 runs with no window. `picks` choose decision options (`"Decision": "regex"` or a number), bills (`"Bill": "sign"` or
-`"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`); every page of a panel and every
+`"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`, or page by page: `"Panel": "3|1||2,4"`); every page of a panel and every
 bill is photographed. `"load": 4` starts from the newest turn save of the playtest campaign at turn 4 instead of a new campaign (only
-saves of that campaign name are loaded), which keeps a run on a late scene short. A war action `"lose": ["46"]` makes the
+saves of that campaign name are loaded), which keeps a run on a late scene short. The game keeps one turn save per turn of a campaign, so a run from turn 4 that plays into turn 5 replaces the campaign's turn 5 save (and so on): copy the saves you want to come back to first. A war action `"lose": ["46"]` makes the
 enemy take a tile, as `"capture"` makes the player take one. `"show": "overview:Military/0/Brenas"` opens an Overview page, writes the entries it lists to the transcript, and selects and scrolls to the one whose title holds the text. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
 photographed) and the summary (both pages photographed), and the run stops there. The full list of options is at the
 top of `runtime/Playtest.cs`.

@@ -8,7 +8,8 @@ namespace ModKit.Runtime;
 /// <summary>
 /// Unattended playtest, armed only by StoryMods/.playtest.json (deleted when read, so it runs once):
 /// starts a new campaign of the given story pack and plays it - continues dialogue, picks choices, signs bills, takes
-/// decisions (a bill: "picks" {"Bill": "sign" | "veto"}; a paged panel: {"Panel": "1,3"}, the options ticked on each page),
+/// decisions (a bill: "picks" {"Bill": "sign" | "veto"}; a paged panel: {"Panel": "1,3"}, the options ticked on each page,
+/// or {"Panel": "3|1||2,4"}, page by page),
 /// opens the next story fragment - until the target fragment is done or time runs out. Every line and choice
 /// goes to StoryMods/playtest/transcript.txt, screenshots to StoryMods/playtest/shots. Normal play never touches it:
 /// without a fresh flag file (written in the last hour) nothing here runs and its Harmony patches are not even applied.
@@ -957,6 +958,8 @@ public static class Playtest
     {
         var page = p.currentTemplatePagedDecisionsPage;
         if (page == null) return "no page";
+        // "3|1||2,4": the options of each page in turn (an empty part ticks nothing there); without "|", the same on every page
+        if (want.Contains('|')) { var per = want.Split('|'); want = p.currentPageIndex < per.Length ? per[p.currentPageIndex] : ""; }
         var nums = want.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => int.TryParse(x, out var k) ? k : 0).Where(k => k > 0).ToList();
         var opts = page.GetComponentsInChildren<TemplateMultipleChoiceOption>().Where(o => o.gameObject.activeInHierarchy).ToList();
         var said = new List<string>();

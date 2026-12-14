@@ -747,6 +747,22 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
   mod.items.push(councilFacts);
   portStaff(V);
 
+  // F21: each phase moves public opinion by what it did (VictoryParade.OnPhaseResult): +1 when it took its aim or won a
+  // city (a Rizian town taken back included), -1 when it lost one; both, and it stays. Booked once per phase, when the
+  // council's facts describe it (its "last phase" has caught up with the phases played).
+  {
+    const booked = own('OpinionPhase', 'Integer');
+    const r = Object.assign(newItem(mod, typeById('routine')!, 'Each phase moves public opinion'), {
+      when: 'step', rule: `${V.lastPhase} > ${booked} && ${V.fought} > 0`,
+      changes: [`${booked} = ${V.lastPhase};`, `if ${V.lastWon} == true || ${V.gainedAny} == true then`, 'RiziaDLC.Country_PublicOpinion += 1;', 'end',
+        `if ${V.lostAny} == true then`, 'RiziaDLC.Country_PublicOpinion -= 1;', 'end'].join('\n'),
+    });
+    r.key = 'ZilleWar_Routine_PhaseOpinion'; r.autoKey = false;
+    mod.items.push(r);
+    report.converted.push({ what: 'the phase-by-phase public opinion: +1 for a phase that took its aim or won a city, -1 for one that lost a city, once per phase', from: 'VictoryParade.OnPhaseResult (VictoryParade.cs:83), ZilleCampaign.cs:516', to: `routine ${r.key}`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'when a phase’s opinion is booked', where: 'ZilleCampaign.cs:516', why: '3.1 booked it in the C# that ended the phase; the port books it at the first step after the phase, once the War Council’s facts on the last phase (cities won and lost since the order) are current' });
+  }
+
   // The conversation, structured from the 3.1 nodes.
   const conv = W('Conv');
   const t = talk(conv);

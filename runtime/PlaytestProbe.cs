@@ -104,6 +104,9 @@ static class PlaytestProbe
         Part("war", War);
         Part("gates", Gates);
         Part("mapPaints", () => { var o = new JsonObject(); foreach (var (k, v) in MapPaintBridge.Shown) o[k] = v; return o; });
+        Part("tokenStatuses", TokenStatuses);
+        Part("summary", Summary);
+        Part("credits", CreditsPart);
         var path = Path.Combine(dir, $"probe-{++_n:D3}-{Safe(label)}.json");
         Files.WriteAtomic(path, doc.ToJsonString(Files.JsonIndented));
         return path;
@@ -304,7 +307,7 @@ static class PlaytestProbe
         return new JsonObject
         {
             ["name"] = d.NameInDatabase, ["title"] = Shown(p?.Title), ["description"] = Shown(p?.Description), ["cost"] = Shown(p?.CostText),
-            ["category"] = p?.DecreeCategoryString, ["isEnabledRule"] = p?.IsEnabled, ["enabled"] = d.IsEnabled, ["valid"] = d.IsValid, ["enacted"] = d.IsEnacted,
+            ["category"] = p?.DecreeCategoryString, ["isEnabledRule"] = p?.IsEnabled, ["enabled"] = d.IsEnabled, ["valid"] = d.IsValid, ["enacted"] = d.IsEnacted, ["notice"] = d.IsNotificationActive,
             ["hiddenUntil"] = $"turn {p?.HiddenUntilTurnNo} step {p?.HiddenUntilStepNo}", ["onEnact"] = p?.OnDecreeEnact,
             ["blocked"] = blocked, ["reactions"] = reacts,
         };
@@ -395,6 +398,91 @@ static class PlaytestProbe
     }
 
     /// <summary>The story fragments open now, and whether the map place each is assigned to is shown.</summary>
+    /// <summary>The statuses on the map places (a badge such as "Under Occupation"): every place that has a watched
+    /// status or is itself watched, with all its statuses.</summary>
+    static JsonNode TokenStatuses()
+    {
+        var o = new JsonObject();
+        foreach (var t in EntityDataManager.MapTokensData)
+        {
+            var list = t?.StatusEffectsProperties?.StatusEffects;
+            var names = new List<string>();
+            if (list != null) foreach (var x in list) names.Add(x);
+            if (!Watched(t?.NameInDatabase) && !names.Any(Watched)) continue;
+            // the statuses the map shows on it now (the game keeps them on the token on the map, Tokens.IsStatusInToken)
+            var onMap = new List<string>();
+            foreach (var se in EntityDataManager.TokenStatusEffectsData)
+            {
+                var sn = se?.NameInDatabase;
+                if (string.IsNullOrEmpty(sn)) continue;
+                try { if (Tokens.IsStatusInToken(t.NameInDatabase, sn)) onMap.Add(sn); } catch { }
+            }
+            o[t.NameInDatabase] = new JsonObject { ["enabled"] = t.MapTokenProperties?.IsTokenEnabled, ["subtitle"] = Shown(t.MapTokenProperties?.Subtitle), ["statuses"] = Strs(names), ["onMap"] = Strs(onMap), ["foundOnMap"] = FoundOnMap(t.NameInDatabase) };
+        }
+        return o;
+    }
+
+    static bool FoundOnMap(string name) { try { return Tokens.FindTokenOnMap(name) != null; } catch { return false; } }
+
+    /// <summary>The summary page and the ruler's title as the game would show them now: for each segment of each story's
+    /// summary, the first row whose rule holds (else the segment's default), and the first title whose rule holds.</summary>
+    static JsonNode Summary()
+    {
+        var segs = new Dictionary<string, SummarySegmentData>(StringComparer.Ordinal);
+        foreach (var s in EntityDataManager.SummarySegmentData) if (s != null) segs[s.NameInDatabase] = s;
+        var o = new JsonObject();
+        foreach (var sum in EntityDataManager.SummaryData)
+        {
+            var a = new JsonArray();
+            var names = sum?.SummaryProperties?.Segments;
+            if (names == null) continue;
+            foreach (var n in names)
+            {
+                if (!segs.TryGetValue(n, out var seg)) { a.Add(new JsonObject { ["segment"] = n, ["missing"] = true }); continue; }
+                string shown = null; int row = -1, i = 0;
+                var rows = seg.SummarySegmentProperties?.SegmentConditions;
+                if (rows != null)
+                    foreach (var r in rows)
+                    {
+                        if (r != null && !string.IsNullOrEmpty(r.Text) && !string.IsNullOrEmpty(r.Condition) && Holds(r.Condition)) { shown = r.Text; row = i; break; }
+                        i++;
+                    }
+                a.Add(new JsonObject { ["segment"] = n, ["row"] = row, ["rows"] = rows?.Count ?? 0, ["text"] = Shown(shown ?? seg.SummarySegmentProperties?.DefaultSegmentText) });
+            }
+            o[sum.NameInDatabase] = a;
+        }
+        var titles = new JsonObject();
+        foreach (var t in EntityDataManager.CompassTitleData)
+        {
+            var rows = t?.CompassTitleProperties?.TitleConditions;
+            string shown = null; int row = -1, i = 0;
+            if (rows != null)
+                foreach (var r in rows)
+                {
+                    if (r != null && !string.IsNullOrEmpty(r.Condition) && Holds(r.Condition)) { shown = r.Text; row = i; break; }
+                    i++;
+                }
+            titles[t.NameInDatabase] = new JsonObject { ["row"] = row, ["rows"] = rows?.Count ?? 0, ["title"] = Shown(shown), ["rowsText"] = Strs((rows == null ? new List<string>() : Enumerable.Range(0, rows.Count).Select(k => rows[k]?.Text ?? "")).Take(6)) };
+        }
+        o["compassTitles"] = titles;
+        return o;
+    }
+
+    /// <summary>The first rows of each story's credits as the game would get them (CreditsPanel.GetCreditsCSV, with the
+    /// mods' lines in).</summary>
+    static JsonNode CreditsPart()
+    {
+        var o = new JsonObject();
+        var panel = Resources.FindObjectsOfTypeAll<CreditsPanel>().FirstOrDefault();
+        if (panel == null) return "(no credits panel loaded)";
+        foreach (var pack in new[] { "StoryPack_Rizia", "StoryPack_Main", "StoryPack_Stories_NeutralLens" })
+        {
+            var csv = panel.GetCreditsCSV(pack)?.text;
+            o[pack] = csv == null ? null : Strs(csv.Split('\n').Take(8).Select(l => l.TrimEnd('\r')));
+        }
+        return o;
+    }
+
     static JsonNode Fragments()
     {
         var a = new JsonArray();

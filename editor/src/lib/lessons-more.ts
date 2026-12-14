@@ -512,6 +512,56 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'rowsedit',
+    title: 'Lines among the game’s own on the summary page',
+    minutes: 3,
+    summary: 'Put a line of yours into one of the summary’s segments, or a title among the ruler’s titles.',
+    body: [
+      { p: 'The summary page after the epilogue is made of **segments**. Each segment shows **the first of its lines whose rule holds**; the ruler’s title on the compass page works the same way. **Summary and title rows** put lines of yours among the game’s, so your line takes the place of the game’s while its rule holds.' },
+      { steps: [
+        'Under **Summary and title rows**, click **+ New summary or title rows**.',
+        'Pick a segment, or the ruler’s title. The form lists its rows as your game has them, and where yours go.',
+        'Choose **Before all of the game’s rows**, or after a number of them (a title after the game’s first three, say).',
+        'Write each row and its rule. Every row needs a rule: one without is always shown, and the game’s rows after it never are.',
+      ] },
+      { tip: 'For a line of its own on the summary page, not in place of the game’s, use an **ending**’s summary lines.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to the end with the rule true: the segment shows your line.') },
+    ],
+    tryIt: {
+      label: 'Add a summary row',
+      build: mod => {
+        const flag = memory(mod, 'FairForever', 'Boolean', 'The Havas fair became a royal fair.');
+        return { items: [made(mod, 'rowsedit', 'The fair in the summary', {
+          target: 'SummarySegmentData/Rizia_SummarySegment_8', at: 'first', after: 0,
+          rows: [{ text: 'Every spring, 40,000 people came to the royal fair at Havas.', rule: `${flag} == true` }],
+        })] };
+      },
+    },
+  },
+  {
+    id: 'credits',
+    title: 'Put your names in the credits',
+    minutes: 2,
+    summary: 'Lines of your own in the story’s credits, styled as the game’s.',
+    body: [
+      { p: 'The credits roll after the ending, and under **Credits** in the main menu. **Credits lines** add yours, before the game’s credits or after them. Each line is a **heading**, a **name**, or a **role** under a name.' },
+      { steps: [
+        'Under **Credits lines**, click **+ New credits lines**.',
+        'Write a heading (the mod’s name), then a line with your names.',
+        'Choose whether they open the roll or close it.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: ['On **Test in game**, download your mod and unzip it into `Suzerain/StoryMods`.', 'Start the game and open **Credits** in the main menu, then pick the story: your lines are there.'] },
+    ],
+    tryIt: {
+      label: 'Add credits lines',
+      build: mod => ({ items: [made(mod, 'credits', 'The makers', {
+        at: 'start', rows: [{ text: 'The Havas Fair (a story mod)', kind: 'primary-group-title' }, { text: 'Your name here', kind: 'primary-name' }],
+      })] }),
+    },
+  },
+  {
     id: 'order',
     title: 'Put scenes in order within a step',
     minutes: 5,
@@ -591,6 +641,8 @@ export const MORE_LESSONS: Lesson[] = [
         'Pick the record and the text (title or description). The preview shows the game’s text.',
         'Write your text, and choose replace or add.',
       ] },
+      { h: 'Kept as it read the day it ran' },
+      { p: 'A newspaper keeps the day it was printed. Under **When**, choose **From the day the game shows it**: your text is written once, the day the game first shows the article (or report, codex entry, situation), and stays as it read then, even when the story moves on. Give the text versions or make it of parts, and they are put together that day. **Only if, that day** keeps the game’s own text for good when its rule doesn’t hold that day.' },
       { h: 'Test it in the game' },
       { steps: PLAY('Find that text in the game: it reads as you wrote it.') },
     ],
@@ -606,6 +658,8 @@ export const MORE_LESSONS: Lesson[] = [
         'Under **Game decree edits**, click **+ New game decree edit** and pick a decree.',
         'Change what you like. The preview shows the decree as it will look.',
       ] },
+      { h: 'Wording that changes with the story' },
+      { p: 'Its name, description, cost line and added paragraph can have **versions**, each shown while its rule holds (“−6 Budget, at high energy prices”). Leave the field’s own text empty and the game’s text is shown while no version holds, so a peace game reads as the game wrote it. An added paragraph with versions is added only while one holds.' },
       { h: 'Test it in the game' },
       { steps: PLAY('Open the decree panel and find the decree.') },
     ],
