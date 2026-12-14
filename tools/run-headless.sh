@@ -3,6 +3,12 @@
 # computer is in use. Stops when the MelonLoader log matches STOP_ON, or after TIMEOUT seconds.
 #   tools/run-headless.sh [STOP_ON regex] [TIMEOUT seconds]
 # Linux + Steam only. Steam must be running (the game checks ownership through it).
+#
+# Saves: the game keeps one turn save per turn of a campaign, so a run that plays into a turn replaces that turn's
+# save. Before the game starts, every save file is copied to a snapshot (SNAPSHOTS/<time>/, a reflink copy where the
+# file system has them); when the run ends, however it ends, the saves are put back as they were, and the saves the
+# run made or changed are kept in the snapshot's made/ folder. KEEP_SAVES=1 leaves the run's saves in place (the
+# snapshot is still taken). The newest KEEP_SNAPSHOTS snapshots are kept.
 set -u
 STOP_ON=${1:-'Load report written|story mods failed|Load report failed'}
 TIMEOUT=${2:-300}
@@ -11,6 +17,10 @@ GAME=${GAME:-$STEAM/steamapps/common/Suzerain}
 PROTON=${PROTON:-$STEAM/steamapps/common/Proton 11.0}
 RUNTIME=${RUNTIME:-$STEAM/steamapps/common/SteamLinuxRuntime_4}
 LOG=$GAME/MelonLoader/Latest.log
+SAVES=${SAVES:-$STEAM/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain}
+SNAPSHOTS=${SNAPSHOTS:-$HOME/.local/share/modkit/save-snapshots}
+KEEP_SNAPSHOTS=${KEEP_SNAPSHOTS:-10}
+KEEP_SAVES=${KEEP_SAVES:-0}
 
 pgrep -x steam >/dev/null || { echo "Steam is not running." >&2; exit 2; }
 pgrep -x Suzerain.exe >/dev/null && { echo "Suzerain is already running." >&2; exit 2; }
@@ -22,6 +32,32 @@ MEM_MAX=${MEM_MAX:-6G}
 SWAP_MAX=${SWAP_MAX:-1G}
 avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
 [ "$avail" -ge "$MIN_AVAIL_MB" ] || { echo "Only ${avail} MB available, need ${MIN_AVAIL_MB}." >&2; exit 3; }
+
+# The game's save files: turn saves, autosaves, manual and final saves, the active save.
+save_files() { find "$1" -maxdepth 1 -type f \( -iname '*save_*.json' -o -name 'Active_*.json' \) -printf '%f\n' 2>/dev/null | sort; }
+snap=
+if [ -d "$SAVES" ]; then
+  snap=$SNAPSHOTS/$(date +%Y%m%d-%H%M%S)
+  mkdir -p "$snap/saves" "$snap/made"
+  save_files "$SAVES" | while read -r f; do cp -p --reflink=auto "$SAVES/$f" "$snap/saves/$f"; done
+  echo "saves: snapshot of $(ls "$snap/saves" | wc -l) files in $snap"
+  ls -1d "$SNAPSHOTS"/*/ 2>/dev/null | head -n -"$KEEP_SNAPSHOTS" | while read -r d; do rm -rf "$d"; done
+fi
+restored=
+restore_saves() {
+  [ -n "$snap" ] && [ -z "$restored" ] || return 0
+  restored=1
+  local f n=0 c=0
+  # what the run made or changed, kept aside
+  for f in $(save_files "$SAVES"); do
+    if [ ! -f "$snap/saves/$f" ]; then cp -p --reflink=auto "$SAVES/$f" "$snap/made/$f"; n=$((n+1))
+    elif ! cmp -s "$SAVES/$f" "$snap/saves/$f"; then cp -p --reflink=auto "$SAVES/$f" "$snap/made/$f"; c=$((c+1)); fi
+  done
+  if [ "$KEEP_SAVES" = 1 ]; then echo "saves: the run's $n new and $c changed saves left in place (also in $snap/made)"; return 0; fi
+  for f in $(save_files "$SAVES"); do [ -f "$snap/saves/$f" ] || rm -f "$SAVES/$f"; done
+  for f in $(save_files "$snap/saves"); do cmp -s "$SAVES/$f" "$snap/saves/$f" || cp -p --reflink=auto "$snap/saves/$f" "$SAVES/$f"; done
+  echo "saves: put back as before the run; the run's $n new and $c changed saves are in $snap/made"
+}
 
 export STEAM_COMPAT_DATA_PATH=$STEAM/steamapps/compatdata/1207650
 export STEAM_COMPAT_CLIENT_INSTALL_PATH=$STEAM
@@ -37,6 +73,13 @@ systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=$SWAP_MAX \
   >/tmp/suzerain-headless.out 2>&1 &
 pid=$!
 echo "started (gamescope pid $pid)"
+stop_game() {
+  kill -TERM -- -$pid 2>/dev/null; sleep 5; kill -KILL -- -$pid 2>/dev/null
+  for p in $(pgrep -x Suzerain.exe); do kill -KILL $p; done
+  WINEPREFIX=$STEAM_COMPAT_DATA_PATH/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
+}
+# Interrupted: stop the game first (it may still be writing a save), then put the saves back.
+trap 'stop_game; restore_saves; exit 130' INT TERM HUP
 
 result=timeout
 while kill -0 $pid 2>/dev/null; do
@@ -47,7 +90,7 @@ done
 kill -0 $pid 2>/dev/null || result="exited:$result"
 
 # Stop the whole session: gamescope's process group, then any Wine leftovers of this prefix.
-kill -TERM -- -$pid 2>/dev/null; sleep 5; kill -KILL -- -$pid 2>/dev/null
-for p in $(pgrep -x Suzerain.exe); do kill -KILL $p; done
-WINEPREFIX=$STEAM_COMPAT_DATA_PATH/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
+stop_game
+trap - INT TERM HUP
+restore_saves
 echo "result: $result after $(( $(date +%s) - start ))s; log: $LOG"

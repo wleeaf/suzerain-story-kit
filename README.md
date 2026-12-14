@@ -453,6 +453,14 @@ near in order, at a phase and turn or once a rule holds; the runtime puts each u
 holds, out of contact if asked, and sets the landing's own yes/no memory item so it happens once). A phase can make
 changes when it ends.
 
+**What each phase keeps**: memory items of the mod (facts about the phase just fought) copied when each phase ends, after
+the mod's facts are checked, into `Item_P1`, `Item_P2`, … with a yes/no per phase (`<Set>.War_<operation>_Kept<n>`) saying
+it was played. A text made of parts can then have a group of parts **told for each phase** played (or only the first or
+last one it says something about): in it, a kept item reads as that phase left it, and the operation's "phases played"
+is the phase's number (`{Set.War_X_PhasesPlayed:R}` writes it in Roman numerals). A codex history tells every phase in
+its own sentence this way, and a paper on the third phase can name the second's copy in a rule. It is all ordinary
+game data: one conditional instruction copies the items, and the text's Lua loops over the phases.
+
 A **conversation** can come up more than once: each further time is its own scene (title, subtitle, moment, map
 place, rule) opening the same lines. **Facts** keep yes/no items, and also texts (a list of the names whose rule
 holds, joined "A, B and C"; the first value whose rule holds) and numbers (the first that holds; a copy of a sum). A
@@ -477,7 +485,7 @@ every target is done. The transcript and screenshots go to `StoryMods/playtest/`
 runs with no window. `picks` choose decision options (`"Decision": "regex"` or a number), bills (`"Bill": "sign"` or
 `"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`, or page by page: `"Panel": "3|1||2,4"`); every page of a panel and every
 bill is photographed. `"load": 4` starts from the newest turn save of the playtest campaign at turn 4 instead of a new campaign (only
-saves of that campaign name are loaded), which keeps a run on a late scene short. The game keeps one turn save per turn of a campaign, so a run from turn 4 that plays into turn 5 replaces the campaign's turn 5 save (and so on): copy the saves you want to come back to first. A war action `"lose": ["46"]` makes the
+saves of that campaign name are loaded), which keeps a run on a late scene short. The game keeps one turn save per turn of a campaign, so a run from turn 4 that plays into turn 5 replaces the campaign's turn 5 save (and so on): `tools/run-headless.sh` guards against that: it copies every save before the game starts and puts them back when the run ends (the run's own saves are kept in the snapshot's `made/` folder, under `~/.local/share/modkit/save-snapshots/`); `KEEP_SAVES=1` leaves the run's saves in place, for a run that should continue from them. A war action `"lose": ["46"]` makes the
 enemy take a tile, as `"capture"` makes the player take one. `"show": "overview:Military/0/Brenas"` opens an Overview page, writes the entries it lists to the transcript, and selects and scrolls to the one whose title holds the text. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
 photographed) and the summary (both pages photographed), and the run stops there. The full list of options is at the
 top of `runtime/Playtest.cs`.

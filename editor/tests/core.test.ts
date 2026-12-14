@@ -25,7 +25,8 @@ import { sampleEdits } from './sample-edits.ts';
 import { execFileSync } from 'node:child_process';
 import { warFixture } from './war-fixture.ts';
 import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBoard, warStore, compareTiles } from '../src/lib/warindex.ts';
-import { newEvent, newOutcome, phaseKey, warFacts } from '../src/lib/types/warop.ts';
+import { keptFlagBase, newEvent, newOutcome, phaseKey, warFacts } from '../src/lib/types/warop.ts';
+import { runsOn } from '../src/lib/textvariants.ts';
 import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
@@ -1249,6 +1250,63 @@ if (process.env.MODKIT_DX) {
     'two of three cities: any pair of them');
   ok(compile(cm, ix, null, flags3).problems.filter(p => p.level === 'error').length === 0, 'and that war compiles without errors');
   ok(migrateMod(JSON.parse(JSON.stringify({ ...wm, items: [{ ...wop2, board: undefined, events: undefined }] }))).items[0].board.template === 'Operation_1', 'migrateMod fills a war operation saved without a board');
+
+  // What each phase keeps, and a text told for each phase: the copies per phase, made after the facts; the text's
+  // group run once per phase played, reading each phase's copies (run in Lua when a Lua is at hand).
+  {
+    const pm = structuredClone(wm);
+    const op = pm.items.find(i => i.key === wop2.key)!;
+    pm.variables.push({ name: 'BridgeMod.PhaseTook', type: 'Boolean', value: 'False', description: '' }, { name: 'BridgeMod.PhaseWhere', type: 'String', value: '', description: '' });
+    pm.items.push({ ...newItem(pm, typeById('facts')!, 'The phase'), facts: [{ flag: 'BridgeMod.PhaseTook', mode: 'mirror', rule: 'RiziaDLC.War_Objective_Captured_Pales == true', rows: [], otherwise: '', value: '', join: 'and' }] });
+    op.keeps = [{ item: 'BridgeMod.PhaseTook' }, { item: 'BridgeMod.PhaseWhere' }];
+    const pp = warFacts(pm, op).phases.name;
+    const cx = { ...newItem(pm, typeById('codex')!, 'The Iron Gate War'), topic: (ix.entities.CodexTopicData ?? [])[0]?.name ?? '', unlock: 'start' };
+    cx.assembly = { text: { written: '', parts: [
+      { id: 'a', para: false, choices: [{ id: 'a1', rule: '', text: 'A war in two phases.' }] },
+      { id: 'g', para: true, choices: [], each: { op: op.key, pick: 'all', para: false, parts: [
+        { id: 'g1', para: false, choices: [{ id: 'g11', rule: 'BridgeMod.PhaseTook == true', text: `Phase {${pp}:R} took {BridgeMod.PhaseWhere}.` }, { id: 'g12', rule: '', text: `Phase {${pp}:R} took nothing` }] },
+        { id: 'g2', para: false, choices: [{ id: 'g21', rule: 'BridgeMod.PhaseTook == false', text: '.' }] }] } },
+      { id: 'h', para: true, choices: [], each: { op: op.key, pick: 'last', para: false, parts: [
+        { id: 'h1', para: false, choices: [{ id: 'h11', rule: 'BridgeMod.PhaseTook == true', text: 'The last gain came in phase {' + pp + '}.' }] }] } },
+    ] } };
+    pm.items.push(cx);
+    const po = compile(pm, ix, null, wf);
+    const perr = po.problems.filter(p => p.level === 'error').map(p => p.text);
+    ok(perr.length === 0, 'a text told for each phase compiles: ' + perr.join(' / '));
+    const vars = po.files._Variables.items.map((v: any) => v.name);
+    const kf = keptFlagBase(pm, op);
+    ok(['BridgeMod.PhaseTook_P1', 'BridgeMod.PhaseTook_P2', 'BridgeMod.PhaseWhere_P2', `${kf}1`, `${kf}2`].every(n => vars.includes(n))
+      && po.files._Variables.items.find((v: any) => v.name === 'BridgeMod.PhaseWhere_P1')?.type === 'String', 'each kept item has a copy per phase, of its type, and each phase a kept flag');
+    const cis = po.files.ConditionalInstructionData.items;
+    const keep = cis.find((c: any) => c.NameInDatabase === `${op.key}_Keep`);
+    const krows = keep?.ConditionalInstructionProperties.ConditionalInstructions ?? [];
+    ok(krows.length === 2 && krows[1].Condition === `${pp} == 2 && ${kf}2 == false` && krows[1].Instruction.includes('Variable["BridgeMod.PhaseTook_P2"] = Variable["BridgeMod.PhaseTook"]') && krows[1].Instruction.endsWith(`Variable["${kf}2"] = true`),
+      'when a phase has ended, its kept items are copied once: ' + JSON.stringify(krows[1]));
+    const facts = cis.findIndex((c: any) => c.NameInDatabase === pm.items.find(i => i.type === 'facts' && i.title === 'The phase')!.key);
+    const text = cis.findIndex((c: any) => c.NameInDatabase === `${cx.key}_Text_text`);
+    ok(facts >= 0 && facts < cis.indexOf(keep) && cis.indexOf(keep) < text, 'the copies are made after the facts, and the text told over the phases after the copies');
+    const lua = cis[text].ConditionalInstructionProperties.ConditionalInstructions[0].Instruction as string;
+    ok(lua.includes(`for k = 1, 2 do if Variable["${kf}" .. k] == true then`) && lua.includes('Variable["BridgeMod.PhaseTook_P" .. k] == true') && lua.includes('for k = 2, 1, -1 do') && lua.includes('if said > before then break end'),
+      'the group runs once per phase played, reading that phase’s copies; “the last” stops at the last phase it tells');
+    try {
+      const slot = lua.match(/^Variable\["([^"]+)"\]/)![1];
+      const run = (state: string) => execFileSync('lua', ['-e', `Variable = {${state}}\n${lua}\nio.write(Variable["${slot}"])`]).toString();
+      const two = run(`["${kf}1"] = true, ["${kf}2"] = true, ["BridgeMod.PhaseTook_P1"] = true, ["BridgeMod.PhaseWhere_P1"] = "Alpha", ["BridgeMod.PhaseTook_P2"] = false, ["BridgeMod.PhaseWhere_P2"] = ""`);
+      ok(two === 'A war in two phases.\n\nPhase I took Alpha. Phase II took nothing.\n\nThe last gain came in phase 1.', 'in Lua: every phase played in order, Roman numerals, the last one that says something: ' + JSON.stringify(two));
+      ok(runsOn('.') && runsOn(', and') && !runsOn('and') && !runsOn('{X}'), 'a part that starts with punctuation runs on with no space');
+      const one = run(`["${kf}1"] = false, ["${kf}2"] = true, ["BridgeMod.PhaseTook_P2"] = true, ["BridgeMod.PhaseWhere_P2"] = "Beta"`);
+      ok(one === 'A war in two phases.\n\nPhase II took Beta.\n\nThe last gain came in phase 2.', 'a phase not played is left out: ' + JSON.stringify(one));
+    } catch (e: any) { console.log('skip the Lua run (no lua):', e.message.split('\n')[0]); }
+    // Checks.
+    const pbad = structuredClone(pm);
+    pbad.items.find(i => i.key === cx.key)!.assembly.text.parts[1].each.op = 'Nope';
+    pbad.items.find(i => i.key === op.key)!.keeps.push({ item: 'BridgeMod.Nothing' }, { item: '' });
+    const pe = compile(pbad, ix, null, wf).problems.map(p => p.text);
+    ok(pe.some(t => t.includes('isn’t one of your war operations')) && pe.some(t => t.includes('“BridgeMod.Nothing”, which isn’t in your story memory')) && pe.some(t => t.includes('names no memory item')),
+      'a group of an unknown operation, a kept item not in memory and an empty kept row are errors');
+    const pnone = structuredClone(pm); pnone.items.find(i => i.key === op.key)!.keeps = [];
+    ok(compile(pnone, ix, null, wf).problems.some(p => p.text.includes('keeps nothing for its phases')), 'a group over an operation that keeps nothing is a warning');
+  }
   warStore.current = null;
 }
 

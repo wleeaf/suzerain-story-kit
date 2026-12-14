@@ -22,7 +22,7 @@ import { newEdit } from '../../editor/src/lib/types/convedit.ts';
 import type { Item, Mod } from '../../editor/src/lib/model.ts';
 import type { GameIndex } from '../../editor/src/lib/gameindex.ts';
 import { recountOf } from '../../editor/src/lib/types/lasting.ts';
-import { Tr, NoTr, Sym, Paras, Cat, piecesToParts, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
+import { Tr, NoTr, Sym, Paras, Cat, shownText, piecesToParts, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
 import { EnumVal, Instance, Rec, Tuple, TypeRef } from './interp.ts';
 import type { Zille31 } from './zille31.ts';
 
@@ -78,6 +78,7 @@ export function portDecrees(c: Slice5) {
   };
   const skip = (what: string, err: unknown, where?: string) => {
     if (!(err instanceof NoTr)) throw err;
+    if (process.env.TRDEBUG && what.includes(process.env.TRDEBUG)) console.error(`[skip] ${what}: ${err.stack}`);
     report.notConverted.push({ what, where: err.where || where, why: `the 3.1 code reads ${err.what}, which the translator can’t express as a kit rule or change` });
   };
 
@@ -141,7 +142,9 @@ export function portDecrees(c: Slice5) {
     const key = typeof key0 === 'string' ? plainKey(key0) : key0;
     if (typeof key !== 'string' || typeof paper !== 'string' || !PAPERS[paper]) tr.fail(`news “${key}” in the paper “${paper}”`);
     const base = `ZilleWar_News_${key}_${paper}`;
-    const titles = chainOf(title).map(cs => ({ when: cs.when, t: cs.v instanceof Sym ? tr.fail('a headline built from a value read from the game') : String(cs.v) }));
+    // a headline in pieces (a place's name read from the game): its values shown as the game fills them in ({X})
+    const headOf = (v: any) => shownText(v, () => tr.fail('a headline built from a value read from the game'));
+    const titles = chainOf(headOf(title)).map(cs => ({ when: cs.when, t: String(cs.v) }));
     const keys = titles.map((cs, i) => {
       const k0 = titles.length > 1 ? `${base}_${i + 1}` : base;
       const tx = textOf(text, flagName(set, 'News', keyBody(c.mod, k0)));
@@ -167,8 +170,19 @@ export function portDecrees(c: Slice5) {
     if (typeof key !== 'string') tr.fail('a report named at run time');
     const base = `ZilleWar_Report_${key}`;
     // the place may change with the game too (3.1: Zille's event token, or the city's once it is returned)
-    const heads = chainOf(lift([title, token], ([t, k]) => {
-      if (t instanceof Sym) tr.fail('a report’s title built from a value read from the game');
+    // a title with a value that picks one of a few texts (the town of the prisoner cages): one title per text
+    const picked = (v: any): any => {
+      if (v instanceof Cat) return lift(v.segs.map(picked), xs => xs.join(''));
+      if (v instanceof Sym && v.k === 'c') return lift([v], ([x]) => picked(x));
+      if (v instanceof Sym && v.k === 's') {
+        const g = c.mod.items.filter(i => i.type === 'facts').flatMap(i => i.facts as any[]).find(x => x.flag === v.e);
+        if (g && g.mode === 'first' && ![...g.rows.map((r: any) => r.value), g.otherwise].some((t: string) => String(t ?? '').includes('{')))
+          return choice(g.rows.map((r: any) => ({ when: r.rule, v: String(r.value) })), String(g.otherwise ?? ''));
+      }
+      return v;
+    };
+    const heads = chainOf(lift([picked(title), token], ([t, k]) => {
+      if (t instanceof Sym || t instanceof Cat) tr.fail('a report’s title built from a value read from the game');
       return { t: String(t), tok: tokOf(k) };
     }));
     const keys = heads.map((cs, i) => {
@@ -206,6 +220,7 @@ export function portDecrees(c: Slice5) {
       'ZilleCampaign.Strength': () => num(strength),
       // in words, for a text: the game fills in the list fact's value when it shows the text
       'Front.HeldWords': () => heldWordsFact(),
+      'ZilleWar.Front.HeldWords': () => heldWordsFact(),
     },
     setters: { 'ZilleCampaign.Strength': strength },
     calls: {
@@ -587,7 +602,12 @@ export function portDecrees(c: Slice5) {
       if (g(a, 'CostFn')) {
         const cs = attempt(`the cost line of the game decree ${name}, as the world price stands`, where('VanillaDecreesAll'), () => {
           tr.where = where('VanillaDecreesAll');
-          return chainOf(tr.value(g(a, 'CostFn'))).map(cs => { if (typeof cs.v !== 'string') tr.fail('a cost line built from a value read from the game'); return { when: cs.when, v: cs.v as string }; });
+          // in pieces, so a number read from memory ("-{n} Budget Per Turn") is shown from its memory item
+          const was = tr.placeholders;
+          tr.placeholders = true;
+          let v: any;
+          try { v = shownText(tr.value(g(a, 'CostFn')), () => tr.fail('a cost line built from a value read from the game')); } finally { tr.placeholders = was; }
+          return chainOf(v).map(cs => { if (typeof cs.v !== 'string') tr.fail('a cost line built from a value read from the game'); return { when: cs.when, v: cs.v as string }; });
         });
         if (!cs) priceCosts.push(name);
         else for (const x of cs) { if (x.when === 'true') x0.cost = x.v; else version('newCost', rw(x.when), x.v); }

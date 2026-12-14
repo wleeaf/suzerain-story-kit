@@ -274,7 +274,14 @@
     {#if a?.parts?.length}
       <div class="card version"><p class="foot">{k}, made of {a.parts.length} part{a.parts.length === 1 ? '' : 's'}, {a.written?.trim() ? `written once, when ${rule(a.written)}` : 'kept up to date'}</p>
         {#each a.parts as p, i}
-          {#each p.choices as c, j}<p class="txt">{#if j === 0 && p.para && i > 0}¶ {/if}{c.text || '(no text)'}<br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
+          {#if p.each}
+            <p class="foot">{p.para && i > 0 ? '¶ ' : ''}Told for {p.each.pick === 'all' ? 'each phase played' : p.each.pick === 'first' ? 'the first phase it tells' : 'the last phase it tells'} of {p.each.op || '(no operation)'}{p.each.para ? ', each a paragraph' : ''}:</p>
+            {#each p.each.parts ?? [] as q}
+              {#each q.choices as c, j}<p class="txt each">{#if j === 0 && q.para}¶ {/if}{c.text || '(no text)'}<br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
+            {/each}
+          {:else}
+            {#each p.choices as c, j}<p class="txt">{#if j === 0 && p.para && i > 0}¶ {/if}{c.text || '(no text)'}<br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
+          {/if}
         {/each}</div>
     {/if}
   {/each}
@@ -287,6 +294,7 @@
 </div>
 
 <style>
+  .each { margin-left: 1rem; }
   .pv { display: flex; flex-direction: column; }
   .cond { color: var(--k-if); font-size: .78rem; }
   .chg { color: var(--k-set); font-size: .78rem; }

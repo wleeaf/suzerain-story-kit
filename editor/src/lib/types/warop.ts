@@ -50,6 +50,29 @@ function heldAtStart(it: Item, mod: Mod, war?: WarIndex | null): number {
   if (!w || !b) return 0;
   return boardTiles(w, b).filter(n => { const t = effectiveTile(w, b, n); return t.type === 'Land' && t.owner === 'Player'; }).length;
 }
+/** The memory item that keeps a memory item as phase n of an operation left it. */
+export const keptName = (item: string, n: number) => `${item}_P${n}`;
+/** The start of the yes/no memory items that say phase n of an operation was played and its items kept (+ n). */
+export const keptFlagBase = (mod: { id: string }, it: { key: string }) => flagName(modSet(mod), 'War', `${keyBody(mod, it.key)}_Kept`);
+/** What an operation keeps for each phase (lib/textvariants.ts reads it for the parts told for each phase): its number
+ *  of phases, the items kept, its "phases played" war fact and the start of its kept flags; null when it isn't one. */
+export function phaseRecord(mod: Mod, op: string): { phases: number; kept: string[]; played: string; keptFlag: string } | null {
+  const it = mod.items.find(i => i.type === 'warop' && i.key === op);
+  if (!it) return null;
+  const kept = [...new Set(((it.keeps ?? []) as { item: string }[]).map(k => String(k?.item ?? '').trim()).filter(Boolean))];
+  return { phases: (it.phases ?? []).length, kept, played: warFacts(mod, it).phases.name, keptFlag: keptFlagBase(mod, it) };
+}
+/** Whether a text of the mod is told for each phase of this operation (it then needs the kept flags). */
+const toldOverPhases = (mod: Mod, op: string) => mod.items.some(i => Object.values((i.assembly ?? {}) as Record<string, any>)
+  .some(a => (a?.parts ?? []).some((p: any) => p?.each?.op === op)));
+/** The type of a memory item of the mod (its story memory, or a war fact of an operation), for the kept copies. */
+function memTypeOf(mod: Mod, name: string): 'Boolean' | 'Integer' | 'String' | 'Float' | null {
+  const v = mod.variables.find(x => x.name === name);
+  if (v) return v.type as any;
+  for (const i of mod.items) if (i.type === 'warop') { const f = Object.values(warFacts(mod, i)).find(x => x.name === name); if (f) return f.type; }
+  return null;
+}
+export const newKeep = () => ({ item: '' });
 const landEvents = (it: Item) => ((it.events ?? []) as any[]).filter(e => e.on === 'land');
 /** The game's own war values the facts read. */
 export const CAPTURED_CITIES = 'RiziaDLC.War_CapturedCityCount';
@@ -129,6 +152,13 @@ export const warop: ContentType = {
           { key: 'placement', kind: 'placement', label: 'When and where', hint: 'When this phase comes up, and the place on the map it opens from.', word: 'phase',
             openedBy: 'Or leave it unplaced and open it from a change elsewhere.' },
           { key: 'onEnd', kind: 'changes', label: 'When it ends', hint: 'Changes made when the player ends this phase (publish its report, say).', empty: 'Nothing else changes' },
+        ] },
+    ] },
+    { title: 'What each phase keeps', fields: [
+      { key: 'keeps', kind: 'list', label: 'Kept for each phase', hint: 'Memory items copied as each phase left them, when it ends (after your facts are checked): Item_P1 for the first phase, Item_P2 for the second, and so on. A text can then tell every phase later, in a part “told for each phase” (a history), or name an earlier phase’s copy in any rule.', addLabel: '+ Keep a memory item', itemLabel: 'Kept', make: newKeep,
+        fields: [
+          { key: 'item', kind: 'memory', varType: () => undefined, label: 'Memory item', hint: 'A yes/no, number or text of your story memory (a fact about the phase, say “won” or “cities taken”).',
+            make: mod => ({ name: `${modSet(mod)}.PhaseNote`, description: 'A fact about the phase just fought, kept for each phase.' }) },
         ] },
     ] },
     { title: 'The board', fields: [
@@ -231,7 +261,7 @@ export const warop: ContentType = {
   ],
   defaults: () => ({
     phases: [newPhase()], board: newBoard(), events: [], resultRule: '', winReport: '', loseReport: '', startRule: '', endsEarly: '',
-    objectives: [], resultVar: '', enemyDead: '', playerDead: '',
+    objectives: [], resultVar: '', enemyDead: '', playerDead: '', keeps: [],
     turnLimit: null, reinforcementThreshold: null, reinforcementCount: null, paratrooperChance: null, airStrikeDamage: null, airSupportValue: null,
     enemyAirStrikeChance: null, enemyAirStrikeChanceIncrease: null, musicIntro: '', musicLoop: '',
     settleWhen: '', settleForces: [], settleBoost: '', settleEnemy: '', settleLuck: 0, settleTargets: [], settleOutcomes: [],
@@ -248,6 +278,7 @@ export const warop: ContentType = {
     for (const k of ['settleForces', 'settleTargets', 'settleOutcomes']) if (!Array.isArray(it[k])) it[k] = [];
     for (const k of ['settleBoost', 'settleEnemy']) if (typeof it[k] !== 'string') it[k] = '';
     if (typeof it.settleLuck !== 'number') it.settleLuck = 0;
+    if (!Array.isArray(it.keeps)) it.keeps = [];
     for (const e of it.events ?? []) {
       if (!Array.isArray(e.units)) e.units = [];
       if (!Array.isArray(e.near)) e.near = [];
@@ -258,6 +289,7 @@ export const warop: ContentType = {
   memory: (it, mod, war) => [
     ...Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.type === 'String' ? '' : f.name === warFacts(mod, it).tilesHeld.name ? String(heldAtStart(it, mod, war)) : '0', description: f.description })),
     ...landEvents(it).map((_, i) => ({ name: landedFlag(mod, it, i + 1), type: 'Boolean' as const, value: 'False', description: `Made by the editor: the ${i === 0 ? 'first' : `number ${i + 1}`} landing of “${it.title}” has happened.` })),
+    ...keptMemory(it, mod),
   ],
   opens: it => [it.winReport, it.loseReport, ...(it.events ?? []).map((e: any) => e.fragment)].filter((x: any) => typeof x === 'string' && x),
   summary: it => `${it.phases.length} phase${it.phases.length === 1 ? '' : 's'}${it.phases.some((p: any) => p.placement?.fragment) ? '' : ' · not placed'}`,
@@ -340,6 +372,17 @@ export const warop: ContentType = {
       ctx.checkExpr(`The “only if” rule of ${name.toLowerCase()}`, e.when, 'condition');
     });
     checkSettle(it, ctx, inOp);
+    const kept = new Set<string>();
+    ((it.keeps ?? []) as { item: string }[]).forEach((k, i) => {
+      const x = String(k?.item ?? '').trim(), n = `Kept item ${i + 1}`;
+      if (!x) { ctx.err(`${n} names no memory item. Pick one under “What each phase keeps”, or remove the row.`); return; }
+      if (kept.has(x)) ctx.warn(`${x} is kept twice for each phase.`);
+      kept.add(x);
+      if (!memTypeOf(ctx.mod, x)) ctx.err(ctx.ix.variables.some(v => v.name === x)
+        ? `${n} is ${x}, a memory item of the game. Keep a fact of yours that copies it (Facts, “a copy of”), so each phase keeps its own.`
+        : `${n} is “${x}”, which isn’t in your story memory.`);
+      if (x === warFacts(ctx.mod, it).phases.name) ctx.warn(`${n} is the operation’s “phases played”, which each phase keeps anyway (it is the phase’s number).`);
+    });
     it.objectives.forEach((o: any, i: number) => {
       const name = `Objective ${i + 1}`;
       const def = ctx.mod.items.find(x => x.key === o.objective);
@@ -390,6 +433,23 @@ export const warop: ContentType = {
       },
     }, `${ctx.prefix}/Conditional Instructions/${ctx.mod.name}`));
 
+    // What each phase keeps: once the phase has ended (its "phases played" is its number) and the mod's facts are
+    // checked, its kept items are copied, and its kept flag says so. Checked after every other instruction of the mod
+    // except the texts written once, which can then read them.
+    const rec = phaseRecord(ctx.mod, it.key);
+    if (rec && (rec.kept.length || toldOverPhases(ctx.mod, it.key))) {
+      ctx.add('ConditionalInstructionData', ctx.entity(`${it.key}_Keep`, {
+        ConditionalInstructionProperties: {
+          IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1, CheckPerStoryFragment: true,
+          ConditionalInstructions: it.phases.map((_: any, i: number) => ({
+            Condition: `${f.phases.name} == ${i + 1} && ${rec.keptFlag}${i + 1} == false`,
+            // in Lua, so a text, number or yes/no is copied as it is (no ";": Lua needs none)
+            Instruction: [...rec.kept.map(x => `Variable["${keptName(x, i + 1)}"] = Variable["${x}"]`), `Variable["${rec.keptFlag}${i + 1}"] = true`].join('\n'),
+          })),
+        },
+      }, `${ctx.prefix}/Conditional Instructions/${ctx.mod.name}`), 'kept');
+    }
+
     const settings: Record<string, any> = {};
     for (const k of ['turnLimit', 'reinforcementThreshold', 'reinforcementCount', 'paratrooperChance', 'airStrikeDamage', 'airSupportValue', 'enemyAirStrikeChance', 'enemyAirStrikeChanceIncrease'])
       if (typeof it[k] === 'number' && isFinite(it[k])) settings[k] = Math.round(it[k]);
@@ -428,6 +488,21 @@ export const warop: ContentType = {
     });
   },
 };
+
+/** The memory items an operation keeps for each phase: a yes/no per phase (played and kept), and a copy of each kept
+ *  item per phase, of its type, starting empty. */
+function keptMemory(it: Item, mod: Mod) {
+  const rec = phaseRecord(mod, it.key);
+  if (!rec || (!rec.kept.length && !toldOverPhases(mod, it.key))) return [];
+  const n = rec.phases, t = it.title || it.key;
+  const out: { name: string; type: any; value: string; description: string }[] = [];
+  for (let k = 1; k <= n; k++) out.push({ name: `${rec.keptFlag}${k}`, type: 'Boolean', value: 'False', description: `Made by the editor: phase ${k} of “${t}” was played, and what it keeps is kept.` });
+  for (const x of rec.kept) {
+    const type = memTypeOf(mod, x) ?? 'String';
+    for (let k = 1; k <= n; k++) out.push({ name: keptName(x, k), type, value: type === 'Boolean' ? 'False' : type === 'String' ? '' : '0', description: `Made by the editor: ${x} as phase ${k} of “${t}” left it.` });
+  }
+  return out;
+}
 
 /** The checks of “settled without the war map”. */
 function checkSettle(it: Item, ctx: Ctx, inOp: Set<string> | null) {

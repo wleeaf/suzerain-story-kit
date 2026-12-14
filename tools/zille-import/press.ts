@@ -9,8 +9,10 @@
 // (WorldPress, PalesIncidentPress, WorldText, Vanilla.Hide*) become game text edits while a rule holds; the codex entries
 // of the war (WorldCodex) become codex entries, and the game's entries amended become text edits.
 import type { Item } from '../../editor/src/lib/model.ts';
-import { Tr, Sym, Paras, and, or, chainOf, chainLines, type Hooks } from './csx.ts';
-import { TypeRef } from './interp.ts';
+import { Tr, Sym, Paras, Cat, Each, and, or, not, lift, chainOf, casesOf, chainLines, piecesToParts, type Hooks } from './csx.ts';
+import { EnumVal, TypeRef } from './interp.ts';
+import { phaseHooks, phaseKeeps, perValue, paperHooks } from './phases.ts';
+import { keptName, warFacts } from '../../editor/src/lib/types/warop.ts';
 import { units, guardOf, paras, type Slice5, type portDecrees } from './decrees.ts';
 
 type S5 = ReturnType<typeof portDecrees>;
@@ -40,6 +42,27 @@ export function portPress(c: Slice5, s5: S5) {
     wordsOf.set(sig, name);
     return name;
   };
+  /** A list in words with its first word capitalized: each row capitalized while no row before it holds. */
+  const capWords = (name: string): string | null => {
+    const up0 = (x: string) => x && !x.startsWith('{') ? x[0].toUpperCase() + x.slice(1) : x;
+    const f = wordFacts.find(w => w.flag === name);
+    if (!f) {
+      // a fact of the mod's that picks a text (the men lost: "a few dozen"): a copy with each text capitalized
+      const g = c.mod.items.filter(i => i.type === 'facts').flatMap(i => i.facts as any[]).find(x => x.flag === name);
+      if (!g || g.mode !== 'first') return null;
+      const cap = own(`${name}_Cap`, 'String');
+      if (!wordFacts.some(w => w.flag === cap)) wordFacts.push({ ...g, flag: cap, rows: g.rows.map((r: any) => ({ ...r, value: up0(r.value) })), otherwise: up0(g.otherwise) });
+      return cap;
+    }
+    const rows: { value: string; rule: string }[] = [];
+    f.rows.forEach((r: any, i: number) => {
+      const before = f.rows.slice(0, i).map((x: any) => x.rule);
+      const up = r.value ? r.value[0].toUpperCase() + r.value.slice(1) : r.value;
+      if (up === r.value || !before.length) rows.push({ value: up, rule: r.rule });
+      else rows.push({ value: up, rule: and(r.rule, ...before.map((b: string) => not(b))) }, { value: r.value, rule: and(r.rule, or(...before)) });
+    });
+    return words(rows);
+  };
   hooks.listText = items => words(items.map(x => ({ value: x.v, rule: rw(x.when) })));
   const cap = (c0: string) => `${it.member(new TypeRef('ZilleOperation'), 'CapturedVar').fn([c0], {})} == true`;
   const held = (c0: string) => rw(cap(c0)), free = (c0: string) => `!(${held(c0)})`;
@@ -65,12 +88,62 @@ export function portPress(c: Slice5, s5: S5) {
       { value: 'the port of Isor', rule: and(held('Isor'), free('Nanta')) },
       { value: 'the port of Nanta', rule: and(free('Isor'), held('Nanta')) }]),
   };
+  // Places of a list read from the game ("the city of Zille, Auremina and the ports of Isor and Nanta"): its words, the
+  // two ports together where both are in it (AfterAction.Places)
+  placeHooks['AfterAction.Places'] = ([l0]: any[], t: Tr) => lift([l0], ([l]) => {
+    if (!(l instanceof Sym && l.k === 'list')) return t.callValue(t.method('AfterAction', 'Places'), [l]);
+    const when = (c0: string) => l.items.find((i: any) => i.v === c0)?.when ?? 'false';
+    const place = (c0: string): string => it.runStatic('AfterAction', 'Place', [c0]);
+    const rows: { value: string; rule: string }[] = [];
+    for (const x of l.items as { v: string; when: string }[]) {
+      if (x.v === 'Isor') rows.push({ value: 'the ports of Isor and Nanta', rule: rw(and(x.when, when('Nanta'))) }, { value: place('Isor'), rule: rw(and(x.when, not(when('Nanta')))) });
+      else if (x.v === 'Nanta' && l.items.some((i: any) => i.v === 'Isor')) rows.push({ value: place('Nanta'), rule: rw(and(x.when, not(when('Isor')))) });
+      else rows.push({ value: place(x.v), rule: rw(x.when) });
+    }
+    return shownWords(rows.filter(r => r.rule !== 'false'));
+  });
+  // A list in words capitalized (NewsWire.Cap, WorldCodex.Cap of "the city of Zille and Auremina")
+  const capOf = (x: any, t: Tr): any => {
+    if (x instanceof Sym && x.k === 'c') return lift([x], ([y]) => capOf(y, t));
+    if (typeof x === 'string' || x == null) return x ? x[0].toUpperCase() + x.slice(1) : x;
+    // a text of pieces: its first piece that says something
+    if (x instanceof Cat) { const i = x.segs.findIndex((g: any) => g != null && g !== ''); return i < 0 ? x : new Cat(x.segs.map((g: any, j: number) => j === i ? capOf(g, t) : g)); }
+    const n = x instanceof Sym && x.k === 's' ? capWords(x.e) : null;
+    return n ? Object.assign(new Sym('s'), { e: n }) : t.fail('a capital letter on text read from the game');
+  };
+  for (const k of ['NewsWire.Cap', 'AfterAction.Cap', 'WorldCodex.Cap']) placeHooks[k] = ([s0]: any[], t: Tr) => capOf(s0, t);
   // Join of a list read from the game: its words (NewsWire.Join, Front.Join)
-  for (const k of ['NewsWire.Join', 'Front.Join']) placeHooks[k] = ([l]: any[], t: Tr) => l instanceof Sym && l.k === 'list' ? Object.assign(new Sym('s'), { e: words(l.items.map((x: any) => ({ value: String(x.v), rule: rw(x.when) }))) }) : t.callValue(t.method(k.split('.')[0], 'Join'), [l]);
+  for (const k of ['NewsWire.Join', 'Front.Join']) placeHooks[k] = ([l0]: any[], t: Tr) => lift([l0], ([l]) => l instanceof Sym && l.k === 'list' ? Object.assign(new Sym('s'), { e: words(l.items.map((x: any) => ({ value: String(x.v), rule: rw(x.when) }))) }) : t.callValue(t.method(k.split('.')[0], 'Join'), [l]));
+  // the Zille cities held, in words, as a list of this slice's (so a text can capitalize it): Front.HeldWords translated
+  const heldLeaves = ['Front.HeldWords', 'ZilleWar.Front.HeldWords'].map(k => [k, hooks.leaves![k]] as const);
+  for (const [k] of heldLeaves) delete hooks.leaves![k];
   const placeAdded = Object.keys(placeHooks).filter(k => !hooks.calls![k]);
   for (const k of placeAdded) hooks.calls![k] = placeHooks[k];
   const added = ['SupplyWar.Str', 'ZilleCampaign.Str'].filter(k => !hooks.calls![k]);
   for (const k of added) hooks.calls![k] = strOf;
+  // The phases fought, read from what the operation keeps for each phase (phases.ts): Front.All, Front.Of, a phase's number.
+  const op = c.mod.items.find(i => i.type === 'warop' && i.key === 'ZilleWar_Op_NorthernCrown');
+  if (!op) throw new Error('the war operation is not made yet');
+  const W = (n: string): string => rw(K('WarCouncil', n));
+  const idOf = (x: string) => x.replace(/ /g, '');
+  const portsAim: string = it.member(it.runStatic('ZilleCampaign', 'Info', [new EnumVal('Objective', 'Ports')]), 'Target');
+  const pv = { lastWon: W('VarLastWon'), lastObjective: W('VarLastObjective'), lastAim: W('VarLastAim'),
+    gained: (x: string) => `ZilleWar.Council_Gained_${idOf(x)}`, lostNow: (x: string) => `ZilleWar.Council_LostNow_${idOf(x)}`,
+    aims: [...zilleCities, portsAim], places: [...zilleCities, ...rizianCities] };
+  op.keeps = phaseKeeps(pv).map(item => ({ item }));
+  const ph = phaseHooks(it, c.mod, op, pv);
+  const phaseAdded = [...Object.keys(ph.calls!).filter(k => !hooks.calls![k]).map(k => ['calls', k] as const), ...Object.keys(ph.leaves!).filter(k => !hooks.leaves![k]).map(k => ['leaves', k] as const)];
+  for (const [w, k] of phaseAdded) (hooks as any)[w][k] = (ph as any)[w][k];
+  if (!hooks.calls!['NewsWire.MonthsOfWar']) { hooks.calls!['NewsWire.MonthsOfWar'] = perValue('NewsWire.MonthsOfWar', [1, 2, 3]); phaseAdded.push(['calls', 'NewsWire.MonthsOfWar']); }
+  /** A text told for each phase (Each) as a group of parts: the phase's text in parts, under the rule it is told by. */
+  let groupN = 0;
+  const groupOf = (e: Each, when: string) => {
+    const sub = piecesToParts(e.v, x => tr.shown(x) ?? tr.fail('a phase’s text built from a value read from the game'));
+    const parts = sub.map(rows => ({ id: `g${++groupN}`, para: false, choices: rows.map(r => ({ id: `g${++groupN}`, rule: rw(and(when, r.rule)), text: r.text })).filter(x => x.rule !== 'false') }))
+      .filter(p => p.choices.length);
+    for (const p of parts) for (const x of p.choices) if (x.rule === 'true') x.rule = '';
+    return { id: `g${++groupN}`, para: true, choices: [], each: { op: e.op, pick: e.pick, para: e.sep.includes('\n'), parts } };
+  };
   const counts = { routines: 0, news0: s5.newsCount(), reports0: s5.reportsMade };
   /** Changes of a step function: the "if … end" blocks each a routine that runs every step, its guard as its rule. */
   const stepRoutines = (cls: string, fn: string, keyBase: string, title: string, guard: string, args: any[] = [], post: (ls: string[]) => string[] = x => x) => {
@@ -228,6 +301,73 @@ export function portPress(c: Slice5, s5: S5) {
     report.converted.push({ what: `the papers and the embassies on the end of the war: ${ends} of its 4 endings`, from: 'NewsWire.PublishWarEnd, EndStatements (NewsWire.cs:2341-2571), WarFlow.OnStep', to: 'routines ZilleWar_Routine_News_WarEnd_*', route: 'automatic' });
   }
 
+  // ---------------------------------------------------------------- the papers and the embassies on each phase
+  // 3.1 printed them when a phase ended (ZilleCampaign.OnPhaseEnded: NewsWire.PublishOperationResult, OperationReports),
+  // each piece read from the phase just fought (ReadPhase). Here the phase is the port's facts on the last phase
+  // (phases.ts), and each phase's pieces are published once, after its kept items are kept (so the facts have read the
+  // phase's end), by a routine of their own.
+  {
+    const wf = warFacts(c.mod, op);
+    const cap0 = (x: string): string => rw(it.member(new TypeRef('ZilleOperation'), 'CapturedVar').fn([x], {}));
+    const pv2 = {
+      zille: zilleCities, rizian: rizianCities, captured: cap0, gained: pv.gained, lostNow: pv.lostNow, lostEver: (x: string) => `ZilleWar.Council_LostEver_${idOf(x)}`,
+      lastAim: pv.lastAim, portsAim, lastObjective: pv.lastObjective, lastWon: pv.lastWon, lastResult: W('VarLastResult'), gainedAny: W('VarGainedAny'), lostAny: W('VarLostAny'),
+      nextAim: W('VarNextAim'), navy: W('VarNavy'), aims: pv.aims, bombard: W('VarBombard'), landed: rw(K('PhaseResume', 'VarLanded')), phaseObjective: (p: number) => `ZilleWar.Council_Phase${p}Objective`,
+      townsOf: (o: string): string[] => [...it.member(it.runStatic('ZilleCampaign', 'Info', [new EnumVal('Objective', o)]), 'Towns')],
+      tilesTaken: wf.tilesTaken.name, tilesLost: wf.tilesLost.name, phaseOur: wf.phaseOurLosses.name, phaseEnemy: wf.phaseEnemyLosses.name,
+      dispatch: (n: string) => `ZilleWar.Dispatch_${n}`,
+      straitClosed: rw(tr.ruleOf(tr.member('WorldSystems', 'StraitClosedNow'))), defeated: rw(tr.ruleOf(tr.member('ZilleCampaign', 'Defeated'))), tier: tr.member('ZilleCampaign', 'Tier'),
+    };
+    const pp = paperHooks(it, pv2, (x, j) => keptName(pv.gained(x), j));
+    const doneOf = (key: string) => `ZilleWar.World_Done_${key.replace(/[^A-Za-z0-9_]/g, '_')}`;
+    const onceHook = ([key]: any[], t: Tr) => typeof key === 'string' ? Object.assign(new Sym('b'), { e: `${own(doneOf(s5.plainKey(key)), 'Boolean')} == false` }) : t.fail('a story named at run time');
+    const PIECES: [string, string, string][] = [['HeraldPiece', 'RH', ''], ['FarusColumn', 'RH', '_Farus'], ['GeopoliticoPiece', 'G', ''], ['VoicePiece', 'V', '']];
+    const REPORTS = ['HomeFrontReport', 'StaffReport', 'BorderReports', 'TakenCityReports'], ABROAD = ['WehlenReport', 'RumburgReport', 'ValgslandReport', 'ArcasiaReport', 'ContanaReport', 'LespiaReport'];
+    let ok = 0, all = 0;
+    const wasSeg = tr.segments;
+    tr.segments = true;
+    withHooks({ ...pp.calls, 'WorldSystems.Once': onceHook }, {}, () => {
+      for (let k = 1; k <= ph.rec.phases; k++) {
+        const x = pp.news(k, a => tr.callValue(tr.bound(a, 'HeadlineSentence'), []));
+        const key = `Operation${k}`;
+        const news: string[] = [], reps: string[] = [];
+        for (const [fn, paper, suffix] of PIECES) {
+          all++;
+          const r = s5.attempt(`the ${paper === 'RH' ? (suffix ? 'Mark Farus column' : 'Royal Herald') : paper === 'G' ? 'Geopolitico' : 'Voice of Rizia'} on Phase ${k} (NewsWire.${fn})`, at('NewsWire', fn), () => {
+            tr.where = at('NewsWire', fn);
+            const v = tr.value(tr.method('NewsWire', fn), [x]);
+            const part = (i: number) => lift([v], ([t]) => t?.items?.[i] ?? tr.fail('a piece that isn’t a title and a text'));
+            return hooks.calls!['NewsWire.Publish']([key + suffix, paper, part(0), part(1)], tr) as string[];
+          });
+          if (r) { news.push(...r); ok++; }
+        }
+        for (const fn of [...REPORTS, ...ABROAD]) {
+          all++;
+          const r = s5.attempt(`the report on Phase ${k} (NewsWire.${fn})`, at('NewsWire', fn), () => {
+            tr.where = at('NewsWire', fn);
+            return markOnce(tr.changes(tr.method('NewsWire', fn), [x, key]).split('\n'));
+          });
+          if (!r) continue;
+          ok++;
+          // the war-end coverage speaks for the foreign capitals after the final phase (OperationReports)
+          const final = x.fields.get('Final');
+          if (ABROAD.includes(fn) && final !== false) reps.push(...(final === true ? [] : [`if ${not(final.e)} then`, ...r, 'end']));
+          else reps.push(...r);
+        }
+        if (!news.length && !reps.length) continue;
+        const done = own(`ZilleWar.News_Operation${k}Published`, 'Boolean');
+        made.push(routine(`ZilleWar_Routine_News_Operation${k}`, `The papers and the embassies on Phase ${k}`, 'step' as any,
+          `${ph.rec.keptFlag}${k} == true && ${ph.rec.played} == ${k} && ${done} == false`,
+          rw([`${done} = true;`, ...units(news).reverse().flat(), ...reps].join('\n'))));
+        counts.routines++;
+      }
+    });
+    tr.segments = wasSeg;
+    report.converted.push({ what: `the papers’ and the embassies’ coverage of each phase: ${ok} of its ${all} pieces (the Herald, the Mark Farus column, Geopolitico, the Voice, the home front, the Staff, the border, the taken cities and the foreign reports, for Phases I–III), read from the War Council’s and the dispatch’s facts on the phase just fought`,
+      from: 'NewsWire.PublishOperationResult, OperationReports (NewsWire.cs:940-2190), from ZilleCampaign.OnPhaseEnded', to: 'routines ZilleWar_Routine_News_Operation1-3, news ZilleWar_News_Operation*, reports ZilleWar_Report_Operation*', route: 'automatic' });
+    report.handMapped.push({ what: 'the phase the papers read', where: 'NewsWire.ReadPhase (NewsWire.cs:836)', why: '3.1 read the phase from the map it was fought on (AfterAction); the port reads the War Council’s facts on the last phase (its aim, the places gained and lost in it), the dispatch’s (liberated, the men lost, how many phases ran at this aim) and the phase before’s kept copies, once its kept items are kept' });
+  }
+
   // ---------------------------------------------------------------- texts that change with the war: parts
   /** A text 3.1 computed (choices, paragraphs that change): as written, or made of parts (one per paragraph, each its
    *  first choice whose rule holds), kept up to date. "ORIG" (the game's own text, 3.1 WorldText.OriginalText) may only
@@ -248,6 +388,15 @@ export function portPress(c: Slice5, s5: S5) {
       append = starts;
       if (starts) paras = typeof first === 'string' && first !== ORIG ? [first.slice(ORIG.length).replace(/^\n\n/, ''), ...paras.slice(1)] : paras.slice(1);
       for (const para of paras) {
+        // told for each phase: a group (the cases it isn't told in say nothing)
+        const exc = casesOf(para);
+        if (exc.some(pc => pc.v instanceof Each)) {
+          for (const pc of exc) {
+            if (pc.v instanceof Each) parts.push(groupOf(pc.v, and(cs.when, pc.when)));
+            else if (pc.v != null && pc.v !== '') tr.fail('a paragraph told for each phase in one case and written once in another');
+          }
+          continue;
+        }
         const choices = chainOf(para).map(pc => ({ id: `p${++n}`, rule: rw(and(cs.when, pc.when)), text: plain(pc.v) }))
           .filter(x => x.rule !== 'false' && x.text);
         if (choices.some(x => x.text.includes(ORIG))) tr.fail('the game’s text inside the mod’s');
@@ -259,6 +408,20 @@ export function portPress(c: Slice5, s5: S5) {
     if (parts.length === 1 && parts[0].choices.length === 1 && !parts[0].choices[0].rule) return { text: parts[0].choices[0].text, append: !!append };
     return { text: '', assembly: { text: { written: '', parts } }, append: !!append };
   };
+
+  /** The lists in words a text told for each phase shows of the phase being told (its gains, its aim taken): kept for
+   *  each phase too, so each phase shows its own. */
+  function keepWordsOfGroups(items: Item[]) {
+    const base = new Set((op!.keeps as { item: string }[]).map(k => k.item));
+    const reads = (rule: string) => [...base].some(b => new RegExp(`(^|[^\\w.])${b.replace(/\./g, '\\.')}(?![\\w])`).test(rule));
+    for (const x of items) for (const a of Object.values((x as any).assembly ?? {}) as any[]) for (const g of a?.parts ?? []) {
+      if (!g.each) continue;
+      for (const p of g.each.parts) for (const ch of p.choices) for (const m of ch.text.matchAll(/\{([\w.]+)\}/g)) {
+        const f = wordFacts.find(w => w.flag === m[1]);
+        if (f && f.rows.some((r: any) => reads(r.rule)) && !base.has(f.flag)) { base.add(f.flag); op!.keeps.push({ item: f.flag }); }
+      }
+    }
+  }
 
   // ---------------------------------------------------------------- the game's articles and reports hidden in a war game
   {
@@ -333,6 +496,7 @@ export function portPress(c: Slice5, s5: S5) {
       if (x) { made.push(x); edits++; }
     }
     delete hooks.calls!['WorldCodex.P'];
+    keepWordsOfGroups(made);
     report.converted.push({ what: `the codex in a war game: ${made0} of its ${entries.length} new entries (unlocked at the declaration) and ${edits} of the ${edited.length} game entries amended while the war is declared, each a text made of parts kept up to date`,
       from: 'WorldCodex.NewText and Edit (WorldCodex.cs)', to: 'codex entries ZilleWar_Codex_*, game text edits ZilleWar_CodexEdit_*', route: 'automatic' });
     if (made0) report.notConverted.push({ what: 'the pictures of the war’s new codex entries (the game’s own “Codex Entries/c_zille” and others)', where: at('WorldCodex', 'NewEntries'), why: 'a codex entry of the kit shows a picture of the mod’s; the game’s pictures are not copied' });
@@ -443,8 +607,6 @@ export function portPress(c: Slice5, s5: S5) {
 
   // ---------------------------------------------------------------- what this slice leaves
   report.notConverted.push(
-    { what: 'the papers’ and the embassies’ coverage of each phase (the Herald, Geopolitico, the Voice and the Mark Farus column; the home front, the Staff, the border, the taken cities and the foreign reports)', where: 'NewsWire.PublishOperationResult, OperationReports (NewsWire.cs:940-2190), from ZilleCampaign.OnPhaseEnded',
-      why: 'it reads the phase as the map fought it (AfterAction: the tiles, the cities, the losses, the landings), which the port has as the dispatch’s parts (dispatch.ts) and the phase’s war facts; the papers need the same reading extended to their texts (next step)' },
     { what: 'the decision texts and the texts of decrees, policies, situations and the journal rewritten in a war game (about 150 call sites)', where: 'SweepEarlyKit.Decision, SweepMiddle.Text, SweepLateKit TextEdit',
       why: 'they come with the vanilla reactions they belong to (slice 8)' });
   report.handMapped.push({ what: 'a story’s text as 3.1 printed it', where: 'NewsWire.Publish (NewsWire.cs:228)', why: 'an article or report whose paragraphs change with the war is a text made of parts written once, when it is published; a value 3.1 printed in a sentence (a name, a number) is shown from its memory item when the game shows the text, so it stays current' });
@@ -452,6 +614,8 @@ export function portPress(c: Slice5, s5: S5) {
   tr.placeholders = false;
   delete hooks.listText;
   for (const k of [...added, ...placeAdded]) delete hooks.calls![k];
+  for (const [w, k] of phaseAdded) delete (hooks as any)[w][k];
+  for (const [k, v] of heldLeaves) if (v) hooks.leaves![k] = v;
   if (wordFacts.length) {
     const fx = s5.add('facts', 'The places the papers name', 'ZilleWar_Facts_PressWords', { facts: wordFacts });
     made.push(fx);

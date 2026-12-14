@@ -26,7 +26,8 @@ node --experimental-strip-types tools/zille-import/import.ts <zille-war repo> <o
 ```
 
 It takes 4 to 7 minutes and about 1 GB of heap; run it under a memory cap (`systemd-run --user --scope -p MemoryMax=2G`).
-It prints each stage's time and heap on stderr.
+It prints each stage's time and heap on stderr. With `TRDEBUG=<text>` in the environment it also prints where the translator gave up on each item whose
+name holds the text.
 
 The importer writes three things:
 
@@ -1194,20 +1195,78 @@ the treaty in the game. The decree panel's notice was not seen either: no war de
 Memory: 2.7 to 3.0 GB playing, peaks 3.5 to 3.6 GB at the merge or loading a save (stage 10: 2.6 to 2.9 GB, 3.5 GB); T7's peak was 3.9 GB, at the merge.
 Runs: E11 3 min, T5 2.5 min, T6 4 min, T7 3.5 min, B7 2 min, B8 2 min. Evidence was kept outside the repository.
 
+## Stage 12: text told over the phases
+
+### New in the kit (forms, checks, compiler, tests, docs, lessons)
+
+- **What each phase keeps** (war operation field `keeps`): memory items of the mod (facts about the phase just
+  fought) copied once when each phase ends, as `<item>_P1`, `_P2` …, with a kept flag per phase
+  (`<Set>.War_<op>_Kept<n>`). One conditional instruction does it (`<op>_Keep`, row n: `phases played == n && kept n ==
+  false`), placed after every other one of the mod and before the texts written once, so it copies current facts.
+  Checks: a kept item not in memory, an empty row, a group over an operation that keeps nothing (warning).
+- **Told for each phase** (a group of parts in a text made of parts): its parts are told once for every phase played,
+  in order (or only the first or the last that says something), each phase a sentence or a paragraph. In the group a
+  kept item reads as that phase left it and the operation's "phases played" is the phase's number. It compiles to a
+  Lua `for` over the phases, with `Variable["X"]` of a kept item read as `Variable["X_P" .. k]`. Form: "+ Add parts told
+  for each phase…" in the parts block; the preview shows the group. Check: an unknown operation.
+- **`:R`**: a number in Roman numerals (`{…_PhasesPlayed:R}` writes "Phase II").
+- **Parts that start with punctuation** run on with no space (", retaking Mave Nortus", "."), so a sentence can be cut
+  into parts where its clauses change.
+- Tests (the copies and their types, the Keep rows, the order facts < copies < text, the loop run in a real Lua with
+  two phases and with a phase not played, punctuation parts, the checks), README, content types, a lesson ("Tell a war
+  phase by phase").
+- **Saves are protected** in `tools/run-headless.sh`: every save file is copied (reflink) before the game starts and
+  put back when the run ends, however it ends; the run's own saves are kept in the snapshot's `made/` folder
+  (`~/.local/share/modkit/save-snapshots/`, the newest 10 kept). `KEEP_SAVES=1` leaves them in place.
+
+### The port (importer)
+
+| 3.1 | Now |
+|---|---|
+| `NewsWire.PublishOperationResult`, `OperationReports`: the papers and embassies on each phase (42 pieces, Phases I–III) | all 42: news and reports per variant 3.1 can print, published by one routine per phase once the phase's facts are kept (`Kept_k && phases played == k`); the texts are parts written once, reading the War Council's and the dispatch's facts |
+| `WorldVoices.Editorials` and the papers on a divided war's end and on the ceasefire | ported (the calendar 7 of 7, the war's end 4 of 4) |
+| Codex "The Zille War", "Auremina", "Isor" (built over the phases with `Enumerable.Range`) | parts with a group told for each phase; all 5 new entries and all 22 amended game entries are now ported |
+| `Front.All`, `Front.Phase` (the phases fought, each with its aim, its result, the cities it won and lost) | the operation keeps 33 facts per phase (the aim, the result, the cities gained and lost, 14 lists of names); the translator reads `Front.All.Select(…)` as a group told for each phase |
+| Cost lines of removing the base and the increased income tax (`-{n} Budget Per Turn`) | versions of the cost line that show the memory item |
+
+The translator learned what this needed: values of the mod's own classes (fields, getters, methods), patterns with
+properties (`{ Won: true } p`), a `return` deep in nested blocks, loops over lists read from the game (unrolled),
+counts of up to 8 items compared with a number, choices that hold "nothing", headlines and report titles with values.
+
+### In the game
+
+Five headless runs (MelonLoader) from the playtest campaign's turn saves; every save was put back after each run
+(checked against the copies kept from stage 11).
+
+| What | Run | Seen |
+|---|---|---|
+| A phase kept, and its papers | P1, P1b (turn 5, after Phase I) | on the first step `Kept1` turns yes (`Council_LastAim_P1` "Zille", `LastWon_P1` no), then the routine publishes once: the Royal Herald "Before the Walls of Zille", Mark Farus "Within Sight of the Harbor", Geopolitico "Wehzek Garrison Holds Zille City", the Voice "Zille Was Supposed to Be the Easy Part", each text written from the phase's facts (screenshot) |
+| Phase II papers | T1–T3 (turn 7) | "The Army Holds Its Ground Before Zille", "Zille City Holds a Second Time", Farus "The Same Hill", the Voice "The Same River, the Same Graves" (screenshot) |
+| The codex history told for each phase | P1, P1b | "The Zille War" ends "Phase I failed to take Zille." (screenshot) |
+| Treaty: accord | T1 (Mave Nortus, Rizia keeps its claim) | `Treaty_Kind` "accord", signed, no peace; Geopolitico "Rizia and Wehlen Sign an Accord, but Leave Zille Unsettled" |
+| Treaty: recognized | T1 (Wraclawitz, recognition) | "recognized", peace; "Rizia Recognizes Wehzek Zille", "The King Signs for Peace", "The Price of Wraclawitz" |
+| Treaty: renounced | T1 (Kreleck, Wehlen renounces) | "renounced", peace, leverage 23; "Wehlen Renounces Zille Forever" (screenshot), "Wehlen Signs the Treaty of Kreleck" |
+| Treaty: border | T2 (Kreleck, the border at the strait) | "border", peace; "Wehlen Recognizes Rizia's Border at the Strait" |
+| Treaty: terms | T3 (Wraclawitz, Rizia keeps its claim) | "terms", signed, no peace; "Rizia Signs Terms in Wraclawitz but Keeps Its Claim" |
+| A refused treaty | T2 (Mave Nortus, leverage -9) | "No. Absolutely not.", then "Then we're done. No treaty.": kind "none", `Treaty_Refused`, nothing published |
+| Income tax cost lines | P1b | "Remove Income Tax" shows "-3 Authority / -1 Budget Per Turn" with the income tax line at 1 (screenshot) |
+
+T1 and T2 played three treaties each in one run: after the first, a playtest action set the war's end another way and
+cleared the treaty, and `talk` opened the next. 3.1's outcome rules pick the panel (Kreleck after a liberation, Mave
+Nortus while Rizia holds Zille city, Wraclawitz otherwise).
+
+Memory: 3.4 to 3.9 GB playing, 4.2 to 4.4 GB at the end of the longer runs. The rise comes in steps when a panel opens
+(the newspaper, the codex, a decree: 150 to 350 MB each, partly given back), while the .NET heap grows by about 130 MB
+over a run, so it is the game's own panels, not a leak of the kit. MemAvailable never went under 4.8 GB. Runs: P1 2.3
+min, T1 8 min, T2 7.7 min, T3 4 min, P1b 2.4 min.
+
 ### What still differs from 3.1
 
 Each item, and why:
 
-- **The papers' and embassies' coverage of each phase** (`NewsWire.PublishOperationResult`, `OperationReports`): not
-  ported. 3.1 composes it from the operation's result as C# state; the importer would need the phase's result as facts
-  (the General Staff's dispatch, which reads its sentence choices from 13,119 runs, is ported).
-- **The editorials** (`WorldVoices.Editorials`) and the papers on a divided war's end and on the ceasefire: built over
-  the phases (`new Phase`, `Math.Min` of game values, the held-cities words in a text), which the translator can't express.
-- **Codex: 3 of 5 new entries with their phase histories** ("The Zille War", "Auremina", "Isor"): built over the phases
-  (`Enumerable.Range`); a kit text has parts by rule but no loop. 2 new entries and 18 of 22 amended game entries are
-  ported (2 more this stage: entries 3.1 rewrote in place are now read from the game's text). 4 amended entries are
-  left: two pick a text by index into a list, two replace a sentence of a value read from the game. The new entries
-  show no picture (the game's codex pictures are not copied).
+- **Codex pictures**: the new entries show no picture (the game's codex pictures are not copied).
+- **Phase facts in saves made before stage 12**: a war saved by an older build has no kept copies of the phases
+  already fought; only the phase played after loading is kept, so the codex history and the phase papers start there.
 - **The Kreleck isles on the world map**: the world map's Zille layer is a small texture without the isles; 3.1 shifted
   a clone of it. Map paints draw only inside a layer's own picture.
 - **Front Line and Divided Territory** are on Zille city's place, seen while Rizia holds the city: the game shows no
@@ -1218,8 +1277,7 @@ Each item, and why:
   each step; the port writes it the day the game first shows it and checks the rule that day, so an item shown before
   the declaration keeps the game's text.
 - **Summary**: 3.1's eight fact rows are left out (never shown in 3.1 either, above).
-- **Decree costs**: 2 cost lines (removing the base and the increased income tax) are text built from a game value and
-  keep the game's line. 3.1's fix of which item shows the Nurity state religion article is not ported (a text edit
+- **Decree costs**: 3.1's fix of which item shows the Nurity state religion article is not ported (a text edit
   changes texts, not that item).
 - **The decree panel's notice**: left to the game (it lights it itself), not seen in a run.
 - **Shared sections in conversation edits** (about 1.6 copies of a node per edit): not changed. The design: a section
@@ -1230,4 +1288,4 @@ Each item, and why:
   council, the liberation's surrender of the last garrisons, the supply war's lever news and three of its stories, the
   armistice, defeat and refugee cards naming towns, two recount rows, 13 lines that read the war's strength with 3.1's
   default, and about 150 decision, decree, policy and journal texts rewritten in a war game (with the vanilla reactions
-  they belong to). The report (`kit-port/report.md`, 65 not converted) has each with its reason.
+  they belong to). The report (`kit-port/report.md`, 49 not converted) has each with its reason.

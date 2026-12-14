@@ -13,6 +13,7 @@
 // "return" -> the rest in the "else". Helper methods and properties of the mod are inlined; a game API with no translation
 // stops the translation with NoTr (what and where), which the caller lists as not converted. Nothing is guessed.
 import type { Expr, Stmt, Pattern, Member } from './cs.ts';
+import { runsOn } from '../../editor/src/lib/textvariants.ts';
 import { Closure, EnumVal, Env, Instance, Interp, Native, Rec, Tuple, TypeRef, type ClassInfo } from './interp.ts';
 
 export class NoTr extends Error {
@@ -27,6 +28,9 @@ export class Sym {
   cases: { when: string; v: any }[] = [];
   other: any = null;
   items: { v: any; when: string }[] = [];
+  /** A list of the phases of a war operation (PhaseList), and a list mapped from it: the phase being told, mapped. */
+  phases?: PhaseList;
+  each?: { op: string; v: any };
   constructor(k: Sym['k']) { this.k = k; }
 }
 const B = (e: string) => Object.assign(new Sym('b'), { e });
@@ -41,6 +45,14 @@ export class Paras { items: any[]; constructor(items: any[]) { this.items = item
  *  choice per combination (25 optional sentences would make 2^25). Made only while Tr.segments is on. */
 export class Cat { segs: any[]; constructor(segs: any[]) { this.segs = segs; } }
 export class ClassRef { name: string; constructor(name: string) { this.name = name; } }
+/** A text told for each phase of a war operation (string.Join over the phases fought): the text of one phase, read
+ *  with the operation's kept items as that phase left them; it becomes a group of parts told for each phase. */
+export class Each { op: string; pick: 'all' | 'first' | 'last'; v: any; sep: string; constructor(op: string, pick: Each['pick'], v: any, sep: string) { this.op = op; this.pick = pick; this.v = v; this.sep = sep; } }
+/** The phases of a war operation as a list read from the game: each item a phase fought (while its kept flag is yes),
+ *  and the phase being told, for a text told for each phase. */
+export interface PhaseList { op: string; loop: () => any }
+/** A method of a value read from the game, passed as a function ("AimTowns.Where(Gained.Contains)"). */
+class BoundFn { f: (args: any[]) => any; constructor(f: (args: any[]) => any) { this.f = f; } }
 class Lam { params: string[]; body: Expr | Stmt[]; sc: Scope; constructor(params: string[], body: Expr | Stmt[], sc: Scope) { this.params = params; this.body = body; this.sc = sc; } }
 class MethodRef { c: ClassInfo; ms: Member[]; self: any; constructor(c: ClassInfo, ms: Member[], self: any) { this.c = c; this.ms = ms; this.self = self; } }
 
@@ -180,6 +192,8 @@ function same(a: any, b: any): boolean {
 /** A value that is true or false as a rule. */
 export function asRule(v: any): string {
   if (v instanceof Number) v = v.valueOf();
+  // nothing, as a case of a choice 3.1 tests for null first ("x.Next != null && x.Next.Contains(…)"): never yes
+  if (v == null) return 'false';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (v instanceof Sym) {
     if (v.k === 'b') return v.e;
@@ -269,6 +283,8 @@ export class Tr {
   changes(fn: any, args: any[] = []): string { const o: Out = { lines: [] }; this.callEffect(fn, args, o); return tidy(o.lines).map(this.rw).join('\n'); }
   /** A static member of the mod, as a value. */
   member(cls: string, name: string): any { return this.staticMember(this.cls(cls), name); }
+  /** A method of an object (made by the caller, its fields values read from the game), as a function value. */
+  bound(obj: Instance, name: string): MethodRef { const ms = obj.cls.members.get(name); if (!ms) this.fail(`${obj.cls.name}.${name}`); return new MethodRef(obj.cls, ms, obj); }
   /** The method of the mod, as a function value. */
   method(cls: string, name: string): MethodRef { const c = this.cls(cls); const ms = c.members.get(name); if (!ms) this.fail(`${cls}.${name}`); return new MethodRef(c, ms, null); }
   cls(name: string): ClassInfo { const c = this.it.classes.get(name); if (!c) this.fail(`class ${name}`); return c; }
@@ -304,6 +320,29 @@ export class Tr {
     return { sc, body: m.body!, m };
   }
   callValue(fn: any, args: any[]): any {
+    if (fn instanceof BoundFn) return fn.f(args);
+    const frames = this.frames;
+    this.frames = [];
+    try { return this.callValue0(fn, args); } finally { this.frames = frames; }
+  }
+  private callValue0(fn: any, args: any[]): any {
+    // a function that differs with the game (x.Info.Towns.Contains, Info read from memory): each case's
+    if (fn instanceof Sym && fn.k === 'c') return lift([fn], ([f]) => this.callValue(f, args));
+    // a method of a value of the mod's (a list's Contains), given values of the mod's
+    if (fn instanceof Native && !this.it.classes.has(fn.name.slice(0, Math.max(0, fn.name.lastIndexOf('.'))))) {
+      if (args.some(x => x instanceof Sym)) return lift(args, xs => xs.some(x => x instanceof Sym) ? this.fail(`${fn.name} of a value read from the game`) : fn.fn(xs, {}));
+      return fn.fn(args, {});
+    }
+    // a list or an object that differs with the game (a list added to under a rule): the function runs for each case
+    const i = args.findIndex(x => x instanceof Sym && x.k === 'c' && [...x.cases.map(c => c.v), x.other].some(v => Array.isArray(v) || v instanceof Instance));
+    if (i >= 0) return lift([args[i]], ([x]) => this.callValue(fn, args.map((y, j) => j === i ? x : y)));
+    // a count of a short list read from the game, given to a function of the mod: its value for each number it can be
+    const n = args.findIndex(x => x instanceof Sym && x.k === 'count' && x.items.length <= 6);
+    if (n >= 0 && !(fn instanceof Lam)) {
+      const ws = (args[n] as Sym).items.map(it => it.when);
+      const cases = Array.from({ length: ws.length + 1 }, (_, k) => ({ when: countRule(ws, '==', k), v: k })).filter(c => c.when !== 'false');
+      return lift([choice(cases.slice(0, -1), cases.at(-1)!.v)], ([k]) => this.callValue(fn, args.map((y, j) => j === n ? k : y)));
+    }
     const { sc, body, m } = this.bind(fn, args);
     const saved = this.where;
     if (m) this.at(m, m.pos);
@@ -318,6 +357,11 @@ export class Tr {
     } finally { this.where = saved; }
   }
   callEffect(fn: any, args: any[], o: Out) {
+    const frames = this.frames;
+    this.frames = [];
+    try { this.callEffect0(fn, args, o); } finally { this.frames = frames; }
+  }
+  private callEffect0(fn: any, args: any[], o: Out) {
     const { sc, body, m } = this.bind(fn, args);
     const saved = this.where;
     if (m) this.at(m, m.pos);
@@ -329,6 +373,20 @@ export class Tr {
   }
 
   // ---------------------------------------------------------------- statements
+  /** The statement lists the one running is nested in, up to its method's body: each with where it goes on after the
+   *  statement it is in (a loop's body is a barrier: what follows it runs once per item). */
+  private frames: { stmts: Stmt[]; i: number; barrier?: boolean }[] = [];
+  /** The rest of a method from stmts[i]: the rest of this list, then of each list it is nested in, out to the method's
+   *  body (a branch that falls through, beside one that returns, deep in the method). */
+  private runRest(stmts: Stmt[], i: number, sc: Scope, o: Out): Flow {
+    let f = this.seq(stmts, i, sc, o);
+    for (let j = this.frames.length - 1; f === 'fall' && j >= 0; j--) {
+      const fr = this.frames[j], saved = this.frames;
+      this.frames = saved.slice(0, j);
+      try { f = this.seq(fr.stmts, fr.i, sc, o); } finally { this.frames = saved; }
+    }
+    return f;
+  }
   /** Runs stmts[i..] and says how it ended. A symbolic "if" whose branch ends (return, continue) takes the rest as its "else". */
   private seq(stmts: Stmt[], i: number, sc: Scope, o: Out): Flow {
     for (; i < stmts.length; i++) {
@@ -355,8 +413,12 @@ export class Tr {
         const st0 = this.state, stA = st0 && new Map(st0), stB = st0 && new Map(st0);
         const inA = <T>(f: () => T) => this.within(cr, stA, f), inB = <T>(f: () => T) => this.within(not(cr), stB, f);
         const oa: Out = { lines: [] }, ob: Out = { lines: [] };
-        const fa = inA(() => this.seq(la, 0, scA, oa));
-        const fb = lb ? inB(() => this.seq(lb, 0, scB, ob)) : 'fall';
+        this.frames.push({ stmts, i: i + 1 });
+        let fa: Flow, fb: Flow;
+        try {
+          fa = inA(() => this.seq(la, 0, scA, oa));
+          fb = lb ? inB(() => this.seq(lb, 0, scB, ob)) : 'fall';
+        } finally { this.frames.pop(); }
         if (fa === 'fall' && fb === 'fall') {
           emitIf(o, cr, oa.lines, ob.lines);
           merge(sc, cr, scA, scB);
@@ -365,7 +427,17 @@ export class Tr {
         }
         // one or both branches end: the rest runs in the ones that fall through. Only at the top of a method body (a
         // return) or of a loop's body (a continue): deeper, the rest of the enclosing lists would be lost.
-        if (fa !== fb && !this.tops.has(stmts) && !this.tails.has(stmts)) this.fail('a return or continue inside a nested block');
+        if (fa !== fb && !this.tops.has(stmts) && !this.tails.has(stmts)) {
+          // a return deep in the method: the branch that falls through runs the rest of the method (out to its body)
+          if (fa !== 'ret' && fb !== 'ret' || this.frames.some(f => f.barrier) || (fa !== 'fall' && fa !== 'ret') || (fb !== 'fall' && fb !== 'ret')) this.fail('a return or continue inside a nested block');
+          const ra = fa === 'fall' ? inA(() => this.runRest(stmts, i + 1, scA, oa)) : fa;
+          const rb = fb === 'fall' ? inB(() => this.runRest(stmts, i + 1, scB, ob)) : fb;
+          emitIf(o, cr, oa.lines, ob.lines);
+          if (st0) mergeState(st0, cr, stA!, stB!);
+          if (ra !== 'ret' && ra !== 'fall' || rb !== 'ret' && rb !== 'fall') this.fail('branches that end differently');
+          if (oa.ret !== undefined || ob.ret !== undefined) o.ret = choice([{ when: cr, v: oa.ret }], ob.ret);
+          return 'ret';
+        }
         const ra = fa === 'fall' ? inA(() => this.seq(stmts, i + 1, scA, oa)) : fa;
         const rb = fb === 'fall' ? inB(() => this.seq(stmts, i + 1, scB, ob)) : fb;
         emitIf(o, cr, oa.lines, ob.lines);
@@ -377,7 +449,11 @@ export class Tr {
         }
         return ra === rb ? ra : ra === 'fall' || rb === 'fall' ? 'fall' : this.fail('branches that end differently');
       }
-      const f = this.stmt(s, sc, o);
+      // a nested list goes on with the rest of this one; a loop's body can't (it runs again)
+      const nests = s.t === 'block' || s.t === 'try', loops = s.t === 'foreach' || s.t === 'for' || s.t === 'while';
+      if (nests || loops) this.frames.push({ stmts, i: i + 1, barrier: loops });
+      let f: Flow;
+      try { f = this.stmt(s, sc, o); } finally { if (nests || loops) this.frames.pop(); }
       if (f !== 'fall') return f;
     }
     return 'fall';
@@ -445,6 +521,22 @@ export class Tr {
       case 'try': return this.seq(s.body, 0, child(sc), o);
       case 'foreach': {
         const list = this.ev(s.e, sc);
+        // a list read from the game: the body once for each item, under the rule the item is in the list by
+        if (list instanceof Sym && list.k === 'list' && !Array.isArray(s.name)) {
+          const body = s.body.t === 'block' ? s.body.body : [s.body];
+          this.tops.add(body);
+          for (const x of list.items) {
+            const inner = child(sc);
+            inner.vars.set(s.name, { v: x.v });
+            // a loop body of its own (a "continue" in it ends this item), under the item's rule
+            const one: Stmt[] = [{ t: 'if', c: { t: 'lit', v: x.when === 'true' ? true : B(x.when) } as any, a: { t: 'block', body, pos: s.pos }, b: null, pos: s.pos }];
+            this.tops.add(one);
+            const f = this.seq(one, 0, inner, o);
+            if (f === 'ret') return 'ret';
+            if (f === 'brk') this.fail('a break in a loop over a list read from the game');
+          }
+          return 'fall';
+        }
         if (list instanceof Sym) this.fail('a loop over a list read from the game');
         const items = this.it.iter(list);
         const body = s.body.t === 'block' ? s.body.body : [s.body];
@@ -553,12 +645,29 @@ export class Tr {
       if (!c) this.fail(`a call of ${e.f.name}`);
       fn = new MethodRef(c, c.members.get(e.f.name)!, sc.self);
     } else if (e.f.t === 'mem') {
+      // a local list added to: the local holds a new list (so the two sides of an "if" keep their own)
+      if (e.f.o.t === 'id' && /^(Add|AddRange)$/.test(e.f.name) && find(sc, e.f.o.name)) {
+        const cell = find(sc, e.f.o.name)!;
+        const isList = (v: any): boolean => Array.isArray(v) || (v instanceof Sym && v.k === 'c' && [...v.cases.map(c => c.v), v.other].every(isList));
+        if (isList(cell.v)) {
+          const [x] = args();
+          if (e.f.name === 'AddRange' && !Array.isArray(x)) this.fail('AddRange of a list read from the game');
+          cell.v = lift([cell.v], ([l]) => e.f.t === 'mem' && e.f.name === 'Add' ? [...l, x] : [...l, ...x]);
+          return undefined;
+        }
+      }
       const recv = this.ev(e.f.o, sc);
       if (recv instanceof ClassRef) {
         const c = this.it.classes.get(recv.name);
         if (!c && BUILTIN_TYPES.test(recv.name)) {
           // string.Join, Math.Clamp: computed when nothing in them is read from the game
           const a = args();
+          // string.Join of a list that differs with the game (items added under a rule): joined for each case
+          if (/^(string|String)$/.test(recv.name) && e.f.name === 'Join' && a.length === 2 && a[1] instanceof Sym && a[1].k === 'c')
+            return lift([a[1]], ([l]) => this.callValue(new BoundFn(xs => this.call({ ...e, args: [{ v: { t: 'lit', v: xs[0] } as any }, { v: { t: 'lit', v: xs[1] } as any }] } as any, sc, null)), [a[0], l]));
+          // string.Join over the phases fought: a text told for each phase
+          if (/^(string|String)$/.test(recv.name) && e.f.name === 'Join' && a.length === 2 && typeof a[0] === 'string' && a[1] instanceof Sym && a[1].each)
+            return new Each(a[1].each.op, 'all', a[1].each.v, a[0]);
           // string.Join of optional sentences (a list read from the game, or choices): the pieces of a text
           if (/^(string|String)$/.test(recv.name) && e.f.name === 'Join' && a[0] === ' ' && this.segments) {
             const xs = (a.length === 2 && (Array.isArray(a[1]) || a[1] instanceof Sym) ? (Array.isArray(a[1]) ? a[1] : [a[1]]) : a.slice(1)).flat();
@@ -590,8 +699,35 @@ export class Tr {
 
   /** A method of a value: a list or a text of the mod (computed), or a list read from the game (Where, Count). */
   private builtin(recv: any, name: string, a: any[], e: Expr): any {
+    // a method of each case of a choice, of an object of the mod (run here, on its values)
+    if (recv instanceof Sym && recv.k === 'c') return lift([recv], ([x]) => x == null ? null : this.builtin(x, name, a, e));
+    // a list read from the game joined to another (or to a list of the mod's)
+    if (name === 'Concat' && a.length === 1 && ((recv instanceof Sym && recv.k === 'list') || (a[0] instanceof Sym && a[0].k === 'list')) && [recv, a[0]].every(x => Array.isArray(x) || (x instanceof Sym && x.k === 'list'))) {
+      const items = (x: any) => Array.isArray(x) ? x.map(v => ({ v, when: 'true' })) : x.items;
+      return Object.assign(new Sym('list'), { items: [...items(recv), ...items(a[0])] });
+    }
+    if (recv instanceof Instance && this.h.calls?.[`${recv.cls.name}.${name}`]) return this.h.calls[`${recv.cls.name}.${name}`](a, this);
+    if (recv instanceof Instance && recv.cls.members.get(name)?.some(m => m.kind === 'method')) return this.callValue(new MethodRef(recv.cls, recv.cls.members.get(name)!, recv), a);
+    // a method of the mod's own value given a choice (l.Take(l.Count - 1) of a list that differs): for each case
+    if (!(recv instanceof Sym) && a.some(x => x instanceof Sym && x.k === 'c')) return lift(a, xs => this.builtin(recv, name, xs, e));
     if (recv instanceof Sym && recv.k === 'list') {
+      const test = (x: { v: any; when: string }) => a.length ? and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)) : x.when;
       if (name === 'ToList' || name === 'ToArray') return recv;
+      // the phases of an operation mapped: the phase being told mapped too (a text told for each phase)
+      if (name === 'Select' && a.length === 1 && recv.phases) {
+        // the phase's text in pieces (Cat), so each piece that changes becomes a part of the group of its own
+        const was = this.segments;
+        this.segments = true;
+        try { return Object.assign(new Sym('list'), { items: recv.items.map(x => ({ when: x.when, v: this.callValue(a[0], [x.v]) })), each: { op: recv.phases.op, v: this.callValue(a[0], [recv.phases.loop()]) } }); }
+        finally { this.segments = was; }
+      }
+      // the first or last item (that passes the test), or nothing
+      if (/^(First|Last)(OrDefault)?$/.test(name) && a.length <= 1) {
+        const xs = name.startsWith('Last') ? [...recv.items].reverse() : recv.items;
+        return choice(xs.map(x => ({ when: test(x), v: x.v })), null);
+      }
+      if (name === 'Count' && a.length <= 1) return Object.assign(new Sym('count'), { items: recv.items.map(x => ({ v: x.v, when: test(x) })).filter(x => x.when !== 'false') });
+      if (name === 'All' && a.length === 1) return B(and(...recv.items.map(x => or(not(x.when), asRuleOr(this.callValue(a[0], [x.v]), this)))));
       if (name === 'Where') return Object.assign(new Sym('list'), { items: recv.items.map(x => ({ v: x.v, when: and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)) })) });
       if (name === 'Any' && a.length === 1) return B(or(...recv.items.map(x => and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)))));
       if (name === 'Any' && a.length === 0) return B(or(...recv.items.map(x => x.when)));
@@ -601,7 +737,18 @@ export class Tr {
     }
     // a list in words that keeps its items: " and " in it means two or more
     if (recv instanceof Sym && recv.k === 's' && recv.items.length && name === 'Contains' && a[0] === ' and ') return B(countRule(recv.items.map(i => i.when), '>=', 2));
+    // a number as text: a number of the mod's, or one read from the game shown from its memory item
+    if (name === 'ToString' && a.length === 0 && (typeof recv === 'number' || (recv instanceof Sym && recv.k === 'n' && this.shown(recv)))) return typeof recv === 'number' ? String(recv) : this.shown(recv);
     if (recv instanceof Sym || a.some(x => x instanceof Sym)) this.fail(`${name} on a value read from the game`);
+    if (Array.isArray(recv) && a.length === 1 && a[0] instanceof Lam && /^(First|Last)OrDefault$|^(Any|All|Count)$/.test(name)) {
+      const items = recv.map(v => ({ v, when: asRuleOr(this.callValue(a[0], [v]), this) }));
+      if (items.some(x => x.when !== 'true' && x.when !== 'false')) {
+        if (name === 'Any') return B(or(...items.map(x => x.when)));
+        if (name === 'All') return B(and(...items.map(x => x.when)));
+        if (name === 'Count') return Object.assign(new Sym('count'), { items: items.filter(x => x.when !== 'false') });
+        return choice((name.startsWith('Last') ? [...items].reverse() : items), null);
+      }
+    }
     if (Array.isArray(recv) && name === 'Where') {
       const items = recv.map(v => ({ v, when: asRuleOr(this.callValue(a[0], [v]), this) }));
       if (items.every(x => x.when === 'true' || x.when === 'false')) return items.filter(x => x.when === 'true').map(x => x.v);
@@ -619,6 +766,8 @@ export class Tr {
 
   // ---------------------------------------------------------------- values
   private staticMember(c: ClassInfo, name: string, self: any = null): any {
+    // a field of the object a method or getter runs on (an object made with values read from the game)
+    if (self instanceof Instance && self.fields.has(name)) return self.fields.get(name);
     const leaf = this.h.leaves?.[`${c.name}.${name}`];
     if (leaf) return leaf(null);
     const ms = c.members.get(name);
@@ -680,8 +829,23 @@ export class Tr {
       case 'mem': {
         const full = this.fullName(e, sc);
         if (full && this.h.leaves?.[full]) return this.h.leaves[full](sc);
-        const o = this.ev(e.o, sc);
+        return this.memOf(this.ev(e.o, sc), e, sc);
+      }
+      case 'call': return this.call(e, sc, null);
+      default: return this.ev2(e, sc);
+    }
+  }
+  /** A member of a value: of a class, an object, a list read from the game, or each case of a choice. */
+  private memOf(o: any, e: Extract<Expr, { t: 'mem' }>, sc: Scope): any {
+    {
+      {
         if (o == null && e.safe) return null;
+        // each case (a case of nothing gives nothing: 3.1 tests it for null before it reads it)
+        if (o instanceof Sym && o.k === 'c') return lift([o], ([x]) => x == null ? null : this.memOf(x, e, sc));
+        if (o instanceof Instance) {
+          if (o.fields.has(e.name)) return o.fields.get(e.name);
+          if (o.cls.members.has(e.name)) return this.staticMember(o.cls, e.name, o);
+        }
         if (o instanceof ClassRef) {
           const lf = this.h.leaves?.[`${o.name}.${e.name}`];
           if (lf) return lf(sc);
@@ -691,6 +855,8 @@ export class Tr {
             try { const v = this.it.member(new TypeRef(o.name), e.name, true); return v instanceof TypeRef ? new ClassRef(v.name) : v; }
             catch (err) { this.fail(`${o.name}.${e.name} (${(err as Error).message})`); }
           }
+          // a namespace before a class ("ZilleWar.Front")
+          if (!c && this.it.classes.has(e.name) && !this.it.classes.has(`${o.name}.${e.name}`)) return new ClassRef(e.name);
           return new ClassRef(`${o.name}.${e.name}`);
         }
         if (o instanceof Cat && e.name === 'Length') return Object.assign(new Sym('count'), { items: o.segs.map(x => ({ when: nonEmpty(x) })).filter(i => i.when !== 'false') });
@@ -700,11 +866,16 @@ export class Tr {
           if (o.k === 's' && e.name === 'Length' && o.items.length) return Object.assign(new Sym('count'), { items: o.items });
           // the length of a text read from the game: only against nothing ("empty", "not empty")
           if (o.k === 's' && e.name === 'Length') return Object.assign(new Sym('count'), { items: [{ when: `${o.e} != ""` }] });
+          // a method of a list read from the game, passed as a function
+          if (o.k === 'list' && /^(Contains|Any|All|Where|Select)$/.test(e.name)) return new BoundFn(a => this.builtin(o, e.name, a, e));
           this.fail(`.${e.name} of a value read from the game`);
         }
         try { return this.it.member(o, e.name); } catch (err) { this.fail(`.${e.name} (${(err as Error).message})`); }
       }
-      case 'call': return this.call(e, sc, null);
+    }
+  }
+  private ev2(e: Expr, sc: Scope): any {
+    switch (e.t) {
       case 'cond': {
         const c = this.ev(e.c, sc);
         const r = this.ruleOf(c);
@@ -728,7 +899,12 @@ export class Tr {
           const r = e.op === '&&' ? and(ra, rb) : or(ra, rb);
           return r === 'true' ? true : r === 'false' ? false : B(r);
         }
-        if (e.op === '??') { const a = this.ev(e.a, sc); return a ?? this.ev(e.b, sc); }
+        if (e.op === '??') {
+          const a = this.ev(e.a, sc);
+          // a choice with nothing as one of its cases (FirstOrDefault of a list read from the game): the fallback there
+          if (a instanceof Sym && a.k === 'c' && [...a.cases.map(x => x.v), a.other].some(x => x == null)) { const b = this.ev(e.b, sc); return lift([a], ([x]) => x ?? b); }
+          return a ?? this.ev(e.b, sc);
+        }
         return this.bin(e.op, this.ev(e.a, sc), this.ev(e.b, sc));
       }
       case 'is': return this.matchV(this.ev(e.a, sc), e.pat, sc);
@@ -747,6 +923,21 @@ export class Tr {
         return choice(cases.slice(0, -1), last.v);
       }
       case 'lambda': return new Lam(e.params, e.body, sc);
+      // an item of the mod's list (l[0], l[^1]), of each case of a choice
+      case 'idx': {
+        const o = this.ev(e.o, sc);
+        if (o == null && (e as any).safe) return null;
+        const k = e.args.map(a => this.ev(a, sc));
+        return lift([o, ...k], ([x, ...ks]) => {
+          // the first or the last item of a list read from the game: the first (last) whose rule holds, or nothing
+          if (x instanceof Sym && x.k === 'list' && (ks[0] === 0 || (ks[0]?.hat === 1)))
+            return choice((ks[0] === 0 ? x.items : [...x.items].reverse()).map(i => ({ when: i.when, v: i.v })), null);
+          if (typeof x === 'string' && typeof ks[0] === 'number') return x[ks[0]] ?? this.fail('a letter past the end of a text');
+          if (x instanceof Sym || ks.some(y => y instanceof Sym)) this.fail(`an item of a list read from the game${process.env.TRDEBUG ? ` (${x?.k} ${JSON.stringify(ks)} ${JSON.stringify(x?.items?.slice?.(0, 2))})` : ''}`);
+          try { return this.it.index(x, ks[0]); } catch (err) { this.fail(`an item of a list (${(err as Error).message})`); }
+        });
+      }
+      case 'hat': { const a = this.ev((e as any).a, sc); if (a instanceof Sym) this.fail('an index from the end read from the game'); return { hat: a }; }
       case 'tuple': return new Tuple(e.items.map(x => this.ev(x, sc)), e.names);
       case 'arr': return e.items.map(x => this.ev(x, sc));
       case 'cast': return this.ev(e.a, sc);
@@ -778,6 +969,14 @@ export class Tr {
       case 'not': return lift([this.matchV(v, p.a, sc)], ([x]) => x instanceof Sym ? B(not(asRule(x))) : !x);
       case 'and': { const a = this.ruleOf(this.matchV(v, p.a, sc)), b = this.ruleOf(this.matchV(v, p.b, sc)); const r = and(a, b); return r === 'true' ? true : r === 'false' ? false : B(r); }
       case 'or': { const a = this.ruleOf(this.matchV(v, p.a, sc)), b = this.ruleOf(this.matchV(v, p.b, sc)); const r = or(a, b); return r === 'true' ? true : r === 'false' ? false : B(r); }
+      // { Won: true } first: not nothing, each property matching (the name holds the value where it is used)
+      case 'props': {
+        if (v == null) return false;
+        if (p.name) sc.vars.set(p.name, { v });
+        const rs = p.props.map(q => this.ruleOf(this.matchV(q.path.reduce((o, k) => this.memOf(o, { t: 'mem', o: null as any, name: k, safe: true } as any, sc), v), q.pat, sc)));
+        const r = and(...rs);
+        return r === 'true' ? true : r === 'false' ? false : B(r);
+      }
       default: this.fail(`a pattern of kind ${p.p}`);
     }
   }
@@ -790,6 +989,8 @@ export class Tr {
       if (x instanceof Paras || y instanceof Paras) this.fail('paragraphs that change with the game, used in a sum or a comparison');
       if (x instanceof Number) x = x.valueOf();
       if (y instanceof Number) y = y.valueOf();
+      // a list read from the game is never nothing
+      if ((op === '==' || op === '!=') && ((x instanceof Sym && (x.k === 'list' || x.k === 'count') && y == null) || (y instanceof Sym && (y.k === 'list' || y.k === 'count') && x == null))) return op === '!=';
       if (!(x instanceof Sym) && !(y instanceof Sym)) {
         switch (op) {
           case '==': return this.it.eq(x, y);
@@ -815,7 +1016,7 @@ export class Tr {
         if (n === 0 && (o2 === '==' || o2 === '<=')) return B(not(any));
         if ((n === 0 && (o2 === '>' || o2 === '!=')) || (n === 1 && o2 === '>=')) return B(any);
         // a short list: the rule is every way of picking items whose number compares so
-        if (typeof n === 'number' && cnt.items.length <= 6) return B(countRule(cnt.items.map(i => i.when), o2, n));
+        if (typeof n === 'number' && cnt.items.length <= 8) return B(countRule(cnt.items.map(i => i.when), o2, n));
         this.fail(`a count compared with ${n}`);
       }
       const kOf = (v: any) => v instanceof Sym ? v.k : typeof v === 'string' || v == null ? 's' : typeof v === 'boolean' ? 'b' : 'n';
@@ -857,6 +1058,16 @@ const FLIP_SIDES: Record<string, string> = { '==': '==', '!=': '!=', '<': '>', '
 function asRuleOr(v: any, t: Tr): string { return t.ruleOf(v); }
 
 /** f over values that may be choices: f runs once per combination of cases, and the results make a choice again. */
+/** A one-line text (a headline, a cost line) as the game fills it in: its values read from memory written {Set.Name}.
+ *  Choices stay choices; a value that is not a plain memory item fails. */
+export function shownText(v: any, fail: (why: string) => never): any {
+  if (v instanceof Cat) return lift(v.segs.map(x => shownText(x, fail)), xs => xs.join(''));
+  if (v instanceof Sym && v.k === 'c') return lift([v], ([x]) => shownText(x, fail));
+  if (v instanceof Sym && (v.k === 's' || v.k === 'n') && /^[A-Za-z_][\w]*\.[\w]+$/.test(v.e)) return `{${v.e}}`;
+  if (v instanceof Sym || (v != null && typeof v === 'object')) return fail('a text built from a value read from the game');
+  return v == null ? '' : String(v);
+}
+
 export function lift(vals: any[], f: (xs: any[]) => any): any {
   const i = vals.findIndex(v => v instanceof Sym && v.k === 'c');
   if (i < 0) return f(vals);
@@ -970,14 +1181,27 @@ function nonEmpty(v: any): string {
 }
 /** "count op n" over items that each count while their rule holds: every way of picking them that compares so. */
 export function countRule(whens: string[], op: string, n: number): string {
-  const ok = (k: number) => op === '==' ? k === n : op === '!=' ? k !== n : op === '<' ? k < n : op === '<=' ? k <= n : op === '>' ? k > n : k >= n;
-  const ways: string[] = [];
-  for (let m = 0; m < 1 << whens.length; m++) {
-    const k = whens.reduce((a, _, i) => a + ((m >> i) & 1), 0);
-    if (!ok(k)) continue;
-    ways.push(and(...whens.map((w, i) => (m >> i) & 1 ? w : not(w))));
+  // at least k of them: every way of picking k (a short rule even for a long list)
+  const atLeast = (k: number): string => {
+    if (k <= 0) return 'true';
+    if (k > whens.length) return 'false';
+    const out: string[] = [];
+    const pick = (from: number, got: string[]) => {
+      if (got.length === k) { out.push(and(...got)); return; }
+      for (let i = from; i <= whens.length - (k - got.length); i++) pick(i + 1, [...got, whens[i]]);
+    };
+    pick(0, []);
+    return or(...out);
+  };
+  switch (op) {
+    case '>=': return atLeast(n);
+    case '>': return atLeast(n + 1);
+    case '<': return not(atLeast(n));
+    case '<=': return not(atLeast(n + 1));
+    case '==': return and(atLeast(n), not(atLeast(n + 1)));
+    case '!=': return or(not(atLeast(n)), atLeast(n + 1));
   }
-  return or(...ways);
+  return 'false';
 }
 export interface PartOut { rule: string; text: string }
 /**
@@ -988,7 +1212,9 @@ export interface PartOut { rule: string; text: string }
 export function piecesToParts(v: any, show: (x: any) => string): PartOut[][] {
   const texts = (x: any): string[] => x == null ? [''] : typeof x === 'string' ? [x] : x instanceof Sym && x.k === 'c' ? [...x.cases.flatMap(c => texts(c.v)), ...texts(x.other)]
     : x instanceof Cat ? [norm(x.segs).map(s => texts(s)[0]).join(' ')] : [show(x)];
-  const tight = (a: any, b: any) => texts(a).some(t => t !== '' && !/\s$/.test(t)) && texts(b).some(t => t !== '' && !/^\s/.test(t));
+  // (a piece that starts with punctuation runs on with no space in the game: it stays a part of its own)
+  const tight = (a: any, b: any) => texts(a).some(t => t !== '' && !/\s$/.test(t)) && texts(b).some(t => t !== '' && !/^\s/.test(t))
+    && !texts(b).every(t => t === '' || runsOn(t));
   const deep = (x: any) => x instanceof Sym && x.k === 'c' && [...x.cases.map(c => c.v), x.other].some(y => y instanceof Cat || deep(y));
   // Two pieces with no space between them become one. A choice whose cases are texts of pieces takes its neighbour
   // into each case (a choice, never a text of pieces, so the pieces around it don't flatten back into the same pair).

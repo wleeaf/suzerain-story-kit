@@ -633,6 +633,12 @@ export class Interp {
       case 'not': return !this.match(v, p.a, env, self, cls);
       case 'rel': { const x = this.num(this.eval(p.v, env, self, cls)); const y = this.num(v); return p.op === '<' ? y < x : p.op === '>' ? y > x : p.op === '<=' ? y <= x : y >= x; }
       case 'tuple': { const items = v instanceof Tuple ? v.items : null; return !!items && p.items.every((q, i) => this.match(items[i], q, env, self, cls)); }
+      case 'props': {
+        if (v == null) return false;
+        const ok = p.props.every(q => this.match(q.path.reduce((o, k) => o == null ? null : this.member(o, k), v), q.pat, env, self, cls));
+        if (ok && p.name) env.def(p.name, v);
+        return ok;
+      }
       case 'type': {
         if (v == null) return false;
         const ok = p.type === 'object' || (p.type === 'string' && typeof v === 'string') || (p.type === 'int' && typeof v === 'number') || (p.type === 'bool' && typeof v === 'boolean')

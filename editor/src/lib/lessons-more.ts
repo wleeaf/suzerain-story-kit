@@ -754,6 +754,30 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'phasetext',
+    title: 'Tell a war phase by phase',
+    minutes: 7,
+    summary: 'A codex history or a paper that tells every phase of a war in its own sentence, and how each went against the last.',
+    body: [
+      { p: 'A war of several phases leaves a different story each time: the first phase took the harbor, the second was thrown back, the third took the hills. A text can tell it all if the operation **keeps** what each phase did, and a part of the text is **told for each phase**.' },
+      { terms: [
+        ['What each phase keeps', 'In the war operation, a list of memory items (facts about the phase: “took its aim”, “the city it took”). When a phase ends, after your facts are checked, each is copied as the phase left it: Item_P1 for the first phase, Item_P2 for the second. Any rule can name a copy (“Took_P1 is yes”).'],
+        ['Told for each phase', 'In a text made of parts, **+ Add parts told for each phase…** adds a group of parts told once for every phase played, in order. In its parts, a kept item reads as that phase left it, and the operation’s “phases played” is the phase’s number: {Set.War_Op_PhasesPlayed:R} writes “Phase II”.'],
+        ['Only the first or the last', 'A group can tell only the first or the last phase it has something to say about: “the city fell in the second phase”.'],
+      ] },
+      { steps: [
+        'Make a fact for the phase just fought, such as “took its aim” (yes while the aim’s city is yours), and one that names the city it took.',
+        'Open the war operation, and under **What each phase keeps** add both.',
+        'Write a codex entry “The Iron Gate War”. Make its text of parts: a first part that opens the history, then **+ Add parts told for each phase…** and pick the operation.',
+        'In the group, write a part with two choices: “Phase {…PhasesPlayed:R} took {the city}.” while it took its aim, else “Phase {…PhasesPlayed:R} was thrown back.”',
+        'Add a last part outside the group for how the war ended.',
+      ] },
+      { p: 'A paper on one phase can use the copies too: the third phase’s article can say “after the setback of the second phase” with a rule on the second phase’s copy, since it is written once, when the third phase ends.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Fight two phases of the war, then open the codex: the history tells each phase in its own sentence.') },
+    ],
+  },
+  {
     id: 'warsettle',
     title: 'Let a war phase be settled without the map',
     minutes: 6,

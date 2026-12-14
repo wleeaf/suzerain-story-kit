@@ -17,19 +17,33 @@
 // just fought, read again later, still tells that phase). A text written once is written after the mod's facts are
 // checked, so it reads them as they stand.
 //
+// Told for each phase: a part of a text made of parts can be a group of parts told once for every phase of a war
+// operation that has been played (or only the first or last one for which it says something). The operation keeps
+// memory items for each phase ("What each phase keeps": Item_P1, Item_P2, … copied as each phase left them); inside the
+// group, a kept item is read as that phase kept it, and the operation's "phases played" is the phase's number. So a
+// history can tell every phase in its own sentence, and a paper can tell how this phase went against the last one.
+//
+// Parts run on with a space between them; a part whose text starts with punctuation (",", ".", ";", ":", "!", "?", a
+// closing bracket or quote) runs on with none: "took Zille" + ", retaking Mave Nortus" + ".".
+//
 // Number formats: in a text the editor fills in (versions, parts, facts), {Set.Name:N0} shows a number with thousands
-// separators ("1,850"). The game fills in a plain text itself and knows no formats.
+// separators ("1,850") and {Set.Name:R} in Roman numerals ("III"). The game fills in a plain text itself and knows no
+// formats.
 import { type Item, type Mod, modSet, uid } from './model.ts';
 import type { ContentType } from './types/schema.ts';
+import { phaseRecord } from './types/warop.ts';
 
 export interface TextVariant { id: string; rule: string; text: string }
 export interface TextChoice { id: string; rule: string; text: string }
-export interface TextPart { id: string; para: boolean; choices: TextChoice[] }
+/** A group of parts told once for each phase of a war operation played (pick: every phase, or only the first or the
+ *  last one for which the group says something); para: each phase starts a new paragraph. */
+export interface PhaseEach { op: string; pick: 'all' | 'first' | 'last'; para: boolean; parts: TextPart[] }
+export interface TextPart { id: string; para: boolean; choices: TextChoice[]; each?: PhaseEach }
 /** A text made of parts; written: the rule that writes it once (empty: kept up to date). */
 export interface TextParts { written: string; parts: TextPart[] }
 
 /** The number formats a value can have in a text the editor fills in. */
-export const FORMATS: Record<string, string> = { N0: 'a number with thousands separators (1,850)' };
+export const FORMATS: Record<string, string> = { N0: 'a number with thousands separators (1,850)', R: 'a number in Roman numerals (III)' };
 
 /** The {…} values a text shows: the names between braces, as the game reads them (a format after ":" left off). */
 export function placeholders(text: string): string[] {
@@ -60,6 +74,14 @@ const N0 = (v: string) => `(function(n) n = math.floor(tonumber(n) or 0) local n
   `while n >= 1000 do local r = n % 1000 s = "," .. (r < 10 and "00" or (r < 100 and "0" or "")) .. tostring(r) .. s n = math.floor(n / 1000) end ` +
   `s = tostring(n) .. s if neg then s = "-" .. s end return s end)(${v})`;
 
+/** A whole number in Roman numerals, in Lua ("III"; 0, negatives and numbers from 4000 as digits). */
+const ROMAN = (v: string) => `(function(n) n = math.floor(tonumber(n) or 0) if n <= 0 or n >= 4000 then return tostring(n) end ` +
+  `local r, vs, ss = "", {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1}, {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"} ` +
+  `for i = 1, 13 do while n >= vs[i] do r = r .. ss[i] n = n - vs[i] end end return r end)(${v})`;
+
+/** A part's text that runs on from the one before with no space (it starts with punctuation). */
+export const runsOn = (text: string) => /^[,.;:!?)\]”’…]/.test(text);
+
 /** A text as a Lua expression: its words in quotes, its {…} values read from memory and joined on. */
 export function textLua(text: string): string {
   const out: string[] = [];
@@ -68,7 +90,7 @@ export function textLua(text: string): string {
     if (m.index! > last) out.push(luaString(text.slice(last, m.index)));
     const p = m[1].trim(), f = p.match(/:([A-Za-z0-9]*)$/)?.[1];
     const v = `Variable[${luaString(f !== undefined ? p.slice(0, -f.length - 1) : p)}]`;
-    out.push(f === 'N0' ? N0(v) : `tostring(${v})`);
+    out.push(f === 'N0' ? N0(v) : f === 'R' ? ROMAN(v) : `tostring(${v})`);
     last = m.index! + m[0].length;
   }
   if (last < text.length || out.length === 0) out.push(luaString(text.slice(last)));
@@ -90,26 +112,52 @@ export function partsFields(it: Item, ty: ContentType): string[] {
 /** The yes/no memory item that says a text written once has been written. */
 export const writtenName = (mod: Mod, it: Item, key: string) => `${slotName(mod, it, key)}_Written`;
 
+/** The parts of a text with those of its groups (told for each phase), in order: for checks and previews. */
+export function allParts(parts: TextPart[]): { part: TextPart; group: PhaseEach | null }[] {
+  return parts.flatMap((p): { part: TextPart; group: PhaseEach | null }[] => p.each ? (p.each.parts ?? []).map(q => ({ part: q, group: p.each! })) : [{ part: p, group: null }]);
+}
+/** Whether a text made of parts has a group told for each phase. */
+export const hasGroups = (a: TextParts | null | undefined) => !!a?.parts?.some(p => p.each);
+
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * The Lua that puts the text together: each part adds its first choice whose rule holds (an empty rule always holds),
  * parts run on with a space, a part that starts a paragraph closes the one before (an empty paragraph is left out).
+ * A group told for each phase runs its parts once per phase played (the operation's kept flag for it is yes), with
+ * every kept item read as that phase kept it and the operation's "phases played" as the phase's number.
  */
-export function partsLua(a: TextParts, lua: (rule: string) => string): string {
-  const out = ['(function()', 'local out, para = "", ""',
-    'local function add(s) if s ~= nil and s ~= "" then if para ~= "" then para = para .. " " end para = para .. s end end',
+export function partsLua(a: TextParts, lua: (rule: string) => string, mod?: Mod | null): string {
+  const groups = hasGroups(a);
+  const out = ['(function()', `local out, para${groups ? ', said' : ''} = "", ""${groups ? ', 0' : ''}`,
+    `local function add(s, tight) if s ~= nil and s ~= "" then if para ~= "" and not tight then para = para .. " " end para = para .. s${groups ? ' said = said + 1' : ''} end end`,
     'local function close() if para ~= "" then if out ~= "" then out = out .. "\\n\\n" end out = out .. para end para = "" end'];
-  for (const part of a.parts) {
-    if (part.para) out.push('close()');
+  const rowsOf = (part: TextPart, sub: (lua: string) => string): string | null => {
     const choices = part.choices.filter(c => String(c.text ?? '') !== '');
     const rows: string[] = [];
     for (const [j, c] of choices.entries()) {
       const r = String(c.rule ?? '').trim();
-      if (!r) { rows.push(j === 0 ? `add(${textLua(c.text)})` : `else add(${textLua(c.text)})`); break; }
-      rows.push(`${j === 0 ? 'if' : 'elseif'} ${lua(r)} then add(${textLua(c.text)})`);
+      const call = `add(${sub(textLua(c.text))}${runsOn(c.text) ? ', true' : ''})`;
+      if (!r) { rows.push(j === 0 ? call : `else ${call}`); break; }
+      rows.push(`${j === 0 ? 'if' : 'elseif'} ${sub(lua(r))} then ${call}`);
     }
-    if (!rows.length) continue;
+    if (!rows.length) return null;
     const always = !String(choices[0]?.rule ?? '').trim();
-    out.push(always ? rows[0] : rows.join(' ') + ' end');
+    return always ? rows[0] : rows.join(' ') + ' end';
+  };
+  for (const part of a.parts) {
+    if (part.para) out.push('close()');
+    if (!part.each) { const r = rowsOf(part, x => x); if (r) out.push(r); continue; }
+    const g = part.each, rec = mod ? phaseRecord(mod, g.op) : null;
+    if (!rec || !rec.phases) continue;
+    // Inside the group: Variable["Item"] of a kept item is Variable["Item_P" .. k]; "phases played" is k.
+    const swaps = rec.kept.map(n => [new RegExp(`Variable\\["${escRe(n)}"\\]`, 'g'), `Variable["${n}_P" .. k]`] as [RegExp, string]);
+    const played = new RegExp(`Variable\\["${escRe(rec.played)}"\\]`, 'g');
+    const sub = (x: string) => swaps.reduce((acc, [re, to]) => acc.replace(re, to), x).replace(played, 'k');
+    const body = (g.parts ?? []).map(q => [q.para ? 'close()' : '', rowsOf(q, sub) ?? ''].filter(Boolean).join(' ')).filter(Boolean);
+    if (!body.length) continue;
+    out.push(`for k = ${g.pick === 'last' ? `${rec.phases}, 1, -1` : `1, ${rec.phases}`} do if Variable["${rec.keptFlag}" .. k] == true then local before = said`,
+      ...(g.para ? ['close()'] : []), ...body, ...(g.pick === 'all' ? [] : ['if said > before then break end']), 'end end');
   }
   out.push('close()', 'return out', 'end)()');
   return out.join('\n');
@@ -172,9 +220,10 @@ export function withVariants(it: Item, ty: ContentType, mod: Mod, add: (key: str
     // One row: the text put together in Lua. Written once: only while its rule holds and it is not written yet, then
     // marked written; checked after the mod's facts (added last).
     const slot = slotName(mod, it, k), a = it.assembly[k] as TextParts, w = String(a.written ?? '').trim();
-    const set = `Variable[${luaString(slot)}] = ${wrap(k, partsLua(a, lua))}`;
+    const set = `Variable[${luaString(slot)}] = ${wrap(k, partsLua(a, lua, mod))}`;
     if (w) add(`${it.key}_Text_${k}`, [{ Condition: `(${w}) && ${writtenName(mod, it, k)} == false`, Instruction: `${set}\nVariable[${luaString(writtenName(mod, it, k))}] = true -- written once` }], true);
-    else add(`${it.key}_Text_${k}`, [{ Condition: 'true', Instruction: set }]);
+    // a text told over the phases is put together after the phases' copies are made
+    else add(`${it.key}_Text_${k}`, [{ Condition: 'true', Instruction: set }], hasGroups(a));
     shown[k] = `{${slot}}`;
   }
   for (const k of fields) {

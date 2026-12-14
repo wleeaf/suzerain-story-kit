@@ -148,7 +148,9 @@ export type Expr =
   | { t: 'unsup'; what: string };
 export type Pattern =
   | { p: 'any' } | { p: 'const'; v: Expr } | { p: 'or'; a: Pattern; b: Pattern } | { p: 'and'; a: Pattern; b: Pattern }
-  | { p: 'not'; a: Pattern } | { p: 'tuple'; items: Pattern[] } | { p: 'rel'; op: string; v: Expr } | { p: 'type'; type: string; name?: string } | { p: 'null' };
+  | { p: 'not'; a: Pattern } | { p: 'tuple'; items: Pattern[] } | { p: 'rel'; op: string; v: Expr } | { p: 'type'; type: string; name?: string } | { p: 'null' }
+  /** A property pattern: not null, and each property (a path: "CitiesGained.Count") matches its pattern. */
+  | { p: 'props'; props: { path: string[]; pat: Pattern }[]; name?: string };
 export interface Arg { name?: string; v: Expr; ref?: 'out' | 'ref' | 'in' }
 
 export type Stmt =
@@ -640,7 +642,25 @@ export class Parser {
       return items.length === 1 ? items[0] : { p: 'tuple', items };
     }
     if (this.is('_')) { this.p++; return { p: 'any' }; }
-    if (this.is('{')) { this.skipGroup(); const name = this.cur.k === 'id' && !['and', 'or', 'when'].includes(this.cur.v) ? this.ident() : undefined; return { p: 'type', type: 'object', name }; }
+    if (this.is('{')) {
+      // { Won: true, CitiesGained.Count: > 0 } first
+      const save = this.p;
+      const props: { path: string[]; pat: Pattern }[] = [];
+      let ok = true;
+      this.p++;
+      while (!this.is('}')) {
+        if (this.cur.k !== 'id') { ok = false; break; }
+        const path = [this.ident()];
+        while (this.eat('.')) path.push(this.ident());
+        if (!this.eat(':')) { ok = false; break; }
+        props.push({ path, pat: this.pattern() });
+        if (!this.eat(',')) break;
+      }
+      if (ok && this.is('}')) this.p++;
+      else { this.p = save; this.skipGroup(); props.length = 0; ok = false; }
+      const name = this.cur.k === 'id' && !['and', 'or', 'when'].includes(this.cur.v) ? this.ident() : undefined;
+      return ok ? { p: 'props', props, name } : { p: 'type', type: 'object', name };
+    }
     if (this.is('null')) { this.p++; return { p: 'null' }; }
     for (const op of ['<=', '>=', '<', '>']) if (this.is(op)) { this.p++; return { p: 'rel', op, v: this.unary() }; }
     if (this.cur.k === 'str' || this.cur.k === 'num' || this.cur.k === 'chr' || this.is('true') || this.is('false') || this.is('-')) return { p: 'const', v: this.unary() };

@@ -449,7 +449,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const ctx: Ctx = {
     mod, ix, pack: mod.pack, storyName, prefix: def?.EntityPathPrefix || root.name, set: modSet(mod), id, err, warn, checkExpr, opened,
     // last: a conditional instruction checked after every other of the mod's (a text written once reads the facts current)
-    add: (file, item, last) => { if (last && file === 'ConditionalInstructionData') writtenLast.push(item); else add(file, item); },
+    add: (file, item, last) => { if (last && file === 'ConditionalInstructionData') (last === 'kept' ? keptLast : writtenLast).push(item); else add(file, item); },
     dx: dx && dx.pack === mod.pack ? dx : null, player, actor,
     blocks: (key, mk, end, scope) => blocks(key, 'This edit', mk, end, scope),
     speakerProblem: sp => {
@@ -515,7 +515,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     },
   };
   // Texts written once are written after every other instruction of the mod (its facts among them) is checked.
-  const writtenLast: any[] = [], added: any[] = [];
+  // An operation's copies for each phase come just before them (after the facts, before the texts that read them).
+  const writtenLast: any[] = [], keptLast: any[] = [], added: any[] = [];
   for (const it of mod.items) {
     at = { item: it.id };
     const ty = typeById(it.type);
@@ -531,8 +532,11 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     for (const f of longs) {
       const versions: TextVariant[] = variantFields(it, ty).includes(f.key) ? it.variants[f.key] : [];
       const assembled: TextParts | null = madeOfParts.includes(f.key) ? it.assembly[f.key] : null;
+      // a part of a group told for each phase is named "part 2.1" (the group's first part)
+      const partName = (i: number, j?: number) => j === undefined ? `${i + 1}` : `${i + 1}.${j + 1}`;
+      const flat = assembled ? assembled.parts.flatMap((p, i) => p.each ? (p.each.parts ?? []).map((q, j) => ({ p: q, name: partName(i, j) })) : [{ p, name: partName(i) }]) : [];
       const texts: [string, string][] = assembled
-        ? assembled.parts.flatMap((p, i) => p.choices.map((c, j) => [`${p.choices.length > 1 ? `Choice ${j + 1} of part` : 'Part'} ${i + 1} of “${f.label}”`, c.text] as [string, string]))
+        ? flat.flatMap(({ p, name }) => (p.choices ?? []).map((c, j) => [`${p.choices.length > 1 ? `Choice ${j + 1} of part` : 'Part'} ${name} of “${f.label}”`, c.text] as [string, string]))
         : [[`The text “${f.label}”`, String(it[f.key] ?? '')], ...versions.map((v, i) => [`Version ${i + 1} of “${f.label}”`, v.text] as [string, string])];
       for (const [what, text] of texts) {
         for (const name of placeholders(text)) if (!knownVars.has(name)) warn(`${what} shows {${name}}, which is neither in the game nor in your story memory, so it stays empty.`);
@@ -546,11 +550,22 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
         if (String(it[f.key] ?? '').trim()) warn(`“${f.label}” is made of parts, so the text written above them is not shown.`);
         checkExpr(`The rule that writes “${f.label}”`, assembled.written, 'condition');
         assembled.parts.forEach((p, i) => {
-          if (!p.choices.some(c => String(c.text ?? '').trim())) warn(`Part ${i + 1} of “${f.label}” has no text, so it adds nothing.`);
-          p.choices.forEach((c, j) => {
+          if (!p.each) return;
+          const g = p.each, op = mod.items.find(x => x.key === g.op);
+          if (!g.op) err(`Part ${i + 1} of “${f.label}” is told for each phase, but names no war operation. Pick one.`);
+          else if (!op || op.type !== 'warop') err(`Part ${i + 1} of “${f.label}” is told for each phase of “${g.op}”, which isn’t one of your war operations.`);
+          if (!['all', 'first', 'last'].includes(g.pick)) err(`Part ${i + 1} of “${f.label}” is told for each phase in a way this editor doesn’t know. Pick every phase, the first or the last.`);
+          if (!(g.parts ?? []).length) warn(`Part ${i + 1} of “${f.label}” is told for each phase but has no parts of its own, so it adds nothing.`);
+          if ((g.parts ?? []).some(q => q.each)) err(`Part ${i + 1} of “${f.label}” is told for each phase and holds another such group. Groups can’t be put inside each other.`);
+          if (op?.type === 'warop' && !(op.keeps ?? []).some((k: any) => String(k?.item ?? '').trim()))
+            warn(`Part ${i + 1} of “${f.label}” is told for each phase of “${op.title || op.key}”, which keeps nothing for its phases, so every phase reads the same. Add the facts it tells under the operation’s “What each phase keeps”.`);
+        });
+        flat.forEach(({ p, name }) => {
+          if (!(p.choices ?? []).some(c => String(c.text ?? '').trim())) warn(`Part ${name} of “${f.label}” has no text, so it adds nothing.`);
+          (p.choices ?? []).forEach((c, j) => {
             const r = String(c.rule ?? '').trim();
-            if (!r && j < p.choices.length - 1) warn(`Choice ${j + 1} of part ${i + 1} of “${f.label}” has no rule, so it is always taken and the choices after it never are.`);
-            if (r) checkExpr(`The rule of choice ${j + 1} of part ${i + 1} of “${f.label}”`, r, 'condition');
+            if (!r && j < p.choices.length - 1) warn(`Choice ${j + 1} of part ${name} of “${f.label}” has no rule, so it is always taken and the choices after it never are.`);
+            if (r) checkExpr(`The rule of choice ${j + 1} of part ${name} of “${f.label}”`, r, 'condition');
           });
         });
       } else versions.forEach((v, i) => {
@@ -585,6 +600,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     for (const p of ty.parts) fits(p.fields, it);
   }
   at = {};
+  for (const ci of keptLast) add('ConditionalInstructionData', ci);
   for (const ci of writtenLast) add('ConditionalInstructionData', ci);
   for (const a of appends.values()) {
     const seen = new Set<string>();

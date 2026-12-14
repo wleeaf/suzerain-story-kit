@@ -107,7 +107,9 @@ export interface Ctx {
   set: string;
   /** A deterministic record id from a stable path. */
   id: (path: string) => string;
-  add: (file: string, record: any, last?: boolean) => void;
+  /** last: a conditional instruction checked after every other of the mod's (true: with the texts written once, last of
+   *  all; 'kept': before them, the copies an operation keeps for each phase). */
+  add: (file: string, record: any, last?: boolean | 'kept') => void;
   /** Adds values (names, or whole rows) to a list of a game record, by "$patch" + "$append" (merged per record). */
   append: (file: string, name: string, group: string, field: string, values: any[]) => void;
   /** The scene order of a story fragment of the mod (kit/SceneOrder.json); checks the scenes it names. */
