@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
-using MelonLoader.NativeUtils;
 
 namespace ModKit.Runtime;
 
@@ -19,7 +18,7 @@ static unsafe class AssetHook
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate IntPtr LoadAssetFn(IntPtr path, int ext, IntPtr method);
 
-    static NativeHook<LoadAssetFn> _hook;
+    static INativeHook<LoadAssetFn> _hook;
     static LoadAssetFn _detour;   // kept alive: native code calls it
     static IntPtr _spriteMethod, _unitMethod, _textureMethod;
     static bool _failedOnce;
@@ -51,7 +50,7 @@ static unsafe class AssetHook
         if (target == IntPtr.Zero) throw new InvalidOperationException("AssetLoader.LoadAsset<Sprite> has no code pointer");
         if (other != target) Plugin.Log.Warning($"Assets: LoadAsset<Sprite> and LoadAsset<WarUnitTypeData> have different code ({target:X} / {other:X}); only pictures are hooked.");
         _detour = Detour;
-        _hook = new NativeHook<LoadAssetFn>(target, Marshal.GetFunctionPointerForDelegate(_detour));
+        _hook = Plugin.Host.CreateNativeHook<LoadAssetFn>(target, Marshal.GetFunctionPointerForDelegate(_detour));
         _hook.Attach();
         Plugin.Log.Msg($"Assets: the game's asset loader is hooked (code at {target:X}).");
     }

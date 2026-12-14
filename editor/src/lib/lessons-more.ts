@@ -611,6 +611,55 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'scenegate',
+    title: 'Keep a game scene from coming up',
+    minutes: 3,
+    summary: 'One of the game’s conversations, decisions or bills comes up only while a rule of yours holds.',
+    body: [
+      { p: 'A **game scene gate** adds a rule of yours to one of the game’s own scenes. The game’s rule stays: the scene comes up only when both hold. While yours doesn’t, the game passes the scene by, as it does any scene whose rule fails, and the rest of the turn goes on.' },
+      { p: 'Use it when your story makes a scene of the game wrong: talks with a country your story has gone to war with, an offer your story has already turned down. Make the rule hold in every game your story doesn’t touch, so those games stay as the game wrote them.' },
+      { steps: [
+        'Under **Game scene gates**, click **+ New game scene gate**.',
+        'Pick the scene. The list says when the game’s schedule brings it up.',
+        'Under **Only while**, add your rule, such as “Sordland’s money was turned away is no”.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to the scene’s turn, once with your rule holding and once with it not: the scene comes up only the first time.') },
+    ],
+    tryIt: {
+      label: 'Add this gate',
+      build: mod => {
+        const flag = memory(mod, 'TurnedSordlandAway', 'Boolean', 'The King turned Sordland’s bankers away; their offer of investment no longer comes up.');
+        return { items: [made(mod, 'scenegate', 'No Sordland money once turned away', { scene: 'Turn04_Decision_SordlandOffersInvestment', rule: `${flag} == false` })] };
+      },
+    },
+  },
+  {
+    id: 'instgate',
+    title: 'Hold back the game’s own changes',
+    minutes: 4,
+    summary: 'Rows of one of the game’s conditional instructions, such as a report published on a set turn, run only while a rule of yours holds.',
+    body: [
+      { p: 'The game changes some things by itself, with no scene to carry them: a **conditional instruction** checks its rows every step or scene, and each row whose rule holds makes its changes (publishes a report, gives the King a trait, moves a number). A **game instruction gate** adds a rule of yours to some of those rows.' },
+      { steps: [
+        'Under **Game instruction gates**, click **+ New game instruction gate**.',
+        'Pick the instruction. **Rows it gates** lists its rows as your copy of the game has them.',
+        'Under **Only the rows that mention**, write a name from the row you want, such as the report it publishes. The marked rows are the ones your rule holds back. Leave it empty for every row.',
+        'Under **Only while**, add your rule.',
+      ] },
+      { p: 'The rows keep their own rules, and a row held back is not run later: if its own rule only holds on one step, it is gone for that game.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play past the row’s turn and step: the report stays out of the reports list while your rule doesn’t hold.') },
+    ],
+    tryIt: {
+      label: 'Add this gate',
+      build: mod => {
+        const flag = memory(mod, 'QuietZille', 'Boolean', 'Zille is quiet in this story: the game’s report on the arrests after the bombing is not published.');
+        return { items: [made(mod, 'instgate', 'No arrests report in a quiet Zille', { instruction: 'NarrativeSupport_Zille_Part1', mentions: 'Reports_Turn03_Zille_PostBombingArrests', rule: `${flag} == false` })] };
+      },
+    },
+  },
+  {
     id: 'warwizard',
     title: 'Write a war on the war map',
     minutes: 5,

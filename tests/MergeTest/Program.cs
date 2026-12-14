@@ -776,6 +776,42 @@ static class SelfTest
             Ok(recs[0].Problems.Count == 0 && recs[0].NotExpected.Count == 0, "no problems: " + recs[0]);
         }
 
+        Case("$andRule: a game scene and rows of a game instruction run only while a rule holds");
+        {
+            var game = """
+{"items": [
+  {"NameInDatabase": "Turn05_Talks", "StoryFragmentProperties": {"StoryFragmentCondition": ""}},
+  {"NameInDatabase": "Turn04_Offer", "StoryFragmentProperties": {"StoryFragmentCondition": "Game.Budget >= 2"}},
+  {"NameInDatabase": "Support_Part1", "ConditionalInstructionProperties": {"ConditionalInstructions": [
+    {"Condition": "Game.Turn == 4", "Instruction": "Game.Reports_Turn04_Ban = true"},
+    {"Condition": "Game.Turn == 5 || Game.X", "Instruction": "Game.Reports_Turn05_Other = true"},
+    {"Condition": "", "Instruction": "Game.Reports_Turn04_Ban2 = true; Game.Reports_Turn04_Ban = true"}]}},
+  {"NameInDatabase": "Manus", "ConditionalInstructionProperties": {"ConditionalInstructions": [{"Condition": "Game.A", "Instruction": "Game.B = true"}]}}
+]}
+""";
+            var mod = JsonDocument.Parse("""
+{"items": [
+  {"NameInDatabase": "Turn05_Talks", "$patch": true, "$andRule": {"StoryFragmentProperties.StoryFragmentCondition": "M.War == false"}},
+  {"NameInDatabase": "Turn04_Offer", "$patch": true, "$andRule": {"StoryFragmentProperties.StoryFragmentCondition": "M.War == false"}},
+  {"NameInDatabase": "Turn04_Offer", "$patch": true, "$andRule": {"StoryFragmentProperties.StoryFragmentCondition": "M.War == false"}},
+  {"NameInDatabase": "Support_Part1", "$patch": true, "$andRule": {"ConditionalInstructionProperties.ConditionalInstructions.*.Condition": {"rule": "M.War == false || M.Y", "where": {"Instruction": "Reports_Turn04_Ban"}}}},
+  {"NameInDatabase": "Manus", "$patch": true, "$andRule": {"ConditionalInstructionProperties.ConditionalInstructions.*.Condition": "M.Z == false"}},
+  {"NameInDatabase": "Manus", "$patch": true, "$andRule": {"ConditionalInstructionProperties.ConditionalInstructions.*.Condition": {"rule": "M.Q", "where": {"Instruction": "NoSuchRow"}}}}
+]}
+""").RootElement;
+            var rec = new MergeRecord { ModId = "m", File = "ConversationData" };
+            var outJson = JsonNode.Parse(JsonMerge.Merge(game, mod, rec))!["items"]!.AsArray();
+            string Cond(int i) => outJson[i]!["StoryFragmentProperties"]!["StoryFragmentCondition"]!.GetValue<string>();
+            string Row(int i, int r) => outJson[i]!["ConditionalInstructionProperties"]!["ConditionalInstructions"]![r]!["Condition"]!.GetValue<string>();
+            Ok(Cond(0) == "(M.War == false)", "an empty rule becomes the mod's: " + Cond(0));
+            Ok(Cond(1) == "(Game.Budget >= 2) && (M.War == false)", "the game's rule kept, the mod's added once: " + Cond(1));
+            Ok(Row(2, 0) == "(Game.Turn == 4) && (M.War == false || M.Y)" && Row(2, 1) == "Game.Turn == 5 || Game.X" && Row(2, 2) == "(M.War == false || M.Y)",
+                "only the rows that publish the report: " + outJson[2]!.ToJsonString());
+            Ok(Row(3, 0) == "(Game.A) && (M.Z == false)", "every row without \"where\": " + Row(3, 0));
+            Ok(rec.Problems.Count == 1 && rec.Problems[0].Contains("nothing at") && rec.Problems[0].Contains("NoSuchRow"), "a row that isn't there is reported: " + string.Join(" | ", rec.Problems));
+            Ok(!outJson.ToJsonString().Contains("$andRule"), "$andRule is not written to the game");
+        }
+
         Case("$valueFrom: a variable starts with a game text, without copying it");
         {
             var sm = NewStoryMods("ex-4");

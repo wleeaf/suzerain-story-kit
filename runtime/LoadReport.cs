@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using Il2Cpp;
-using MelonLoader;
 
 namespace ModKit.Runtime;
 
@@ -15,7 +14,7 @@ namespace ModKit.Runtime;
 /// Folder and mod.json problems appear as a file entry "mod.json", and their mod in "mods" with loaded: false.</summary>
 public static class LoadReport
 {
-    public static void Write(List<StoryMod> mods, List<MergeRecord> merges, List<ModProblem> problems, string modsDir, MelonLogger.Instance log)
+    public static void Write(List<StoryMod> mods, List<MergeRecord> merges, List<ModProblem> problems, string modsDir, IKitLog log)
     {
         var report = new List<object>();
         // Folders and manifests that could not load: shown as a problem with the mod's "mod.json".

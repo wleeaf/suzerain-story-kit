@@ -1,13 +1,5 @@
 using HarmonyLib;
 using Il2Cpp;
-using MelonLoader;
-using MelonLoader.Utils;
-
-[assembly: MelonInfo(typeof(ModKit.Runtime.Plugin), "ModKit Runtime", ModKit.Runtime.Plugin.Version, "Wleeaf", null)]
-[assembly: MelonGame("Torpor Games", "Suzerain")]
-// The patches are applied one by one in OnInitializeMelon: a game update that breaks one (the playtest's, say) must
-// not take the database merge down with it, and the playtest patches are only applied when a playtest is armed.
-[assembly: HarmonyDontPatchAll]
 
 namespace ModKit.Runtime;
 
@@ -15,11 +7,14 @@ namespace ModKit.Runtime;
 /// Loads data mods from &lt;game&gt;/StoryMods into the game's own database. A mod is a folder with mod.json and
 /// data/&lt;File&gt;.json files shaped like the game's (<c>{"items": [...]}</c>). Just before the game parses its
 /// database, each mod file is merged into the game file of the same name; the game then loads it as its own.
+/// The loader drives it through a small entry class (Host/MelonHost.cs or Host/LoaderHost.cs).
 /// </summary>
-public class Plugin : MelonMod
+public static class Plugin
 {
     public const string Version = "0.1.0";
-    internal static MelonLogger.Instance Log;
+    internal static IKitLog Log;
+    /// <summary>The loader the kit runs on (MelonLoader or KitLoader).</summary>
+    internal static IKitHost Host;
     internal static string ModsDir;
     internal static List<StoryMod> Mods = new();
     internal static List<MergeRecord> LastMerge = new();
@@ -27,10 +22,12 @@ public class Plugin : MelonMod
     internal static List<ModProblem> Problems = new();
     static bool _patchedByUs;
 
-    public override void OnInitializeMelon()
+    public static void Initialize(IKitHost host)
     {
-        Log = LoggerInstance;
-        ModsDir = Path.Combine(MelonEnvironment.GameRootDirectory, "StoryMods");
+        Host = host;
+        Log = host.Log;
+        Log.Msg($"ModKit Runtime {Version} on {host.Name}");
+        ModsDir = Path.Combine(Host.GameRoot, "StoryMods");
         try
         {
             Directory.CreateDirectory(ModsDir);
@@ -53,18 +50,18 @@ public class Plugin : MelonMod
             typeof(PtMusic), typeof(PtSound), typeof(PtStopMusic), typeof(PtLookAt));
     }
 
-    void Patch(params Type[] patches)
+    static void Patch(params Type[] patches)
     {
-        // If MelonLoader patched everything already (an older loader that ignores HarmonyDontPatchAll), patching again
+        // If the loader patched everything already (an older MelonLoader that ignores HarmonyDontPatchAll), patching again
         // would run the merge twice.
         bool already = false;
-        try { already = HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => HarmonyLib.Harmony.GetPatchInfo(m)?.Owners.Contains(HarmonyInstance.Id) == true) && !_patchedByUs; }
+        try { already = HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => HarmonyLib.Harmony.GetPatchInfo(m)?.Owners.Contains(Host.Harmony.Id) == true) && !_patchedByUs; }
         catch { }
         if (already) { Log.Warning("The game was already hooked by the loader; playtest hooks may be active."); return; }
         _patchedByUs = true;
         foreach (var t in patches)
         {
-            try { HarmonyInstance.CreateClassProcessor(t).Patch(); }
+            try { Host.Harmony.CreateClassProcessor(t).Patch(); }
             catch (Exception e)
             {
                 Log.Error($"Cannot hook the game ({t.Name}): {e.Message}");
@@ -73,7 +70,7 @@ public class Plugin : MelonMod
         }
     }
 
-    public override void OnLateInitializeMelon()
+    public static void LateInitialize()
     {
         // The asset hook (mod images, mod unit types loaded by name). Without it the rest of the kit still works.
         try { AssetHook.Install(); UnitBridge.Install(); ImageBridge.Install(); }
@@ -84,7 +81,7 @@ public class Plugin : MelonMod
         }
     }
 
-    public override void OnUpdate()
+    public static void Update()
     {
         ForcedDecisions.Update();
         MapPaintBridge.Update();

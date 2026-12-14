@@ -650,7 +650,8 @@ export function portDecrees(c: Slice5) {
   // ---------------------------------------------------------------- edits of game records the kit has no item for
   const vanillaOps = new Map<string, string>([
     // (game articles and reports hidden while a rule holds: slice 6, press.ts)
-    ['Gate', 'a game scene gated by a rule'], ['Require', 'a rule added to a game line'], ['GateInstruction', 'a game instruction gated by a rule'],
+    // (3.1's gates on game scenes and instructions: stage 9, gates.ts)
+    ['Require', 'a rule added to a game line'],
   ]);
   const sliceFiles = DECREE_FILES;
   // a rule added to a game option (Lua "~= true"): the option hidden while the memory item is yes

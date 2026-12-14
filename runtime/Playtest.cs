@@ -152,7 +152,7 @@ public static class Playtest
         if (_dir == null) return;
         try
         {
-            ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png"));
+            ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png"), 1);
             // Where the camera is, for shots of the maps.
             var cam = Camera.main;
             if (cam != null && (PlaytestWar.OnWarMap() || name.Contains("place") || name.Contains("valley")))

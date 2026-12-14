@@ -48,6 +48,7 @@ import { portPress } from './press.ts';
 import { portDecrees, DECREE_FILES } from './decrees.ts';
 import { portLate } from './late.ts';
 import { portVanilla, type VanillaStats } from './vanilla.ts';
+import { portGates } from './gates.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { EnumVal, TypeRef } from './interp.ts';
 import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
@@ -1111,6 +1112,10 @@ if (refs && db31) {
   vanillaStats = portVanilla({ z, mod, ix, dx, war, refs, db31, report, rename, only: `${declared} == true`,
     skipTalk: (file, conv) => conv === AN && file === 'AnDeclaration.cs', skipOp: v => v.file === 'AnDiagnostics.cs' || (v.op === 'Require' && DECREE_FILES.test(v.file)) });
 } else report.notConverted.push({ what: 'the war’s lines in the game’s conversations (slice 8)', why: 'db31.json was not given, so 3.1 entry ids cannot be found on 4.0' });
+// Stage 9: 3.1's gates on the game's scenes and instructions, as game scene and instruction gates.
+const gateStats = portGates({ z, mod, ix, report, declared, rewrite: s => { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; } });
+console.error(`gates: ${gateStats.scenes} scene gates and ${gateStats.instructions} instruction gates from ${gateStats.ops} of 3.1's gates`);
+stage('gates');
 
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }

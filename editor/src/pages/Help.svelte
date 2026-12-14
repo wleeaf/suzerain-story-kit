@@ -23,7 +23,7 @@
     <dt>Event</dt><dd>One of the game’s own conversations, decisions or bills. You place yours next to one of them.</dd>
     <dt>Map place</dt><dd>Where a conversation’s icon sits on the map.</dd>
     <dt>Runtime</dt><dd>The small mod (<code>ModKit.Runtime.dll</code>) that loads story mods into the game.</dd>
-    <dt>MelonLoader</dt><dd>The free tool that lets the game load mods such as the runtime.</dd>
+    <dt>Mod loader</dt><dd>The tool that lets the game load mods such as the runtime: <b>MelonLoader</b>, free and widely used, or <b>KitLoader</b>, the Story Kit’s own. Only one can be installed at a time; story mods work the same on both.</dd>
     <dt>Load report</dt><dd>The file <code>StoryMods/load-report.json</code>, written at every start, that says what loaded.</dd>
   </dl>
 

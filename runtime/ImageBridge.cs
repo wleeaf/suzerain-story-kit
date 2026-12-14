@@ -38,7 +38,7 @@ static class ImageBridge
         }
         var bytes = File.ReadAllBytes(file);
         var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        if (!ImageConversion.LoadImage(tex, new Il2CppStructArray<byte>(bytes), false))
+        if (!ImageConversion.LoadImage(tex, new Il2CppStructArray<byte>(bytes)))
         {
             if (_missing.Add(key)) Plugin.Log.Warning($"Images: {key} ({file}) could not be read as a picture.");
             return null;

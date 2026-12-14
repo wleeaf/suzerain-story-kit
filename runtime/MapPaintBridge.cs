@@ -216,7 +216,7 @@ static class MapPaintBridge
         var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
         {
-            if (!ImageConversion.LoadImage(t, new Il2CppStructArray<byte>(File.ReadAllBytes(path)), false)) { Once("img:" + spec.Name, $"{spec.Mod}: {spec.Name}: the region picture can't be read."); return null; }
+            if (!ImageConversion.LoadImage(t, new Il2CppStructArray<byte>(File.ReadAllBytes(path)))) { Once("img:" + spec.Name, $"{spec.Mod}: {spec.Name}: the region picture can't be read."); return null; }
             var c = t.GetPixels32();
             int sw = t.width, sh = t.height;
             var rgba = new byte[sw * sh * 4];

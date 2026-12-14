@@ -2,7 +2,7 @@
 
 An open modding kit for Suzerain 4.0 and later:
 
-1. **Runtime** (`runtime/`): one MelonLoader mod that loads data mods from `<game>/StoryMods` into the game's own
+1. **Runtime** (`runtime/`): one code mod, for MelonLoader or for KitLoader (our own loader), that loads data mods from `<game>/StoryMods` into the game's own
    database (Veins), so the game treats mod content as its own. No game files are shipped, and nothing touches the
    store, ads or purchases.
 2. **Mod format**: versioned JSON in the same shape as the game's own database files.
@@ -78,6 +78,22 @@ report notes it. Paths are dotted and may index lists (`Group.List.0.Field`). A 
 starting value from a game field instead of copying it: `{"name": "M.Text_X", "type": "String", "value": "",
 "$valueFrom": {"file": "NewsData", "name": "News_X", "field": "NewsProperties.Description", "expect": "1a2b3c4d"}}`.
 
+**Rules that wait on the mod's rule** (game scene gates, game instruction gates). `"$andRule": {"Group.Field":
+"rule"}` turns one of the game's rules into `(its rule) && (rule)`, or `(rule)` where the game has none, so the
+game's rule is never copied and several mods' rules add up. A `*` in the path stands for every element of a list, and
+`{"rule": "…", "where": {"Field": "text"}}` keeps only the elements whose field contains the text:
+
+```
+{"NameInDatabase": "Turn05_FPnT_WehlenNegotiations", "$patch": true,                  a scene of the game
+ "$andRule": {"StoryFragmentProperties.StoryFragmentCondition": "ZilleWar.War_Declared == false"}}
+{"NameInDatabase": "NarrativeSupport_Zille_Part1", "$patch": true,                    rows of a conditional instruction
+ "$andRule": {"ConditionalInstructionProperties.ConditionalInstructions.*.Condition":
+   {"rule": "ZilleWar.War_Declared == false", "where": {"Instruction": "Reports_Turn06_Zille_ATAFlyerCampaign"}}}}
+```
+
+A path that reaches nothing (a scene or row a game update removed) is reported, and that rule is not added. A scene
+whose rule fails when its step comes is passed by, as the game passes any; a row held back is not run later.
+
 **Text that depends on a rule.** The game's news, reports, journal, codex, decisions and decree cards replace
 `{Set.Variable}` with the variable's value when they are shown (`ToVariableFormatted`); the game's own Rizia text
 changes this way through `RiziaDLCText` variables set by instructions. Text edits do the same: the field becomes (or
@@ -147,7 +163,9 @@ when the game or the runtime changes. Format 6 adds a map place's `kind`, a stat
 entry's `topic` and `category`, a story pack's `epilogue`, a summary's `segments`, and for every conditional
 instruction how it recounts: `every` (`once`, `fragment`, `step`, `turn`), `resets` (values it sets to a fixed number)
 and `calls` (the conditional instructions it evaluates), so the editor can tell which numbers the game works out again
-and again (the house opinions, the economy, ...). `tools/upgrade-index.py` adds these fields to an older index offline.
+and again (the house opinions, the economy, ...). Format 8 adds each conditional instruction's `rows` (`c`, its rule,
+and `i`, its changes), which the game instruction gate's form lists. `tools/upgrade-index.py` adds these fields to an
+older index offline.
 
 ## Kit files
 
@@ -448,8 +466,17 @@ top of `runtime/Playtest.cs`.
 
 ## Build
 
+The runtime talks to its loader through `runtime/Host/IKitHost.cs` (name, log, game folder, Harmony, native hooks).
+`Host/MelonHost.cs` (`MelonEntry : MelonMod`) and `Host/LoaderHost.cs` (`LoaderEntry : KitMod`) adapt the two
+loaders; `-p:KitHost=MelonLoader` (the default) or `-p:KitHost=KitLoader` picks one at build time, each into its own
+`bin/<KitHost>/`. Both builds call the kit at the same moments (start, first frame, every frame) and read the same
+`StoryMods` folder, so a story mod is the same file on either loader. Both loaders generate the game's interop
+assemblies with the same options, so either set compiles either build.
+
 ```
-cd runtime && dotnet build -c Release -t:Deploy        # game closed; -p:Il2CppDir=... for other game assemblies
+cd runtime && dotnet build -c Release -t:Deploy        # game closed; MelonLoader build into Mods/; -p:Il2CppDir=... for other game assemblies
+cd runtime && dotnet build -c Release -t:Deploy -p:KitHost=KitLoader [-p:KitLoaderDir=<KitLoader>/KitLoader/core]
+                                                       # the KitLoader build, into KitLoader/Mods/
 cd tests/MergeTest && dotnet run -- <game json dir> <mod dir> <out dir>   # check a merge without the game
 cd tests/MergeTest && dotnet run -- --selftest                            # merge and edit cases on made-up data
 cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]

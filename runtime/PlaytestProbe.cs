@@ -79,6 +79,19 @@ static class PlaytestProbe
             try { doc[key] = f(); }
             catch (Exception e) { doc[key] = "(probe failed: " + e.Message + ")"; }
         }
+        // What the .NET side holds, to tell the loader's share of the process from the game's.
+        Part("dotnet", () =>
+        {
+            var gc = GC.GetGCMemoryInfo();
+            var proc = System.Diagnostics.Process.GetCurrentProcess();
+            return new JsonObject
+            {
+                ["host"] = Plugin.Host?.Name, ["gcHeapMB"] = GC.GetTotalMemory(false) >> 20, ["gcCommittedMB"] = gc.TotalCommittedBytes >> 20,
+                ["privateMB"] = proc.PrivateMemorySize64 >> 20, ["serverGC"] = System.Runtime.GCSettings.IsServerGC,
+                ["gcMode"] = System.Runtime.GCSettings.LatencyMode.ToString(), ["assemblies"] = AppDomain.CurrentDomain.GetAssemblies().Length,
+                ["collections"] = $"{GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}",
+            };
+        });
         Part("variables", Variables);
         Part("news", NewsPart);
         Part("reports", Reports);

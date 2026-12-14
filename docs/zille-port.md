@@ -315,6 +315,15 @@ Totals:
 - **Texts made of parts from sentences chosen by rules** (the translator keeps a joined text as its pieces): the
   treaty's news.
 
+### Closed in stage 9
+
+- **Game scenes and game instructions that wait on a rule** (the "Game scene gate" and "Game instruction gate" forms):
+  3.1's `Vanilla.Gate` and `Vanilla.GateInstruction`. The runtime adds the mod's rule to the game record's own with
+  `$andRule` while it merges, so a game update to the record's rule is kept. An instruction gate takes the rows whose
+  changes mention a text (3.1's "contains"), or every row; the game index (format 8) lists each instruction's rows, so
+  the form shows which rows it takes and the compiler catches a text no row mentions.
+- **The runtime runs on either loader**, MelonLoader or KitLoader (see the README's Build section).
+
 ### Open
 
 6. **Links from a mod's own conversation into a game conversation.** Links from an edit's lines are done (gap 9). The
@@ -340,7 +349,7 @@ Totals:
 | 5 | Decrees and lasting modifiers (F17–F19), Alvarez's call after the war | Done (stage 5) |
 | 6 | News, reports, codex and text overrides (F22–F25), and auto-resolve (F9) | Done (stage 6), except the phase coverage and the press 3.1 kept as of the day it ran (see slice 6 in detail) |
 | 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Done (stage 7); the treaty's news and the election count in stage 8. Open: the world map's isles, the end-of-game rows (see slice 7 in detail) |
-| 8 | The vanilla conversation patches (F16, F27) | Done (stage 8): 1,474 edits in 103 items, all automatic. Open: 3.1's scene and instruction gates |
+| 8 | The vanilla conversation patches (F16, F27) | Done (stage 8): 1,474 edits in 103 items, all automatic. 3.1's scene and instruction gates in stage 9 |
 
 ## Slice 1 in detail
 
@@ -989,10 +998,33 @@ Found and fixed after the first runs:
 Runs: D 10 min, F 9 min, G 7 min, E 14 min, E2 5 min, E3 5 min, H 4 min. The game used 3 to 3.7 GB while playing; loading a save peaks near 5.9 GB for
 a minute. Evidence was kept outside the repository.
 
+## Stage 9: the gates on the game's scenes and instructions
+
+3.1 kept 15 of the game's scenes and parts of 18 of its conditional instructions from running while the war was on
+(`Vanilla.Gate` and `Vanilla.GateInstruction`, in EarlyBookkeeping.cs, EarlyT4.cs, EarlyT5.cs, EarlyT7.cs, AuditT6.cs,
+LateState.cs, WorldEmbargo.cs, FinishManus.cs and WorldPress.cs). The importer (`tools/zille-import/gates.ts`) reads
+them all, the six that 3.1 applied from `LateState.OnStep` included (it runs that method to see them), and writes:
+
+- 14 game scene gates from the 15 scene gates (two gate the same decision, and their rules are joined): the Sordland
+  investment and bond purchase, the Wehlen negotiations, the Zille resistance funding (twice), the Wehlen drugs, the
+  Zille negotiations, referendum, referendum interference and call with Smolak, the Derdia and Wehlen mediation, the
+  Pales reconstruction annex, the east trade penalty and the royal yacht's extra costs;
+- 18 game instruction gates from the 18 instruction gates: twelve of the Zille reports and news of
+  NarrativeSupport_Zille_Part1, Part2 and Part3, the Pacifist King trait in three turns' late traits, and Manus' fate
+  in two instructions (every row).
+
+All 33 of 3.1's gates are converted, with 3.1's rules (city flags rewritten as everywhere else); none is left in "not
+converted". Checked offline: the merged database (MergeTest against the game's 4.0 data) has the rule on all 14
+scenes and on exactly the rows each of the 18 instruction gates names, and keeps the game's own rule in front of it.
+Not yet seen in the game: the runs planned for it (a turn 5 save, as saved and with `War_Declared` turned off by a
+playtest action) were stopped for low memory before they started; see "Next".
+
 ### Next
 
-- 3.1's gates on the game's scenes (`Vanilla.Gate`, 15) and instructions (`Vanilla.GateInstruction`, 18): a game record
-  edit for a story fragment's and a conditional instruction's condition (runtime work).
+- **The gates in the game.** Two runs from the turn 5 save of the war route: as saved (Turn05_FPnT_WehlenNegotiations
+  and Turn05_Decision_EastTradeReduced_Penalty don't come up; the Wehzek report and the Watchtower news aren't set),
+  and with `ZilleWar.War_Declared = false` set at load (all four come back). The playtest probe's `vars` should watch
+  `RiziaDLCSupport.Reports_Turn05_Zille_WehzekCitizensPriviliged` and `RiziaDLCSupport.News_Turn05_G_WatchtowerConcernedZille`.
 - Slice 6's open items: the phase coverage in the papers (extend the dispatch's reading of the phase), the game
   articles kept as of the day they ran (needs each record's "shown" item in the dialogue index), and the phase
   histories in the codex.

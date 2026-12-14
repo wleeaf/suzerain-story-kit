@@ -13,6 +13,8 @@ export interface IndexEntity {
    *  instructions it calls, and its priority (when not 0). */
   kind?: string; image?: string; color?: string; topic?: string; category?: string; epilogue?: string; segments?: string[];
   every?: string; resets?: string[]; calls?: string[]; priority?: number;
+  /** Index format 8: a conditional instruction's rows, each its rule (c) and its changes (i). Older indexes lack them. */
+  rows?: { c: string; i: string }[];
 }
 export interface GameIndex {
   stamp: string; gameVersion: string; format: number;
@@ -28,6 +30,9 @@ export interface GameIndex {
   audio?: { music: string[]; sounds: string[] };
 }
 
+/** Whether two stamps (a game index's, a dialogue index's) come from the same game, database and runtime: each index
+ *  carries its own format at the end ("|index 8"), raised on its own. */
+export const sameGame = (a: string | undefined, b: string | undefined) => (a ?? '').replace(/\|index \d+$/, '') === (b ?? '').replace(/\|index \d+$/, '');
 export function charactersOf(ix: GameIndex, pack: string): IndexEntity[] {
   return (ix.entities.CharacterData ?? []).filter(c => !c.packs || c.packs.length === 0 || c.packs.includes(pack));
 }

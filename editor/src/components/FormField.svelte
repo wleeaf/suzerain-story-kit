@@ -110,6 +110,12 @@
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
     <GameOriginal bind:item paths={f.path(item).split('|')} />
   </div>
+{:else if f.kind === 'preview'}
+  {@const rows = f.rows(item, app.index, app.mod)}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    {#if rows.length}<ul class="preview">{#each rows as r}<li class:on={r.on}><code>{r.text}</code></li>{/each}</ul>{:else}<p class="none">{f.empty}</p>{/if}
+  </div>
 {:else if f.kind === 'reactions'}
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
@@ -165,6 +171,9 @@
   .slab-in i { font-style: normal; margin-right: .35rem; }
   .bandhead small { color: var(--muted); font-size: .84rem; }
   .none { margin: 0 0 .5rem; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
+  .preview { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; max-height: 18rem; overflow: auto; }
+  .preview li { padding: .2rem .45rem; border-left: 3px solid transparent; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+  .preview li.on { border-left-color: var(--k-choice); color: var(--text); background: #ffffff90; }
   .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
   .sub { position: relative; border-left: 4px solid var(--k-choice); padding-left: .55rem; animation: rise .25s var(--ease) backwards; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }

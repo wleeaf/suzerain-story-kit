@@ -57,6 +57,7 @@ public class MergeRecord
 /// fingerprint: the game was updated since the patch was written. When only an earlier mod changed it, the patch is
 /// applied on top and the clash is reported. "$appendText" / "$prependText": {"Group.Field": "text"} add text to the end
 /// or the start of a text field (after the patch's other fields), so a mod never has to copy the game's text.
+/// "$andRule": {"Group.Field": "rule"} adds a rule to one of the game's rules ("only while"), see <see cref="AndRule"/>.
 /// Paths are dot-separated property names; a number picks an element of a list ("Group.List.0.Field").
 /// </summary>
 public static class JsonMerge
@@ -125,7 +126,7 @@ public static class JsonMerge
             if (remove == null || patch == null) { rec.Problems.Add($"{key}: \"$remove\" and \"$patch\" must be true or false; skipped"); continue; }
             var mode = remove.Value ? Mode.Remove : patch.Value ? Mode.Patch : Mode.Put;
             if (mode == Mode.Put)
-                foreach (var ctl in new[] { "$steps", "$append", "$expect", "$appendText", "$prependText" })
+                foreach (var ctl in new[] { "$steps", "$append", "$expect", "$appendText", "$prependText", "$andRule" })
                     if (it.TryGetProperty(ctl, out _)) rec.Problems.Add($"{key}: \"{ctl}\" only works with \"$patch\": true; it was ignored");
             try
             {
@@ -284,7 +285,68 @@ public static class JsonMerge
                 Set(parent, last, atEnd ? s + add : add + s);
             }
         }
+        if (p["$andRule"] is JsonNode andRule) AndRule(target, andRule, rec);
         return target.ToJsonString(Files.Json);
+    }
+
+    /// <summary>
+    /// "$andRule": {"Group.Field": "rule"} makes a rule of the game's hold only while the mod's rule holds too: the
+    /// field becomes "(its rule) &amp;&amp; (rule)", or "(rule)" when it had none, so the game's rule is never copied and
+    /// several mods' rules add up. A "*" in the path stands for every element of a list, and
+    /// {"rule": "…", "where": {"Field": "text"}} keeps only the elements whose field contains that text:
+    /// "ConditionalInstructionProperties.ConditionalInstructions.*.Condition" with "where": {"Instruction":
+    /// "Reports_X"} gates the rows of a conditional instruction that publish report X. A path that reaches nothing is
+    /// reported, and nothing is changed for it.
+    /// </summary>
+    static void AndRule(JsonObject target, JsonNode spec, MergeRecord rec)
+    {
+        if (spec is not JsonObject fields) { rec.Problems.Add("\"$andRule\" must be an object {\"Group.Field\": \"rule\"}; ignored"); return; }
+        foreach (var (path, v) in fields)
+        {
+            string rule = null; JsonObject where = null;
+            if (v is JsonValue jv && jv.TryGetValue<string>(out var r)) rule = r;
+            else if (v is JsonObject o && o["rule"] is JsonValue rv && rv.TryGetValue<string>(out var r2)) { rule = r2; where = o["where"] as JsonObject; }
+            if (string.IsNullOrWhiteSpace(rule)) { rec.Problems.Add($"\"$andRule\": {path} needs a rule (a text, or {{\"rule\": …}}); ignored"); continue; }
+            var places = new List<(JsonNode parent, string last)>();
+            Places(target, path.Split('.'), 0, where, places);
+            if (places.Count == 0) { rec.Problems.Add($"\"$andRule\": nothing at {path}{(where != null ? " where " + where.ToJsonString() : "")}; the rule was not added"); continue; }
+            var marked = "(" + rule.Trim() + ")";
+            foreach (var (parent, last) in places)
+            {
+                var cur = Get(parent, last);
+                var s = cur is JsonValue cv && cv.TryGetValue<string>(out var cs) ? cs : cur == null ? "" : null;
+                if (s == null) { rec.Problems.Add($"\"$andRule\": {path} is not a text; ignored"); continue; }
+                if (s.Contains(marked, StringComparison.Ordinal)) continue;
+                Set(parent, last, string.IsNullOrWhiteSpace(s) ? marked : $"({s}) && {marked}");
+            }
+        }
+    }
+
+    /// <summary>The places a dotted path with "*" (every element of a list) reaches; the last part may be missing (a
+    /// rule field the game left out), the others must exist. With <paramref name="where"/>, a "*" keeps only the
+    /// elements whose fields contain the texts given.</summary>
+    static void Places(JsonNode cur, string[] parts, int i, JsonObject where, List<(JsonNode, string)> into)
+    {
+        if (cur == null) return;
+        if (i == parts.Length - 1)
+        {
+            if (parts[i] == "*" || cur is not JsonObject && !Has(cur, parts[i])) return;
+            into.Add((cur, parts[i]));
+            return;
+        }
+        if (parts[i] == "*")
+        {
+            if (cur is not JsonArray a) return;
+            foreach (var el in a)
+            {
+                if (where != null && el is JsonObject eo && !where.All(w => w.Value is JsonValue wv && wv.TryGetValue<string>(out var want)
+                        && eo[w.Key] is JsonValue fv && fv.TryGetValue<string>(out var have) && have.Contains(want, StringComparison.Ordinal))) continue;
+                if (where != null && el is not JsonObject) continue;
+                Places(el, parts, i + 1, where, into);
+            }
+            return;
+        }
+        Places(Get(cur, parts[i]), parts, i + 1, where, into);
     }
 
     /// <summary>Why a patch's "$expect" fails (null when it holds). Checked against the game's own item when there is

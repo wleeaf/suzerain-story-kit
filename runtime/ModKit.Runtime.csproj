@@ -12,8 +12,20 @@
     <RootNamespace>ModKit.Runtime</RootNamespace>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <GamePath Condition="'$(GamePath)' == ''">$(HOME)/.local/share/Steam/steamapps/common/Suzerain</GamePath>
-    <!-- The game code MelonLoader generated. Override with -p:Il2CppDir=... -->
+    <!-- Which loader to build for: MelonLoader (0.7, the default) or KitLoader. "Melon" is accepted for MelonLoader. -->
+    <KitHost Condition="'$(KitHost)' == '' or '$(KitHost)' == 'Melon'">MelonLoader</KitHost>
+    <!-- The game code the loader generated. Both loaders generate it with the same options, so either set builds
+         either flavour; the KitLoader build takes KitLoader's own set when the game folder has one. Override with
+         -p:Il2CppDir=... -->
+    <Il2CppDir Condition="'$(Il2CppDir)' == '' and '$(KitHost)' == 'KitLoader' and Exists('$(GamePath)/KitLoader/Interop/Assembly-CSharp.dll')">$(GamePath)/KitLoader/Interop</Il2CppDir>
     <Il2CppDir Condition="'$(Il2CppDir)' == ''">$(GamePath)/MelonLoader/Il2CppAssemblies</Il2CppDir>
+    <!-- KitLoader's own libraries (KitLoader.Api, Il2CppInterop, HarmonyX): an installed KitLoader, or its package
+         (-p:KitLoaderDir=<loader>/build/dist/KitLoader-0.1.0-version/KitLoader/core). -->
+    <KitLoaderDir Condition="'$(KitLoaderDir)' == ''">$(GamePath)/KitLoader/core</KitLoaderDir>
+    <DefineConstants Condition="'$(KitHost)' == 'MelonLoader'">$(DefineConstants);MELON</DefineConstants>
+    <DefineConstants Condition="'$(KitHost)' == 'KitLoader'">$(DefineConstants);KITLOADER</DefineConstants>
+    <OutputPath>bin/$(KitHost)/$(Configuration)/</OutputPath>
+    <IntermediateOutputPath>obj/$(KitHost)/$(Configuration)/</IntermediateOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,14 +43,28 @@
     <Reference Include="Il2Cppmscorlib"><HintPath>$(Il2CppDir)/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppSystem.Core"><HintPath>$(Il2CppDir)/Il2CppSystem.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(Il2CppDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(KitHost)' == 'MelonLoader'">
     <Reference Include="Il2CppInterop.Runtime"><HintPath>$(GamePath)/MelonLoader/net6/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(GamePath)/MelonLoader/net6/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>$(GamePath)/MelonLoader/net6/MelonLoader.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <ItemGroup Condition="'$(KitHost)' == 'KitLoader'">
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(KitLoaderDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(KitLoaderDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="KitLoader.Api"><HintPath>$(KitLoaderDir)/KitLoader.Api.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
 
-  <!-- Close the game first, then: dotnet build -t:Deploy -->
+  <Target Name="CheckKitHost" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KitHost)' != 'MelonLoader' and '$(KitHost)' != 'KitLoader'" Text="KitHost must be MelonLoader or KitLoader, not $(KitHost)." />
+    <Error Condition="'$(KitHost)' == 'KitLoader' and !Exists('$(KitLoaderDir)/KitLoader.Api.dll')" Text="No KitLoader.Api.dll in $(KitLoaderDir). Install KitLoader in the game folder, or pass -p:KitLoaderDir=(KitLoader package)/KitLoader/core." />
+  </Target>
+
+  <!-- Close the game first, then: dotnet build -t:Deploy (MelonLoader: Mods/; KitLoader: KitLoader/Mods/) -->
   <Target Name="Deploy" DependsOnTargets="Build">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePath)/Mods" />
-    <Message Importance="high" Text="Deployed $(TargetFileName) to $(GamePath)/Mods" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePath)/Mods" Condition="'$(KitHost)' == 'MelonLoader'" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePath)/KitLoader/Mods" Condition="'$(KitHost)' == 'KitLoader'" />
+    <Message Importance="high" Text="Deployed $(TargetFileName) for $(KitHost)" />
   </Target>
 </Project>

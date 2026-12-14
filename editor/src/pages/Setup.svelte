@@ -2,11 +2,22 @@
   import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war } from '../lib/state.svelte.ts';
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
+  import { sameGame } from '../lib/gameindex.ts';
   import DocHead from '../components/DocHead.svelte';
   import Stamp from '../components/Stamp.svelte';
 
   const MELON = 'https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.x64.zip';
+  const KITLOADER = 'downloads/KitLoader.zip';
   const os = $derived(app.setup.os);
+  const kl = $derived(app.setup.loader === 'kitloader');
+  const loaderName = $derived(kl ? 'KitLoader' : 'MelonLoader');
+  /** Where the runtime goes: MelonLoader reads Mods, KitLoader reads KitLoader/Mods. */
+  const modsDir = $derived(kl ? `KitLoader${os === 'windows' ? '\\' : '/'}Mods` : 'Mods');
+  function pickLoader(l: 'melonloader' | 'kitloader') {
+    if (app.setup.loader === l) return;
+    // Each loader has its own runtime build, so steps 1 to 3 start again for the other one.
+    app.setup.loader = l; app.setup.melon = false; app.setup.runtime = false; app.setup.started = false; saveSetup();
+  }
   const gameDir = $derived(os === 'windows' ? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain' : '~/.local/share/Steam/steamapps/common/Suzerain');
   const sep = $derived(os === 'windows' ? '\\' : '/');
   const steps = $derived([app.setup.melon, app.setup.runtime, app.setup.started, !!app.index]);
@@ -81,16 +92,28 @@
     <div class="n"><small aria-hidden="true">Part</small>1</div>
     <div class="body">
       {#if steps[0]}<span class="stamped"><Stamp text="Completed" rot={-7} /></span>{/if}
-      <h2>Install MelonLoader</h2>
-      <p>MelonLoader is a free, widely used tool that lets games load mods. The Story Kit runs on top of it.</p>
+      <h2>Install a mod loader</h2>
+      <p>A mod loader lets the game load mods. The Story Kit runs on either of two. Pick one; you can switch later.</p>
+      <div class="seg loaders" role="group" aria-label="Mod loader">
+        <button class:sel={!kl} aria-pressed={!kl} onclick={() => pickLoader('melonloader')}><i aria-hidden="true"></i><span><b>MelonLoader</b> 0.7.3: free and widely used. Its first start downloads a .NET runtime.</span></button>
+        <button class:sel={kl} aria-pressed={kl} onclick={() => pickLoader('kitloader')}><i aria-hidden="true"></i><span><b>KitLoader</b>: the Story Kit’s own small loader. One download, it never goes online.</span></button>
+      </div>
       <ol>
         <li><b>Find the game folder.</b> In Steam, right-click <b>Suzerain</b> → <b>Manage</b> → <b>Browse local files</b>. A folder opens. It is usually:
           <span class="path">{gameDir}</span></li>
-        <li><b>Download MelonLoader 0.7.3:</b> <a class="btn small" href={MELON}>MelonLoader.x64.zip</a></li>
-        <li><b>Unzip it into the game folder</b>, next to <code>Suzerain.exe</code>. You should now see a <code>MelonLoader</code> folder and a file called <code>version.dll</code> there.</li>
+        {#if kl}
+          <li><b>Download KitLoader:</b> <a class="btn small" href={KITLOADER} download>KitLoader.zip</a></li>
+          <li><b>Unzip it into the game folder</b>, next to <code>Suzerain.exe</code>. You should now see a <code>KitLoader</code> folder and a file called <code>version.dll</code> there.</li>
+          <li><b>Was MelonLoader installed?</b> Both loaders use the name <code>version.dll</code>, so only one can be in the game folder. Rename MelonLoader’s <code>version.dll</code> to <code>version.dll.melonloader</code> before you copy KitLoader’s in. To go back, delete KitLoader’s and rename MelonLoader’s back. The other folders can stay.</li>
+        {:else}
+          <li><b>Download MelonLoader 0.7.3:</b> <a class="btn small" href={MELON}>MelonLoader.x64.zip</a></li>
+          <li><b>Unzip it into the game folder</b>, next to <code>Suzerain.exe</code>. You should now see a <code>MelonLoader</code> folder and a file called <code>version.dll</code> there.</li>
+          <li><b>Was KitLoader installed?</b> Only one loader can be in the game folder. Delete KitLoader’s <code>version.dll</code> first (if you kept MelonLoader’s as <code>version.dll.melonloader</code>, rename it back instead of unzipping again).</li>
+        {/if}
         {#if os === 'linux'}
           <li><b>Tell Steam to use it.</b> In Steam, right-click <b>Suzerain</b> → <b>Properties</b> → <b>General</b>. Under <b>Launch options</b>, paste:
-            <span class="path">WINEDLLOVERRIDES="version=n,b" %command%</span></li>
+            <span class="path">WINEDLLOVERRIDES="version=n,b" %command%</span>
+            Both loaders use the same launch option.</li>
         {/if}
       </ol>
       <label class="check"><input type="checkbox" checked={app.setup.melon} onchange={e => tick('melon', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
@@ -104,10 +127,17 @@
       <h2>Add the Story Kit runtime</h2>
       <p>The runtime is a small mod that loads your story mods into the game. It changes nothing on its own.</p>
       <ol>
-        <li><b>Download it:</b> <a class="btn small primary" href="downloads/ModKit.Runtime.dll" download>ModKit.Runtime.dll</a></li>
-        <li><b>Put it in the <code>Mods</code> folder</b> inside the game folder. MelonLoader creates that folder the first time the game starts with it. If it isn’t there yet, create it yourself:
-          <span class="path">{gameDir}{sep}Mods{sep}ModKit.Runtime.dll</span></li>
+        <li><b>Download it for {loaderName}:</b> <a class="btn small primary" href={kl ? 'downloads/kitloader/ModKit.Runtime.dll' : 'downloads/ModKit.Runtime.dll'} download="ModKit.Runtime.dll">ModKit.Runtime.dll</a>
+          <span class="hint">Each loader has its own build of the runtime. It does the same in both.</span></li>
+        {#if kl}
+          <li><b>Put it in the <code>Mods</code> folder inside <code>KitLoader</code></b>, in the game folder:
+            <span class="path">{gameDir}{sep}{modsDir}{sep}ModKit.Runtime.dll</span></li>
+        {:else}
+          <li><b>Put it in the <code>Mods</code> folder</b> inside the game folder. MelonLoader creates that folder the first time the game starts with it. If it isn’t there yet, create it yourself:
+            <span class="path">{gameDir}{sep}Mods{sep}ModKit.Runtime.dll</span></li>
+        {/if}
       </ol>
+      <p class="hint">Story mods don’t depend on the loader: both runtimes read the same <code>StoryMods</code> folder, so your mods and the editor’s files stay where they are when you switch.</p>
       <label class="check"><input type="checkbox" checked={app.setup.runtime} onchange={e => tick('runtime', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
     </div>
   </section>
@@ -118,7 +148,11 @@
       {#if steps[2]}<span class="stamped"><Stamp text="Completed" rot={-8} /></span>{/if}
       <h2>Start the game once</h2>
       <p>Start Suzerain from Steam as usual and wait for the main menu. Then you can quit.</p>
-      <div class="callout warn"><b>The first start takes longer.</b> A black console window with scrolling text appears, and MelonLoader prepares itself for a few minutes. That’s normal. It only happens the first time, and again after a game update.</div>
+      {#if kl}
+        <div class="callout warn"><b>The first start takes longer.</b> KitLoader reads your copy of the game and prepares itself, for about a minute and a half, before the menu shows. No window opens for it; it writes what it does to <code>KitLoader.log</code> in the game folder. It only happens the first time, and again after a game update.</div>
+      {:else}
+        <div class="callout warn"><b>The first start takes longer.</b> A black console window with scrolling text appears, and MelonLoader prepares itself for a few minutes. That’s normal. It only happens the first time, and again after a game update.</div>
+      {/if}
       <p>While the game starts, the runtime makes a new folder, <code>StoryMods</code>, in the game folder. Inside it is a file called <code>game-index.json</code>. It lists the characters, places, turns and values of <i>your</i> copy of the game, so this editor can offer them in its lists. It stays on your computer.</p>
       <label class="check"><input type="checkbox" checked={app.setup.started} onchange={e => tick('started', (e.target as HTMLInputElement).checked)} /> I’ve done this, and the StoryMods folder is there</label>
     </div>
@@ -135,7 +169,7 @@
         <p>If you update the game, start it once more and connect again here.</p>
         {#if dx.packs.length}
           <div class="callout good"><b>Dialogue index connected</b> for {dx.packs.map(p => `${app.index?.storypacks.find(s => s.NameInDatabase === p.pack)?.DisplayName ?? p.pack} (${p.conversations} conversations)`).join(', ')}.
-            {#if dx.packs.some(p => p.stamp !== app.index?.stamp)}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+            {#if dx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
         {:else}
           <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the StoryMods folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
         {/if}
@@ -191,6 +225,10 @@
   .seg i { width: 1.2rem; height: 1.2rem; border: 1.5px solid var(--form); background: #ffffffb0; display: grid; place-items: center; font: normal 700 1.05rem/1 var(--type); color: var(--typed); }
   .seg .sel i::after { content: "X"; margin-top: .05rem; transform: rotate(-4deg); }
   .seg .sel { font-weight: 650; }
+  .loaders { flex-direction: column; gap: .3rem; margin: .4rem 0 .2rem; }
+  .loaders button { text-align: left; align-items: flex-start; font-weight: 400; }
+  .loaders .sel { font-weight: 400; }
+  .loaders i { flex: none; margin-top: .1rem; }
 
   .step { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; gap: 1.4rem; padding: 1.8rem 0 1.9rem; border-top: 1px solid var(--rule); }
   .steps { border-bottom: 1px solid var(--rule); }

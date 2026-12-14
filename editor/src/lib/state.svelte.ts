@@ -7,10 +7,12 @@ import { type GameIndex, normalizeIndex } from './gameindex.ts';
 /** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
 
-export interface SetupProgress { os: 'windows' | 'linux'; melon: boolean; runtime: boolean; started: boolean }
+/** Which mod loader the player runs the kit on. `melon` is step 1 done (the loader installed), whichever loader it is. */
+export type KitLoaderChoice = 'melonloader' | 'kitloader';
+export interface SetupProgress { os: 'windows' | 'linux'; loader: KitLoaderChoice; melon: boolean; runtime: boolean; started: boolean }
 const SETUP_KEY = 'modkit.setup';
 function loadSetup(): SetupProgress {
-  const fresh: SetupProgress = { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', melon: false, runtime: false, started: false };
+  const fresh: SetupProgress = { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', loader: 'melonloader', melon: false, runtime: false, started: false };
   // Merge over the defaults: progress saved by an older editor may lack fields.
   try { const s = localStorage.getItem(SETUP_KEY); const v = s && JSON.parse(s); if (v && typeof v === 'object') return { ...fresh, ...v }; } catch { /* fresh */ }
   return fresh;

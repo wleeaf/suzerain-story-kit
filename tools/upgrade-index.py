@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Adds the index format 4, 6 and 7 fields to a game-index.json written by an older runtime, from the game's database JSON,
+"""Adds the index format 4, 6, 7 and 8 fields to a game-index.json written by an older runtime, from the game's database JSON,
 the same way runtime/GameIndex.cs writes them (format 7's audio from the dialogue indexes beside the game index), so the editor can be tested before the game regenerates its index.
 
     tools/upgrade-index.py <game-index.json> <game json dir> <out.json>
 
-Only for testing: the runtime rewrites the real index (format 7) the next time the game starts."""
+Only for testing: the runtime rewrites the real index (format 8) the next time the game starts."""
 import json, os, re, sys
 
 FIELDS = {  # entity file -> [(property group, property, index field)]
@@ -42,6 +42,8 @@ def recompute(p, e):
         for m in CALL.finditer(ins):
             if m.group(1) not in calls:
                 calls.append(m.group(1))
+    # format 8: the rows themselves (rule and changes), as GameIndex.Recompute
+    e['rows'] = [{'c': r.get('Condition') or '', 'i': r.get('Instruction') or ''} for r in (p.get('ConditionalInstructions') or []) if isinstance(r, dict)]
     if resets:
         e['resets'] = resets
     if calls:
@@ -80,8 +82,8 @@ def main(index_path, data_dir, out_path):
             music.update(g for g in m.groups() if g)
         sounds.update(SOUND.findall(text))
     ix['audio'] = {'music': sorted(music), 'sounds': sorted(sounds)}
-    ix['format'] = 7
-    ix['stamp'] = ix.get('stamp', '') + ' (upgraded to 7 offline)'
+    ix['format'] = 8
+    ix['stamp'] = ix.get('stamp', '') + ' (upgraded to 8 offline)'
     with open(out_path, 'w', encoding='utf-8') as f:
         json.dump(ix, f, ensure_ascii=False)
 

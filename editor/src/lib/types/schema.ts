@@ -49,7 +49,10 @@ export type Field =
    *  of its texts in item.expects. */
   | FieldBase & { kind: 'gamepick'; files: string[]; placeholder?: string }
   /** The game's own value of a field of the picked record, shown as the game has it (never copied into the mod). */
-  | FieldBase & { kind: 'original'; path: (item: Item) => string };
+  | FieldBase & { kind: 'original'; path: (item: Item) => string }
+  /** A read-only list worked out from the item and the game (the rows of a game instruction a gate takes, say):
+   *  each row a text, marked when `on`; `empty` when there are none. */
+  | FieldBase & { kind: 'preview'; rows: (item: Item, ix: GameIndex | null, mod: Mod) => { text: string; on?: boolean }[]; empty: string };
 
 export interface Part { title: string; fields: Field[]; advanced?: boolean }
 

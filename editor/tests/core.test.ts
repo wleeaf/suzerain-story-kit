@@ -1503,6 +1503,31 @@ if (process.env.MODKIT_DX) {
   ok(planNarrativeWar(sampleMod(), ix, { name: 'W', enemy: 'X', declare: 5, fronts: [3], end: 2, win: 0 }).problems.length >= 3, 'narrative war: impossible answers are refused');
 }
 
+// Gates: a game scene and rows of a game instruction that wait on a rule of the mod ("$andRule").
+{
+  const m = { ...newMod(), id: 'gate-test', name: 'Gate Test', pack: 'StoryPack_Rizia' };
+  m.variables.push({ name: 'GateTest.Quiet', type: 'Boolean', value: 'False', description: '' });
+  const g1 = Object.assign(newItem(m, typeById('scenegate')!, 'No Sordland money'), { scene: 'Turn04_Decision_SordlandOffersInvestment', rule: 'GateTest.Quiet == false' });
+  const g2 = Object.assign(newItem(m, typeById('instgate')!, 'No arrests report'), { instruction: 'NarrativeSupport_Zille_Part1', mentions: 'Reports_Turn03_Zille_PostBombingArrests', rule: 'GateTest.Quiet == false' });
+  m.items.push(g1, g2);
+  const o = compile(m, ix);
+  ok(o.errors.length === 0, 'gates compile: ' + o.errors.join(' / '));
+  const dec = o.files.DecisionData?.items.find((x: any) => x.NameInDatabase === 'Turn04_Decision_SordlandOffersInvestment');
+  ok(dec?.$patch && dec.$andRule?.['StoryFragmentProperties.StoryFragmentCondition'] === 'GateTest.Quiet == false' && Object.keys(dec).length === 3, 'scene gate: only an $andRule on the scene\'s rule: ' + JSON.stringify(dec));
+  const ci = o.files.ConditionalInstructionData?.items.find((x: any) => x.NameInDatabase === 'NarrativeSupport_Zille_Part1');
+  ok(JSON.stringify(ci?.$andRule) === JSON.stringify({ 'ConditionalInstructionProperties.ConditionalInstructions.*.Condition': { rule: 'GateTest.Quiet == false', where: { Instruction: 'Reports_Turn03_Zille_PostBombingArrests' } } }), 'instruction gate: the rows that mention the report: ' + JSON.stringify(ci));
+  const bad = { ...m, items: [Object.assign({ ...g1 }, { scene: 'NoSuchScene', rule: '' }), Object.assign({ ...g2 }, { instruction: 'NoSuchCI' })] };
+  const ob = compile(bad, ix);
+  ok(ob.errors.some(e => e.includes('isn’t a scene')) && ob.errors.some(e => e.includes('has no rule')) && ob.errors.some(e => e.includes('isn’t a conditional instruction')), 'gates: a wrong scene, a missing rule and a wrong instruction are errors: ' + ob.errors.join(' / '));
+  // With an index that lists the rows (format 8), a text no row mentions is an error.
+  const ix8 = structuredClone(ix);
+  const e8 = (ix8.entities.ConditionalInstructionData ?? []).find((x: any) => x.name === 'NarrativeSupport_Zille_Part1')!;
+  e8.rows = [{ c: 'RiziaDLCSetup.CurrentTurn == 3', i: 'RiziaDLCSupport.Reports_Turn03_Zille_PostBombingArrests = true' }, { c: '', i: 'X = 1' }];
+  const typo = { ...m, items: [Object.assign({ ...g2 }, { mentions: 'Reports_Turn03_Zille_PostBombingArest' })] };
+  ok(compile(typo, ix8).errors.some(e => e.includes('No row of')), 'instruction gate: a text no row mentions is an error');
+  ok(compile({ ...m, items: [g2] }, ix8).errors.length === 0, 'instruction gate: a row that mentions it is fine');
+}
+
 // Lessons: every "Try it" example compiles in a fresh Rizia mod without errors.
 {
   const ids = new Set<string>();

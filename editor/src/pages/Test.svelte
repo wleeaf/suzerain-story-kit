@@ -182,7 +182,8 @@
       {/if}
       <h3>Other things to check</h3>
       <ul>
-        <li>Is <code>ModKit.Runtime.dll</code> in the game’s <code>Mods</code> folder? (<a href="#/setup">Set up</a>, step 2)</li>
+        <li>Is <code>ModKit.Runtime.dll</code> where your loader reads it: <code>Mods</code> for MelonLoader, <code>KitLoader/Mods</code> for KitLoader? Each loader needs its own build of it. (<a href="#/setup">Set up</a>, step 2)</li>
+        <li>No load report at all? The loader didn’t start the runtime. Its log says why: <code>MelonLoader/Latest.log</code> or <code>KitLoader.log</code> in the game folder.</li>
         <li>Did you play to the right turn, in a campaign of {story}?</li>
         <li>Does the conversation have an “Only available if” rule that was false at that point?</li>
       </ul>
@@ -193,7 +194,7 @@
     <div class="n"><small aria-hidden="true">Part</small>5</div>
     <div class="body">
       <h2>Share it</h2>
-      <p>Send the zip to anyone. They need MelonLoader and the runtime (steps 1 and 2 of <a href="#/setup">Set up</a>), then they unzip it into <code>StoryMods</code> exactly like you did.</p>
+      <p>Send the zip to anyone. They need a mod loader and the runtime (steps 1 and 2 of <a href="#/setup">Set up</a>), then they unzip it into <code>StoryMods</code> exactly like you did. The zip is the same for both loaders: a player on MelonLoader and one on KitLoader install the same file.</p>
       <p>To remove a mod, delete its folder from <code>StoryMods</code>.</p>
     </div>
   </section>

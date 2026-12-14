@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Il2Cpp;
-using MelonLoader;
 
 namespace ModKit.Runtime;
 
@@ -20,8 +19,12 @@ public static class GameIndex
     // 4: character, statVariable, logo and panel on the entities that have them; 5: dialogueIndexes; 6: kind (map places),
     // image and color (place statuses), topic and category (codex), every/resets/calls (conditional instructions),
     // epilogue (story pack details), segments (summaries); the epilogue in the dialogue indexes; 7: audio (the music and
-    // sounds the game's scenes play)
-    const int IndexFormat = 7;
+    // sounds the game's scenes play); 8: rows (a conditional instruction's rules and changes)
+    const int IndexFormat = 8;
+    /// <summary>The dialogue indexes' own format, raised only when they change: a new field of the game index alone then
+    /// rewrites only the game index. Building the dialogue indexes holds the whole dialogue database while the game
+    /// loads, its busiest moment for memory, so they are not rebuilt without need.</summary>
+    const int DialogueFormat = 8;
     /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
     /// update that keeps the game's version number.</summary>
     static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)
@@ -30,22 +33,30 @@ public static class GameIndex
         try { if (db.ContainsKey("database_version")) dbVersion = db["database_version"]?.Trim() ?? "?"; } catch { }
         return $"{UnityEngine.Application.version}|db {dbVersion}|runtime {Plugin.Version}|index {IndexFormat}";
     }
+    /// <summary>The dialogue indexes' stamp: the game index's, with their own format. The editor compares the two
+    /// without the format.</summary>
+    static string DialogueStampOf(string stamp) => stamp[..stamp.LastIndexOf("|index ", StringComparison.Ordinal)] + $"|index {DialogueFormat}";
 
     static readonly string[] Skip = { "_Barks" };
 
     /// <summary>Called before the merge, with the game's own database texts.</summary>
-    public static void Collect(Il2CppSystem.Collections.Generic.Dictionary<string, string> db, MelonLogger.Instance log)
+    public static void Collect(Il2CppSystem.Collections.Generic.Dictionary<string, string> db, IKitLog log)
     {
         var stamp = StampOf(db);
+        var dxStamp = DialogueStampOf(stamp);
+        JsonArray keptDialogue = null;
         if (File.Exists(IndexPath))
         {
             try
             {
                 using var old = JsonDocument.Parse(File.ReadAllText(IndexPath));
-                if (old.RootElement.ValueKind == JsonValueKind.Object && old.RootElement.TryGetProperty("stamp", out var st)
-                    && st.ValueKind == JsonValueKind.String && st.GetString() == stamp && DialogueIndexesFresh(old.RootElement, stamp)) return;
+                if (old.RootElement.ValueKind == JsonValueKind.Object && DialogueIndexesFresh(old.RootElement, dxStamp))
+                {
+                    if (old.RootElement.TryGetProperty("stamp", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == stamp) return;
+                    keptDialogue = JsonNode.Parse(old.RootElement.GetProperty("dialogueIndexes").GetRawText()) as JsonArray;
+                }
             }
-            catch { }
+            catch { keptDialogue = null; }
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var written = new JsonArray();
@@ -53,7 +64,13 @@ public static class GameIndex
         try
         {
             var texts = new List<string>();
-            foreach (var (pack, text) in DialogueIndex.Build(new GameDatabaseTexts(db), stamp))
+            if (keptDialogue != null)
+            {
+                // The game index changed format but the dialogue indexes did not: keep them, and read the audio from them.
+                foreach (var f in keptDialogue) { var name = f.GetValue<string>(); written.Add(name); texts.Add(File.ReadAllText(Path.Combine(Plugin.ModsDir, name))); }
+                log.Msg($"Dialogue index kept for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} (still current).");
+            }
+            else foreach (var (pack, text) in DialogueIndex.Build(new GameDatabaseTexts(db), dxStamp))
             {
                 var name = DialogueIndex.FilePrefix + pack + ".json";
                 Files.WriteAtomic(Path.Combine(Plugin.ModsDir, name), text);
@@ -63,7 +80,7 @@ public static class GameIndex
             // The music and sounds the game's scenes play, for the editor's cue pickers (from every story's dialogue).
             var (music, sounds) = DialogueIndex.Audio(texts);
             audio = new JsonObject { ["music"] = new JsonArray(music.Select(x => (JsonNode)x).ToArray()), ["sounds"] = new JsonArray(sounds.Select(x => (JsonNode)x).ToArray()) };
-            log.Msg($"Dialogue index written for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} in {sw.ElapsedMilliseconds} ms.");
+            if (keptDialogue == null) log.Msg($"Dialogue index written for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} in {sw.ElapsedMilliseconds} ms.");
         }
         catch (Exception e) { log.Warning("Dialogue index failed: " + e.Message); }
         var root = new JsonObject { ["stamp"] = stamp, ["gameVersion"] = UnityEngine.Application.version, ["format"] = IndexFormat };
@@ -123,7 +140,7 @@ public static class GameIndex
     }
 
     /// <summary>Called after the game registered its Lua functions; adds them and writes the file.</summary>
-    public static void Finish(MelonLogger.Instance log)
+    public static void Finish(IKitLog log)
     {
         if (_pending == null) return;
         var fns = new JsonArray();
@@ -256,6 +273,14 @@ public static class GameIndex
                 foreach (System.Text.RegularExpressions.Match m in ResetRx.Matches(ins)) if (seenR.Add(m.Groups[1].Value)) resets.Add(m.Groups[1].Value);
                 foreach (System.Text.RegularExpressions.Match m in CallRx.Matches(ins)) if (seenC.Add(m.Groups[1].Value)) calls.Add(m.Groups[1].Value);
             }
+        // Index format 8: the rows themselves (rule and changes), so the editor can show which rows a gate on this
+        // instruction takes ("the rows whose changes mention …"). Like the dialogue index, it stays on the player's machine.
+        if (p.TryGetProperty("ConditionalInstructions", out var all) && all.ValueKind == JsonValueKind.Array)
+        {
+            var list = new JsonArray();
+            foreach (var r in all.EnumerateArray()) list.Add(new JsonObject { ["c"] = S(r, "Condition") ?? "", ["i"] = S(r, "Instruction") ?? "" });
+            o["rows"] = list;
+        }
         if (resets.Count > 0) o["resets"] = resets;
         if (calls.Count > 0) o["calls"] = calls;
         if (p.TryGetProperty("Priority", out var pr) && pr.ValueKind == JsonValueKind.Number && pr.TryGetInt32(out var pri) && pri != 0) o["priority"] = pri;
