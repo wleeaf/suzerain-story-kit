@@ -245,6 +245,12 @@ export const MORE_LESSONS: Lesson[] = [
         'Leave **It is** on “yes while the rule holds, no otherwise”.',
       ] },
       { p: 'Facts are checked in the order listed, so a fact can read the ones above it. A fact can instead be **held at yes** (or **no**) while its rule holds and left alone otherwise: use that for a value something else sets too, such as one of the game’s.' },
+      { p: 'A fact can also keep a **text** or a **number**:' },
+      { terms: [
+        ['A list of names', 'Each row is a name with a rule. The text lists the names whose rule holds, as people write them: “Isor, Nanta and Zille”. A line can then say “We hold {Set.Held}.”'],
+        ['The first that holds', 'Each row is a value with a rule; the fact takes the first whose rule holds, else the value under **otherwise**. Good for a word that sums things up, like “strong” or “weak”.'],
+        ['A copy', 'The fact keeps the value of a sum, like our losses since the last council, while its rule holds.'],
+      ] },
       { h: 'Test it in the game' },
       { steps: PLAY('Make the rule true (for example with a decision). After the next scene, a conversation or decision that tests the fact behaves as if it were true.') },
     ],
@@ -581,7 +587,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'A **war operation** is one battle on the war table. Its **phases** come up in the story like decisions; each opens the war map with the **board** you set up.' },
       { terms: [
         ['Board', 'Which tiles are in play, who holds them, forts, supply lines and the enemy’s units. Start from one of the game’s operations and change it, or from your own war map.'],
-        ['Events', 'Something that happens on a war turn, such as a message or reinforcements.'],
+        ['Events', 'Something that happens on a war turn or when a tile changes hands: a scene over the map, changes, or units that **land**. A landing puts units of a side on free tiles near the first tile you list that the side still holds (a port, say), at a turn or once a rule holds.'],
         ['Objectives', 'Tiles the player is asked to take.'],
         ['Result', 'A rule that says whether the operation was won, and the reports for winning and losing.'],
       ] },

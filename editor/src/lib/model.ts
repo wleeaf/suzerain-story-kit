@@ -65,7 +65,17 @@ export interface Conversation {
   order?: Order | null;
   /** Shared sections that steps of the conversation continue at. */
   sections: Section[];
+  /** Other times it comes up (a council every war turn): each with its own title, place in the story, map place and
+   *  rule, playing the same lines. Compiled as more scenes of the game that open the one dialogue, as the game's own
+   *  scenes sometimes do. */
+  repeats?: Repeat[];
 }
+
+/** One more time a conversation comes up (Conversation.repeats). */
+export interface Repeat { key: string; title: string; subtitle: string; placement: Anchor | null; token: string; condition: string }
+export const newRepeat = (key: string, c: Conversation): Repeat => ({ key, title: c.title, subtitle: c.subtitle, placement: null, token: c.token, condition: '' });
+/** The internal names of a conversation's scenes: its own and those of its repeats. */
+export const sceneKeys = (c: Conversation): string[] => [c.key, ...(c.repeats ?? []).map(r => r.key)];
 
 /**
  * Any content other than a conversation: a decision, decree, news article, ... Its fields depend on its type, and the
@@ -137,7 +147,7 @@ export function decreeFlag(mod: { id: string }, key: string): string {
 
 /** Every internal name the mod uses (conversations and items), so a new one can be kept unique. */
 export function usedKeys(mod: Mod, except?: object): Set<string> {
-  return new Set([...mod.conversations.filter(c => c !== except).map(c => c.key), ...mod.items.filter(i => i !== except).map(i => i.key)]);
+  return new Set([...mod.conversations.flatMap(c => [...(c !== except ? [c.key] : []), ...(c.repeats ?? []).filter(r => r !== except).map(r => r.key)]), ...mod.items.filter(i => i !== except).map(i => i.key)]);
 }
 
 /** A unique internal name for a title, numbered when another conversation or item already has it. */
@@ -243,6 +253,11 @@ export function migrateMod(m: any): Mod {
     blocks(list(c, 'body'));
     c.sections = list(c, 'sections').filter((x: any) => x && typeof x === 'object');
     for (const x of c.sections) { str(x, 'id', uid()); str(x, 'name', 'Section'); blocks(list(x, 'body')); }
+    c.repeats = list(c, 'repeats').filter((x: any) => x && typeof x === 'object');
+    for (const r of c.repeats) {
+      for (const k of ['key', 'title', 'subtitle', 'token', 'condition']) str(r, k);
+      if (!r.placement || typeof r.placement.fragment !== 'string') r.placement = null;
+    }
     if (typeof c.autoKey !== 'boolean') c.autoKey = c.key === keyFor(m, c.title);
     fixOrder(c);
   }

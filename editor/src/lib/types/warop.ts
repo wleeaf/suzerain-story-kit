@@ -5,11 +5,12 @@
 import { keyBody, modMigrators, modSet, uid, type Item, type Mod } from '../model.ts';
 import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } from './schema.ts';
 import { MAP_PREFIX, boardWar, type MapTile } from './warmap.ts';
-import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, type Board } from '../warindex.ts';
+import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, unitLabel, type Board } from '../warindex.ts';
+import { withModUnits } from './unittype.ts';
 
 export const SIDES: [string, string][] = [['Player', 'the player'], ['Enemy', 'the enemy']];
 export const EVENT_KINDS: [string, string][] = [['turn', 'At a turn of a phase'], ['capture', 'When a tile changes hands'],
-  ['battle', 'When a battle starts on a tile'], ['unitAction', 'When a unit acts on a tile']];
+  ['battle', 'When a battle starts on a tile'], ['unitAction', 'When a unit acts on a tile'], ['land', 'Units land (at a turn, or once a rule holds)']];
 const ACTION_LABELS: Record<string, string> = {
   Move: 'moves', Fortify: 'fortifies', Swap: 'swaps places', SupportLandBattleAttackerFromSea: 'supports an attack from the sea',
   SupportLandBattleDefenderFromSea: 'supports a defence from the sea', SupportAttacker: 'supports an attack', SupportDefender: 'supports a defence',
@@ -27,15 +28,23 @@ export function warFacts(mod: { id: string }, it: { key: string; title: string }
     cities: { name: f('CitiesTaken'), type: 'Integer' as const, label: `${t}: cities held after the last phase`, description: `Made by the editor: the game’s count of the war map’s cities Rizia held (its own border cities included) when the last phase of “${t}” ended.` },
     enemyLosses: { name: f('EnemyLosses'), type: 'Integer' as const, label: `${t}: enemy losses`, description: `Made by the editor: enemy units lost in “${t}” (the game counts them).` },
     playerLosses: { name: f('PlayerLosses'), type: 'Integer' as const, label: `${t}: our losses`, description: `Made by the editor: our units lost in “${t}” (the game counts them).` },
+    tilesHeld: { name: f('TilesHeld'), type: 'Integer' as const, label: `${t}: land tiles we hold`, description: `Made by the editor: how many land tiles of “${t}” the player holds, kept up to date while it is fought (and as the last phase left them).` },
   };
 }
+/** The yes/no memory item that says a landing of an operation has happened (one per "land" event, by its number
+ *  among them), so it lands once even when a save is loaded. */
+export const landedFlag = (mod: { id: string }, it: { key: string }, n: number) => flagName(modSet(mod), 'War', `${keyBody(mod, it.key)}_Landed${n}`);
+const landEvents = (it: Item) => ((it.events ?? []) as any[]).filter(e => e.on === 'land');
 /** The game's own war values the facts read. */
 export const CAPTURED_CITIES = 'RiziaDLC.War_CapturedCityCount';
 
 export const phaseKey = (it: { key: string }, i: number) => `${it.key}_Phase${i + 1}`;
 export const objectiveKey = (it: { key: string }, i: number) => `${it.key}_Objective${i + 1}`;
-export const newPhase = () => ({ title: '', subtitle: '', placement: null, token: '', condition: '' });
-export const newEvent = () => ({ on: 'turn', phase: 1, turn: 1, tile: '', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Move', fragment: '', instruction: '', once: true, when: '' });
+export const newPhase = () => ({ title: '', subtitle: '', placement: null, token: '', condition: '', onEnd: '' });
+export const newEvent = () => ({ on: 'turn', phase: 1, turn: 1, tile: '', to: 'Player', tileSide: 'Enemy', attacker: 'Player', side: 'Player', action: 'Move', fragment: '', instruction: '', once: true, when: '',
+  units: [] as { unit: string; when: string }[], near: [] as { tile: string }[], quiet: true });
+export const newLandUnit = () => ({ unit: '', when: '' });
+export const newNearTile = () => ({ tile: '' });
 export const newObjective = () => ({ objective: '', start: true });
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -55,10 +64,17 @@ export const tiles: Source = (_ix, mod) => {
   if (!w) return own;
   return [...own, ...w.map.tiles.map(t => t.name).sort(compareTiles).map(n => { const t = tileOf(w, n); return { value: n, label: `Tile ${n}`, detail: t ? `${t.type === 'Sea' ? 'Sea' : t.ground === 'Mountain' ? 'Mountains' : 'Land'}${t.defence && t.defence !== 'None' ? ' · ' + t.defence.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : ''}` : '' }; })];
 };
+/** Unit types that can land: the game's land and naval units and the mod's own (not cities or aircraft). */
+const landUnits: Source = (_ix, mod) => {
+  const w = withModUnits(getWar(), mod);
+  return (w?.unitTypes ?? []).filter(u => u.class === 'LandUnit' || u.class === 'NavalUnit')
+    .map(u => ({ value: u.name, label: unitLabel(w, u.name), detail: `${u.class === 'NavalUnit' ? 'Naval unit' : 'Land unit'}${(u as any).mine ? ' · yours' : ''}` }));
+};
 /** Scenes a war event can open: the mod's decisions and conversations, and the game's war decisions. */
 const scenes: Source = (ix, mod) => [
   ...mod.items.filter(i => i.type === 'decision').map(i => ({ value: i.key, label: i.title || i.key, detail: 'Your decision' })),
   ...mod.conversations.map(c => ({ value: c.key, label: c.title || c.key, detail: 'Your conversation' })),
+  ...mod.conversations.flatMap(c => c.repeats ?? []).map(r => ({ value: r.key, label: r.title || r.key, detail: 'Your conversation (another time)' })),
   ...ofStory(ix, 'DecisionData', mod.pack).filter(d => /^OP\d|War/i.test(d.name)).map(d => ({ value: d.name, label: d.title ?? d.name, detail: 'Game decision' })),
 ];
 /** The mod's war objectives (lib/types/objective.ts). */
@@ -84,6 +100,7 @@ export const warop: ContentType = {
           { key: 'subtitle', kind: 'text', label: 'Subtitle', hint: 'One line under the title.', placeholder: 'e.g. The march on Arces' },
           { key: 'placement', kind: 'placement', label: 'When and where', hint: 'When this phase comes up, and the place on the map it opens from.', word: 'phase',
             openedBy: 'Or leave it unplaced and open it from a change elsewhere.' },
+          { key: 'onEnd', kind: 'changes', label: 'When it ends', hint: 'Changes made when the player ends this phase (publish its report, say).', empty: 'Nothing else changes' },
         ] },
     ] },
     { title: 'The board', fields: [
@@ -93,18 +110,30 @@ export const warop: ContentType = {
       { key: 'events', kind: 'list', label: 'Events', hint: 'Things that happen on the war map: a scene at a turn, when a tile changes hands or a battle starts, or a change when a unit acts.', addLabel: '+ Add an event', itemLabel: 'Event', make: newEvent,
         fields: [
           { key: 'on', kind: 'select', options: EVENT_KINDS, label: 'It happens', hint: 'What sets it off.' },
-          { key: 'phase', kind: 'number', min: 1, max: 20, label: 'In phase', hint: 'The phase number (1 is the first).', show: e => e.on === 'turn' },
-          { key: 'turn', kind: 'number', min: 1, max: 50, label: 'At war turn', hint: 'The turn of that phase (1 is the first).', show: e => e.on === 'turn' },
-          { key: 'tile', kind: 'pick', source: tiles, label: 'On tile', hint: 'A tile that takes part in the operation.', placeholder: 'Pick a tile, e.g. 12', show: e => e.on !== 'turn' },
+          { key: 'phase', kind: 'number', min: 1, max: 20, label: 'In phase', hint: 'The phase number (1 is the first).', show: e => e.on === 'turn' || e.on === 'land' },
+          { key: 'turn', kind: 'number', min: 1, max: 50, label: 'At war turn', hint: 'The turn of that phase (1 is the first; turn 1 is when the phase opens).', show: e => e.on === 'turn' || e.on === 'land' },
+          { key: 'tile', kind: 'pick', source: tiles, label: 'On tile', hint: 'A tile that takes part in the operation.', placeholder: 'Pick a tile, e.g. 12', show: e => e.on !== 'turn' && e.on !== 'land' },
           { key: 'to', kind: 'select', options: SIDES, label: 'Taken by', hint: 'Who takes the tile.', show: e => e.on === 'capture' },
           { key: 'attacker', kind: 'select', options: SIDES, label: 'Attacked by', hint: 'Who attacks.', show: e => e.on === 'battle' },
           { key: 'tileSide', kind: 'select', options: SIDES, label: 'Held by', hint: 'Who holds the tile when the battle starts.', show: e => e.on === 'battle' },
           { key: 'side', kind: 'select', options: SIDES, label: 'A unit of', hint: 'Whose unit acts.', show: e => e.on === 'unitAction' },
+          { key: 'side', kind: 'select', options: SIDES, label: 'Units of', hint: 'Whose units land. They land on free tiles that side holds.', show: e => e.on === 'land' },
+          { key: 'units', kind: 'list', label: 'Units', hint: 'The units that land, one row each. A row with a rule lands only while it holds (a tank only while the enemy is strong, say).', addLabel: '+ Add a unit', itemLabel: 'Unit', make: newLandUnit, show: e => e.on === 'land',
+            fields: [
+              { key: 'unit', kind: 'pick', source: landUnits, label: 'Unit', hint: 'A land unit lands on land, a ship at sea.', placeholder: 'Pick a unit type' },
+              { key: 'when', kind: 'rule', label: 'Only if', hint: 'Checked when they land.', empty: 'Always' },
+            ] },
+          { key: 'near', kind: 'list', label: 'Near', hint: 'Where they land, in order: next to the first of these tiles that their side still holds (a port, say). Each unit takes the nearest free tile.', addLabel: '+ Add a tile', itemLabel: 'Tile', make: newNearTile, show: e => e.on === 'land',
+            fields: [
+              { key: 'tile', kind: 'pick', source: tiles, label: 'Tile', hint: 'A tile that takes part in the operation.', placeholder: 'Pick a tile, e.g. 2' },
+            ] },
+          { key: 'quiet', kind: 'yesno', label: 'Out of reach', hint: 'Yes: only on tiles with no tile of the other side next to them, as troops come ashore behind the lines.', show: e => e.on === 'land' },
           { key: 'action', kind: 'select', options: ACTIONS.map(a => [a, ACTION_LABELS[a] ?? a] as [string, string]), label: 'Does', hint: 'What the unit does there.', show: e => e.on === 'unitAction' },
-          { key: 'fragment', kind: 'pick', source: scenes, label: 'Opens', hint: 'A decision or conversation shown over the war map (its own rule must hold too).', placeholder: 'Pick a decision or conversation', show: e => e.on !== 'unitAction' },
-          { key: 'instruction', kind: 'changes', label: 'Changes', hint: 'What changes when it happens.', empty: 'Nothing changes', show: e => e.on === 'unitAction' },
-          { key: 'once', kind: 'yesno', label: 'Only once', hint: 'Yes: it happens the first time only.' },
-          { key: 'when', kind: 'rule', label: 'Only if', hint: 'Checked when the phase opens.', empty: 'Always' },
+          { key: 'fragment', kind: 'pick', source: scenes, label: 'Opens', hint: 'A decision or conversation shown over the war map (its own rule must hold too).', placeholder: 'Pick a decision or conversation', show: e => e.on !== 'unitAction' && e.on !== 'land' },
+          { key: 'instruction', kind: 'changes', label: 'Changes', hint: 'What changes when it happens (a tile changing hands may open a scene, make changes, or both).', empty: 'Nothing changes', show: e => e.on === 'unitAction' || e.on === 'capture' || e.on === 'land' },
+          { key: 'once', kind: 'yesno', label: 'Only once', hint: 'Yes: it happens the first time only.', show: e => e.on !== 'land' },
+          { key: 'when', kind: 'rule', label: 'Only if', hint: 'Checked when the phase opens.', empty: 'Always', show: e => e.on !== 'land' },
+          { key: 'when', kind: 'rule', label: 'Once this holds', hint: 'Checked at the start of every war turn from that turn on: they land, once, the first time it holds.', empty: 'At that turn', show: e => e.on === 'land' },
         ] },
     ] },
     { title: 'How it ends', fields: [
@@ -155,8 +184,18 @@ export const warop: ContentType = {
     for (const k of Object.keys(fresh)) if (b[k] === undefined) b[k] = fresh[k];
     if (typeof b.setup !== 'object' || !b.setup) b.setup = {};
     if (!Array.isArray(b.variants)) b.variants = [];
+    for (const p of it.phases ?? []) if (typeof p.onEnd !== 'string') p.onEnd = '';
+    for (const e of it.events ?? []) {
+      if (!Array.isArray(e.units)) e.units = [];
+      if (!Array.isArray(e.near)) e.near = [];
+      if (typeof e.quiet !== 'boolean') e.quiet = true;
+      if (typeof e.instruction !== 'string') e.instruction = '';
+    }
   },
-  memory: (it, mod) => Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description })),
+  memory: (it, mod) => [
+    ...Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description })),
+    ...landEvents(it).map((_, i) => ({ name: landedFlag(mod, it, i + 1), type: 'Boolean' as const, value: 'False', description: `Made by the editor: the ${i === 0 ? 'first' : `number ${i + 1}`} landing of “${it.title}” has happened.` })),
+  ],
   opens: it => [it.winReport, it.loseReport, ...(it.events ?? []).map((e: any) => e.fragment)].filter((x: any) => typeof x === 'string' && x),
   summary: it => `${it.phases.length} phase${it.phases.length === 1 ? '' : 's'}${it.phases.some((p: any) => p.placement?.fragment) ? '' : ' · not placed'}`,
 
@@ -191,17 +230,36 @@ export const warop: ContentType = {
     if (!w) ctx.warn('The war index isn’t connected, so the board can’t be checked. Connect it on the Set up page (war-index.json, next to the game index).');
     const inOp = w ? new Set(boardTiles(w, it.board)) : null;
     if (w) for (const p of boardProblems(w, it.board)) (p.level === 'error' ? ctx.err : ctx.warn)(p.text);
-    const sceneKeys = new Set([...ctx.mod.items.filter(i => i.type === 'decision').map(i => i.key), ...ctx.mod.conversations.map(c => c.key)]);
+    const sceneKeys = new Set([...ctx.mod.items.filter(i => i.type === 'decision').map(i => i.key), ...ctx.mod.conversations.flatMap(c => [c.key, ...(c.repeats ?? []).map((r: any) => r.key)])]);
     const gameNames = new Set([...(ctx.ix.entities.DecisionData ?? []), ...(ctx.ix.entities.ConversationData ?? [])].map(e => e.name));
     it.events.forEach((e: any, i: number) => {
       const name = `Event ${i + 1}`;
       if (!EVENT_KINDS.some(([v]) => v === e.on)) { ctx.err(`${name} is of a kind this editor doesn’t know.`); return; }
-      if (e.on === 'turn') {
+      if (e.on === 'turn' || e.on === 'land') {
         if (!(e.phase >= 1)) ctx.err(`${name} has no phase.`);
         else if (e.phase > it.phases.length) ctx.err(`${name} happens in phase ${e.phase}, but the operation has ${it.phases.length} phase${it.phases.length === 1 ? '' : 's'}.`);
         if (!(e.turn >= 1)) ctx.err(`${name} has no war turn.`);
         else if (e.turn > (it.turnLimit || 10)) ctx.warn(`${name} happens at war turn ${e.turn}, but a phase lasts ${it.turnLimit || 10} turns.`);
-      } else if (!e.tile) ctx.err(`${name} has no tile. Pick the tile it happens on.`);
+      }
+      if (e.on === 'land') {
+        const units = (e.units ?? []) as { unit: string; when: string }[];
+        if (!units.length) ctx.err(`${name} lands no units. Add the units that land.`);
+        const known = w ? new Map(withModUnits(w, ctx.mod)!.unitTypes.map(u => [u.name, u])) : null;
+        units.forEach((u, j) => {
+          if (!u.unit) ctx.err(`Unit ${j + 1} of ${name.toLowerCase()} has no unit type. Pick one.`);
+          else if (known && !known.has(u.unit)) ctx.err(`Unit ${j + 1} of ${name.toLowerCase()} is “${u.unit}”, which is neither a unit type of the game nor one of yours.`);
+          else if (known && !['LandUnit', 'NavalUnit'].includes(known.get(u.unit)!.class)) ctx.err(`Unit ${j + 1} of ${name.toLowerCase()} is a ${known.get(u.unit)!.class === 'City' ? 'city' : 'plane'}, which can’t land. Pick a land unit or a ship.`);
+          ctx.checkExpr(`The rule of unit ${j + 1} of ${name.toLowerCase()}`, u.when, 'condition');
+        });
+        const near = ((e.near ?? []) as { tile: string }[]).map(x => x.tile).filter(Boolean);
+        if (!near.length) ctx.err(`${name} says nowhere to land. Add a tile under “Near”.`);
+        for (const t of near) if (inOp && !inOp.has(t)) ctx.err(`${name} lands near tile ${t}, which doesn’t take part in the operation.`);
+        ctx.checkExpr(`The rule of ${name.toLowerCase()}`, e.when, 'condition');
+        ctx.checkExpr(`The change of ${name.toLowerCase()}`, e.instruction, 'instruction');
+        return;
+      }
+      if (e.on === 'turn') { /* checked above */ }
+      else if (!e.tile) ctx.err(`${name} has no tile. Pick the tile it happens on.`);
       else if (inOp && !inOp.has(e.tile)) ctx.err(`${name} happens on tile ${e.tile}, which doesn’t take part in the operation.`);
       else if (w && e.on === 'capture') {
         const owner = effectiveTile(w, it.board, e.tile, -1).owner;
@@ -210,8 +268,12 @@ export const warop: ContentType = {
       if (e.on === 'unitAction') {
         if (!e.instruction.trim()) ctx.err(`${name} changes nothing. Add the change it makes.`);
         ctx.checkExpr(`The change of ${name.toLowerCase()}`, e.instruction, 'instruction');
-      } else if (!e.fragment) ctx.err(`${name} opens nothing. Pick the decision or conversation it opens.`);
-      else if (!sceneKeys.has(e.fragment) && !gameNames.has(e.fragment)) ctx.err(`${name} opens “${e.fragment}”, which is neither in your mod nor in the game.`);
+      } else if (e.on === 'capture' && !e.fragment && e.instruction?.trim()) ctx.checkExpr(`The change of ${name.toLowerCase()}`, e.instruction, 'instruction');
+      else if (!e.fragment) ctx.err(`${name} opens nothing. Pick the decision or conversation it opens${e.on === 'capture' ? ', or add the changes it makes' : ''}.`);
+      else {
+        if (e.on === 'capture' && e.instruction?.trim()) ctx.checkExpr(`The change of ${name.toLowerCase()}`, e.instruction, 'instruction');
+        if (!sceneKeys.has(e.fragment) && !gameNames.has(e.fragment)) ctx.err(`${name} opens “${e.fragment}”, which is neither in your mod nor in the game.`);
+      }
       ctx.checkExpr(`The “only if” rule of ${name.toLowerCase()}`, e.when, 'condition');
     });
     it.objectives.forEach((o: any, i: number) => {
@@ -241,7 +303,7 @@ export const warop: ContentType = {
       },
     }, `${ctx.prefix}/Operations/${ctx.mod.name}`));
     it.phases.forEach((p: any, i: number) => {
-      const end = [`${f.phases.name} = ${i + 1};`, ...(cities ? [`${f.cities.name} = ${CAPTURED_CITIES};`] : [])].join('\n');
+      const end = [`${f.phases.name} = ${i + 1};`, ...(cities ? [`${f.cities.name} = ${CAPTURED_CITIES};`] : []), ...(String(p.onEnd ?? '').trim() ? [String(p.onEnd).trim()] : [])].join('\n');
       ctx.add('WarFragmentData', ctx.entity(phases[i], {
         TagsProperties: { Tags: '' },
         WarFragmentProperties: { Operation: it.key, HubWarFragmentTitle: p.title.trim() || `${it.title} – Phase ${roman(i + 1)}`, HubWarFragmentSubtitle: p.subtitle },
@@ -270,12 +332,19 @@ export const warop: ContentType = {
     if (it.musicIntro.trim()) settings.musicIntro = it.musicIntro.trim();
     if (it.musicLoop.trim()) settings.musicLoop = it.musicLoop.trim();
     ctx.kit('WarOperation', {
-      operation: it.key, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
+      operation: it.key, tilesHeld: f.tilesHeld.name, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
       events: it.events.map((e: any) => {
         const base = { on: e.on, ...(e.when.trim() ? { when: e.when.trim() } : {}), once: !!e.once };
         switch (e.on) {
           case 'turn': return { ...base, phase: e.phase, turn: e.turn, fragment: e.fragment };
-          case 'capture': return { ...base, tile: e.tile, to: e.to, fragment: e.fragment };
+          case 'capture': return { ...base, tile: e.tile, to: e.to, ...(e.fragment ? { fragment: e.fragment } : {}), ...(e.instruction?.trim() ? { instruction: e.instruction.trim() } : {}) };
+          case 'land': {
+            const n = landEvents(it).indexOf(e) + 1;
+            return { on: 'land', phase: e.phase, turn: e.turn, ...(e.when.trim() ? { when: e.when.trim() } : {}), side: e.side || 'Enemy',
+              units: (e.units ?? []).filter((u: any) => u.unit).map((u: any) => ({ unit: u.unit, ...(u.when?.trim() ? { when: u.when.trim() } : {}) })),
+              near: (e.near ?? []).map((x: any) => x.tile).filter(Boolean), quiet: e.quiet !== false, flag: landedFlag(ctx.mod, it, n),
+              ...(e.instruction?.trim() ? { instruction: e.instruction.trim() } : {}) };
+          }
           case 'battle': return { ...base, tile: e.tile, tileSide: e.tileSide, attacker: e.attacker, fragment: e.fragment };
           default: return { ...base, tile: e.tile, side: e.side, action: e.action, instruction: e.instruction.trim() };
         }

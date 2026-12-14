@@ -38,7 +38,10 @@
     const out: { value: string; label: string; detail: string }[] = [];
     s?.Turns.forEach((t, ti) => t.Steps.forEach((st, si) => st.Fragments.forEach(f =>
       out.push({ value: f, label: titles.get(f) ?? f.replace(/_/g, ' '), detail: `Turn ${ti + 1}, step ${si + 1}` }))));
-    for (const c of app.mod.conversations) if (c.key !== self && c.placement?.fragment) out.push({ value: c.key, label: c.title, detail: 'Your conversation' });
+    for (const c of app.mod.conversations) {
+      if (c.key !== self && c.placement?.fragment) out.push({ value: c.key, label: c.title, detail: 'Your conversation' });
+      for (const r of c.repeats ?? []) if (r.key !== self && r.placement?.fragment) out.push({ value: r.key, label: r.title, detail: 'Your conversation' });
+    }
     for (const i of app.mod.items) if (i.key !== self && typeById(i.type)?.placeable && i.placement?.fragment) out.push({ value: i.key, label: i.title, detail: `Your ${typeById(i.type)!.label}` });
     return out;
   });
@@ -51,7 +54,7 @@
     return [...near, ...events.filter(e => !near.includes(e))];
   });
   function placedWith(key: string) {
-    const a = app.mod.conversations.find(c => c.key === key)?.placement ?? app.mod.items.find(i => i.key === key)?.placement;
+    const a = app.mod.conversations.find(c => c.key === key)?.placement ?? app.mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === key)?.placement ?? app.mod.items.find(i => i.key === key)?.placement;
     return !!a && a.mode === 'with' && a.fragment === placement?.fragment;
   }
   const ordered = $derived(!!order && !!(order.after || order.before || order.blocksWar || order.blocksTurnEnd));

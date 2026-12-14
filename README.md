@@ -375,7 +375,15 @@ In the editor, a **war operation** is written like any other item (phases with "
 map, events, how it ends), and **New war** in the Write sidebar writes a whole war from a few answers: the operation,
 its phases, the win and lose reports, a decision that declares the war, and news of the outcome. Each operation keeps
 **war facts** the rules and changes can use by name: won, over, phases played, cities taken in the last phase, enemy
-losses and our losses.
+losses, our losses and the land tiles we hold. Its events can open scenes over the map, make changes when a tile
+changes hands, or land units mid-war (`"on": "land"`: a side, units each with an optional rule, the tiles to land
+near in order, at a phase and turn or once a rule holds; the runtime puts each unit on the nearest free tile its side
+holds, out of contact if asked, and sets the landing's own yes/no memory item so it happens once). A phase can make
+changes when it ends.
+
+A **conversation** can come up more than once: each further time is its own scene (title, subtitle, moment, map
+place, rule) opening the same lines. **Facts** keep yes/no items, and also texts (a list of the names whose rule
+holds, joined "A, B and C"; the first value whose rule holds) and numbers (the first that holds; a copy of a sum).
 
 ## Playtest
 

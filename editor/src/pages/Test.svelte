@@ -28,6 +28,7 @@
     const mine = new Map<string, { title: string; placement: Anchor | null }>([
       ...app.mod.items.filter(i => i.placement !== undefined).map(i => [i.key, { title: i.title, placement: i.placement ?? null }] as const),
       ...app.mod.conversations.map(c => [c.key, { title: c.title, placement: c.placement }] as const),
+      ...app.mod.conversations.flatMap(c => c.repeats ?? []).map(r => [r.key, { title: r.title, placement: r.placement }] as const),
     ]);
     const when = (a: Anchor | null, seen: Set<string>): string => {
       if (!a?.fragment) return '';
@@ -37,7 +38,9 @@
       const at = findStep(a.fragment);
       return at ? `${mode} ${at}` : '';
     };
-    return app.mod.conversations.map(c => ({ title: c.title, when: when(c.placement, new Set([c.key])), place: (ix.entities.MapTokenData ?? []).find(t => t.name === c.token)?.title ?? '' }));
+    const token = (t: string) => (ix.entities.MapTokenData ?? []).find(x => x.name === t)?.title ?? '';
+    return app.mod.conversations.flatMap(c => [{ title: c.title, when: when(c.placement, new Set([c.key])), place: token(c.token) },
+      ...(c.repeats ?? []).map(r => ({ title: r.title, when: when(r.placement, new Set([r.key])), place: token(r.token) }))]);
   });
 
   const stillBad = (what: string) => !!errors && !confirm(`Your mod still has ${errors} problem${errors === 1 ? '' : 's'} marked red. The game may skip those parts. ${what} anyway?`);

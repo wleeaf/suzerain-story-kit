@@ -50,7 +50,7 @@ Each type lists: the form (what a writer fills in), what it compiles to, and whe
 
 | Type | Form | Compiles to | Zille War |
 |---|---|---|---|
-| Conversation | exists today | dialogue, fragments, flow | F1, F8, F13-14, F28 |
+| Conversation | exists today; "it comes up again" adds more times the same lines come up, each with its own title, subtitle, moment, map place and rule | dialogue, fragments (one `ConversationData` per time, all opening the same dialogue), flow | F1, F8, F13-14, F28 |
 | Decision | title, description, hub texts, options (text, rule, changes), when and where | `DecisionData` | F11 city events, mid-war choices |
 | Choice panel | title, pages (pick one or several, or carousel), options with rule and changes, bar and counter, what opens after | `PagedDecisionPanelData` + pages + options | F20 peace treaty |
 | Decree | title, description, category, decree panel, cost text, available if, blocked if (+ message), when enacted, councillor reactions (one row per councillor), hidden until turn | `DecreeData` + generated `DecreeApprovalData` | F17 |
@@ -63,7 +63,7 @@ Each type lists: the form (what a writer fills in), what it compiles to, and whe
 | Codex entry | title, topic (decides the category), picture, text, keywords, unlocked from the start / by a change / by a rule | `CodexEntryData` with its own `IsEnabledVariable`; game entries are changed by game text edits | F25 |
 | Map place status | title, subtitle, icon, colour, from/to turn, progress, on add/remove | `TokenStatusEffectData` | F26 badges |
 | Resource and HUD line | stat, per-turn amount, active while, description | `HUDPeriodicStatModifierData` + `$append` | F19 |
-| Facts | yes/no memory items, each "yes while *rule*, no otherwise" or held at yes/no while *rule*, in order | one `ConditionalInstructionData` checked every step and scene | F2 war state flags |
+| Facts | memory items kept up to date, in order: yes/no ("yes while *rule*, no otherwise", or held at yes/no while *rule*); a text listing the names whose rule holds ("Isor, Nanta and Zille"); the first text or number whose rule holds, else a fallback; a copy of a sum while a rule holds | one `ConditionalInstructionData` checked every step and scene (lists and first-that-holds compile to one Lua row each) | F2 war state flags, F8 council state |
 | Foreign relation | country, rule → relation level, lasting floor/ceiling while a rule holds | per-fragment `ConditionalInstructionData` | F15 |
 | Ending | title, conversation, condition, epilogue lines and slides, summary rows | ending fragment, epilogue patch, `SummarySegmentData` | F21 |
 | Narrative war | name, enemy, declaration turn, front turns, end turn, score to win (a wizard) | a bundle of the types above: declaring decision, front decisions moving a score, a situation, an ending decision, victory and peace news, the enemy country's relation | Sordland-style wars |
@@ -74,7 +74,7 @@ Each type lists: the form (what a writer fills in), what it compiles to, and whe
 
 | Type | Form | Bridge | Zille War |
 |---|---|---|---|
-| War operation | name, story, phases (title, subtitle, map place, when), start rule, ends early if, result rule and variable, win and lose report, tiles taking part, tile setup per rule (owner, fort, flags), enemy and city units per rule, supply lines, events (at phase and turn, on capture, on battle, on unit action → scene or changes), settings (turn limit, reinforcements, air) | operation registry and per-operation settings on `WarOperationManager.Setup` | F3, F4, F6, F7, F10 |
+| War operation | name, story, phases (title, subtitle, map place, when), start rule, ends early if, result rule and variable, win and lose report, tiles taking part, tile setup per rule (owner, fort, flags), enemy and city units per rule, supply lines, events (at phase and turn, on capture → scene and/or changes, on battle, on unit action → changes, landings → units of a side put mid-war near the first listed tile it holds, at a turn or once a rule holds), changes when a phase ends, settings (turn limit, reinforcements, air) | operation registry and per-operation settings on `WarOperationManager.Setup`; landings after the game's own war events each turn (`WarFlowManager.EvaluateWarFlowEvents`); the tiles held counted on `WarTile.SetTileAllegiance` | F3, F4, F6, F7, F10 |
 | Unit type / city | based on a game unit, name, description, class, side, stats, flags, training costs, trainable, icon | asset loader hook + production list | F6 garrison, F14 arms |
 | Objective | name, description, tile, on start, on complete | objective injection | F3 |
 | War map | map image panels, tiles (shape mask, terrain, neighbours, sea or shore, fort), camera bounds | tile builder on the war map setup | F5 (134 tiles) |
@@ -97,7 +97,8 @@ features, the same for every mod:
 | F12 supply levers | Decision or Decree + a number memory item the operation's rules read |
 | F13 call scheduler | Conversation + "when and where" with ordering groups (5) |
 | F19 lasting modifiers | the Lasting change block |
-| F29 war facts | built-in memory items every war operation writes (last result, held places, losses) |
+| F29 war facts | built-in memory items every war operation writes (won, over, phases played, cities taken, losses, land tiles held) |
+| Gap 4 landings | "Units land" events of the war operation |
 | F30 scene ordering | ordering groups in "when and where" (5) |
 | F31 saves | runtime; mod state lives in variables and entity updates the game already saves |
 | F32 expression plumbing | the editor compiler (already checks against the game's Lua rules) |

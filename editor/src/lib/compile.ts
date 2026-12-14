@@ -1,8 +1,8 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, migrateMod, modSet, decreeFlag, hasOrder } from './model.ts';
+import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse, changesHaveIf, toLua } from './expr.ts';
+import { parse, changesHaveIf, toLua, exprLua } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -147,7 +147,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const hidden: string[] = [];   // flags the editor makes for "only once" options
   const existing = new Set(Object.values(ix.entities).flat().map(e => e.name));
   const placements: { at: typeof at; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
-  const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
+  const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
   // What changes in the mod open, publish or make available (EnableNews("X"), ..., a decree's flag set to true).
   const opened = new Set<string>();
   const decreeByFlag = new Map(mod.items.filter(i => i.type === 'decree').map(i => [decreeFlag(mod, i.key), i.key]));
@@ -393,6 +393,27 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       else err(`${storyName} has no last step in your game data, so the ending’s last scene can’t be placed.`);
     }
     else if (!opened.has(c.key)) warn('It isn’t placed in the story yet, so it never comes up. Choose when it happens under “When and where”.');
+    // Its other times: more scenes of the game opening the same dialogue, each with its own title, place and rule.
+    (c.repeats ?? []).forEach((r, ri) => {
+      const n = `Time ${ri + 2}`;
+      if (!/^[A-Za-z0-9_]+$/.test(r.key)) err(`${n}: the internal name “${r.key}” may only use letters, digits and _.`);
+      else if (keys.has(r.key)) err(`${n}: the internal name “${r.key}” is used twice. Give this time its own.`);
+      else if (existing.has(r.key)) err(`${n}: the game already has something called “${r.key}”. Change the internal name.`);
+      keys.add(r.key);
+      if (!r.title.trim()) err(`${n} has no title. Give it one; the player sees it on the map.`);
+      if (!r.token) warn(`${n} has no place on the map, so players can’t open it then.`);
+      checkExpr(`The “only available if” rule of ${n.toLowerCase()}`, r.condition, 'condition');
+      add('ConversationData', {
+        Id: id(`entity/${r.key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: r.key,
+        TagsProperties: { Tags: '' },
+        ConversationProperties: { Title: r.title, Dialogue: `${root.name}/${mod.name}/${c.key}`, Subtitle: r.subtitle, IsOnStart: false, TypeString: c.type },
+        AssignedTokenProperties: { AssignedToken: r.token },
+        StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: r.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
+        Path: `${root.name}/Conversations/${mod.name}`,
+      });
+      if (r.placement?.fragment) placements.push({ at, key: r.key, mode: r.placement.mode, anchor: r.placement.fragment });
+      else if (!opened.has(r.key)) warn(`${n} isn’t placed in the story, so it never comes up. Choose when it happens.`);
+    });
   });
 
   // Every other content type, through its schema.
@@ -432,7 +453,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     order: (key, o) => {
       if (!hasOrder(o)) return;
       const fragments = new Set<string>([...FRAGMENT_TYPES.flatMap(f => (ix.entities[f] ?? []).map(e => e.name)),
-        ...mod.conversations.map(c => c.key), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
+        ...mod.conversations.flatMap(sceneKeys), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
       for (const [k, word] of [['after', 'opens only after'], ['before', 'comes before']] as const) {
         const n = o[k].trim();
         if (!n) continue;
@@ -443,6 +464,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
         ...(o.blocksWar ? { blocksWar: true } : {}), ...(o.blocksTurnEnd ? { blocksTurnEnd: true } : {}) };
       ctx.kit('SceneOrder', item);
     },
+    luaRule: src => exprLua(src, isEnum),
     entity: (key, groups, path) => ({ Id: id(`entity/${key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: key, ...groups, Path: path }),
     place: (key: string, anchor: Anchor | null) => { if (anchor?.fragment) placements.push({ at, key, mode: anchor.mode, anchor: anchor.fragment }); },
     autoRun: (name, rule, instruction, done) => {
@@ -528,7 +550,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const fragsOf = (g: GameIndex['gameflow'][number] | undefined) => new Set(g?.Turns.flatMap(t => t.Steps.flatMap(s => s.Fragments)) ?? []);
     const inSchedule = fragsOf(sched);
     const byKey = new Map(placements.map(p => [p.key, p]));
-    const mine = new Set([...mod.conversations.map(c => c.key), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
+    const mine = new Set([...mod.conversations.flatMap(sceneKeys), ...mod.items.filter(i => typeById(i.type)?.placeable).map(i => i.key)]);
     for (const p of placements) {
       at = p.at;
       if (!sched) err(`${storyName} has no turn schedule in your game data, so the conversation can't be placed.`);

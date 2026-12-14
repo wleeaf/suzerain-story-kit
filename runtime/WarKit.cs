@@ -20,14 +20,24 @@ public sealed class TileSetup
 public sealed class TileGroup { public string When = ""; public List<TileSetup> Tiles = new(); }
 public sealed class UnitPlace { public string Tile, Unit, Side; }
 public sealed class UnitGroup { public string When = ""; public List<UnitPlace> Units = new(); }
-/// <summary>A map event: "turn" (phase, turn → fragment), "capture" (tile, to → fragment), "battle" (tile, tileSide,
-/// attacker → fragment), "unitAction" (tile, side, action → instruction).</summary>
+/// <summary>A map event: "turn" (phase, turn → fragment), "capture" (tile, to → fragment and/or instruction), "battle"
+/// (tile, tileSide, attacker → fragment), "unitAction" (tile, side, action → instruction), "land" (phase, turn, a rule →
+/// units of a side put on free tiles near the first of <see cref="Near"/> that side holds; then instruction).</summary>
 public sealed class WarEvent
 {
     public string On, When = "", Tile, To, TileSide, Attacker, Side, Action, Fragment, Instruction;
     public int Phase = 1, Turn = 1;
     public bool Once = true;
+    /// <summary>"land": the units, each with its own rule (checked when they land).</summary>
+    public List<LandUnit> Units;
+    /// <summary>"land": where, in order of preference (the first tile the landing side holds is the anchor).</summary>
+    public List<string> Near;
+    /// <summary>"land": only on tiles with no unit of the other side next to them.</summary>
+    public bool Quiet = true;
+    /// <summary>"land": the yes/no memory item that says it has happened (so a loaded save doesn't land it twice).</summary>
+    public string Flag;
 }
+public sealed class LandUnit { public string Unit, When = ""; }
 public sealed class Blockade { public List<string> Triggers = new(), Blocked = new(); }
 /// <summary>An objective: its own kit item (kit/Objective.json, <see cref="ObjectiveKit"/>), or, in a war operation, a
 /// reference to one (only <see cref="Name"/> and <see cref="StartWithOperation"/>; <see cref="Ref"/> is true) or an
@@ -67,6 +77,8 @@ public sealed class WarOpSpec
     public List<WarEvent> Events;
     public List<ObjectiveSpec> Objectives;
     public WarSettings Settings;
+    /// <summary>A number memory item kept at the count of land tiles the player holds while the operation is on the table.</summary>
+    public string TilesHeld;
 }
 
 public static class WarKit
@@ -77,10 +89,11 @@ public static class WarKit
     public static readonly string[] TileTypes = { "Land", "Sea" }, Grounds = { "Default", "Mountain" }, Sides = { "Player", "Enemy", "EmptySea" },
         Defences = { "None", "DefencePoint", "FortifiedDefencePoint", "CitySurroundings", "City", "KeyLocation" },
         Flags = { "deployment", "border", "shore", "antiAir", "coastalArtillery", "enemyAirfield", "supplyBroken" },
-        EventKinds = { "turn", "capture", "battle", "unitAction" },
+        EventKinds = { "turn", "capture", "battle", "unitAction", "land" },
         Actions = { "None", "Move", "Fortify", "Swap", "SupportLandBattleAttackerFromSea", "SupportLandBattleDefenderFromSea",
                     "SupportAttacker", "SupportDefender", "Overrun", "StartBattle", "Retreat" };
     internal static readonly Regex NameRx = new("^[A-Za-z0-9_]+$");
+    internal static readonly Regex VarRx = new(@"^[A-Za-z_]\w*\.[A-Za-z_]\w*$");
 
     /// <summary>Reads a kit/WarOperation.json document. Throws (so the mod is left out whole) when the file is not a
     /// kit file this runtime can read; an item with a problem is skipped and described in <paramref name="problems"/>.</summary>
@@ -121,6 +134,8 @@ public static class WarKit
         if (!NameRx.IsMatch(op.Template)) p.Add("\"template\" may only use letters, digits and _");
         op.Map = Str(it, "map");
         if (op.Map != null && !NameRx.IsMatch(op.Map)) p.Add("\"map\" may only use letters, digits and _");
+        op.TilesHeld = Str(it, "tilesHeld");
+        if (op.TilesHeld != null && !VarRx.IsMatch(op.TilesHeld)) { p.Add("\"tilesHeld\" must be a memory item name (Set.Name)"); op.TilesHeld = null; }
         if (it.TryGetProperty("tiles", out var t)) op.Tiles = StrList(t, "tiles", p);
         if (it.TryGetProperty("supplyLines", out var sl))
         {
@@ -228,13 +243,32 @@ public static class WarKit
                 break;
             case "capture":
                 x.To ??= "Player";
-                if (x.Tile == null || x.Fragment == null) bad = "a capture event needs \"tile\" and \"fragment\"";
+                if (x.Tile == null || (x.Fragment == null && x.Instruction == null)) bad = "a capture event needs \"tile\" and a \"fragment\" or an \"instruction\"";
                 else if (!Sides.Contains(x.To)) bad = $"\"to\" is {x.To}; use Player or Enemy";
                 break;
             case "battle":
                 x.TileSide ??= "Enemy"; x.Attacker ??= "Player";
                 if (x.Tile == null || x.Fragment == null) bad = "a battle event needs \"tile\" and \"fragment\"";
                 else if (!Sides.Contains(x.TileSide) || !Sides.Contains(x.Attacker)) bad = "\"tileSide\" and \"attacker\" are Player or Enemy";
+                break;
+            case "land":
+                x.Phase = Int(e, "phase", 1, 99, p) ?? 1; x.Turn = Int(e, "turn", 1, 99, p) ?? 1;
+                x.Side = Str(e, "side") ?? "Enemy";
+                x.Quiet = !(e.TryGetProperty("quiet", out var q) && q.ValueKind == JsonValueKind.False);
+                x.Flag = Str(e, "flag");
+                x.Near = e.TryGetProperty("near", out var nr) ? StrList(nr, "\"near\"", p) : null;
+                x.Units = new();
+                if (e.TryGetProperty("units", out var us) && us.ValueKind == JsonValueKind.Array)
+                    foreach (var u in us.EnumerateArray())
+                    {
+                        var un = u.ValueKind == JsonValueKind.String ? u.GetString() : Str(u, "unit");
+                        if (un == null) { p.Add("a landing unit needs a \"unit\""); continue; }
+                        x.Units.Add(new LandUnit { Unit = un, When = u.ValueKind == JsonValueKind.Object ? Str(u, "when") ?? "" : "" });
+                    }
+                if (x.Side != "Player" && x.Side != "Enemy") bad = "\"side\" of a landing is Player or Enemy";
+                else if (x.Units.Count == 0) bad = "a landing needs \"units\"";
+                else if (x.Near == null || x.Near.Count == 0) bad = "a landing needs \"near\" tiles";
+                else if (x.Flag == null || !VarRx.IsMatch(x.Flag)) bad = "a landing needs a \"flag\" (the memory item that says it happened)";
                 break;
             case "unitAction":
                 x.Side ??= "Player"; x.Action ??= "Move";
@@ -400,8 +434,21 @@ public static class WarKit
         r.EnemyCities = Units(mod.EnemyCities, template.EnemyCities, "enemy cities", true);
 
         r.Events = new();
-        foreach (var e in mod.Events ?? new())
+        foreach (var e0 in mod.Events ?? new())
         {
+            var e = e0;
+            if (e.On == "land")
+            {
+                // A landing's rule is checked when it is due (each war turn), not when the phase opens.
+                var near = e.Near.Where(included.Contains).ToList();
+                foreach (var t in e.Near.Where(t => !included.Contains(t))) problems.Add($"a landing names tile {t}, which is not in the operation; left out");
+                var units = e.Units.Where(u => unitTypes == null || unitTypes.Contains(u.Unit)).ToList();
+                foreach (var u in e.Units.Where(u => unitTypes != null && !unitTypes.Contains(u.Unit))) problems.Add($"a landing: the game has no unit type {u.Unit}; left out");
+                foreach (var u in units.Where(u => ClassOf(u.Unit, unitClass) is "City" or "AirUnit").ToList()) { problems.Add($"a landing: {u.Unit} is not a land unit or a ship; left out"); units.Remove(u); }
+                if (near.Count == 0 || units.Count == 0) { problems.Add($"a landing in phase {e.Phase} has {(near.Count == 0 ? "no tile" : "no unit")} left; left out"); continue; }
+                r.Events.Add(new WarEvent { On = "land", Phase = e.Phase, Turn = e.Turn, When = e.When, Side = e.Side, Quiet = e.Quiet, Flag = e.Flag, Instruction = e.Instruction, Near = near, Units = units, Once = true });
+                continue;
+            }
             if (e.Tile != null && !included.Contains(e.Tile)) { problems.Add($"a {e.On} event is on tile {e.Tile}, which is not in the operation; left out"); continue; }
             bool on;
             try { on = string.IsNullOrWhiteSpace(e.When) || holds(e.When); }
@@ -423,7 +470,58 @@ public static class WarKit
             r.Objectives.Add(o);
         }
         r.Settings = mod.Settings;
+        r.TilesHeld = mod.TilesHeld;
         return r;
+    }
+
+    /// <summary>A tile of the board as a landing sees it.</summary>
+    public sealed class BoardTile
+    {
+        public string Name, Owner;           // Owner: Player, Enemy or EmptySea
+        public bool Sea;
+        /// <summary>The side of the token on it (a unit or a city), or null when it is free.</summary>
+        public string Unit;
+        public List<string> Neighbours = new();
+    }
+
+    /// <summary>
+    /// Where a landing's units go: the anchor is the first of its "near" tiles that the landing side holds (a sea tile
+    /// counts as held), else the first. Each unit takes the free tile nearest the anchor (by steps across the board,
+    /// then by name) that its side holds, land for a land unit and sea for a ship, and with "quiet" no tile of the other
+    /// side next to it (out of contact, behind the lines). A unit with no such tile left doesn't land. Game-independent, so MergeTest checks it.
+    /// </summary>
+    public static List<(string unit, string tile)> PlaceLanding(WarEvent e, IList<string> units, IDictionary<string, BoardTile> board,
+        Func<string, string> unitClass, out string anchor)
+    {
+        var placed = new List<(string, string)>();
+        anchor = null;
+        bool Holds(BoardTile t) => t.Sea || t.Owner == e.Side;
+        foreach (var n in e.Near) if (board.TryGetValue(n, out var t) && Holds(t)) { anchor = n; break; }
+        anchor ??= e.Near.FirstOrDefault(board.ContainsKey);
+        if (anchor == null) return placed;
+        // Steps from the anchor.
+        var dist = new Dictionary<string, int>(StringComparer.Ordinal) { [anchor] = 0 };
+        var q = new Queue<string>(); q.Enqueue(anchor);
+        while (q.Count > 0)
+        {
+            var c = q.Dequeue();
+            foreach (var nb in board[c].Neighbours) if (board.ContainsKey(nb) && !dist.ContainsKey(nb)) { dist[nb] = dist[c] + 1; q.Enqueue(nb); }
+        }
+        string other = e.Side == "Player" ? "Enemy" : "Player";
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        bool Free(BoardTile t, bool sea) =>
+            t.Sea == sea && t.Unit == null && !taken.Contains(t.Name) && (sea || t.Owner == e.Side) &&
+            (!e.Quiet || !t.Neighbours.Any(n => board.TryGetValue(n, out var x) && x.Owner == other));
+        foreach (var u in units)
+        {
+            bool sea = ClassOf(u, unitClass) == "NavalUnit";
+            var best = board.Values.Where(t => dist.ContainsKey(t.Name) && Free(t, sea))
+                .OrderBy(t => dist[t.Name]).ThenBy(t => t.Name, Comparer<string>.Create(WarIndex.CompareTiles)).FirstOrDefault();
+            if (best == null) continue;
+            taken.Add(best.Name);
+            placed.Add((u, best.Name));
+        }
+        return placed;
     }
 
     /// <summary>A unit type's class (LandUnit, NavalUnit, City, AirUnit): a mod unit type's own (by

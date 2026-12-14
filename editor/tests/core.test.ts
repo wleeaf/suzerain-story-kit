@@ -25,7 +25,7 @@ import { sampleEdits } from './sample-edits.ts';
 import { execFileSync } from 'node:child_process';
 import { warFixture } from './war-fixture.ts';
 import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBoard, warStore, compareTiles } from '../src/lib/warindex.ts';
-import { phaseKey, warFacts } from '../src/lib/types/warop.ts';
+import { newEvent, phaseKey, warFacts } from '../src/lib/types/warop.ts';
 import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
@@ -240,6 +240,62 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   const bad = structuredClone(fm); (bad.items.at(-1) as any).facts.push({ flag: 'RiziaDLC.Resources_Budget', mode: 'mirror', rule: 'true' }, { flag: '', mode: 'mirror', rule: '' });
   const be = compile(bad, ix).errors;
   ok(be.some(e => e.includes('which is a number')) && be.some(e => e.includes('has no memory item')), 'a fact must keep a yes/no memory item: ' + be.join('; '));
+}
+
+// Facts that keep a text or a number: a list of names, the first value whose rule holds, a copy of a sum.
+{
+  const fm = sampleMod();
+  fm.variables.push({ name: 'BridgeMod.Held', type: 'String', value: '', description: '' }, { name: 'BridgeMod.Mood', type: 'String', value: '', description: '' },
+    { name: 'BridgeMod.Tier', type: 'Integer', value: '0', description: '' }, { name: 'BridgeMod.Spent', type: 'Integer', value: '0', description: '' });
+  fm.items.push({ ...newItem(fm, typeById('facts')!, 'Bridge words'), facts: [
+    { flag: 'BridgeMod.Held', mode: 'list', rule: '', rows: [{ value: 'the north bank', rule: 'BridgeMod.BridgeBuilt == true' }, { value: 'the ferry', rule: '!BridgeMod.Tolls' }, { value: 'the toll house', rule: 'RiziaDLC.Resources_Budget >= 3' }], otherwise: '', value: '', join: 'and' },
+    { flag: 'BridgeMod.Mood', mode: 'first', rule: '', rows: [{ value: 'busy ({RiziaDLC.Resources_Budget} carts)', rule: 'BridgeMod.Tolls == true' }, { value: 'quiet', rule: 'BridgeMod.BridgeBuilt == true' }], otherwise: 'empty', value: '', join: '' },
+    { flag: 'BridgeMod.Tier', mode: 'first', rule: '', rows: [{ value: '2', rule: 'RiziaDLC.Resources_Budget > 5' }, { value: '1', rule: 'RiziaDLC.Resources_Budget > 2' }], otherwise: '', value: '', join: '' },
+    { flag: 'BridgeMod.Spent', mode: 'copy', rule: 'BridgeMod.BridgeBuilt == true', rows: [], otherwise: '', value: 'RiziaDLC.Resources_Budget - 2', join: '' },
+  ] });
+  const fo = compile(fm, ix);
+  ok(fo.errors.length === 0, 'text and number facts compile: ' + fo.errors.join('; '));
+  const rows = fo.files.ConditionalInstructionData.items.find((c: any) => c.NameInDatabase === fm.items.at(-1)!.key)?.ConditionalInstructionProperties.ConditionalInstructions ?? [];
+  ok(rows.length === 4 && rows[0].Condition === 'true' && rows[0].Instruction.includes('Variable["BridgeMod.Held"] = s') && rows[0].Instruction.includes('if Variable["BridgeMod.BridgeBuilt"] == true then') &&
+    rows[0].Instruction.includes('not Variable["BridgeMod.Tolls"]') && rows[0].Instruction.includes('" and "'), 'a list fact is Lua that joins the names whose rule holds: ' + rows[0]?.Instruction);
+  ok(rows[1].Instruction.includes('if Variable["BridgeMod.Tolls"] == true then Variable["BridgeMod.Mood"] = "busy (" .. tostring(Variable["RiziaDLC.Resources_Budget"]) .. " carts)"') &&
+    rows[1].Instruction.includes('elseif') && rows[1].Instruction.endsWith('else Variable["BridgeMod.Mood"] = "empty" end'), 'a first-that-holds text fact, its values filled in: ' + rows[1]?.Instruction);
+  ok(rows[2].Instruction.includes('then Variable["BridgeMod.Tier"] = 2') && rows[2].Instruction.endsWith('else Variable["BridgeMod.Tier"] = 0 end'), 'a number fact takes numbers: ' + rows[2]?.Instruction);
+  ok(rows[3].Condition === 'BridgeMod.BridgeBuilt == true' && rows[3].Instruction === 'BridgeMod.Spent = RiziaDLC.Resources_Budget - 2;', 'a copy fact sets the value while its rule holds');
+  // The list's Lua, run: the names joined as people write them.
+  const lua = (src: string, vars: Record<string, any>) => {
+    // A tiny run of the list's Lua through JavaScript: enough of Lua for what the compiler writes.
+    let js = src.replace(/local s, last = "", ""/, 'let s = "", last = "";').replace(/Variable\["([^"]+)"\]/g, (_m, n) => `V[${JSON.stringify(n)}]`)
+      .replace(/~=/g, '!==').replace(/ \.\. /g, ' + ').replace(/\bnot /g, '!').replace(/ == /g, ' === ')
+      .replace(/\bif (.*?) then /g, 'if ($1) { ').replace(/ end\b/g, ' }').replace(/ else /g, ' } else { ');
+    const V = { ...vars }; new Function('V', js)(V); return V;
+  };
+  const r0 = rows[0].Instruction.replace(/\n/g, ' ');
+  ok(lua(r0, { 'BridgeMod.BridgeBuilt': true, 'BridgeMod.Tolls': false, 'RiziaDLC.Resources_Budget': 4 })['BridgeMod.Held'] === 'the north bank, the ferry and the toll house'
+    && lua(r0, { 'BridgeMod.BridgeBuilt': true, 'BridgeMod.Tolls': true, 'RiziaDLC.Resources_Budget': 4 })['BridgeMod.Held'] === 'the north bank and the toll house'
+    && lua(r0, { 'BridgeMod.BridgeBuilt': false, 'BridgeMod.Tolls': true, 'RiziaDLC.Resources_Budget': 0 })['BridgeMod.Held'] === '', 'a list reads “A, B and C”, “A and B”, or nothing');
+  const bad = structuredClone(fm);
+  const bf = (bad.items.at(-1) as any).facts;
+  bf[0].flag = 'BridgeMod.Tier'; bf[2].rows[0].value = 'two'; bf[3].value = ''; bf[1].rows = [];
+  const be = compile(bad, ix).errors;
+  ok(be.some(e => e.includes('which is a number. This kind of fact needs a text')) && be.some(e => e.includes('“BridgeMod.Tier” is a number. Write a whole number')) &&
+    be.some(e => e.includes('copies nothing')) && be.some(e => e.includes('has no values')), 'text and number facts are checked: ' + be.join('; '));
+}
+
+// A conversation that comes up more than once: more scenes of the game that open the same lines.
+{
+  const rm = structuredClone(mod);
+  rm.conversations[0].repeats = [{ key: 'TestMod_Hello_2', title: 'Hello again', subtitle: 'Later', placement: { mode: 'after', fragment: 'TestMod_Hello' }, token: 'Rizia_City_PorteDrazon', condition: 'TestMod.Met == true' }];
+  const ro = compile(rm, ix);
+  ok(ro.errors.length === 0, 'a conversation with a second time compiles: ' + ro.errors.join('; '));
+  const cds = ro.files.ConversationData.items;
+  ok(cds.length === 2 && cds[1].NameInDatabase === 'TestMod_Hello_2' && cds[1].ConversationProperties.Dialogue === cds[0].ConversationProperties.Dialogue &&
+    cds[1].ConversationProperties.Title === 'Hello again' && cds[1].StoryFragmentProperties.StoryFragmentCondition === 'TestMod.Met == true', 'the second time is its own scene, opening the same dialogue');
+  ok(ro.files._GameFlow.items[0].$steps.map((x: any) => x.add[0]).join() === 'TestMod_Hello,TestMod_Hello_2', 'and is placed after the first, which it names');
+  ok((ro.files.FlowDialogueData?.items ?? []).length === 1, 'the lines are written once');
+  const dup = structuredClone(rm); dup.conversations[0].repeats![0].key = 'TestMod_Hello';
+  ok(compile(dup, ix).errors.some(e => e.includes('used twice')), 'a time with the conversation’s own name is an error');
+  ok(JSON.stringify(migrateMod(JSON.parse(JSON.stringify({ ...mod, conversations: [{ ...mod.conversations[0], repeats: undefined }] }))).conversations[0].repeats) === '[]', 'older projects get no repeats');
 }
 
 // An action option is said by the story's italic player character, and the preview marks it.
@@ -873,6 +929,36 @@ if (process.env.MODKIT_DX) {
   ok(has(probs(() => {}, null), 'The war index isn’t connected'), 'without the war index the board can’t be checked (a warning)');
   ok(has(probs(m => { wop(m).events[0].on = 'turn'; wop(m).events[0].phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'an event in a phase that doesn’t exist');
   ok(has(probs(m => { m.items.push({ ...structuredClone(wop(m)), id: 'w2', key: 'BridgeMod_IronGate_Phase1', title: 'Clash' }); }), 'same internal name “BridgeMod_IronGate_Phase1”'), 'a phase’s name can clash with another item');
+  {
+    // Landings (enemy units put on the board mid-war), a capture that makes changes, and a phase's own changes at its end.
+    const land = { ...newEvent(), on: 'land', phase: 2, turn: 1, side: 'Enemy', when: 'BridgeMod.War_IronGate_PhasesPlayed >= 1',
+      units: [{ unit: 'LandUnit_Armor', when: 'RiziaDLC.Resources_Budget > 3' }, { unit: 'LandUnit_Infantry', when: '' }, { unit: 'NavalUnit_MilitaryShip', when: '' }],
+      near: [{ tile: '7' }, { tile: '6' }], quiet: true, instruction: 'RiziaDLC.Resources_Budget -= 1;' };
+    const lm = warMod(m => {
+      wop(m).events.push(land, { ...newEvent(), on: 'capture', tile: '6', to: 'Player', fragment: '', instruction: 'RiziaDLC.Resources_Budget += 1;' });
+      wop(m).phases[0].onEnd = 'EnableReport("BridgeMod_WarWon");';
+    });
+    const lo = compile(lm, ix, null, wf);
+    ok(lo.problems.length === 0, 'a landing and a capture with changes compile with no problems: ' + lo.problems.map(p => p.text).join(' / '));
+    const kev = lo.kit.WarOperation.items[0].events;
+    const kl = kev.find((e: any) => e.on === 'land');
+    ok(kl && kl.phase === 2 && kl.turn === 1 && kl.side === 'Enemy' && kl.when.includes('PhasesPlayed') && kl.near.join() === '7,6' && kl.quiet === true &&
+      JSON.stringify(kl.units) === JSON.stringify([{ unit: 'LandUnit_Armor', when: 'RiziaDLC.Resources_Budget > 3' }, { unit: 'LandUnit_Infantry' }, { unit: 'NavalUnit_MilitaryShip' }]) &&
+      kl.flag === 'BridgeMod.War_IronGate_Landed1' && kl.instruction.includes('-= 1'), 'a landing in the kit format: ' + JSON.stringify(kl));
+    ok(lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_Landed1' && v.type === 'Boolean') &&
+      lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_TilesHeld' && v.type === 'Integer') && lo.kit.WarOperation.items[0].tilesHeld === 'BridgeMod.War_IronGate_TilesHeld',
+      'a landing has its own “landed” memory item, and the operation keeps the tiles held');
+    const kc = kev.find((e: any) => e.on === 'capture' && e.tile === '6');
+    ok(kc && !('fragment' in kc) && kc.instruction.includes('+= 1'), 'a capture event can make changes without opening a scene: ' + JSON.stringify(kc));
+    ok(lo.files.WarFragmentData.items[0].StoryFragmentProperties.OnStoryFragmentEndInstruction.endsWith('EnableReport("BridgeMod_WarWon");'), 'a phase’s own changes run when it ends');
+    const lp = (f: (e: any) => void) => compile(warMod(m => { const e = structuredClone(land); f(e); wop(m).events.push(e); }), ix, null, wf).problems.map(p => p.text);
+    ok(has(lp(e => { e.units = []; }), 'lands no units'), 'a landing without units is an error');
+    ok(has(lp(e => { e.units[0].unit = 'City_Alpha'; }), 'which can’t land'), 'a city can’t land');
+    ok(has(lp(e => { e.units[0].unit = 'LandUnit_Unicorn'; }), 'neither a unit type of the game'), 'an unknown unit can’t land');
+    ok(has(lp(e => { e.near = []; }), 'says nowhere to land'), 'a landing needs a place');
+    ok(has(lp(e => { e.near = [{ tile: '12' }]; }), 'lands near tile 12, which doesn’t take part'), 'a landing near a tile off the board is an error');
+    ok(has(lp(e => { e.phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'a landing in a phase that doesn’t exist');
+  }
   const obj = (m: Mod) => m.items.find(i => i.type === 'objective')!;
   {
     // Unit types: a copy of a game unit, placed on the board like the game's own.

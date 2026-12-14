@@ -262,6 +262,8 @@ export const LESSONS: Lesson[] = [
       { p: 'Pick a **map place**, such as a city. Your conversation’s icon appears there. Players click it to start the conversation.' },
       { h: 'Only for some players' },
       { p: 'Under **Only available if**, add a rule. If it isn’t true when the step comes, your conversation doesn’t appear at all.' },
+      { h: 'More than once' },
+      { p: 'A council that meets every turn says the same kind of thing each time. Under **It comes up again**, add another time: it gets its own title, moment, map place and rule, and opens the same lines. Rules inside the lines can tell the times apart.' },
       { warn: 'To see a new conversation, start a **new campaign**, or load a save from **before** the turn where you placed it. A save from after that point has already passed it.' },
     ],
   },

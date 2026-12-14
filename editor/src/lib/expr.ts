@@ -290,6 +290,17 @@ export function toLua(src: string, isEnum: (name: string) => boolean = () => fal
   try { return parse(src).map(s => showStmt(s, true)).join('\n'); } finally { enumRef = () => false; }
 }
 
+/** A rule (articy style) as a MoonSharp Lua expression, memory items written Variable["Set.Name"] (for Lua the editor
+ *  writes itself, such as a fact that lists names). */
+export function exprLua(src: string, isEnum: (name: string) => boolean = () => false): string {
+  enumRef = isEnum;
+  try {
+    const stmts = parse(src);
+    if (stmts.length !== 1 || stmts[0].n === 'assign' || stmts[0].n === 'if') throw new Error('a rule must be one test');
+    return show(stmts[0], true);
+  } finally { enumRef = () => false; }
+}
+
 /** Whether a change (articy style) holds an "if"; false when it can't be read. */
 export function changesHaveIf(src: string): boolean {
   if (!/\bif\b/.test(src)) return false;

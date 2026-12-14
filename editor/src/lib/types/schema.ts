@@ -31,7 +31,7 @@ export type Field =
   | FieldBase & { kind: 'rule'; empty?: string }
   | FieldBase & { kind: 'changes'; empty?: string }
   /** A memory item (of one kind) from the mod or the game, with a button that makes a new one for this item. */
-  | FieldBase & { kind: 'memory'; varType: VarType; make: (mod: Mod, item: Item) => { name: string; description: string } }
+  | FieldBase & { kind: 'memory'; varType: VarType | ((item: Item) => VarType | undefined); make: (mod: Mod, item: Item) => { name: string; description: string } }
   /** A list of sub-items, each with its own fields. */
   | FieldBase & { kind: 'list'; fields: Field[]; addLabel: string; itemLabel: string; make: () => any; min?: number }
   /** "When and where": the moment in the turn schedule (or "opened by a change"), the map place and a rule. */
@@ -131,6 +131,8 @@ export interface Ctx {
   claim: (name: string) => void;
   /** The game key ("mod:<id>/<name>") of an uploaded picture, '' for none; reports a missing one (`what` says where). */
   image: (name: string, what: string) => string;
+  /** A rule as a Lua expression (memory items as Variable["…"], the game's enum values in quotes). */
+  luaRule: (src: string) => string;
 }
 
 // --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---

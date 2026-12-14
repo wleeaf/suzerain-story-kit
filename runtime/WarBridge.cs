@@ -283,6 +283,8 @@ static class WarBridge
             switch (e.On)
             {
                 case "turn": flow.events.Add(new WarFlowEvent { phaseNo = e.Phase, turnNo = e.Turn, storyFragmentNameInDatabase = e.Fragment, isOneTimeEvent = e.Once }); break;
+                case "capture" when e.Fragment == null: break;   // changes only: run by the runtime (WarBridge.OnTileChanged)
+                case "land": break;                                // the runtime lands them (WarBridge.OnWarTurn)
                 case "capture": capture.events.Add(new TileAllegianceChangeEvent { tileName = e.Tile, onAllegianceChangedTo = Enum.Parse<WarToken.WarAllegiance>(e.To), storyFragmentNameInDatabase = e.Fragment, isOneTimeEvent = e.Once }); break;
                 case "battle": battle.events.Add(new WarStartBattleEvent { tileName = e.Tile, tileAllegiance = Enum.Parse<WarToken.WarAllegiance>(e.TileSide), attackersAllegiance = Enum.Parse<WarToken.WarAllegiance>(e.Attacker), storyFragmentNameInDatabase = e.Fragment, isOneTimeEvent = e.Once }); break;
                 case "unitAction": action.events.Add(new TileUnitActionEvent { tileName = e.Tile, originTokenAllegiance = Enum.Parse<WarToken.WarAllegiance>(e.Side), tokenActionType = Enum.Parse<WarToken.TokenActionType>(e.Action), instruction = e.Instruction, isOneTimeEvent = e.Once }); break;
@@ -295,6 +297,106 @@ static class WarBridge
     }
 
     static IlList.List<string> Strs(IEnumerable<string> s) { var l = new IlList.List<string>(); foreach (var x in s) l.Add(x); return l; }
+
+    // --- landings, the tiles held, changes when a tile changes hands ---
+
+    /// <summary>The tiles of the board now on the table, as a landing sees them.</summary>
+    static Dictionary<string, WarKit.BoardTile> Board()
+    {
+        var d = new Dictionary<string, WarKit.BoardTile>(StringComparer.Ordinal);
+        var all = Managers.Instance?.WarTileManager?.allTiles;
+        if (all == null) return d;
+        var names = new Dictionary<IntPtr, string>();
+        foreach (var t in all) if (t != null && t.gameObject.activeInHierarchy && t.currentWarTileData != null) names[t.Pointer] = t.currentWarTileData.tileName;
+        foreach (var t in all)
+        {
+            if (t == null || !names.TryGetValue(t.Pointer, out var n)) continue;
+            var tok = t.GetCurrentToken();
+            var b = new WarKit.BoardTile { Name = n, Owner = t.GetTileAllegiance().ToString(), Sea = t.GetTileType() == WarTile.TileType.Sea,
+                Unit = tok?.allegiance.ToString() };
+            if (t.adjacentWarTiles != null) foreach (var a in t.adjacentWarTiles) if (a != null && names.TryGetValue(a.Pointer, out var an)) b.Neighbours.Add(an);
+            d[n] = b;
+        }
+        return d;
+    }
+
+    static bool Holds(string rule)
+    {
+        if (string.IsNullOrWhiteSpace(rule)) return true;
+        try { return VeinsLuaHelper.IsTrue(rule); } catch (Exception x) { Warn($"{_current}: the rule {rule} can't be run: {x.Message}"); return false; }
+    }
+    static bool Flag(string name)
+    {
+        try { var v = VeinsLuaHelper.GetVariable(name); return v != null && v.AsBool; } catch { return false; }
+    }
+
+    /// <summary>The game has evaluated its war events (a phase was set up, or a war turn began): land what is due, and
+    /// count the tiles held.</summary>
+    public static void OnWarTurn()
+    {
+        if (_current == null || _plan == null) return;
+        var wf = Managers.Instance?.WarFlowManager;
+        if (wf == null) return;
+        int phase = wf.currentPhaseNo, turn = wf.GetCurrentWarTurn();
+        CountTiles();
+        // One look at the board for all landings due now: the game places tokens a frame later (a coroutine), so tiles
+        // taken by one landing are marked here for the next.
+        Dictionary<string, WarKit.BoardTile> board = null;
+        foreach (var e in _plan.Events)
+        {
+            if (e.On != "land" || e.Phase != phase || turn < e.Turn || Flag(e.Flag) || !Holds(e.When)) continue;
+            Land(e, phase, turn, board ??= Board());
+        }
+    }
+
+    static void Land(WarEvent e, int phase, int turn, Dictionary<string, WarKit.BoardTile> board)
+    {
+        var tm = Managers.Instance?.WarTokenManager;
+        if (tm == null) return;
+        var units = e.Units.Where(u => Holds(u.When)).Select(u => u.Unit).ToList();
+        var placed = WarKit.PlaceLanding(e, units, board, UnitBridge.ClassOf, out var anchor);
+        var done = new List<string>();
+        foreach (var (unit, tile) in placed)
+        {
+            board[tile].Unit = e.Side;
+            try { tm.SpawnWarToken(unit, tile, e.Side); done.Add($"{unit} on {tile}"); }
+            catch (Exception x) { Warn($"{_current}: landing {unit} on tile {tile} failed: {x.Message}"); }
+        }
+        // Marked done even when nothing found a tile, so it is told once; the changes say what happened.
+        try { VeinsLuaHelper.RunInstant($"{e.Flag} = true;"); } catch (Exception x) { Warn($"{_current}: {e.Flag}: {x.Message}"); }
+        if (!string.IsNullOrWhiteSpace(e.Instruction))
+            try { VeinsLuaHelper.RunInstant(e.Instruction); } catch (Exception x) { Warn($"{_current}: the changes of a landing failed: {x.Message}"); }
+        Log($"{_current}: phase {phase} war turn {turn}: a landing of {e.Side} units near tile {anchor}: {(done.Count > 0 ? string.Join(", ", done) : "no free tile")}" +
+            $"{(units.Count > placed.Count ? $" ({units.Count - placed.Count} found no free tile)" : "")}.");
+        LastLanding = $"phase {phase} turn {turn} near {anchor}: {string.Join(", ", done)}";
+    }
+    /// <summary>The last landing, for the playtest's probes.</summary>
+    public static string LastLanding = "";
+
+    static void CountTiles()
+    {
+        if (_plan?.TilesHeld == null) return;
+        int n = 0;
+        var all = Managers.Instance?.WarTileManager?.allTiles;
+        if (all == null) return;
+        foreach (var t in all)
+            if (t != null && t.gameObject.activeInHierarchy && t.GetTileType() == WarTile.TileType.Land && t.GetTileAllegiance() == WarToken.WarAllegiance.Player) n++;
+        try { VeinsLuaHelper.RunInstant($"{_plan.TilesHeld} = {n};"); } catch (Exception x) { Warn($"{_current}: {_plan.TilesHeld}: {x.Message}"); }
+    }
+
+    /// <summary>A tile changed hands in play: count again, and run the changes of the capture events on it.</summary>
+    public static void OnTileChanged(WarTile t, WarToken.WarAllegiance before, bool events)
+    {
+        if (_current == null || _plan == null || t?.currentWarTileData == null) return;
+        var now = t.GetTileAllegiance();
+        if (now == before || !events) return;
+        CountTiles();
+        var name = t.currentWarTileData.tileName;
+        foreach (var e in _plan.Events)
+            if (e.On == "capture" && e.Instruction != null && e.Tile == name && e.To == now.ToString())
+                try { VeinsLuaHelper.RunInstant(e.Instruction); Log($"{_current}: tile {name} taken by {now}: changes run."); }
+                catch (Exception x) { Warn($"{_current}: the changes when tile {name} is taken failed: {x.Message}"); }
+    }
 
     // --- hook 4: per-operation settings ---
     static void ApplySettings(WarSettings s, Managers mgr)
@@ -576,6 +678,24 @@ static class WarPhaseSetup
         catch (Exception e) { Plugin.Log.Error("War: building the operation failed; the game goes on with what it has. " + e); }
         try { WarMapBridge.BeforeTiles(); }
         catch (Exception e) { Plugin.Log.Error("War map: building the map failed; the game goes on with the Pales map. " + e); }
+    }
+}
+
+/// <summary>The game has fired the war events due now (a phase set up, a war turn begun): mod landings follow.</summary>
+[HarmonyPatch(typeof(WarFlowManager), nameof(WarFlowManager.EvaluateWarFlowEvents))]
+static class WarLandings
+{
+    static void Postfix() { try { WarBridge.OnWarTurn(); } catch (Exception e) { Plugin.Log.Error("War: landings: " + e); } }
+}
+
+/// <summary>A tile changing hands in play (with its events): the tiles held, and capture events that make changes.</summary>
+[HarmonyPatch(typeof(WarTile), nameof(WarTile.SetTileAllegiance))]
+static class WarTileChanged
+{
+    static void Prefix(WarTile __instance, out WarToken.WarAllegiance __state) { __state = WarToken.WarAllegiance.EmptySea; try { __state = __instance.GetTileAllegiance(); } catch { } }
+    static void Postfix(WarTile __instance, WarToken.WarAllegiance __state, bool executeEvents)
+    {
+        try { WarBridge.OnTileChanged(__instance, __state, executeEvents); } catch (Exception e) { Plugin.Log.Error("War: a tile changing hands: " + e.Message); }
     }
 }
 

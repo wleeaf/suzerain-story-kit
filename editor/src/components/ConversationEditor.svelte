@@ -3,7 +3,7 @@
   import SectionList from './SectionList.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
   import WhenWhere from './WhenWhere.svelte';
-  import { type Conversation, uniqueKey } from '../lib/model.ts';
+  import { type Conversation, newRepeat, uniqueKey } from '../lib/model.ts';
   import { app } from '../lib/state.svelte.ts';
   import DocHead from './DocHead.svelte';
 
@@ -21,6 +21,13 @@
     conv.key = uniqueKey(app.mod, t, 'Conversation', conv);
   }
   let advanced = $state(false);
+  /** Another time it comes up: its own internal name, numbered after the conversation's. */
+  function addRepeat() {
+    conv.repeats ??= [];
+    let n = conv.repeats.length + 2, key = `${conv.key}_${n}`;
+    while (app.mod.conversations.some(c => c.key === key || (c.repeats ?? []).some(r => r.key === key)) || app.mod.items.some(i => i.key === key)) key = `${conv.key}_${++n}`;
+    conv.repeats.push(newRepeat(key, conv));
+  }
   const uid = $props.id();
 </script>
 
@@ -46,6 +53,22 @@
         </div>
       {/snippet}
     </WhenWhere>
+  </section>
+
+  <section class="again">
+    <h3 class="sub">It comes up again</h3>
+    <p class="hint">The same lines can come up more than once, like a council that meets every war turn. Each time has its own title, moment, map place and rule; rules in the lines can tell the times apart.</p>
+    {#each conv.repeats ?? [] as r, i (i)}
+      <div class="rep">
+        <div class="rephead"><b>Time {i + 2}</b>
+          <button class="ghost small x" title="Remove" aria-label="Remove time {i + 2}" onclick={() => conv.repeats!.splice(i, 1)}>✕</button></div>
+        <label class="box"><span>Title</span><input bind:value={r.title} placeholder="Title shown that time" /></label>
+        <label class="box"><span>Subtitle</span><input bind:value={r.subtitle} placeholder="A short line under the title" /></label>
+        <WhenWhere bind:placement={r.placement} bind:token={r.token} bind:condition={r.condition} self={r.key} n={1} />
+        <label class="box"><span>Internal name</span><input bind:value={r.key} spellcheck="false" /></label>
+      </div>
+    {/each}
+    <button class="small add" onclick={addRepeat}>+ It comes up another time</button>
   </section>
 
   <div class="script">
@@ -74,7 +97,12 @@
   .title { font: 700 clamp(1.5rem, 2.6vw, 2.1rem)/1.2 var(--type) !important; letter-spacing: -.01em; }
   .subtitle { font-size: 1.02rem; }
 
-  .where { margin: 0 0 2.2rem; }
+  .where { margin: 0 0 1.2rem; }
+  .again { margin: 0 0 2.2rem; }
+  .again .sub { font: 700 .8rem/1.2 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--form); margin: 0 0 .3rem; }
+  .rep { border-left: 4px solid var(--k-choice); padding: .4rem 0 .4rem .6rem; margin: .6rem 0; display: flex; flex-direction: column; gap: .4rem; }
+  .rephead { display: flex; justify-content: space-between; align-items: center; }
+  .add { border-style: dashed; }
   .hint { color: var(--muted); font-size: .88rem; margin: .1rem 0 .4rem; }
   details > summary { display: flex; align-items: center; }
   .inner { animation: open .25s var(--ease); }

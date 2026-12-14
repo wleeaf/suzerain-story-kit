@@ -960,6 +960,50 @@ static class SelfTest
             Ok(r.Tiles.Count == 2 && t["1"].Type == "Land" && t["1"].Owner == "Player" && t["S1"].Owner == "EmptySea", "defaults: land held by the player, empty sea");
         }
 
+        Case("war landings: read, checked against the board, and placed on free tiles near the first port the side holds");
+        {
+            var probs = new List<string>();
+            var mod = One("""
+{"items": [{"operation": "Mod_Op", "tilesHeld": "Set.Held",
+                "events": [{"on": "land", "phase": 2, "turn": 1, "when": "Set.Due", "flag": "Set.Landed1", "near": ["3", "2", "99"],
+                            "units": [{"unit": "LandUnit_Armor", "when": "Set.Strong"}, "LandUnit_Infantry", "LandUnit_Dragon", "City_A", "NavalUnit_MilitaryShip"],
+                            "instruction": "Set.Came = true;"},
+                           {"on": "capture", "tile": "2", "to": "Player", "instruction": "Set.Gate = true;"}]}]}
+""", probs);
+            Ok(mod != null && probs.Count == 0 && mod.TilesHeld == "Set.Held", "read: " + string.Join(" | ", probs));
+            foreach (var (bad, why) in new[] { ("""{"on": "land", "units": ["LandUnit_Infantry"], "near": ["1"]}""", "flag"), ("""{"on": "land", "flag": "Set.L3", "units": [], "near": ["1"]}""", "needs \"units\""),
+                ("""{"on": "land", "flag": "Set.L3", "units": ["LandUnit_Infantry"]}""", "needs \"near\""), ("""{"on": "land", "flag": "Set.L3", "side": "Martians", "units": ["LandUnit_Infantry"], "near": ["1"]}""", "Player or Enemy") })
+            {
+                var bp = new List<string>();
+                Ok(One($"{{\"items\": [{{\"operation\": \"Mod_Bad\", \"events\": [{bad}]}}]}}", bp) == null && bp.Any(p => p.Contains(why)), $"a landing without {why} is refused: " + string.Join(" | ", bp));
+            }
+            var r = WarKit.Resolve(mod, Template(), _ => false, Units, probs);
+            var land = r.Events.Single(e => e.On == "land");
+            Ok(land.When == "Set.Due" && land.Phase == 2 && land.Flag == "Set.Landed1" && land.Near.SequenceEqual(new[] { "3", "2" }) && land.Quiet && land.Instruction == "Set.Came = true;",
+                "kept whatever its rule (it is checked each turn), off-board tiles dropped");
+            Ok(land.Units.Select(u => u.Unit).SequenceEqual(new[] { "LandUnit_Armor", "LandUnit_Infantry", "NavalUnit_MilitaryShip" }) && land.Units[0].When == "Set.Strong",
+                "unknown units and cities left out: " + string.Join(",", land.Units.Select(u => u.Unit)));
+            Ok(probs.Any(p => p.Contains("tile 99")) && probs.Any(p => p.Contains("LandUnit_Dragon")) && probs.Any(p => p.Contains("City_A is not a land unit")), "reported: " + string.Join(" | ", probs));
+            Ok(r.Events.Any(e => e.On == "capture" && e.Fragment == null && e.Instruction == "Set.Gate = true;"), "a capture event that only makes changes is kept");
+            Ok(r.TilesHeld == "Set.Held", "the tiles-held item carried to the plan");
+
+            // A strip of land 1-2-3-4-5-6 with sea S1 off 5 and 6: the player holds 1 and 2, the enemy the rest; a city on 6.
+            WarKit.BoardTile T(string n, string owner, string unit, params string[] nb) => new() { Name = n, Owner = owner, Sea = n.StartsWith("S"), Unit = unit, Neighbours = nb.ToList() };
+            var board = new[] { T("1", "Player", "Player", "2"), T("2", "Player", null, "1", "3"), T("3", "Enemy", null, "2", "4"), T("4", "Enemy", null, "3", "5"),
+                T("5", "Enemy", "Enemy", "4", "6", "S1"), T("6", "Enemy", "Enemy", "5", "S1"), T("S1", "EmptySea", null, "5", "6") }.ToDictionary(t => t.Name);
+            var ev = new WarEvent { On = "land", Side = "Enemy", Near = new() { "2", "6", "4" }, Quiet = true };
+            var placed = WarKit.PlaceLanding(ev, new[] { "LandUnit_Armor", "LandUnit_Infantry", "NavalUnit_MilitaryShip", "LandUnit_Infantry" }, board, null, out var anchor);
+            Ok(anchor == "6", "the anchor is the first near tile the side holds: " + anchor);
+            Ok(placed.Select(x => x.unit + "@" + x.tile).SequenceEqual(new[] { "LandUnit_Armor@4", "NavalUnit_MilitaryShip@S1" }),
+                "nearest free tile of the side, out of contact (3 touches the player), ships at sea; the rest find no tile: " + string.Join(",", placed.Select(x => x.unit + "@" + x.tile)));
+            ev.Quiet = false;
+            placed = WarKit.PlaceLanding(ev, new[] { "LandUnit_Infantry", "LandUnit_Infantry" }, board, null, out _);
+            Ok(placed.Select(x => x.tile).SequenceEqual(new[] { "4", "3" }), "not quiet: next to the front too: " + string.Join(",", placed.Select(x => x.tile)));
+            ev.Side = "Player"; ev.Near = new() { "6", "1" };
+            placed = WarKit.PlaceLanding(ev, new[] { "LandUnit_Infantry" }, board, null, out anchor);
+            Ok(anchor == "1" && placed.Single().tile == "2", "the player's landings go on the player's free ground: " + anchor + " " + string.Join(",", placed));
+        }
+
         Case("war board: an event whose rule can't be run is left out and reported");
         {
             var mod = One("""{"items": [{"operation": "Mod_Op", "events": [{"on": "turn", "fragment": "X", "when": "broken ("}]}]}""");

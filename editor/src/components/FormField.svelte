@@ -41,11 +41,15 @@
   const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select', 'image'].includes(f.kind));
   const unknownPick = $derived((f.kind === 'pick' || f.kind === 'gamepick') && !!item[f.key] && options.length > 0 && !options.some(o => o.value === item[f.key]));
 
+  /** The kind of memory item the field takes (some depend on the row: a fact that lists names keeps a text). */
+  const memType = $derived(f.kind !== 'memory' ? undefined : typeof f.varType === 'function' ? f.varType(item) : f.varType);
+  const MEM_WORD: Record<string, string> = { Boolean: 'a yes/no memory item', Integer: 'a number memory item', String: 'a text memory item' };
   function makeMemory() {
     if (f.kind !== 'memory') return;
     const { name, description } = f.make(app.mod, item);
+    const type = memType ?? 'String';
     if (!app.mod.variables.some(v => v.name === name))
-      app.mod.variables.push({ name, type: f.varType, value: f.varType === 'Boolean' ? 'False' : f.varType === 'Integer' ? '0' : '', description });
+      app.mod.variables.push({ name, type, value: type === 'Boolean' ? 'False' : type === 'Integer' ? '0' : '', description });
     item[f.key] = name;
   }
   function move(list: any[], i: number, d: number) {
@@ -133,7 +137,7 @@
       {:else if f.kind === 'changes'}
         <div class="grow"><ChangeEditor bind:value={item[f.key]} empty={f.empty} /></div>
       {:else if f.kind === 'memory'}
-        <div class="grow"><VarPicker bind:value={item[f.key]} type={f.varType} placeholder="Pick a yes/no memory item" /></div>
+        <div class="grow"><VarPicker bind:value={item[f.key]} type={memType} placeholder="Pick {memType ? MEM_WORD[memType] : 'a memory item'}" /></div>
         <button class="small" onclick={makeMemory} title="Adds a new item to your story memory and picks it">Make a new one</button>
       {/if}
       <small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : f.hint}</small>
