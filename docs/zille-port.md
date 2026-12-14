@@ -128,7 +128,7 @@ Routes:
 | F6 | Garrison and the strength meter | Board layouts, one per strength tier, picked by rules on `ZilleWar.War_Zille_Strength` | Automatic. **Done for Phase I.** |
 | F7 | Front carry-over between phases | The game's own resume of a multi-phase operation; Wehlen's landings as war events | **Done in slice 3** (landings: gap 4, closed). |
 | F8 | The War Council | A conversation that comes up three times, and facts for what it talks about | **Done in slice 3.** Its texts were all written with Talk; the values they branch on are facts. |
-| F9 | Delegating to the General Staff (auto-resolve) | None | Gap (big): a phase cannot be resolved without opening the war map. |
+| F9 | Delegating to the General Staff (auto-resolve) | War operation: settled without the war map | Automatic content (the 3.1 model's forces, fit and garrison as facts and the operation's settle form); closed in stage 6 |
 | F10 | After-action dispatch and result reports | Reports (win and lose) | Partial: the dispatch is written for fixed outcomes. Gap (big): text that changes with the phase played. **Every phase: its aim taken or missed, a version per aim it can have (slice 3).** |
 | F11 | City capture and loss events | War events (capture) opening decisions with options and effects | Automatic, from the `CityEvents` tables. **Done in slice 2.** |
 | F12 | Supply war levers | Memory items, decisions and conversations, news, auto-run rules | Hand (rules); content automatic. **Levers, their per-turn costs (routines) and what the council and the landings read: done in slice 4.** Lever news and the resource-panel lines come with slices 5 and 6. |
@@ -141,10 +141,10 @@ Routes:
 | F19 | HUD lines, recompute rows, Overview cards | Resource lines, lasting changes, situations | Hand and automatic |
 | F20 | The peace treaty | Conversations, choice panel, conversation edits | Automatic content. Gap check needed: the vanilla negotiation panel. |
 | F21 | Endings, consequences, victory scenes | Ending, conversations, memory items, rules | Hand |
-| F22 | About 95 news keys | News articles | Automatic where the text is fixed; gap where it is assembled (see big gaps) |
+| F22 | About 95 news keys | News articles | Automatic: a text that changes with the war is a text made of parts, written once when it is published (stage 6). The phase coverage is open (slice 6 in detail) |
 | F23 | About 110 reports on map tokens | Reports | Same as F22 |
 | F24 | Vanilla text overrides | Text edits of game records ("while a rule holds") | Automatic |
-| F25 | Codex | Codex entries and codex edits | Automatic; the generated history paragraph is a gap |
+| F25 | Codex | Codex entries and codex edits | Automatic, texts made of parts kept up to date; the entries that tell the phases (the war's history, Auremina, Isor) are open |
 | F26 | The national map: divided Zille, badges, tokens, isles | Map place statuses, token subtitles, places | Partial. Gap (big): painting part of a region. |
 | F27 | Vanilla conversation patches (about 120 conversations) | Game conversation edits | Automatic. Every anchor resolves (table above). |
 | F28 | New conversations (about 25) | Conversations | Automatic (structure); placement by hand |
@@ -160,8 +160,8 @@ Totals:
 | Route | Count | Features |
 |---|---:|---|
 | Automatic | 12 | F4, F5, F6, F11, F14, F16, F17, F18, F24, F27, F28, plus F22 and F23 where the text is fixed |
-| Automatic content, hand-mapped use | 10 | F1, F2, F3, F12, F13, F15, F19, F21, F29, F30 |
-| Partly blocked by a gap | 8 | F7, F8, F9, F10, F20, F22/F23 (assembled text), F25, F26 |
+| Automatic content, hand-mapped use | 11 | F1, F2, F3, F9, F12, F13, F15, F19, F21, F29, F30 |
+| Partly blocked by a gap | 7 | F7, F8, F10, F20, F22/F23 (the phase coverage), F25 (the phase history), F26 |
 | Dropped | 4 | F31, F32, F33, F34 |
 
 ## Gaps in the kit
@@ -267,11 +267,21 @@ Totals:
   fought or just ended (land tiles taken and lost, both sides' losses). The editor shows parts in the text's form and
   preview; the compiler checks every part's rules and values. See slice 4b.
 
+### Closed in stage 6
+
+- **Gap 2, auto-resolve (F9).** A war operation can be settled without the war map while a rule holds: the phase the
+  player opens is worked out at once from the forces of both sides (each unit type's weight, a boost and luck), the
+  outcome is the first whose strength ratio it reaches, and it books losses for both sides, takes tiles toward the
+  phase's targets (or loses some), takes or loses cities, and ends the phase as the map does: the phase's war facts, its
+  result report, its ending changes and the city flags follow, and a phase fought on the map afterwards clears the
+  "settled" fact. Runtime: `WarSettleKit.cs` (the model) and `WarSettleBridge.cs` (the game hook).
+- **Hiding a game record while a rule holds** (F22–F25). A game text edit can hide a news article, report, codex entry,
+  journal entry, policy or situation: its own "shown" item is turned off while the rule holds and given back when it
+  stops holding, if the game had shown it.
+- **A game text edit's text can have versions or be made of parts**, kept up to date or written once.
+
 ### Open
 
-2. **Auto-resolve (F9).** There is no way to settle a war phase without the war map: no "resolve" outcome that books
-   losses and ownership. Slice 3 doesn't need it: every phase can be fought on the map, and the council's option to
-   give the Staff full authority is kept but still opens the map.
 3. **Map painting (F26).** The kit cannot paint part of a national-map region in another colour, or show a front band.
 6. **Links from a mod's own conversation into a game conversation.** Links from an edit's lines are done (gap 9). The
    music part of this gap is closed (stage 4), and no conversation of the mod needs such a link.
@@ -294,7 +304,7 @@ Totals:
 | 4 | Supply war, calls and attitudes (F12–F15, F30) | Done (stage 4) |
 | 4b | The dispatch that changes with play (F10, the open part of gap 1) | Done (stage 5) |
 | 5 | Decrees and lasting modifiers (F17–F19), Alvarez's call after the war | Done (stage 5) |
-| 6 | News, reports, codex and text overrides (F22–F25) | Text versions and texts made of parts cover them; the decree press notes (`DecreePress`, `FixDecreeNews`) wait here |
+| 6 | News, reports, codex and text overrides (F22–F25), and auto-resolve (F9) | Done (stage 6), except the phase coverage and the press 3.1 kept as of the day it ran (see slice 6 in detail) |
 | 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Needs gaps 2 and 3 for full parity |
 | 8 | The vanilla conversation patches (F16, F27) | Mostly automatic; can run in parallel with slices 3–7 |
 

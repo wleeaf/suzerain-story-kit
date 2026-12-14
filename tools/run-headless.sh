@@ -30,8 +30,9 @@ export WINEDLLOVERRIDES="version=n,b"   # load MelonLoader's version.dll proxy
 
 start=$(date +%s)
 cd "$GAME"
+# The scope runs the command in place, as its own process group (systemd-run calls setsid), so $! and -$! still work.
 systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=$SWAP_MAX \
-  setsid gamescope --backend headless -W 1280 -H 720 -- \
+  gamescope --backend headless -W 1280 -H 720 -- \
   "$RUNTIME/_v2-entry-point" --verb=waitforexitandrun -- "$PROTON/proton" waitforexitandrun ./Suzerain.exe \
   >/tmp/suzerain-headless.out 2>&1 &
 pid=$!
