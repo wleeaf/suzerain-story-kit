@@ -58,6 +58,24 @@ KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip ta
 README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
 `dist/<zip>.sha256` lists every file in each zip.
 
+## Release 0.1.0, rebuilt after stage 14 (2026-12-15)
+
+Built from modkit 21a74c4, loader 9d359e2 (the same KitLoader package inputs as 04d32d9), zille-war kit-port f8d4afe;
+game index 4.0.0.1.218; the war index made by the build from the game's files (`cd9a520abf00…`). Built three times,
+the third with an index folder that holds no `war-index.json`: same bytes each time.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.1.0.zip | 37,080,375 | 1bd50cfdce98652107a0f8a7f9210b61d6d1d39961983f2b16935713f14de059 |
+| Suzerain-The-Zille-War-1.5.0-kit.zip | 12,436,143 | d5c96502defd80b7b919f22c43d1988a5e5b5339713268f83564df54e16558cf |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 470,528 | 1137f2a427ad5cfba41db95f8eeb5cfd4102482d7c1fe4f19987e082a97ad1e4 |
+| in the kit: version.dll | 66,048 | f3f13cdaf4cc15d8e3d9a1c5acf79f8ef376fd40781d78afbc399ff7d2915244 (unchanged) |
+
+Every other file of `KitLoader/` is the one scanned for the first build below. VirusTotal (2026-12-15): kit zip 0 / 67,
+Zille War zip 0 / 65, ModKit.Runtime.dll 0 / 69 (all three uploaded), version.dll 0 / 69 (known); loader
+`docs/av-notes.md`. What changed is in `docs/zille-port.md`, stage 14; the in-game proof ran on MelonLoader (runs
+P1-P3 there), and the paints' four warnings after Phase III are gone.
+
 ## Release 0.1.0 (2026-12-14)
 
 Built from modkit e0567a4, loader 04d32d9, zille-war kit-port 223daf0; game index 4.0.0.1.218. Built three times
