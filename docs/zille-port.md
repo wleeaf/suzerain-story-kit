@@ -453,3 +453,33 @@ that changes with the losses and orders (F10); holding at the first council (the
 
 Importer result: 4 conversations (the council with two more times), 80 items, 216 memory items; 0 compile errors,
 20 warnings (the board's "already holds the tile" notes and two question menus), 0 problems.
+
+### Slice 3 in the game
+
+Run 5 played the whole slice headless from the playtest save of turn 4 (28 min): the three councils, the three
+phases, both landings, the reports. The driver ends every war turn and takes the aims itself at war turn 10 ("capture"),
+so the enemy moves freely meanwhile.
+
+| Check | Seen |
+|---|---|
+| The council's text follows the war (turn 4) | All four cities left, Zille first, the strait "wide open", "One fighting ship left" |
+| The council's text follows the war (turn 5) | "Zille has fallen", "They punched into Dapalle as well", "Hitting them head-on works", the roll-on to Auremina, "Because you held them back last time" (the guns), no hull left |
+| The council's text follows the war (turn 6) | Auremina taken, Dapalle still occupied, "They also unloaded fresh battalions at Nanta right before our last assault" (the landing), the last rung: Isor and Nanta |
+| What the council sets is what the phase reads | The order turn is the current turn after each council, so Phases II and III come up in the next step; the aim, cities and tiles held at the order are kept |
+| Phase II opens on Phase I's board | Zille stays Rizian (taken in Phase I); the city and fort events go on from where they stood. 126 of 134 tiles kept their owner; the other 8 were empty tiles and one Rizian unit, changed between the phases by the game's own redeployment of five Wehzek units (the kit sets no tile at resume) |
+| A landing happens | Phase II, war turn 1: three Wehzek infantry on tiles 17, 38 and 42 next to Nanta (fleet at home: two by the strait, one for the default garrison tier); Phase III: three more on 8, 21 and 23, shown by the game as "Reinforcements!" |
+| Phase III opens and a result report shows | Phase III opened after the third council; at its end the game showed "Operation: Northern Crown Successful"; Liberated is set, the war is over |
+| Each phase's report | Phase I won (Zille), Phase II won (its Auremina version), Phase III won (Isor and Nanta), and in run 4 Phase II lost and the operation's "Ends Short of Its Objectives" |
+
+Runs (each with a 6 GB cap):
+
+| Run | Length | What happened |
+|---|---|---|
+| 1 | 15 min | Council 1 and Phase I right; the tiles held stayed 0 and no landing could happen: the landing and tile hooks were never installed. Fixed, with a self-test. The driver then took the ceasefire in council 2 (no preference matched that menu) |
+| 2 | 30 min | Council 2 ordered the attack, but Phase II never came: the facts were last turn's in the turn's first scene, so the order carried last turn's number. Fixed in the runtime (facts when a turn begins) |
+| 3 | 15 min | Stopped from outside during a machine-wide memory emergency; it showed the turn-start fix working |
+| 4 | 31 min | Phases II and III with both landings; the playtest's actions were out of order, so nothing was taken after Phase I. Phase II's lost report showed the version for the next council's aim: fixed in the importer (each phase keeps the aim it fought) |
+| 5 | 28 min | Everything above |
+
+Text worth a writer's look (ported as written): the third council's strait lines still say the Wehzeks will be "in
+Zille" when Zille is already ours, and its supply line speaks of "that wall" in the phase against the ports.
