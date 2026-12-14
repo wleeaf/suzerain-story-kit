@@ -128,10 +128,10 @@ Routes:
 | F9 | Delegating to the General Staff (auto-resolve) | None | Gap (big): a phase cannot be resolved without opening the war map. |
 | F10 | After-action dispatch and result reports | Reports (win and lose) | Partial: the dispatch is written for fixed outcomes. Gap (big): text that changes with the phase played. **Every phase: its aim taken or missed, a version per aim it can have (slice 3).** |
 | F11 | City capture and loss events | War events (capture) opening decisions with options and effects | Automatic, from the `CityEvents` tables. **Done in slice 2.** |
-| F12 | Supply war levers | Memory items, decisions and conversations, news, auto-run rules | Hand (rules); content automatic |
-| F13 | Calls and the call scheduler | Conversations placed per turn with rules; scene order | Hand. Priority-based choice of 0 to 4 calls becomes rules. |
-| F14 | Call contents | Conversations | Automatic (Talk) |
-| F15 | Foreign attitudes and grudges | Foreign relations, memory items, rules | Hand |
+| F12 | Supply war levers | Memory items, decisions and conversations, news, auto-run rules | Hand (rules); content automatic. **Levers, their per-turn costs (routines) and what the council and the landings read: done in slice 4.** Lever news and the resource-panel lines come with slices 5 and 6. |
+| F13 | Calls and the call scheduler | Conversations placed per turn with rules; scene order | Hand. A routine settles each turn's calls as it begins (Beatrice, Alvarez, at most two other voices); scene orders keep the scheduler's tiers. **Done in slice 4** (Alvarez's post-war call comes with slice 5). |
+| F14 | Call contents | Conversations | Automatic (Talk). **Done in slice 4**, with their music. |
+| F15 | Foreign attitudes and grudges | Foreign relations, memory items, rules | Hand. **Valgsland and Lespia done in slice 4.** |
 | F16 | Reactions inside other conversations | Game conversation edits | Automatic (articy anchors) |
 | F17 | 50 new Royal Decrees | Decrees with approvals, resource lines and lasting changes | Automatic from the C# tables, through the interpreter |
 | F18 | About 78 vanilla decree edits | Game edits of decree records (fingerprinted) | Automatic |
@@ -146,7 +146,7 @@ Routes:
 | F27 | Vanilla conversation patches (about 120 conversations) | Game conversation edits | Automatic. Every anchor resolves (table above). |
 | F28 | New conversations (about 25) | Conversations | Automatic (structure); placement by hand |
 | F29 | War facts | Memory items and auto-run rules | Hand |
-| F30 | Scene order within a step | Scene order (after, before, holds the war table, holds the turn's end) | Hand, from the scheduler's tiers |
+| F30 | Scene order within a step | Scene order (after, before, holds the war table, holds the turn's end) | Hand, from the scheduler's tiers. **Done for the calls and the council in slice 4.** |
 | F31 | Save and load handling | None needed: kit content is part of the game's own database and saves with it | Dropped |
 | F32 | Expression plumbing (Lua exposure, `LuaFix`) | None needed: 4.0 expressions read mod variables directly | Dropped |
 | F33 | Diagnostics and self-test | The kit's playtest driver and load report | Dropped |
@@ -236,6 +236,26 @@ Totals:
   after-action report); the operation counts the land tiles the player holds (a war fact, starting at the board's
   count); changes with an "if" that the runtime runs itself are written as Lua.
 
+### Closed in stage 4
+
+- **Gap 6, music and camera cues.** The game's own 4.0 scenes play music and sound from instruction nodes
+  (`PlayMusic("R_X", "R_X_Loop")` 175 times in Rizia, `PlaySoundEffect` 172 times, `LookAt` 13 times), and Sordland's
+  from a line's stage directions. A mod's changes now have the same cues as rows: **Play music**, **Play sound**,
+  **Stop the music**, **Camera looks at** and **Camera back to the map**. They compile to instruction nodes, as Rizia's
+  scenes do. The pickers offer the tracks and sounds the game's scenes play: the game index (format 7) lists them from
+  the dialogue indexes, and the compiler warns on a track no scene plays or a camera target that is no place. A
+  playtest writes every cue the game plays to the transcript (`♪ Music: R_Negotiations / R_Negotiations_Loop`).
+  The 3.1 mod's 72 sequences were all `PlaySceneMusic(<category>)`, most followed by `WaitForMessage(Continue)`. The
+  structurer turns the first into a **Play music** change before the line (`S_<category>`, the names Sordland's scenes
+  play) and drops the second (every 4.0 line waits for Continue). Over all 19 conversations: 72 cues converted, 70 waits
+  dropped, no sequence left. Links from a mod's own conversation into a game conversation are still missing, and no
+  conversation of the mod needs one.
+- **Routines** (for F12, F15, F29). Changes the game makes by itself, with no scene to carry them: once, the first time
+  a rule holds, or once every turn while it holds (as the turn begins, through the runtime's turn-start check). Each is
+  a conditional instruction guarded by a memory item of its own: a yes/no, or the turn it last ran.
+- **Scene orders with several scenes** (F30). "Opens only after" and "comes before" take lists. A conversation of the
+  mod named in an order stands for every time it comes up, and its other times keep its order.
+
 ### Open
 
 1. **Assembled text for the dispatch (F10, F22, F23, F25).** The War Council is covered (stage 3). The after-action
@@ -245,9 +265,8 @@ Totals:
    losses and ownership. Slice 3 doesn't need it: every phase can be fought on the map, and the council's option to
    give the Staff full authority is kept but still opens the map.
 3. **Map painting (F26).** The kit cannot paint part of a national-map region in another colour, or show a front band.
-6. **Sequences.** The 3.1 mod used Pixel Crushers sequences for music and camera cues (`PlaySceneMusic`, 72 of them).
-   The structurer reports them; there is no kit field. Links from a mod's own conversation into a game conversation are
-   also missing; links from an edit's lines are done (gap 9). Slice 2 needs neither.
+6. **Links from a mod's own conversation into a game conversation.** Links from an edit's lines are done (gap 9). The
+   music part of this gap is closed (stage 4), and no conversation of the mod needs such a link.
 8. **The 4096-pixel picture cap.** The Zille map sheet is 11,761 pixels wide. It is scaled to 4,096, which is legible on
    the war table but softer than 3.1.
 
@@ -264,7 +283,8 @@ Totals:
 | 1 | The road to war after Konstantium, the balcony speech, the King's reply at the AN, the Zille war map, Phase I with its garrison tiers and result reports | Done (stage 1) |
 | 2 | The AN route (F1 rest): the injected AN branch, the homecoming, war state flags (F2), city capture and loss events (F11) | Done (stage 2) |
 | 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Done (stage 3) |
-| 4 | Supply war, calls and attitudes (F12–F15, F30) | Next. The calls now fit (gap 9); their music cues wait on gap 6. The war room's naval orders are what the council and the landings already read (Plan_Navy, Plan_SubsOut, the Lespian patrols) |
+| 4 | Supply war, calls and attitudes (F12–F15, F30) | Done (stage 4) |
+| 4b | The dispatch that changes with play (F10, the open part of gap 1) | Next: not reached in stage 4 |
 | 5 | Decrees and lasting modifiers (F17–F19) | |
 | 6 | News, reports, codex and text overrides (F22–F25) | Text versions cover sentences chosen by rules; the dispatch that changes with play (F10) is the open part of gap 1 |
 | 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Needs gaps 2 and 3 for full parity |
@@ -483,3 +503,60 @@ Runs (each with a 6 GB cap):
 
 Text worth a writer's look (ported as written): the third council's strait lines still say the Wehzeks will be "in
 Zille" when Zille is already ours, and its supply line speaks of "that wall" in the phase against the ports.
+
+## Slice 4 in detail
+
+The supply war of the war turns. 3.1 ran it from C# every step (`SupplyWar.OnStep`); here it is kit content:
+
+- **Six calls** (Beatrice, Alvarez, the consulate files, Smolak, Hegel's cable and call, Saltana): conversations
+  structured from the 3.1 nodes, each coming up with each council (turn 4 after the balcony speech, turn 5 with the
+  Wehlen negotiations, turn 6 with the workers' strike). Their 3.1 music (`PlayLoopedMusic`, `PlaySceneMusic`) plays as
+  **Play music** changes.
+- **Which calls come up** (`SupplyWar.Offer`): a routine run once every turn, as the turn begins, sets a yes/no per call:
+  Beatrice unless Rumburg said no, Alvarez when he has something to say, and at most two of the consulate, Smolak, Hegel
+  and Saltana, most urgent first. Each call's rule reads its yes/no (Alvarez also comes the same step when the consulate
+  sent the King to confront him, as `LateAlvarez`).
+- **The scheduler** (`Scheduler.Tiers`) as scene orders: the consulate first; Beatrice, Alvarez and Saltana after the
+  step's own scenes; Hegel after them; Smolak last (his ceasefire can end the war); the council after every call.
+- **What the calls read** (`PrepareCallState`): facts from the council's facts (phases fought, the last aim, held, the
+  phase's kind, the city won and lost, more than its aim).
+- **Routines** for the per-turn and one-time costs: an embargo at the declaration, Beatrice's patience (seeded, the
+  priority, the warning, two wars), the gas grudge, the closed strait weakening the garrison each turn, the Wraclawitz
+  file, Valgsland's ports reopening, the ceasefire thanks.
+- **Foreign attitudes** (F15): Valgsland's standing drops by four at the declaration and stays at -1 or below until the
+  CSP base or a peace treaty (a Malenyevist King is spared); Lespia's grievance (broken faith at the Meftiem, or every
+  offer refused after Alvarez's warning) costs two standing once, cancels its vote against sanctions and, once Alvarez
+  has said it, thins the strait patrols every turn.
+
+**Not ported in this slice** (all in the report): the war room call (3.1 kept it for old saves); Alvarez's call after the
+war (slice 5); the lever news, the resource-panel lines and the ceasefire terms kept for the papers (slices 5 and 6);
+the guarantee Hegel's call checks, kept by the reactions (a later slice).
+
+Importer result: 10 conversations, 95 items, 324 memory items; 0 compile errors, 22 warnings (the board's notes and four
+question menus whose exits all have rules, as in 3.1), 0 problems.
+
+### Slice 4 in the game
+
+Two runs from the playtest save of turn 4, the same choices except at Alvarez's turn-5 call: run A buys the strait
+("Keep your hands off Caleqabiz. I'll pay for your fleet."), run B refuses it ("No. Not at that price.").
+
+| Check | Seen |
+|---|---|
+| The calls come up at the right steps | Turn 4: Beatrice, then the council (Alvarez is not offered: his note was burned at the AN and no war turn has passed). Turn 5: the consulate files, Beatrice and Alvarez, Smolak, then the council. Turn 6: Beatrice, Alvarez and Saltana, Hegel's cable, then the council |
+| In the scheduler's order | Turn 5: the consulate (tier 0) came while the Wehlen negotiations were still waiting; Beatrice and Alvarez (tier 1) once those were done; Smolak (tier 3) after them; the council last. Turn 6: tier 1, then Hegel (tier 2), then the council. Two other voices at most (turn 6: Saltana and Hegel) |
+| Their music | Every call: `♪ Music: R_Negotiations / R_Negotiations_Loop` and `♪ Sound: PhoneRingPickUp`; the consulate `S_Suspense`; Hegel's cable `S_Diplomacy`; every council `S_Security` (the 3.1 sequences). No missing track in the game's log |
+| The supply orders change what the council says | Council 2, run A: "the Lespians stop and search most of the traffic. Most, mind you." Run B: "The strait lies wide open, Your Majesty. Neither Lespia nor our fleet is blocking it." |
+| ... and how many units land | Phase II, war turn 1: run A **1** (the strait closed, the garrison down to 6 by the purchase); run B **4** (strait open: two by the strait, the tank and infantry of a strong garrison at 8). Run A: the closed strait cost the garrison one more at the start of turn 6 (6 to 5, `Lespia_StraitTurns` 1) |
+| Valgsland hostile in the war | Before the declaration 1; at the declaration -3 (shifted by four, once); then -4 and -5 as vanilla moved it, never above -1. The diplomacy notice "Country Relationship Updated: Democratic Republic of Valgsland" shows |
+| Lespia punishes refusals | Run B: the refusal brought Alvarez's warning; the grievance followed at once and cost two standing once (-1 to -3), held through turn 6; refused again on turn 6, Perla fuels the Wehzek ships (garrison 8 to 9). Run A: no grievance, Lespia 0 |
+| Beatrice's patience | Seeded once at the declaration: 5 (3, +1 for Rumburg's standing of 6, +1 for the export deal or the AN cable), and not seeded again |
+
+Runs (6 GB cap each): A 25 min, B 24 min. Evidence: the transcripts, probes and screenshots of both runs were kept outside
+the repository.
+
+### Next: slice 4b, the dispatch that changes with play (F10)
+
+Not reached in stage 4. The after-action dispatch is written at a phase's end from the map, the losses, the council's
+orders and earlier phases (about 150 sentence templates, `AfterAction.cs`). The council's facts now hold most of what it
+reads (aims, cities won and lost, losses, the plan's form, the strait), so the next step is to see how far text versions
+chosen by those facts carry it before adding anything to the kit.

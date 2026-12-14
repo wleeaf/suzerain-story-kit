@@ -18,6 +18,11 @@
 // Slice 3: the War Council (F8), held each war turn, with the state it talks about kept as facts; Phases II and III on
 // the same board, carried over from the phase before; Wehzek landings between phases (gap 4); an after-action report at
 // the end of every phase and the operation's verdict at its end.
+// Slice 4: the supply war: the telephone calls of the war turns (Beatrice, Alvarez, the consulate, Smolak, Hegel, Saltana)
+// with each council, settled each turn by a routine and ordered as 3.1's scheduler did (F13); what the calls read about
+// the last phase as facts; the per-turn costs as routines (the strait, Beatrice's patience, the Wraclawitz file); and the
+// foreign attitudes (F15): Valgsland hostile in the war, Lespia's grievance. 3.1 scene music (PlaySceneMusic) plays as
+// "Play music" changes.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -636,9 +641,8 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
       ],
     };
     mod.conversations.push(c);
-    const music = r.problems.filter(p => p.includes('PlaySceneMusic(Security); WaitForMessage(Continue);')).length;
-    if (music) report.notConverted.push({ what: `${conv}: the council’s music and its “continue” pauses (${music} lines)`, why: 'a sequence (PlaySceneMusic(Security); WaitForMessage(Continue);) the kit has no field for; the council plays without its music cue' });
-    for (const p of r.problems.filter(p => !p.includes('PlaySceneMusic(Security); WaitForMessage(Continue);'))) report.notConverted.push({ what: `${conv}: a line or link`, why: p });
+    for (const p of r.problems) report.notConverted.push({ what: `${conv}: a line or link`, why: p });
+    if (r.cues) report.converted.push({ what: `the council’s music (${r.cues} cues)`, from: `${conv}: the 3.1 sequence PlaySceneMusic(Security); WaitForMessage(Continue);`, to: 'a “Play music” change (S_Security, as the game’s own scenes play it) before the line; the wait for Continue is what every 4.0 line does', route: 'automatic' });
     report.converted.push({ what: `the War Council (${t.nodes.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options), coming up 3 times`, from: `${conv} (${t.file}:${t.line})`, to: `conversation ${c.key} with times ${COUNCIL_KEYS.slice(1).join(', ')}`, route: 'automatic' });
     report.converted.push({ what: `what the council talks about: ${rows.length} facts (${rows.filter(f => f.mode === 'list').length} lists of names, ${rows.filter(f => f.mode === 'first').length} first-that-holds, ${rows.filter(f => f.mode === 'copy').length} copies, ${rows.filter(f => ['mirror', 'yes', 'no'].includes(f.mode)).length} yes/no)`, from: 'WarCouncil.Prepare (WarCouncil.cs:382-478), run at each council', to: `facts ${councilFacts.key}`, route: 'hand-mapped' });
     report.handMapped.push({ what: 'when the council comes up', where: 'WarCouncil.OfferCouncil (WarCouncil.cs:310-337)', why: `3.1 offered it each war turn from C#; the port places it after the balcony speech (turn 4), with the Wehlen negotiations (turn 5) and with the workers' strike (turn 6), shown when ${shown}` });
@@ -665,6 +669,204 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
   for (const phase of [2, 3]) op.events.push({ ...newEvent(), on: 'land', phase, turn: 1, side: 'Enemy', when: '', units: units.map(u => ({ ...u })),
     near: ports.map(p => ({ tile: S('ZilleCampaign', 'TownTile', p) })), quiet: true, instruction });
   report.converted.push({ what: 'Wehzek landings before Phases II and III', from: 'PhaseResume.Reinforce (PhaseResume.cs:155-215), SupplyWar.StraitReinforcements (SupplyWarRoom.cs:30-40)', to: `two “units land” events of ${op.key} (phase 2 and 3, war turn 1), units by the strait orders and the garrison's tier, near the first port Wehlen holds (${ports.join(', ')})`, route: 'hand-mapped' });
+
+  // ---------------------------------------------------------------- slice 4: the supply war (F13, F15)
+  // 3.1 offered the war's telephone calls once per war turn from C# (SupplyWar.Offer), before the War Council, in an order
+  // its scheduler kept (Scheduler.cs), and worked out what they read (PrepareCallState, PrepareBeatrice) and what the
+  // world held against the King (Grudges, ForeignGrudges, NewTurn) every step. Here: facts for what the calls read, a
+  // routine that settles each turn's calls when the turn begins, conversations that come up with the councils, scene
+  // orders for the scheduler, routines for the per-turn costs, and foreign relations for Valgsland and Lespia.
+  {
+    const SW = (n: string): string => K('SupplyWar', n);
+    const lever = (l: string): string => S('SupplyWar', 'Count', new EnumVal('Lever', l));
+    const own4 = (name: string, type: 'Boolean' | 'Integer' | 'String') => { ownVars.set(name, type); return name; };
+    const declTurn = K('AnDeclaration', 'VarDeclaredTurn');
+    const w1 = `${CUR} > ${declTurn}`;
+    const strengthV = K('ZilleCampaign', 'VarStrength');
+    const ZC: string[] = [...K('AfterAction', 'ZilleCities')];
+    const RT: string[] = [...K('WarCouncil', 'RizianCities')];
+    const idc = (c: string) => c.replace(/ /g, '');
+    const gainedV = (c: string) => `ZilleWar.Council_Gained_${idc(c)}`, lostNowV = (c: string) => `ZilleWar.Council_LostNow_${idc(c)}`;
+    const inAimOf = (c: string) => [`${V.lastAim} == "${c}"`, ...(['Isor', 'Nanta'].includes(c) ? [`${V.lastAim} == "${aimOf('Ports')}"`] : [])].join(' || ');
+    const F = (flag: string, mode: string, o: Partial<{ rule: string; rows: { value: string; rule: string }[]; otherwise: string; value: string }>) =>
+      ({ flag, mode, rule: o.rule ?? '', rows: o.rows ?? [], otherwise: o.otherwise ?? '', value: o.value ?? '', join: 'and' });
+
+    // What the calls read about the last phase (PrepareCallState), from the council's facts: the calls play before the
+    // council gives this turn's order, so those still describe the phase last fought.
+    const callFacts = Object.assign(newItem(mod, typeById('facts')!, 'What the calls read'), { facts: [
+      F(own4(SW('VarCallFought'), 'Integer'), 'copy', { value: V.fought }),
+      F(own4(SW('VarCallLastAim'), 'String'), 'copy', { value: V.lastObjective, rule: `${V.fought} > 0` }),
+      F(own4(SW('VarCallHeld'), 'Boolean'), 'mirror', { rule: `${V.waited} == true` }),
+      F(own4(SW('VarCallExtra'), 'Boolean'), 'mirror', { rule: `${V.lastWon} == true && ${V.lostAny} == false && ${V.extraList} != ""` }),
+      F(own4(SW('VarCallKind'), 'String'), 'first', { rows: [
+        { value: '', rule: `${V.fought} == 0` }, { value: 'won', rule: `${V.lastWon} == true && ${V.lostAny} == false` }, { value: 'wonLoss', rule: `${V.lastWon} == true` },
+        { value: 'mixed', rule: `${V.gainedAny} == true && ${V.lostAny} == true` }, { value: 'partial', rule: `${V.gainedAny} == true && ${V.lastPart} != ""` },
+        { value: 'other', rule: `${V.gainedAny} == true` }, { value: 'lost', rule: `${V.lostAny} == true` },
+      ], otherwise: 'missed' }),
+      F(own4(SW('VarCallGain'), 'String'), 'first', { rows: [
+        { value: '', rule: `${V.fought} == 0` },
+        ...ZC.map(c => ({ value: c, rule: `${gainedV(c)} == true && (${inAimOf(c)})` })),
+        ...ZC.map(c => ({ value: c, rule: `${gainedV(c)} == true` })), ...RT.map(t => ({ value: t, rule: `${gainedV(t)} == true` })),
+      ], otherwise: '' }),
+      F(own4(SW('VarCallLoss'), 'String'), 'first', { rows: [
+        { value: '', rule: `${V.fought} == 0` }, ...ZC.map(c => ({ value: c, rule: `${lostNowV(c)} == true` })), ...RT.map(t => ({ value: t, rule: `${lostNowV(t)} == true` })),
+      ], otherwise: '' }),
+      // Grudges: Smolak's refusal kept (SupplyWar.Grudges).
+      F(own4(SW('VarSmolakRefused'), 'Boolean'), 'yes', { rule: `${SW('VarSmolakAnswer')} == "refused"` }),
+    ] });
+    callFacts.key = 'ZilleWar_Facts_Calls'; callFacts.autoKey = false;
+    mod.items.push(callFacts);
+    report.converted.push({ what: `what the calls read about the last phase: ${callFacts.facts.length - 1} facts (phases fought, its aim, held, its kind, the city won and lost, more than its aim)`, from: 'SupplyWar.PrepareCallState (SupplyWar.cs:622-655), Front.Kind (WorldSystems.cs:214)', to: `facts ${callFacts.key}`, route: 'hand-mapped' });
+
+    // Lespia's grievance (ForeignGrudges): broken faith at the Meftiem not made good, or every offer refused after a warning.
+    const mitzPromise = SW('MitzPromise'), voteNat = SW('VoteNationalization'), late = SW('MitzPromiseLate');
+    const brokeFaith = `(${SW('MitzScrewed')} == true || ${K('EarlyT5', 'VarLespiaBetrayed')} == true || (${mitzPromise} == true && ${voteNat} == true))`;
+    const betrayed = `(${brokeFaith} && ${late} == false)`;
+    const spurned = `(${SW('VarAlvWarned')} == true && ${lever('Lespia')} == 0 && ${SW('VarLespiaMitz')} == false && ${late} == false && !(${mitzPromise} == true && !${brokeFaith}))`;
+    const grievance = own4(SW('VarLespiaGrievance'), 'Boolean');
+    const strait = SW('VarLespiaStrait'), thin = own4(SW('VarStraitThin'), 'Boolean');
+    const grudges = Object.assign(newItem(mod, typeById('facts')!, 'What Lespia holds against the King'), { facts: [
+      F(grievance, 'mirror', { rule: `${declared} == true && (${betrayed} || ${spurned}) && ${own4('ZilleWar.Decree_SettleLespia', 'Boolean')} == false` }),
+      F(own4(SW('VarLespiaAllianceVote'), 'Boolean'), 'no', { rule: `${declared} == true && ${betrayed}` }),
+      // Once Alvarez has said it, his captains in the strait stop looking closely, every turn the grievance lasts.
+      F(thin, 'yes', { rule: `${declared} == true && ${betrayed} && ${active} == true && ${strait} == true && ${SW('VarAlvGrievanceSaid')} == true` }),
+    ] });
+    grudges.key = 'ZilleWar_Facts_LespiaGrievance'; grudges.autoKey = false;
+    mod.items.push(grudges);
+
+    // When a turn's calls are offered (SupplyWar.Offer): at war, nothing fought yet this turn, something left to fight for.
+    const offerRule = `${declared} == true && ${K('ZilleCampaign', 'VarLiberated')} == false && ${K('ZilleCampaign', 'VarDefeated')} == false && ${K('WarFlow', 'VarCeasefire')} == false && !(${allTaken})`;
+    const routine = (key: string, title: string, when: 'once' | 'turn', rule: string, changes: string[]) => {
+      const it = Object.assign(newItem(mod, typeById('routine')!, title), { when, rule, changes: changes.join('\n') });
+      it.key = key; it.autoKey = false;
+      mod.items.push(it);
+      return it;
+    };
+    const dec = (v: string, floor = 3) => `if ${v} > ${floor} then\n${v} -= 1;\nend`;
+    const npR = SW('NpRumburg'), patience = SW('VarRumburgPatience'), patienceSet = SW('VarPatienceSet');
+    const high = SW('HighExport'), avg = SW('AverageExport'), failed = SW('ExportFailed');
+    const routines = [
+      // OnWarDeclared: an embargo already in force at the declaration bites at once.
+      routine('ZilleWar_Routine_EmbargoAtDeclaration', 'An embargo in force bites at the declaration', 'once',
+        `${declared} == true && ${failed} == false && (${high} == true || ${avg} == true)`, [dec(strengthV), `${SW('VarEmbargoCounted')} = true;`]),
+      // PrepareBeatrice: Queen Beatrice's patience, seeded once, then worn down.
+      routine('ZilleWar_Routine_RumburgPatience', 'Queen Beatrice’s patience', 'once', offerRule, [
+        `${patience} = 3;`, `if ${npR} >= 2 then\n${patience} += 1;\nend`, `if ${npR} <= -1 then\n${patience} -= 1;\nend`,
+        `if ${high} == true then\n${patience} += 1;\nend`, `if ${K('AnDeclaration', 'VarRumburgCable')} == "grateful" then\n${patience} += 1;\nend`, `${patienceSet} = true;`]),
+      routine('ZilleWar_Routine_RumburgPriority', 'Zille or Pales: Beatrice’s help tapers', 'once',
+        `${offerRule} && ${patienceSet} == true && ${SW('VarRumburgPriority')} != ""`, [
+          `if ${SW('VarRumburgPriority')} == "pales" && ${patience} > 0 then\n${patience} = 0;\nend`, `if ${SW('VarRumburgPriority')} == "both" then\n${patience} -= 1;\nend`, `${SW('VarPriorityApplied')} = true;`]),
+      routine('ZilleWar_Routine_RumburgWarned', 'Beatrice warned', 'once', `${offerRule} && ${patienceSet} == true && ${SW('VarRumburgWarned')} == true`, [`${patience} -= 1;`, `${SW('VarWarnedApplied')} = true;`]),
+      routine('ZilleWar_Routine_RumburgTwoWars', 'Two wars wear Rumburg out', 'turn', `${offerRule} && ${w1} && ${SW('PalesWar')} == true`, [`${patience} -= 1;`]),
+      // Grudges: the gas price refused at the Turn 6 ceremony thins the patrols once.
+      routine('ZilleWar_Routine_GasGrudge', 'Alvarez’s admirals get bored', 'once', `${declared} == true && ${SW('VarAlvarezGasPriceT6')} == "refused" && ${strait} == true`, [`${SW('VarGrudgeApplied')} = true;`, `${thin} = true;`]),
+      // NewTurn: the strait closed weakens the garrison every turn it stays closed, unless the patrols are thin.
+      routine('ZilleWar_Routine_StraitBites', 'The closed strait starves the garrison', 'turn', `${active} == true && ${strait} == true && ${CUR} > ${SW('VarLespiaDealTurn')}`, [
+        `if ${thin} == false then\n${dec(strengthV)}\n${SW('VarStraitTurns')} += 1;\nend`, `${thin} = false;`]),
+      // NewTurn: Wraclawitz publishes its file a turn after the Bluds first strike for Rizia.
+      routine('ZilleWar_Routine_Dossier', 'Wraclawitz publishes its file on Rumburg', 'once',
+        `${active} == true && ${lever('BffRaids')} + ${lever('BffFighters')} > 0 && ${CUR} > ${SW('VarBffFirstTurn')}`, [`${SW('VarDossier')} = true;`, `${patience} -= 1;`]),
+      routine('ZilleWar_Routine_ValgslandPortsReopen', 'Valgsland’s ports reopen when the war ends', 'once', `${declared} == true && ${active} == false && ${SW('VarValgslandPorts')} == true`, [`${SW('VarValgslandPorts')} = false;`, `${SW('ModValgsland')} = 0;`]),
+      routine('ZilleWar_Routine_RumburgCeasefire', 'Beatrice gets the peace she asked for', 'once', `${SW('VarRumburgWantsCeasefire')} == true && ${K('WarFlow', 'VarCeasefire')} == true`, [`${npR} += 1;`, `${SW('VarRumburgCeaseThanked')} = true;`]),
+    ];
+    starts.set(strengthV, starts.get(strengthV) ?? String(K('ZilleCampaign', 'DefaultStrength')));
+    for (const v of [patienceSet, SW('VarEmbargoCounted'), SW('VarPriorityApplied'), SW('VarWarnedApplied'), SW('VarGrudgeApplied'), SW('VarDossier'), SW('VarValgslandPorts'), SW('VarRumburgCeaseThanked')]) ownVars.set(v, 'Boolean');
+    for (const v of [patience, SW('VarStraitTurns'), SW('ModValgsland'), SW('VarLespiaDealTurn'), SW('VarBffFirstTurn')]) ownVars.set(v, 'Integer');
+    report.converted.push({ what: `${routines.length} routines: the embargo at the declaration, Beatrice’s patience (seeded, the priority, the warning, two wars), the gas grudge, the strait’s cost each turn, the Wraclawitz file, Valgsland’s ports, the ceasefire thanks`, from: 'SupplyWar.OnWarDeclared, PrepareBeatrice, Grudges, NewTurn (SupplyWar.cs:350-550)', to: routines.map(r => r.key).join(', '), route: 'hand-mapped' });
+
+    // Each turn's calls, settled when the turn begins (Offer): Beatrice, Alvarez, and at most two other voices, most urgent first.
+    const offer = (who: string) => own4(`ZilleWar.Calls_Offer_${who}`, 'Boolean');
+    const voices = own4('ZilleWar.Calls_Voices', 'Integer');
+    const withdrawn = SW('VarLespiaWithdrawn'), ramiro = SW('VarRamiro'), confronted = SW('VarRamiroConfronted');
+    const voted = `(${voteNat} == true || ${SW('VoteRenegotiation')} == true || ${SW('VoteStatusQuo')} == true)`;
+    const bound = `((${SW('VarLespiaMitz')} == true || (${mitzPromise} == true && !${voted})) && ${SW('MitzScrewed')} == false)`;
+    const mitzOpen = `(!${bound} && ${late} == false && ${SW('ValgslandMitz')} == false && ${CUR} <= 8)`;
+    const surchargeDue = `(${withdrawn} == false && ${K('SupplyWar', 'VarSurchargeLifted')} == false && ((${K('SupplyWar', 'VarLespiaLease')} == true && ${K('WorldModifiers', 'CaleqabizRent')} == 0) || ${K('WorldModifiers', 'LespiaEscort')} == -4) && !${betrayed} && ${SW('BlockDrillship')} == false)`;
+    const alvarezReady = `${withdrawn} == false && ((${ramiro} == "confront" && ${confronted} == false) || (${betrayed} && ${SW('VarAlvGrievanceSaid')} == false) || ${surchargeDue}`
+      + ` || (${lever('Lespia')} == 0 && (${w1} || ${K('AnDeclaration', 'VarLespianNote')} == "kept"))`
+      + ` || (${lever('Lespia')} > 0 && (${mitzOpen} || (${SW('PalesWar')} == true && ${SW('LespianPalesSupport')} > 0 && ${SW('VarAlvarezPalesDone')} == "") || (${SW('VarPhotoPayoff')} == "expelled" && ${SW('VarAlvarezPhotoSaid')} == false) || ${SW('VarAlvarezGiftDone')} == false)))`;
+    const smolakCalls = SW('VarSmolakCalls');
+    const voicesInOrder: [string, string][] = [
+      ['Consulate', `${w1} && ${K('WarFlags', 'ZilleCityHeld')} == true && ${SW('VarRamiroFound')} == false`],
+      ['Smolak', `(${smolakCalls} == 0 && ${V.fought} >= 1) || (${smolakCalls} == 1 && ${SW('VarSmolakAnswer')} == "refused" && ${strengthV} <= 4 && ${CUR} > ${SW('VarSmolakTurn')})`],
+      ['HegelCall', `${CUR} != 5 && ${SW('VarValgslandStage')} == 1 && ${CUR} > ${SW('VarValgslandStageTurn')} && (${SW('VarValgslandCable')} == "defied" || ${SW('VarValgslandCable')} == "stalled" || ${lever('BffRaids')} > 0 || ${SW('VarLespiaCaleqabiz')} == true || ${lever('Submarines')} >= 2 || ${SW('VarBludsIncident')} == "kept" || (${K('ReactionsForeign', 'VarGuaranteeBroken')} == false && ${K('ReactionsForeign', 'VarBreach')} != ""))`],
+      ['HegelCable', `${w1} && ${CUR} != 5 && ${SW('VarValgslandStage')} == 0`],
+      ['Saltana', `${w1} && ${CUR} != 5 && ${SW('VarSaltanaCalled')} == false`],
+    ];
+    const offers = routine('ZilleWar_Routine_Calls', 'This turn’s calls', 'turn', offerRule, [
+      ...['Beatrice', 'Alvarez', ...voicesInOrder.map(v => v[0])].map(w => `${offer(w)} = false;`), `${voices} = 0;`,
+      `if ${SW('VarRumburgSaidNo')} == false then\n${offer('Beatrice')} = true;\nend`,
+      `if ${alvarezReady} then\n${offer('Alvarez')} = true;\nend`,
+      ...voicesInOrder.map(([w, ready]) => `if ${voices} < 2 && (${ready}) then\n${offer(w)} = true;\n${voices} += 1;\nend`),
+    ]);
+    report.converted.push({ what: 'which calls come up each war turn: Beatrice unless Rumburg said no, Alvarez when he has something to say, and at most two of the consulate, Smolak, Hegel and Saltana, most urgent first', from: 'SupplyWar.Offer and its Ready rules (SupplyWar.cs:554-822)', to: `routine ${offers.key} (once every turn, as the turn begins), read by the calls’ rules`, route: 'hand-mapped' });
+
+    // The calls: conversations that come up with each council, in the scheduler's order.
+    const CALL_TURNS: Conversation['placement'][] = [{ mode: 'with', fragment: COUNCIL_KEYS[0] }, { mode: 'with', fragment: 'Turn05_FPnT_WehlenNegotiations' }, { mode: 'with', fragment: 'Turn06_Decision_MalenyevistWorkersStrike' }];
+    const GAME_SCENES = ['Turn05_FPnT_WehlenNegotiations', 'Turn06_Decision_MalenyevistWorkersStrike'];
+    const nodesOf = (conv: string) => z.talks.filter(t => t.conv === conv).flatMap(t => t.nodes);
+    interface CallSpec { conv: string; key: string; scenes: { title: string; who: string; extra?: string }[]; after: string[] }
+    const CALLS: CallSpec[] = [
+      { conv: 'ZilleWar/Calls/Consulate', key: 'ZilleWar_Call_Consulate', scenes: [{ title: 'The Consulate Files', who: 'Consulate' }], after: [] },
+      { conv: 'ZilleWar/Calls/Beatrice', key: 'ZilleWar_Call_Beatrice', scenes: [{ title: 'A Call from Thornbourgh', who: 'Beatrice' }], after: ['ZilleWar_Call_Consulate', ...GAME_SCENES] },
+      { conv: 'ZilleWar/Calls/Alvarez', key: 'ZilleWar_Call_Alvarez', scenes: [{ title: 'Call With Prime Minister Alvarez', who: 'Alvarez',
+        // LateAlvarez: a confrontation over Ramiro chosen at the consulate earlier in the step brings his call the same step.
+        extra: `(${ramiro} == "confront" && ${confronted} == false && ${withdrawn} == false)` }], after: ['ZilleWar_Call_Consulate', ...GAME_SCENES] },
+      { conv: 'ZilleWar/Calls/Saltana', key: 'ZilleWar_Call_Saltana', scenes: [{ title: 'Call With Prime Minister Saltana', who: 'Saltana' }], after: ['ZilleWar_Call_Consulate', ...GAME_SCENES] },
+      { conv: 'ZilleWar/Calls/Hegel', key: 'ZilleWar_Call_Hegel', scenes: [{ title: 'A Cable from Valgsland', who: 'HegelCable' }, { title: 'Call from Chancellor Hegel', who: 'HegelCall' }],
+        after: ['ZilleWar_Call_Consulate', 'ZilleWar_Call_Beatrice', 'ZilleWar_Call_Alvarez', 'ZilleWar_Call_Saltana', ...GAME_SCENES] },
+      { conv: 'ZilleWar/Calls/Smolak', key: 'ZilleWar_Call_Smolak', scenes: [{ title: 'A Call from Wraclawitz', who: 'Smolak' }],
+        after: ['ZilleWar_Call_Consulate', 'ZilleWar_Call_Beatrice', 'ZilleWar_Call_Alvarez', 'ZilleWar_Call_Saltana', 'ZilleWar_Call_Hegel', ...GAME_SCENES] },
+    ];
+    let callLines = 0;
+    for (const cs of CALLS) {
+      const ns = nodesOf(cs.conv), sc = scenes.find(s => s.conv === cs.conv && s.title === cs.scenes[0].title);
+      if (!ns.length || !sc) { report.problems.push(`${cs.conv}: not found in the 3.1 source`); continue; }
+      const start = ns.find(n => n.hooks.some(h => h.at.sel === 'start' && h.at.conv === cs.conv)) ?? ns[0];
+      const r = structure(ns, start.name, rename, gameLink);
+      r.problems = r.problems.filter(p => !p.includes('compares with nil') && !p.includes(`reads ${strengthV} with the default`));
+      const token = tokenName(sc.token), subtitle = sc.subtitle;
+      const times = cs.scenes.flatMap((s, si) => CALL_TURNS.map((placement, ti) => ({
+        key: `${cs.key}${cs.scenes.length > 1 ? `_${s.who.replace(/^Hegel/, '')}` : ''}${ti ? `_${ti + 1}` : ''}`, title: s.title, subtitle, placement, token,
+        condition: `${active} == true && (${offer(s.who)} == true${s.extra ? ` || ${s.extra}` : ''})`, si,
+      })));
+      const [first, ...more] = times;
+      const c: Conversation = {
+        key: first.key, autoKey: false, title: first.title, subtitle, type: sc.type || 'ForeignPolicyAndTrade', token,
+        placement: first.placement, condition: first.condition, onBegin: '', onEnd: '', body: r.body, sections: r.sections,
+        order: { after: cs.after, before: [], blocksWar: false, blocksTurnEnd: false },
+        repeats: more.map(t => ({ key: t.key, title: t.title, subtitle: t.subtitle, placement: t.placement, token: t.token, condition: t.condition })),
+      };
+      mod.conversations.push(c);
+      callLines += count([c], 'line');
+      for (const p of r.problems) report.notConverted.push({ what: `${cs.conv}: a line or link`, why: p });
+      report.converted.push({ what: `the call “${cs.scenes.map(s => s.title).join('” / “')}” (${ns.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options, ${r.cues} music cues), coming up with each council`, from: `${cs.conv} (${sc.file}:${sc.line})`, to: `conversation ${c.key} with times ${(c.repeats ?? []).map(x => x.key).join(', ')}`, route: 'automatic' });
+    }
+    // The fixed call key names used in the orders above are the conversations' first keys.
+    const firstKey = new Map(CALLS.map(cs => [cs.key, mod.conversations.find(c => c.key.startsWith(cs.key))?.key ?? cs.key]));
+    for (const c of mod.conversations) if (c.order) c.order.after = c.order.after.map(a => firstKey.get(a) ?? a);
+    // The council briefs on all of it: it waits for the calls (and, as 3.1, for the step's own scenes).
+    const council = mod.conversations.find(c => c.key === COUNCIL_KEYS[0]);
+    if (council) council.order = { after: [...CALLS.map(cs => firstKey.get(cs.key)!), ...GAME_SCENES], before: [], blocksWar: false, blocksTurnEnd: false };
+    report.handMapped.push({ what: 'when the calls come up, and in what order', where: 'SupplyWar.Offer (SupplyWar.cs:554-612), Scheduler.Tiers (Scheduler.cs:21-28)', why: `3.1 added each call as a scene from C# and held it back by tier; the port places every call with each of the three councils (turn 4 after the balcony, turn 5 with the Wehlen negotiations, turn 6 with the workers' strike), shown when the turn's routine offered it, with scene orders for the tiers: the consulate first, then Beatrice, Alvarez and Saltana after the step's own scenes, then Hegel, then Smolak (whose ceasefire can end the war), then the council` });
+    report.notConverted.push({ what: 'the war room call (ZilleWar/Calls/WarRoom)', where: 'SupplyWarRoom.cs', why: '3.1 kept it only for old saves; the naval orders are part of the War Council, ported in slice 3' });
+    report.notConverted.push({ what: 'Alvarez’s call after the war that drops the strait surcharge (ZilleWar/Calls/AlvarezRent)', where: 'SupplyWar.LateAlvarez (SupplyWar.cs:742-788)', why: 'a call of the turns after the war; it comes with the late turns (slice 5)' });
+    report.notConverted.push({ what: 'the lever news and reports, the supply lines of the resource panel (Rumburg’s credit, the Lespian gas, Valgsland’s ports), the ceasefire terms kept for the papers', where: 'SupplyWar.ReportNewLevers, SupplyModifiers, GasContract, CeasefireTerms, SupplyNews', why: 'news and the resource panel come with slices 5 and 6; the levers themselves are counted by the calls and read by the council and the landings' });
+    report.notConverted.push({ what: 'the guarantee Hegel’s call checks (Valgsland_Breach)', where: 'ReactionsForeign.Breach (ReactionsForeign.cs:308-347)', why: 'kept up to date by the home and foreign reactions (a later slice); until then it reads as never broken' });
+
+    // Foreign attitudes (F15): Valgsland turns against a King at war; Lespia's grievance costs standing once.
+    const commie = 'RiziaDLC.Trait_CommieKing';
+    const valg = Object.assign(newItem(mod, typeById('relation')!, 'Valgsland turns against the war'), {
+      country: 'Rizia_Country_Valgsland', shift: -4, shiftRule: `${declared} == true && ${commie} == false`,
+      ceiling: -1, ceilingRule: `${declared} == true && ${commie} == false && RiziaDLC.Policy_Diplomacy_Caleqabiz_ValgslandCSP == false && !(${K('ZilleTreaty', 'VarPeace')} == true && ${active} == false)`,
+    });
+    valg.key = 'ZilleWar_Relation_Valgsland'; valg.autoKey = false;
+    const lesp = Object.assign(newItem(mod, typeById('relation')!, 'Lespia’s grievance'), { country: 'Rizia_Country_Lespia', shift: -2, shiftRule: `${grievance} == true` });
+    lesp.key = 'ZilleWar_Relation_Lespia'; lesp.autoKey = false;
+    mod.items.push(valg, lesp);
+    report.converted.push({ what: 'Valgsland at war in all but name: its standing drops by four at the declaration and stays at Unfriendly or below until the CSP base or a peace treaty (a Malenyevist King is spared)', from: 'SupplyWar.ForeignGrudges (SupplyGrudges.cs:85-111)', to: `foreign relation ${valg.key}`, route: 'automatic' });
+    report.converted.push({ what: 'Lespia’s grievance: broken faith at the Meftiem or every offer refused; it costs two standing once, cancels Lespia’s vote against sanctions and, once Alvarez has said it, thins the strait patrols every turn', from: 'SupplyWar.ForeignGrudges (SupplyGrudges.cs:113-133)', to: `facts ${grudges.key}, foreign relation ${lesp.key}`, route: 'automatic' });
+  }
 }
 
 // ---------------------------------------------------------------- memory items
