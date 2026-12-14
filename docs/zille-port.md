@@ -226,6 +226,12 @@ Totals:
   on the nearest free tile it holds (out of contact if asked). It happens once (a memory item of its own). The runtime
   lands them after the game's own war events each turn (`WarFlowManager.EvaluateWarFlowEvents`); the placement is
   game-independent and in `MergeTest --selftest`.
+- **Facts when a turn begins** (runtime). The game checks repeating conditional instructions when a scene, a step
+  or a turn ends, never when one begins, so in a turn's first scene every fact still held last turn's values. The
+  council, the first scene of turns 5 and 6, stamped its order with last turn's number, and the phase it ordered never
+  came up. The runtime now checks the mod's facts, text versions and other mirrors once the new turn's number is set.
+- **Game hooks never installed** (runtime). The landing and tile-count hooks were written but not named in the
+  plugin's list, so they never ran. A self-test now checks that every game hook in the runtime is installed.
 - **Smaller.** A capture event can make changes without opening a scene; a phase can make changes when it ends (its
   after-action report); the operation counts the land tiles the player holds (a war fact, starting at the board's
   count); changes with an "if" that the runtime runs itself are written as Lua.

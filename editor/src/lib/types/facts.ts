@@ -41,7 +41,7 @@ export const facts: ContentType = {
   keyWord: 'Facts',
   parts: [
     { title: 'Facts', fields: [
-      { key: 'facts', kind: 'list', label: 'Facts', hint: 'Checked in this order after every scene and step: a fact can read the ones above it.', addLabel: '+ Add a fact', itemLabel: 'Fact', make: newFact,
+      { key: 'facts', kind: 'list', label: 'Facts', hint: 'Checked in this order when a turn begins and after every scene and step: a fact can read the ones above it.', addLabel: '+ Add a fact', itemLabel: 'Fact', make: newFact,
         fields: [
           { key: 'mode', kind: 'select', options: FACT_MODES, label: 'It is', hint: 'What kind of fact it is, and how it is set.' },
           { key: 'flag', kind: 'memory', varType: (f: any) => factType(f.mode), label: 'Memory item', hint: 'The memory item this fact keeps.',

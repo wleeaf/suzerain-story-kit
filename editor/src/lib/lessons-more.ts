@@ -238,7 +238,7 @@ export const MORE_LESSONS: Lesson[] = [
     minutes: 3,
     summary: 'Name a state of your story once, such as “the war is on”, and let the game keep it true or false for you.',
     body: [
-      { p: 'Rules often test the same thing in many places: the bridge is built **and** not yet tolled, the war was declared **and** is not yet won. A **fact** names such a state once. It is a yes/no memory item that the game sets from its rule after every scene and every step, so your rules can simply test the fact.' },
+      { p: 'Rules often test the same thing in many places: the bridge is built **and** not yet tolled, the war was declared **and** is not yet won. A **fact** names such a state once. It is a yes/no memory item that the game sets from its rule when a turn begins and after every scene and every step, so your rules can simply test the fact.' },
       { steps: [
         'Under **Facts**, click **+ New set of facts**.',
         'Click **+ Add a fact**, pick or make a yes/no memory item, and write its rule.',

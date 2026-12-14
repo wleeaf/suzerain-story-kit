@@ -69,3 +69,68 @@ static class TextVersionsOnFormat
 {
     static void Prefix(string text) => TextVersions.Refresh(text);
 }
+
+/// <summary>
+/// The game checks its repeating conditional instructions when a scene, a step or a turn ends, never when a turn
+/// begins. So in the first scene of a turn, a mod's facts and text versions still hold what they were at the end of the
+/// last turn: a fact that copies the turn number is one behind. Once the turn's start instruction has run (the turn
+/// number is set), this checks the mod-added instructions the editor writes to be checked after every scene and step
+/// (facts, text versions, text edits, relations, lasting changes), in the mod's order. They only mirror the state, so an
+/// extra check changes nothing else; instructions that fire once when a rule comes true (checked per step only) are
+/// left to the game.
+/// </summary>
+public static class TurnStart
+{
+    static List<ConditionalInstructionData> _mine;
+
+    static List<ConditionalInstructionData> Mine()
+    {
+        if (_mine != null) return _mine;
+        var keys = new List<string>();
+        foreach (var rec in Plugin.LastMerge)
+            if (rec.Error == null && !rec.ModLeftOut && rec.File.StartsWith("ConditionalInstructionData", StringComparison.Ordinal))
+                keys.AddRange(rec.Added);
+        var byKey = new Dictionary<string, ConditionalInstructionData>(StringComparer.Ordinal);
+        var all = EntityDataManager.ConditionalInstructionData;
+        if (all != null)
+            foreach (var ci in all)
+            {
+                if (ci == null) continue;
+                if (ci.NameInDatabase != null) byKey[ci.NameInDatabase] = ci;
+                if (ci.Id != null) byKey[ci.Id] = ci;
+            }
+        var list = new List<ConditionalInstructionData>();
+        foreach (var k in keys)
+        {
+            if (!byKey.TryGetValue(k, out var ci)) continue;
+            var p = ci.ConditionalInstructionProperties;
+            if (p == null || p.IsOneTime || !p.CheckPerStep || !p.CheckPerStoryFragment || p.CheckOnTurnNo >= 0 || p.CheckOnStepNo >= 0) continue;
+            if (!list.Contains(ci)) list.Add(ci);
+        }
+        if (all != null && all.Count > 0) _mine = list;
+        return list;
+    }
+
+    public static void Refresh()
+    {
+        foreach (var ci in Mine())
+        {
+            try { ConditionalInstructionHelper.Evaluate(ci); }
+            catch (Exception e) { Plugin.Log.Warning($"Turn start: {ci.NameInDatabase}: {e.Message}"); }
+        }
+    }
+}
+
+/// <summary>After the new turn's number is set (AdvanceTurn) and after its start instruction runs: both, as which comes
+/// last in the game's end-of-turn coroutine is not certain, and checking twice is harmless.</summary>
+[HarmonyPatch(typeof(GameFlow), nameof(GameFlow.AdvanceTurn))]
+static class TurnStartFacts
+{
+    static void Postfix() { try { TurnStart.Refresh(); } catch (Exception e) { Plugin.Log.Warning("Turn start: " + e.Message); } }
+}
+
+[HarmonyPatch(typeof(GameFlow), nameof(GameFlow.RunTurnStartInstruction))]
+static class TurnStartFactsAfterInstruction
+{
+    static void Postfix() { try { TurnStart.Refresh(); } catch (Exception e) { Plugin.Log.Warning("Turn start: " + e.Message); } }
+}
