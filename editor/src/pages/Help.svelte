@@ -3,9 +3,27 @@
 </script>
 
 <div class="page">
-  <DocHead no="5" label="Reference: terms and questions" />
+  <DocHead no="5" label="Reference: how to, terms and questions" />
   <h1>Help</h1>
-  <p class="lead">Words used in the editor, and answers to common questions.</p>
+  <p class="lead">How to do the common things, the words used in the editor, and answers to common questions.</p>
+
+  <h2>How do I…</h2>
+  <div class="qa how">
+    <section><h3>Make something happen on a certain turn?</h3>
+      <p>In a rule (“Only available if”, “Publish when”, …), click <b>+ Add a test</b>, pick <b>Turn number</b> and choose <b>is</b> or <b>is at least</b> and the turn. To place a conversation or a decision in a turn, use <b>When and where</b>: type “turn 3” to see that turn’s events.</p></section>
+    <section><h3>React to a decree the player signed?</h3>
+      <p>In a rule, click <b>+ Add a test</b> and type the decree’s name, then pick <b>Decree signed: …</b>. The editor adds a yes/no memory item and a small game decree edit that sets it when the player signs the decree.</p></section>
+    <section><h3>Read or change Authority, Budget or Energy?</h3>
+      <p>Pick them by name in any rule or change; the story’s key numbers come first in the list. A change of 1 to 3 is what the game’s own choices usually give or take.</p></section>
+    <section><h3>Change a line of one of the game’s conversations?</h3>
+      <p>Under <b>Game conversation edits</b>, click <b>+ New game conversation edit</b>. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
+    <section><h3>Add an answer to one of the game’s menus?</h3>
+      <p>In a game conversation edit, click one of the menu’s answers (▸ You), or the line just before the menu, then <b>Add an option</b>. Write its button text and what follows. <a href="#/learn/convedit">Lesson</a></p></section>
+    <section><h3>Find a character, place or game value?</h3>
+      <p>Every box that asks for one is a list: click it and type part of a name. You never need to type the game’s internal names; the list shows them in small print if you want them.</p></section>
+    <section><h3>Put my mod in the game and test it?</h3>
+      <p>Download the zip (Write, at the bottom of the overview, or <a href="#/test">Test in game</a>, step 2). Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/&lt;your mod&gt;/mod.json</code> exists. Start a new campaign; <a href="#/test">Test in game</a> lists where to find each part of your mod.</p></section>
+  </div>
 
   <h2>Words</h2>
   <dl>
@@ -57,6 +75,9 @@
   .qa section { counter-increment: q; position: relative; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 1.7rem 1.15rem 1.05rem; background: #ffffff40; transition: background-color .2s; }
   .qa section:hover { background: #ffffffb0; }
   .qa section:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .how { counter-reset: h; }
+  .how section { counter-increment: h; }
+  .qa.how section::before { content: "How to " counter(h); }
   .qa section::before { content: "Question " counter(q); position: absolute; left: 1.15rem; top: .55rem; font: 700 .7rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
   .qa h3 { margin: 0 0 .35rem; font-size: 1.08rem; }
   .qa p { margin: 0; color: var(--text-2); font-size: .98rem; }

@@ -152,8 +152,8 @@ export const LESSONS: Lesson[] = [
       { p: 'Memory is saved with the player’s game, so it lasts until the end of the campaign.' },
       { h: 'Do it yourself' },
       { steps: [
-        'In **Write**, open **Memory** in the left list and click **Add a memory item**.',
-        'Give it a short name without spaces, like `TrustedHugo`, and choose **Yes or no**.',
+        'In **Write**, open **Story memory** at the bottom of the list on the left and click **+ Add a yes/no item** (or **+ Add a number**).',
+        'Give it a short name without spaces, like `TrustedHugo`.',
         'Go back to your conversation. On an option, open **More options**.',
         'Under **When picked, change memory**, click **Add a change**, pick `TrustedHugo` and set it to **yes**.',
       ] },

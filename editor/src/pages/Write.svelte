@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, build } from '../lib/state.svelte.ts';
+  import { app, build, dxFor } from '../lib/state.svelte.ts';
   import { route, go } from '../lib/router.svelte.ts';
   import { newConversation, keyFor, newMod, migrateMod, usedKeys } from '../lib/model.ts';
   import { TYPES, typeById, newItem, searchText, type ContentType } from '../lib/types/index.ts';
@@ -12,6 +12,8 @@
   import DocHead from '../components/DocHead.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
+  import { downloadZip } from '../lib/exporter.ts';
+  import type { Mod } from '../lib/model.ts';
 
   // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
@@ -29,7 +31,10 @@
     const it = newItem(app.mod, ty);
     app.mod.items.push(it);
     go(`/write/item/${it.id}`);
+    focusForm();
   }
+  /** After a new item or conversation opens, the cursor goes to its first box (its title), for keyboard users too. */
+  function focusForm() { setTimeout(() => sheet?.querySelector<HTMLElement>('input:not([type=search]), textarea')?.focus({ preventScroll: true }), 60); }
   function removeItem(id: string) {
     const it = app.mod.items.find(i => i.id === id);
     if (!it || !confirm(`Delete “${it.title || 'Untitled'}”? This can’t be undone.`)) return;
@@ -53,6 +58,7 @@
     while (app.mod.conversations.some(o => o.title === c.title) || usedKeys(app.mod).has(c.key)) { c.title = `New conversation ${n}`; c.key = keyFor(app.mod, c.title); n++; }
     app.mod.conversations.push(c);
     go(`/write/${app.mod.conversations.length - 1}`);
+    focusForm();
   }
   /** Change the route now, so the editor never shows a conversation under another one's number, even for a moment. */
   function goNow(path: string, replace = false) {
@@ -89,13 +95,31 @@
   function fresh() {
     if (!confirm('Start a new, empty mod? The one you are editing now is replaced. Download it first if you want to keep it.')) return;
     app.mod = newMod(app.mod.pack); goNow('/write');
+    window.scrollTo(0, 0);
   }
   const packs = $derived(app.index?.storypacks ?? []);
+  /** The common things a new writer comes to make, each with what starts it and the lesson that shows how. */
+  const STARTS: { what: string; how: string; lesson: string; start: () => void }[] = [
+    { what: 'A scene: someone visits, the player answers', how: 'A new conversation with lines and a choice; each answer can change a value.', lesson: 'first', start: () => addConversation() },
+    { what: 'A news article', how: 'In one of the story’s newspapers, on a turn or after something happened.', lesson: 'news', start: () => addItem(typeById('news')!) },
+    { what: 'A decision on the map', how: 'A card with a few options, each with its own rule and changes.', lesson: 'decision', start: () => addItem(typeById('decision')!) },
+    { what: 'Change a line of a game conversation, or add an answer to it', how: 'Pick the conversation, click its line, choose what to do.', lesson: 'convedit', start: () => addItem(typeById('convedit')!) },
+    { what: 'Rewrite one of the game’s texts', how: 'The title or text of a news article, report, decision and more.', lesson: 'textedit', start: () => addItem(typeById('textedit')!) },
+    { what: 'Change one of the game’s decrees', how: 'Its wording, cost, rules, what signing it does, the councillors’ reactions.', lesson: 'decreeedit', start: () => addItem(typeById('decreeedit')!) },
+  ];
+  const errorCount = $derived((build.out?.problems ?? []).filter(p => p.level === 'error').length);
+  function downloadNow() {
+    if (!build.out) return;
+    if (errorCount && !confirm(`Your mod still has ${errorCount} problem${errorCount === 1 ? '' : 's'} marked red. The game may skip those parts. Download anyway?`)) return;
+    downloadZip($state.snapshot(app.mod) as Mod, build.out);
+  }
+  let sheet: HTMLElement | undefined = $state();
 </script>
 
 <div class="ws" class:with-side={!!conv || !!item}>
   <aside class="rail">
     <div class="card-rail">
+      <button class="skip" onclick={() => sheet?.focus()}>Skip to the form</button>
       <p class="cardhead" aria-hidden="true"><span>Register</span><span>No. {String(total).padStart(3, '0')}</span></p>
       <a class="modcard" class:on={sub === ''} href="#/write">
         <span class="mc"><small>File</small><b>{app.mod.name || 'My mod'}</b><small class="ov">Overview</small></span>
@@ -143,12 +167,12 @@
       <div class="label">Your mod</div>
       <a class="nav" class:on={sub === 'memory'} href="#/write/memory">
         <span class="no" aria-hidden="true">M</span><span class="t">Story memory</span><small class="cnt">{app.mod.variables.length}</small></a>
-      <a class="nav" href="#/test"><span class="no" aria-hidden="true">→</span><span class="t">Test in game →</span></a>
+      <a class="nav" href="#/test"><span class="no" aria-hidden="true">→</span><span class="t">Download mod →</span></a>
       <a class="nav" href="#/learn"><span class="no" aria-hidden="true">→</span><span class="t">Lessons →</span></a>
     </div>
   </aside>
 
-  <main class="sheet">
+  <main class="sheet" bind:this={sheet} tabindex="-1">
     {#key sub + itemId}
     <div class="pane">
     {#if sub === 'memory'}
@@ -170,6 +194,15 @@
         {#if !app.index}
           <div class="callout warn"><b>Your game isn’t connected yet.</b> The editor needs it to know the characters, places and turns. <a href="#/setup">Finish setting up</a>.</div>
         {/if}
+        <details class="starts" open={total === 0}>
+          <summary>What do you want to make?</summary>
+          <ul>
+            {#each STARTS as s}
+              <li><button class="ghost start" onclick={s.start}><b>{s.what}</b><span>{s.how}</span></button><a class="lesson" href="#/learn/{s.lesson}">How, step by step</a></li>
+            {/each}
+          </ul>
+          <p class="hint">Everything else the kit can make is in the list on the left, from bills to endings and wars; each kind has a lesson under <a href="#/learn">Learn</a>. When you are done, download the mod at the bottom of this page (Part D).</p>
+        </details>
         <h2 class="part"><span class="pn">Part A</span>Particulars</h2>
         <div class="boxes form">
           <label class="box"><span>1. Name</span><input bind:value={app.mod.name} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.</small></label>
@@ -185,7 +218,7 @@
 
         <h2 class="part"><span class="pn">Part B</span>Contents</h2>
         {#if total === 0}
-          <div class="callout tip"><b>Nothing written yet.</b> Click <b>New conversation</b> (or a new decision, decree, …) on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
+          <div class="callout tip"><b>Nothing written yet.</b> Pick one of the things under “What do you want to make?” above, click <b>+ New …</b> on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
         {:else}
           {#if app.mod.conversations.length}
             <h3 class="group">Conversations</h3>
@@ -210,8 +243,14 @@
         <h2 class="part"><span class="pn">Part C</span>Problems</h2>
         <Problems />
 
-        <h2 class="part"><span class="pn">Part D</span>Files</h2>
-        <p>Your work saves in this browser automatically. To keep a copy, or to move to another computer, download it from <a href="#/test">Test in game</a>: the zip contains a project file you can open here again.</p>
+        <h2 class="part"><span class="pn">Part D</span>Download</h2>
+        <p>Download your mod as a zip to put it in the game. Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/{app.mod.id}/mod.json</code> exists, and start the game. <a href="#/test">Test in game</a> shows each step, where to find what you made, and how to read the game’s load report if something doesn’t show up.</p>
+        <div class="row">
+          <button class="primary" onclick={downloadNow} disabled={!build.out}>Download {app.mod.id}-{app.mod.version}.zip</button>
+          <a class="btn" href="#/test">How to install and test it</a>
+        </div>
+        {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 4): the editor needs it to build the mod.'}</p>{/if}
+        <p>Your work also saves in this browser by itself. The zip holds a project file, <code>project.modkit.json</code>, that you can open here again on any computer.</p>
         <div class="row">
           <label class="btn">Open a project file…<input type="file" accept=".json" class="vh" onchange={openProject} /></label>
           <button class="ghost" onclick={fresh}>Start a new mod</button>
@@ -226,7 +265,7 @@
     <aside class="side">
       <h4><span>Try it</span><small aria-hidden="true">The game’s conversation with your edits</small></h4>
       {#if build.out?.graphs[`edit:${item.key}`]}<PreviewPanel convKey={`edit:${item.key}`} />
-      {:else}<p class="side-none">Pick a conversation and connect the dialogue index to play it here.</p>{/if}
+      {:else}<p class="side-none">{dxFor(app.mod.pack) ? 'Pick a conversation to play it here, with your edits.' : 'Connect the dialogue index (Set up, step 4), then pick a conversation to play it here.'}</p>{/if}
       <h4><span>Problems in these edits</span></h4>
       <div class="probs"><Problems item={item.id} compact /></div>
     </aside>
@@ -315,6 +354,18 @@
   .pane { animation: pane-in .3s var(--ease) backwards; }
   @keyframes pane-in { from { opacity: 0; } }
   .overview { max-width: 50rem; margin: 0 auto; }
+  .skip { position: absolute; left: -999rem; z-index: 5; }
+  .skip:focus { position: static; margin-bottom: .5rem; }
+  .sheet:focus { outline: none; }
+  .starts { border: 1px solid var(--rule); background: #ffffff80; padding: .2rem .9rem .6rem; margin-bottom: 1rem; }
+  .starts summary { cursor: pointer; padding: .5rem 0; font: 700 .86rem/1.2 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--form); }
+  .starts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
+  .starts li { display: flex; flex-direction: column; border: 1px dashed var(--form); background: #fffdf6; }
+  .start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; text-align: left; white-space: normal; padding: .55rem .7rem .3rem; text-transform: none; letter-spacing: 0; }
+  .start b { font: 700 1rem/1.25 var(--type); color: var(--typed); }
+  .start span { font: 400 .86rem/1.35 var(--body); color: var(--text-2); }
+  .lesson { align-self: flex-start; margin: 0 .7rem .45rem; font-size: .84rem; }
+  @media (max-width: 760px) { .starts ul { grid-template-columns: 1fr; } }
   .eyebrow { font: 700 .74rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--red); margin: .2rem 0 .5rem; }
   h2.part { display: flex; align-items: baseline; gap: .8rem; border-bottom: 2px solid var(--form); padding-bottom: .35rem; margin: 2.4rem 0 1rem; font-size: 1.6rem; }
   .pn { font: 700 .78rem/1 var(--caps); letter-spacing: .16em; color: var(--c-white); background: var(--form); padding: .28rem .45rem .22rem; translate: 0 -.2rem; }

@@ -9,8 +9,13 @@ A client-side editor for Suzerain story mods. It runs entirely in the browser: n
 - Changes the game's own conversations, texts and decrees, from the dialogue indexes the runtime writes
   (`dialogue-index-<story>.json`): the game's script is shown read-only, the writer picks a line and an action, and
   the edits are checked and played on the game's graph with the same engine the runtime uses (`src/lib/edits.ts`).
+- Starts a new writer from "What do you want to make?" on the Write overview; Help has "How do I…" answers.
+- Pickers instead of game IDs: the turn and the stats at the top of the screen come first in every value list,
+  "Decree signed: …" in rules (it adds a memory item and a game decree edit that sets it, `src/lib/signed.ts`), events
+  found by turn ("turn 3"), and a game line found by its words across all conversations of the story.
 - Checks the mod as you type and plays a conversation with the game's flow rules.
-- Exports a mod folder (zip, or straight into `StoryMods/` in Chromium browsers) with `project.modkit.json` to reopen it.
+- Exports a mod folder (zip, or straight into `StoryMods/` in Chromium browsers) with `project.modkit.json` to reopen it,
+  from the Write overview or Test in game, which also lists where to find each part of the mod in the game.
 
 ```
 npm install

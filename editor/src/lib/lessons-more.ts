@@ -65,7 +65,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'An article is published in one of two ways:' },
       { terms: [
         ['By a change', 'Some change in your mod publishes it, for example a decision option with the change **Publish news article**.'],
-        ['By a rule', 'It is published by itself, at the end of the first step in which its rule is true.'],
+        ['By a rule', 'It is published by itself, at the start of the first step in which its rule is true.'],
       ] },
       { h: 'Make one' },
       { steps: [
@@ -73,6 +73,13 @@ export const MORE_LESSONS: Lesson[] = [
         'Write the article. A blank line starts a new paragraph.',
         'Pick a newspaper, such as the **Royal Herald**.',
         'Leave **Published** on “By a change”. Then open a decision, and on an option add the change **Publish news article** and pick your article.',
+      ] },
+      { h: 'On a turn, after a decree' },
+      { p: 'An article that appears by itself, for example on turn 3 if the player signed a certain decree:' },
+      { steps: [
+        'Set **Published** to “By itself, when a rule becomes true”.',
+        'Under **Publish when**, click **+ Add a test**, pick **Turn number** and set it to **is at least** 3.',
+        'Click **+ Add a test** again and type the decree’s name, then pick **Decree signed: …** and leave it on **yes**. The editor adds a memory item and a small game decree edit that remember the signing; you find both in the list on the left.',
       ] },
       { h: 'Test it in the game' },
       { steps: PLAY('Pick the option that publishes the article, then open the **News** panel: your article is in the Royal Herald.') },
@@ -638,14 +645,14 @@ export const MORE_LESSONS: Lesson[] = [
       { terms: [
         ['Add lines after', 'New lines play right after the line. After an “Only if” step, pick where: where it holds, or where it doesn’t.'],
         ['Add lines before', 'New lines play just before the line, the “Only if” step or the step, then the game goes on with it.'],
-        ['Add an option', 'A new answer in the same menu.'],
+        ['Add an option', 'A new answer in one of the game’s menus. Click one of its answers (▸ You), or the line just before the menu.'],
         ['Add a scene', 'A whole new scene, with its own lines and choices, after the line.'],
         ['Only if / hide', 'The line plays only while a rule is true, or is skipped while it is true.'],
         ['Replace the text', 'The line says something else.'],
       ] },
       { steps: [
         'Connect the dialogue index first (Set up, step 4).',
-        'Under **Game conversation edits**, click **+ New game conversation edit** and pick a conversation.',
+        'Under **Game conversation edits**, click **+ New game conversation edit** and pick a conversation by its title. Remember a line but not its conversation? Type a few of its words under **Or find a line**.',
         'Click a line, choose an edit, and write it.',
       ] },
       { tip: 'Each edit remembers the line it is attached to. If a game update changes that line, the game skips your edit and the load report says so, instead of breaking the scene.' },

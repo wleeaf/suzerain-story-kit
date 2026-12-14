@@ -16,6 +16,8 @@
   import { EDIT_LABELS, actionsFor, kindOfNode, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
+  const uid = $props.id();
+  const storyName = $derived(app.index?.storypacks.find(p => p.NameInDatabase === app.mod.pack)?.DisplayName ?? 'the story');
   const dx = $derived(dxFor(app.mod.pack));
   const conv = $derived(dxConversation(dx, item.conversation));
   const convOptions = $derived((dx?.conversations ?? []).filter(c => c.root).map(c => ({ value: c.name, label: c.title || c.name, detail: `${c.kind === 'narration' ? 'Narration' : 'Conversation'} · ${c.name}${c.subtitle ? ' · ' + c.subtitle : ''}` })));
@@ -61,13 +63,40 @@
   let open = $state<Record<string, boolean>>({});
   let note = $state('');
 
-  function setConversation(name: string) {
-    if (name === item.conversation) return;
-    if (item.edits.length && !confirm('Pick another conversation? Your edits are attached to lines of this one and are removed.')) return;
+  /** Words of a line, searched in every conversation of the story: for a writer who remembers a line but not its scene. */
+  let lineQuery = $state('');
+  const lineHits = $derived.by(() => {
+    const q = lineQuery.trim().toLowerCase();
+    if (!dx || q.length < 3) return [];
+    const byRoot = new Map(dx.conversations.filter(c => c.root).map(c => [c.root, c]));
+    const out: { conv: string; title: string; id: string; text: string }[] = [];
+    for (const d of dx.dialogues) {
+      const c = byRoot.get(d.root);
+      if (!c) continue;
+      for (const n of d.nodes) {
+        if (n.k !== 'line') continue;
+        const t = n.t || n.m || '';
+        if (!t.toLowerCase().includes(q) && !(n.m ?? '').toLowerCase().includes(q)) continue;
+        out.push({ conv: c.name, title: c.title || c.name, id: n.id, text: short(t) });
+        if (out.length >= 30) return out;
+      }
+    }
+    return out;
+  });
+  function openLine(h: { conv: string; id: string }) {
+    if (h.conv !== item.conversation && !setConversation(h.conv)) return;
+    lineQuery = '';
+    queueMicrotask(() => showLine(h.id));
+  }
+
+  function setConversation(name: string): boolean {
+    if (name === item.conversation) return true;
+    if (item.edits.length && !confirm('Pick another conversation? Your edits are attached to lines of this one and are removed.')) return false;
     item.conversation = name;
     item.edits = [];
     selected = ''; count = 250;
     if (item.autoKey !== false && dxConversation(dx, name)) item.title = `Changes to ${dxConversation(dx, name)!.title || name}`;
+    return true;
   }
   function clickRow(r: Row) {
     if (!r.id || (r.kind !== 'line' && r.kind !== 'option' && r.kind !== 'if' && r.kind !== 'do')) return;
@@ -122,6 +151,9 @@
     return r.join('; ');
   };
   const short = (t?: string) => { const s = (t ?? '').replace(/\s+/g, ' ').trim(); return s.length > 80 ? s.slice(0, 78) + '…' : s; };
+  /** The game writes spoken lines with their quotation marks; descriptions have none. */
+  const quoted = (t?: string) => /^\s*["“”«'‘]/.test(t ?? '');
+  const quote = (t: string) => (quoted(t) ? t : `“${t}”`);
   const anchorText = (e: ConvEdit) => { const n = nodes?.get(e.anchor); return n ? short(n.m || n.t) : 'a line that is no longer in the game'; };
 </script>
 
@@ -132,7 +164,21 @@
     <div class="srow">
       <span class="slab"><i aria-hidden="true">2.</i>Conversation</span>
       <div class="sctl"><div class="grow"><Typeahead value={item.conversation} options={convOptions} placeholder="Search the game’s conversations by title or name" onpick={o => setConversation(o.value)} /></div>
-        <small class="shint">{conv ? `${conv.kind === 'narration' ? 'A narration' : 'A conversation'} of the game, ${rows.filter(r => r.no).length} lines and options.` : 'Pick the conversation to edit.'}</small></div>
+        <small class="shint">{conv ? `${conv.kind === 'narration' ? 'A narration' : 'A conversation'} of the game, ${rows.filter(r => r.no).length} lines and options.` : 'Pick the conversation to edit, by its title as the map shows it.'}</small></div>
+    </div>
+    <div class="srow">
+      <label class="slab" for="{uid}-line">Or find a line</label>
+      <div class="sctl"><input id="{uid}-line" type="search" bind:value={lineQuery} placeholder="Words from the line, e.g. a word in a sentence you remember" />
+        <small class="shint">Remember a line but not its conversation? Type a few of its words: every conversation of {storyName} is searched.</small>
+        {#if lineQuery.trim().length >= 3}
+          {#if lineHits.length}
+            <ul class="hits" aria-label="Lines found">
+              {#each lineHits as h (h.id)}<li><button class="ghost hit" onclick={() => openLine(h)}><b>{h.title}</b><span>{quote(h.text)}</span></button></li>{/each}
+            </ul>
+            {#if lineHits.length >= 30}<small class="shint">The first 30 lines found. Type more words to narrow it down.</small>{/if}
+          {:else}<p class="none">No line of {storyName} has these words. Check the spelling, or try fewer words.</p>{/if}
+        {/if}
+      </div>
     </div>
 
     {#if conv && graph}
@@ -153,13 +199,14 @@
               <button class="line" onclick={() => clickRow(r)} aria-expanded={selected === r.id}>
                 <span class="no">{r.no}</span>
                 <span class="who">{r.kind === 'option' ? '▸ You' : names.get(r.speaker ?? '') ?? '—'}</span>
-                <span class="said">{#if r.menu}<b class="btn-text">[{r.menu}]</b> {/if}{r.text}{#if r.stage}<i class="stage"> ({r.stage})</i>{/if}</span>
+                <span class="said" class:q={!quoted(r.menu ? '' : r.text)}>{#if r.menu}<b class="btn-text">[{r.menu}]</b> {/if}{r.text}{#if r.stage}<i class="stage"> ({r.stage})</i>{/if}</span>
                 {#if marks}<span class="mark" title="Edits attached here">✎ {marks.join(', ')}</span>{:else if r.edit !== undefined}<span class="mark new" title="From edit {r.edit + 1}">edit {r.edit + 1}</span>{/if}
                 {#if r.exit}<span class="endmark">ends</span>{/if}
               </button>
               {#if selected === r.id && !picking}
                 <div class="acts" role="group" aria-label="What to do with this line">
                   {#each actionsFor(r.kind, menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}
+                  {#if r.kind === 'line' && !menuAfter(r)}<small class="acthint">To give the player a new answer in one of the game’s menus, click one of its answers (▸ You) or the line just before it. To start a new choice here, use <b>Add lines after this</b>, then <b>Add a choice</b>.</small>{/if}
                 </div>
               {/if}
             {:else if r.kind === 'menu'}<span class="meta">Menu</span>
@@ -191,7 +238,7 @@
       <li class="edit" id="edit-{e.id}">
         <div class="ehead">
           <button class="ghost etitle" onclick={() => (open[e.id] = !open[e.id])} aria-expanded={!!open[e.id]}>
-            <span class="en">Edit {i + 1}</span> {EDIT_LABELS[e.op]} <span class="at">at “{anchorText(e)}”</span>
+            <span class="en">Edit {i + 1}</span> {EDIT_LABELS[e.op]} <span class="at">at {quote(anchorText(e))}</span>
           </button>
           <span class="tools">
             <button class="ghost small" onclick={() => showLine(e.anchor)}>Show in script</button>
@@ -230,7 +277,8 @@
               <div class="srow"><span class="slab">Hide only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Always hidden" /></div>
                 <small class="shint">{e.anchorKind === 'option' ? 'A hidden option isn’t offered.' : 'A hidden line is skipped; the conversation goes on after it.'}</small></div></div>
             {:else if e.op === 'text'}
-              <label class="srow tall"><span class="slab">{e.anchorKind === 'option' ? 'You then say' : 'New text'}</span><div class="sctl"><textarea rows="3" bind:value={e.text} placeholder="Your text for the line"></textarea></div></label>
+              <label class="srow tall"><span class="slab">{e.anchorKind === 'option' ? 'You then say' : 'New text'}</span><div class="sctl"><textarea rows="3" bind:value={e.text} placeholder="Your text for the line"></textarea>
+                <small class="shint">The game has {quote(anchorText(e))} Write the whole line as it should read, with the quotation marks if it is spoken.</small></div></label>
               {#if e.anchorKind === 'option'}<label class="srow"><span class="slab">Button text</span><div class="sctl"><input bind:value={e.menu} placeholder="Optional: a new text for its button" /></div></label>{/if}
               <div class="srow"><span class="slab">Only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Always" /></div><small class="shint">Otherwise the game’s own text is used.</small></div></div>
             {:else if e.op === 'changes'}
@@ -275,7 +323,7 @@
   .no { color: #8d8a7c; text-align: right; font-size: .8rem; padding-top: .1rem; }
   .who { font-weight: 700; text-transform: uppercase; font-size: .78rem; letter-spacing: .04em; padding-top: .12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .k-option .who { color: var(--k-choice); }
-  .said::before { content: "“"; color: #8d8a7c; } .said::after { content: "”"; color: #8d8a7c; }
+  .said.q::before { content: "“"; color: #8d8a7c; } .said.q::after { content: "”"; color: #8d8a7c; }
   .btn-text { font-weight: 700; }
   .stage { color: #6d6a5e; }
   .meta { display: block; padding: .12rem .3rem .12rem 2.9rem; font: italic 400 .86rem/1.35 var(--body); color: var(--form); }
@@ -285,6 +333,12 @@
   .mark { font: 700 .72rem/1.4 var(--caps); letter-spacing: .06em; color: #fff; background: var(--red); padding: 0 .35rem; border-radius: 2px; align-self: start; white-space: nowrap; }
   .mark.new { background: var(--violet); }
   .endmark { font: 600 .7rem/1.4 var(--caps); color: #8d8a7c; text-transform: uppercase; align-self: start; }
+  .acthint { flex-basis: 100%; color: var(--muted); font: 400 .84rem/1.35 var(--body); }
+  .hits { list-style: none; margin: .4rem 0 0; padding: 0; max-height: 16rem; overflow: auto; border: 1px solid var(--rule); background: #fffdf3; }
+  .hits li + li { border-top: 1px dashed var(--rule-2); }
+  .hit { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: .35rem .6rem; white-space: normal; }
+  .hit b { font: 700 .76rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); }
+  .hit span { font: 400 .9rem/1.35 var(--type); color: var(--typed); }
   .acts { display: flex; flex-wrap: wrap; gap: .3rem; padding: .35rem .3rem .5rem 2.9rem; font-family: var(--body); }
   .more { margin-top: .5rem; }
   .edits-h { margin: 1.4rem 0 .5rem; font: 800 1.1rem/1 var(--display); text-transform: uppercase; color: var(--form-2); }

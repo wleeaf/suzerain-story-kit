@@ -86,7 +86,8 @@
   </div>
   <div class="srow">
     <span class="slab"><i aria-hidden="true">{n + 1}.</i>On the map at</span>
-    <div class="sctl"><div class="grow"><Typeahead bind:value={token} options={places} placeholder="Pick a place, e.g. Porte Drazon" /></div></div>
+    <div class="sctl"><div class="grow"><Typeahead bind:value={token} options={places} placeholder="Pick a place, e.g. Porte Drazon" /></div>
+      <small>A city, country or event of the map. Buildings are in their city{app.mod.pack === 'StoryPack_Rizia' ? ': the palace, Palas Rezna, is in Porte Drazon' : ''}.</small></div>
   </div>
   {@render extra?.(n + 2)}
   <details class="cond">

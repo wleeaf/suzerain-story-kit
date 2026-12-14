@@ -1,11 +1,16 @@
 <script lang="ts">
-  import { app, build, loadHandle } from '../lib/state.svelte.ts';
+  import { app, build, loadHandle, dxFor } from '../lib/state.svelte.ts';
   import { downloadZip, writeToFolder } from '../lib/exporter.ts';
   import { scheduleOf } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
   import DocHead from '../components/DocHead.svelte';
   import Stamp from '../components/Stamp.svelte';
-  import type { Anchor, Mod } from '../lib/model.ts';
+  import type { Anchor, Item, Mod } from '../lib/model.ts';
+  import { typeById } from '../lib/types/index.ts';
+  import { describeCondition } from '../lib/rules.ts';
+  import { friendly } from '../lib/vars.svelte.ts';
+  import { dxConversation, dxEntity } from '../lib/dialogue.ts';
+  import { recordTitle } from '../lib/types/schema.ts';
 
   const out = $derived(build.out);
   const errors = $derived((out?.problems ?? []).filter(p => p.level === 'error').length);
@@ -15,7 +20,7 @@
 
   const where = $derived.by(() => {
     const ix = app.index;
-    if (!ix) return [];
+    if (!ix) return { convs: [], items: [] };
     const s = scheduleOf(ix, app.mod.pack);
     const titles = new Map<string, string>();
     for (const list of Object.values(ix.entities)) for (const e of list) if (e.title) titles.set(e.name, e.title);
@@ -39,9 +44,46 @@
       return at ? `${mode} ${at}` : '';
     };
     const token = (t: string) => (ix.entities.MapTokenData ?? []).find(x => x.name === t)?.title ?? '';
-    return app.mod.conversations.flatMap(c => [{ title: c.title, when: when(c.placement, new Set([c.key])), place: token(c.token) },
+    const convs = app.mod.conversations.flatMap(c => [{ title: c.title, when: when(c.placement, new Set([c.key])), place: token(c.token) },
       ...(c.repeats ?? []).map(r => ({ title: r.title, when: when(r.placement, new Set([r.key])), place: token(r.token) }))]);
+    // Everything else the mod makes: where the player sees it, and when.
+    const dx = dxFor(app.mod.pack);
+    const items = app.mod.items.map(it => {
+      const ty = typeById(it.type);
+      const look = lookFor(it, dx);
+      const placed = it.placement !== undefined ? when(it.placement ?? null, new Set([it.key])) : '';
+      return { what: `${ty ? ty.label[0].toUpperCase() + ty.label.slice(1) : it.type}: ${it.title || 'Untitled'}`, where: look.where, when: placed || look.when || '' };
+    });
+    return { convs, items };
   });
+  /** Where the player finds a piece of the mod in the game, and when it shows. */
+  function lookFor(it: Item, dx: ReturnType<typeof dxFor>): { where: string; when?: string } {
+    const rule = (r: string) => describeCondition(r, friendly);
+    switch (it.type) {
+      case 'news': return { where: 'The news panel (the News button on the right of the map)', when: it.publish === 'rule' ? (it.rule?.trim() ? `the first time ${rule(it.rule)}` : 'never: it has no rule yet') : 'when a change of your mod publishes it' };
+      case 'convedit': {
+        const c = dxConversation(dx, it.conversation);
+        const at = c && app.index ? stepOf(c.name) : '';
+        return { where: c ? `In the game’s conversation “${c.title || c.name}”` : 'No conversation picked', when: at ? `when it comes up: ${at}${it.rule?.trim() ? `, while ${rule(it.rule)}` : ''}` : (it.rule?.trim() ? `when it comes up, while ${rule(it.rule)}` : 'when it comes up in the game') };
+      }
+      case 'textedit': return { where: 'Wherever the game shows that text (its news, report, decision, …)' };
+      case 'decreeedit': {
+        const e = it.decree ? dxEntity(dx, 'DecreeData', it.decree.slice(it.decree.indexOf('/') + 1)) : undefined;
+        return { where: `On the decree panel: ${e ? `“${recordTitle(e)}”` : it.decree ? it.decree.slice(it.decree.indexOf('/') + 1) : 'no decree picked'}`, when: it.onEnact?.trim() && !it.newTitle && !it.newDescription ? 'its change runs when the player signs it' : '' };
+      }
+      case 'decree': return { where: 'On the decree panel' };
+      case 'decision': case 'bill': return { where: 'On the map, at its place, in its step' };
+      case 'report': return { where: 'The turn’s reports (on the map, at its place)' };
+      case 'codex': return { where: 'The codex, once unlocked' };
+      default: { const ty = typeById(it.type); return { where: ty ? `Where the game shows ${ty.plural.toLowerCase()}` : '' }; }
+    }
+  }
+  function stepOf(frag: string): string {
+    const s = app.index && scheduleOf(app.index, app.mod.pack);
+    let r = '';
+    s?.Turns.forEach((t, ti) => t.Steps.forEach((st, si) => { if (st.Fragments.includes(frag)) r = `turn ${ti + 1}, step ${si + 1}`; }));
+    return r;
+  }
 
   const stillBad = (what: string) => !!errors && !confirm(`Your mod still has ${errors} problem${errors === 1 ? '' : 's'} marked red. The game may skip those parts. ${what} anyway?`);
   function download() {
@@ -149,15 +191,22 @@
   <section class="step">
     <div class="n"><small aria-hidden="true">Part</small>3</div>
     <div class="body">
-      <h2>Start the game and find your conversations</h2>
+      <h2>Start the game and find what you made</h2>
       <p>Start Suzerain and begin a <b>new campaign of {story}</b>. A save from before the turn you chose works too, but a later save has already passed it.</p>
-      {#if where.length}
+      {#if where.convs.length}
         <table>
           <thead><tr><th>Conversation</th><th>When</th><th>On the map at</th></tr></thead>
-          <tbody>{#each where as w}<tr><td>{w.title}</td><td>{w.when || 'not placed: it won’t come up'}</td><td>{w.place || 'no place chosen'}</td></tr>{/each}</tbody>
+          <tbody>{#each where.convs as w}<tr><td>{w.title}</td><td>{w.when || 'not placed: it won’t come up'}</td><td>{w.place || 'no place chosen'}</td></tr>{/each}</tbody>
         </table>
-      {:else}<p class="muted">Your mod has no conversations yet.</p>{/if}
-      <p>When that step comes, your conversation’s icon appears at its place on the map, like the game’s own. Click it to play.</p>
+        <p>When that step comes, your conversation’s icon appears at its place on the map, like the game’s own. Click it to play.</p>
+      {/if}
+      {#if where.items.length}
+        <table>
+          <thead><tr><th>Part of your mod</th><th>Where to look</th><th>When</th></tr></thead>
+          <tbody>{#each where.items as w}<tr><td>{w.what}</td><td>{w.where}</td><td>{w.when}</td></tr>{/each}</tbody>
+        </table>
+      {/if}
+      {#if !where.convs.length && !where.items.length}<p class="muted">Your mod is empty: write something first.</p>{/if}
     </div>
   </section>
 
@@ -185,7 +234,8 @@
         <li>Is <code>ModKit.Runtime.dll</code> where your loader reads it: <code>Mods</code> for MelonLoader, <code>KitLoader/Mods</code> for KitLoader? Each loader needs its own build of it. (<a href="#/setup">Set up</a>, step 2)</li>
         <li>No load report at all? The loader didn’t start the runtime. Its log says why: <code>MelonLoader/Latest.log</code> or <code>KitLoader.log</code> in the game folder.</li>
         <li>Did you play to the right turn, in a campaign of {story}?</li>
-        <li>Does the conversation have an “Only available if” rule that was false at that point?</li>
+        <li>Does it have a rule (“Only available if”, “Publish when”, …) that was false at that point?</li>
+        <li>Changed one of the game’s lines? If a game update changed that line, the game skips your edit and the load report says so.</li>
       </ul>
     </div>
   </section>

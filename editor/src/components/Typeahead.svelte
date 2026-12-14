@@ -1,10 +1,10 @@
 <script lang="ts">
   // A text field that suggests values from a list. Typing picks an exact or only match; emptying the field clears it.
-  export interface Option { value: string; label?: string; detail?: string }
+  export interface Option { value: string; label?: string; detail?: string; /** shown in small print instead of the value */ code?: string }
   let { value = $bindable(''), options, placeholder = '', onpick }: {
     value?: string; options: Option[]; placeholder?: string; onpick?: (o: Option) => void;
   } = $props();
-  let open = $state(false), active = $state(0), query = $state(''), typed = false;
+  let open = $state(false), active = $state(0), query = $state(''), typed = $state(false);
   let input: HTMLInputElement, list: HTMLUListElement | undefined = $state();
   const uid = $props.id();
   const shown = $derived.by(() => {
@@ -12,7 +12,14 @@
     const hit = (o: Option) => !q || o.value.toLowerCase().includes(q) || (o.label ?? '').toLowerCase().includes(q);
     // the same value can be listed twice (a game event in two steps); show it once
     const seen = new Set<string>();
-    return options.filter(o => hit(o) && !seen.has(o.value) && !!seen.add(o.value)).slice(0, 40);
+    const out = options.filter(o => hit(o) && !seen.has(o.value) && !!seen.add(o.value)).slice(0, 40);
+    // Then what only the line under a name matches ("turn 3" finds the events of turn 3, "decrees passed" a value by its
+    // description), after the names that match.
+    if (q && out.length < 40) for (const o of options) {
+      if (out.length >= 40) break;
+      if (!seen.has(o.value) && (o.detail ?? '').toLowerCase().includes(q)) { seen.add(o.value); out.push(o); }
+    }
+    return out;
   });
   const current = $derived(options.find(o => o.value === value));
   // keep the highlighted row inside the list, and in view
@@ -56,12 +63,15 @@
     onkeydown={key} />
   <span class="chev" aria-hidden="true"></span>
   {#if !open && current?.detail}<div class="hint">{current.detail}</div>{/if}
+  {#if open && typed && query.trim() && !shown.length}
+    <p class="dropdown none" role="status">Nothing matches “{query.trim()}”. Try fewer letters or another word.</p>
+  {/if}
   {#if open && shown.length}
     <ul class="dropdown" role="listbox" id="{uid}-list" bind:this={list}>
       {#each shown as o, i (o.value)}
         <li class:active={i === at} class:sel={o.value === value} role="option" aria-selected={i === at}>
           <button type="button" tabindex="-1" onmousedown={() => pick(o)} onmouseenter={() => (active = i)}>
-            <span class="l1"><b>{o.label ?? o.value}</b>{#if o.label && o.label !== o.value}<code>{o.value}</code>{/if}</span>{#if o.detail}<small>{o.detail}</small>{/if}
+            <span class="l1"><b>{o.label ?? o.value}</b>{#if o.label && o.label !== o.value}<code>{o.code ?? o.value}</code>{/if}</span>{#if o.detail}<small>{o.detail}</small>{/if}
           </button>
         </li>
       {/each}
@@ -71,6 +81,7 @@
 
 <style>
   .ta { position: relative; }
+  .none { margin: 0; padding: .55rem .8rem; color: var(--muted); font: italic 400 .92rem/1.35 var(--type); }
   input { width: 100%; padding-right: 1.9rem; text-overflow: ellipsis; }
   .chev { position: absolute; right: .7rem; top: 1.1rem; width: .6rem; height: .45rem; translate: 0 -50%; pointer-events: none; background: var(--tri) center / contain no-repeat; transition: transform .2s var(--ease); }
   .open .chev { transform: rotate(180deg); }

@@ -1,5 +1,6 @@
 // Everything a rule or change can refer to: the mod's memory and the game's values, with friendly labels.
-import { app, warNow } from './state.svelte.ts';
+import { app, dxFor, warNow } from './state.svelte.ts';
+import { recordTitle } from './types/schema.ts';
 import { CAPTURED_CITIES, modWarFacts } from './types/warop.ts';
 import { typeById } from './types/index.ts';
 
@@ -107,6 +108,13 @@ export const vars = {
 /** "RiziaDLC.Resources_Budget" -> "Resources Budget"; "HugoVisits.TrustedHugo" -> "Trusted Hugo"; a war fact by its meaning. */
 export function friendly(name: string): string {
   if (name.includes('War')) { const f = factsNow().byName.get(name); if (f) return f.label; }
+  // The story's turn, and the memory items that remember a signed decree (lib/signed.ts), by what they mean.
+  if (/^[A-Za-z_]\w*Setup\.CurrentTurn$/.test(name)) return 'Turn number';
+  const signed = /^[A-Za-z_]\w*\.Signed_(\w+)$/.exec(name);
+  if (signed && app.mod.variables.some(v => v.name === name)) {
+    const e = dxFor(app.mod.pack)?.entities.find(x => x.file === 'DecreeData' && x.name === signed[1]);
+    if (e) return `Decree signed: ${recordTitle(e)}`;
+  }
   const short = name.includes('.') ? name.slice(name.indexOf('.') + 1) : name;
   return short.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
 }

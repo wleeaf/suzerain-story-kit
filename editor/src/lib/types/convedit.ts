@@ -269,7 +269,9 @@ export const convedit: ContentType = {
   },
 
   compile(it, ctx) {
-    const ops = compileEdits(it, ctx);
+    // An edit already reported as unfinished ("it has no new text") isn't reported again as one the game won't apply.
+    const unfinished = new Set<number>();
+    const ops = compileEdits(it, { ...ctx, err: (t: string) => { const m = /^Edit (\d+) /.exec(t); if (m) unfinished.add(Number(m[1]) - 1); ctx.err(t); } });
     for (const op of ops) ctx.add('_ConversationEdits', op);
     // Run the edits on the game's conversation, as the runtime will: what doesn't fit is a problem here already.
     const conv = ctx.dx && dxConversation(ctx.dx, it.conversation);
@@ -277,7 +279,7 @@ export const convedit: ContentType = {
     const g = dxGraph(ctx.dx, conv);
     const results = applyEdits(g, ops, { player: ctx.player?.id ?? '', action: ctx.actor?.id, check: sp => ctx.speakerProblem(sp) });
     results.forEach((r, i) => {
-      if (r.applied) return;
+      if (r.applied || unfinished.has(i)) return;
       const e = (it.edits as ConvEdit[])[i];
       const changed = /the game changed/.test(r.reason);
       ctx.err(`Edit ${i + 1} (${EDIT_LABELS[e.op]?.replace('…', '') ?? e.op}) won’t be applied: ${r.reason}.${changed ? ' Look at the line again; if your edit still fits, click “It still fits”.' : ''}`);
