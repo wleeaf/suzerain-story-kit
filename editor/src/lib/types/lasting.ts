@@ -4,6 +4,9 @@
 // such a number is gone at the next recount, so a lasting change of one is compiled as one more row in the recount's
 // last bucket ("$append"), and counts as long as its rule holds. Any other number is changed once when the rule
 // becomes true and changed back when it stops being true (a conditional instruction with a yes/no item).
+// A lasting change can also hold a recounted number at a value ("military spending is −3 while …"): a row that sets
+// it, after the game's own rows, so it wins while its rule holds. Only a recounted number can be held this way; any
+// other number keeps what a change sets it to (a fact sets a memory item from rules).
 // For a change every turn (a line under a resource on the HUD) see the resource line.
 import type { GameIndex, IndexEntity } from '../gameindex.ts';
 import { keyBody, modSet, type Mod } from '../model.ts';
@@ -31,6 +34,8 @@ export function recountOf(ix: GameIndex | null, pack: string, v: string): { calc
   return { calc, bucket: calc.calls?.at(-1) ?? calc.name };
 }
 
+export const LASTING_MODES: [string, string][] = [['add', 'Raised or lowered by'], ['set', 'Held at']];
+
 export const lasting: ContentType = {
   id: 'lasting', label: 'lasting change', plural: 'Lasting changes', icon: 'L', formNo: '4K', formName: 'Standing order',
   help: 'A lasting change keeps a number higher or lower for as long as a rule holds: “House Azaro likes you 2 more while the bridge stands.” The game works many numbers out again after every scene from all their causes; an ordinary change of such a number is lost at the next count, but a lasting change becomes one of its causes. For a resource that changes every turn (−1 budget per turn), use a resource line instead.',
@@ -39,16 +44,19 @@ export const lasting: ContentType = {
   parts: [
     { title: 'The change', fields: [
       { key: 'value', kind: 'pick', source: numbers, label: 'Number', hint: 'A resource or any number memory item of the story or of your mod.', placeholder: 'Pick a number, e.g. House Azaro' },
-      { key: 'amount', kind: 'number', min: -100, max: 100, label: 'Changed by', hint: 'Plus to raise it, minus to lower it.' },
+      { key: 'mode', kind: 'select', options: LASTING_MODES, label: 'How', hint: 'Raised or lowered by an amount, or held at a value (only for a number the game works out again).' },
+      { key: 'amount', kind: 'number', min: -100, max: 100, label: 'By, or at', hint: 'Raised or lowered: plus to raise it, minus to lower it. Held: the value it is held at.' },
       { key: 'rule', kind: 'rule', label: 'While', hint: 'It counts while this rule is true, and stops counting when it isn’t.', empty: 'Always' },
     ] },
   ],
-  defaults: () => ({ value: '', amount: 1, rule: '' }),
+  defaults: () => ({ value: '', mode: 'add', amount: 1, rule: '' }),
+  migrate: it => { if (it.mode !== 'set') it.mode = 'add'; },
   memory: (it, mod) => [{ name: flagName(modSet(mod), 'Lasting', keyBody(mod, it.key)), type: 'Boolean', value: 'False', description: `Made by the editor: the lasting change “${it.title}” counts now.` }],
   summary: (it, ix, mod) => {
     const n = Number(it.amount) || 0;
     const name = numbers(ix, mod).find(o => o.value === it.value)?.label ?? (it.value || 'no number');
-    return `${name} ${n >= 0 ? '+' : '−'}${Math.abs(n)}${it.rule.trim() ? ' while a rule holds' : ''}${recountOf(ix, mod.pack, it.value) ? ' · in the game’s recount' : ''}`;
+    const how = it.mode === 'set' ? ` held at ${n < 0 ? '−' : ''}${Math.abs(n)}` : ` ${n >= 0 ? '+' : '−'}${Math.abs(n)}`;
+    return `${name}${how}${it.rule.trim() ? ' while a rule holds' : ''}${recountOf(ix, mod.pack, it.value) ? ' · in the game’s recount' : ''}`;
   },
 
   check(it, ctx) {
@@ -56,7 +64,10 @@ export const lasting: ContentType = {
     const v = ctx.mod.variables.find(x => x.name === it.value) ?? ctx.ix.variables.find(x => x.name === it.value);
     if (!v) ctx.err(`“${it.value}” is neither in the game nor in your story memory.`);
     else if (v.type !== 'Integer' && v.type !== 'Float') ctx.err(`“${it.value}” isn’t a number.`);
-    if (!Number(it.amount)) ctx.warn('It changes the number by 0, so it does nothing.');
+    if (it.mode === 'set') {
+      if (!Number.isInteger(Number(it.amount)) || it.amount === '' || it.amount === null) ctx.err('“Held at” must be a whole number, like 0 or -3.');
+      if (ctx.ix.format >= 6 && !recountOf(ctx.ix, ctx.pack, it.value)) ctx.err(`The game doesn’t work “${it.value}” out again, so it can’t be held at a value. Change it by an amount, or set it in a change or a fact.`);
+    } else if (!Number(it.amount)) ctx.warn('It changes the number by 0, so it does nothing.');
     ctx.checkExpr('The “while” rule', it.rule, 'condition');
     ctx.checkExpr('The number', `${it.value} == 0`, 'condition');   // another story's value
     if (ctx.ix.format < 6) ctx.warn('Your game index is older than this editor, so it can’t tell whether the game recounts this number. Run the game once with the newest runtime, then connect it again.');
@@ -65,9 +76,11 @@ export const lasting: ContentType = {
   compile(it, ctx) {
     if (!it.value) return;
     const n = Number(it.amount) || 0;
-    const change = `${it.value} ${n >= 0 ? '+=' : '-='} ${Math.abs(n)};`;
+    const held = it.mode === 'set';
+    const change = held ? `${it.value} = ${n};` : `${it.value} ${n >= 0 ? '+=' : '-='} ${Math.abs(n)};`;
     const rule = it.rule.trim();
     const recount = recountOf(ctx.ix, ctx.pack, it.value);
+    if (held && !recount) return;
     if (recount) {
       // One more cause in the game's recount: a row of its last bucket, counted each time while the rule holds.
       ctx.append('ConditionalInstructionData', recount.bucket, 'ConditionalInstructionProperties', 'ConditionalInstructions', [{ Condition: rule || 'true', Instruction: change }]);

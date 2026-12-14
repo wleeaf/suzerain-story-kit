@@ -195,6 +195,12 @@ item only describes the board, keyed by the same operation name.
   `enemyAirfield`, `supplyBroken`. `unit` is a unit type's asset name (`LandUnit_Infantry`, `NavalUnit_Submarine`,
   `City_Pales`, ...: the war index lists them). `action` is one of the game's token actions (`Move`, `Fortify`, ...).
 - Events are the mod's only (never the template's). An event's `when` is checked when the phase is set up.
+- War facts (memory items of the mod the runtime writes, each optional): `tilesHeld` (land tiles the player holds),
+  and for the phase being fought or just ended `tilesTaken`, `tilesLost` (land tiles won and lost against the phase's
+  start), `phaseOurLosses`, `phaseEnemyLosses` (units lost by each side since the phase began); `phaseStart` (a text
+  item) keeps that start (`phase|our dead|enemy dead|tiles held`), written when a phase's first turn begins. They are
+  counted on every tile change and again on `GameFlowManager.FinishStoryFragment`, before the phase's ending changes
+  and per-fragment conditional instructions run, so a report written when the phase ends reads the phase as fought.
 - Checked when the phase opens: tiles not on the map, units on tiles not taking part, land units on sea or ships on
   land, unknown unit types, objectives off the board. Each is left out and written to the log.
 
@@ -406,7 +412,7 @@ runs with no window. `picks` choose decision options (`"Decision": "regex"` or a
 `"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`); every page of a panel and every
 bill is photographed. `"load": 4` starts from the newest turn save of the playtest campaign at turn 4 instead of a new campaign (only
 saves of that campaign name are loaded), which keeps a run on a late scene short. A war action `"lose": ["46"]` makes the
-enemy take a tile, as `"capture"` makes the player take one. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
+enemy take a tile, as `"capture"` makes the player take one. `"show": "overview:Military/0/Brenas"` opens an Overview page, writes the entries it lists to the transcript, and selects and scrolls to the one whose title holds the text. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
 photographed) and the summary (both pages photographed), and the run stops there. The full list of options is at the
 top of `runtime/Playtest.cs`.
 

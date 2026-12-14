@@ -42,7 +42,7 @@ public class Plugin : MelonMod
         Patch(typeof(MergeBeforeParse), typeof(ReportAfterLoad));
         Patch(typeof(ForcedStart), typeof(ForcedFinish));
         Patch(typeof(WarPhaseSetup), typeof(WarObjectivesFresh), typeof(WarObjectivesSaved), typeof(WarIndexFresh), typeof(WarIndexSaved), typeof(WarSettingsRestore),
-            typeof(WarLandings), typeof(WarTileChanged));
+            typeof(WarLandings), typeof(WarTileChanged), typeof(WarPhaseFinishing));
         Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone));
         Patch(typeof(NewsPictureOnArticle), typeof(PlacesBeforeTokenSetup), typeof(WarMapBeforeTiles), typeof(WarMapCameraCentre), typeof(WarMapCameraDeploy));
         Patch(typeof(SaveKeepsQuotes), typeof(TextVersionsOnFormat), typeof(TurnStartFacts), typeof(TurnStartFactsAfterInstruction));

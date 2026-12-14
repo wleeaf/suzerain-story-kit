@@ -9,7 +9,7 @@ import type { WarIndex } from './warindex.ts';
 import { ACTIONS, gameAudio } from './rules.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
-import { placeholders, variantFields, variantMemory, withVariants, type TextVariant } from './textvariants.ts';
+import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
 import { allOf } from './types/schema.ts';
 
 /** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
@@ -504,6 +504,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       }, `${ctx.prefix}/Conditional Instructions/${mod.name}`));
     },
   };
+  // Texts written once are written after every other instruction of the mod (its facts among them) is checked.
+  const writtenLast: any[] = [], added: any[] = [];
   for (const it of mod.items) {
     at = { item: it.id };
     const ty = typeById(it.type);
@@ -513,25 +515,49 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     if (keys.has(it.key)) err(`Two parts of your mod have the same internal name “${it.key}”. Change one of them under Advanced.`);
     if (existing.has(it.key)) err(`The game already has something called “${it.key}”. Change the internal name under Advanced.`);
     keys.add(it.key);
-    // Texts: the values they show must exist; versions need a rule each.
+    // Texts: the values they show must exist; versions need a rule each; a text made of parts needs its parts' rules.
     const longs = ty.parts.flatMap(p => p.fields).filter(f => f.kind === 'longtext');
+    const madeOfParts = partsFields(it, ty);
     for (const f of longs) {
       const versions: TextVariant[] = variantFields(it, ty).includes(f.key) ? it.variants[f.key] : [];
-      for (const [i, text] of [String(it[f.key] ?? ''), ...versions.map(v => v.text)].entries()) {
-        const what = i === 0 ? `The text “${f.label}”` : `Version ${i} of “${f.label}”`;
+      const assembled: TextParts | null = madeOfParts.includes(f.key) ? it.assembly[f.key] : null;
+      const texts: [string, string][] = assembled
+        ? assembled.parts.flatMap((p, i) => p.choices.map((c, j) => [`${p.choices.length > 1 ? `Choice ${j + 1} of part` : 'Part'} ${i + 1} of “${f.label}”`, c.text] as [string, string]))
+        : [[`The text “${f.label}”`, String(it[f.key] ?? '')], ...versions.map((v, i) => [`Version ${i + 1} of “${f.label}”`, v.text] as [string, string])];
+      for (const [what, text] of texts) {
         for (const name of placeholders(text)) if (!knownVars.has(name)) warn(`${what} shows {${name}}, which is neither in the game nor in your story memory, so it stays empty.`);
+        for (const u of formatsUsed(text)) {
+          if (!FORMATS[u.format]) err(`${what} shows {${u.name}:${u.format}}; “${u.format}” is not a format the editor knows (${Object.keys(FORMATS).join(', ')}).`);
+          else if (!versions.length && !assembled) err(`${what} shows {${u.name}:${u.format}}, but the game fills in this text itself and knows no formats. Give the text a version or make it of parts, or write {${u.name}}.`);
+        }
       }
-      versions.forEach((v, i) => {
+      if (assembled) {
+        if (versions.length) warn(`“${f.label}” is made of parts, so its other versions are not used.`);
+        if (String(it[f.key] ?? '').trim()) warn(`“${f.label}” is made of parts, so the text written above them is not shown.`);
+        checkExpr(`The rule that writes “${f.label}”`, assembled.written, 'condition');
+        assembled.parts.forEach((p, i) => {
+          if (!p.choices.some(c => String(c.text ?? '').trim())) warn(`Part ${i + 1} of “${f.label}” has no text, so it adds nothing.`);
+          p.choices.forEach((c, j) => {
+            const r = String(c.rule ?? '').trim();
+            if (!r && j < p.choices.length - 1) warn(`Choice ${j + 1} of part ${i + 1} of “${f.label}” has no rule, so it is always taken and the choices after it never are.`);
+            if (r) checkExpr(`The rule of choice ${j + 1} of part ${i + 1} of “${f.label}”`, r, 'condition');
+          });
+        });
+      } else versions.forEach((v, i) => {
         if (!v.rule.trim()) err(`Version ${i + 1} of “${f.label}” has no rule, so it is never shown. Give it one, or remove it.`);
         else checkExpr(`The rule of version ${i + 1} of “${f.label}”`, v.rule, 'condition');
       });
     }
-    const shown = withVariants(it, ty, mod, (key, rows) => add('ConditionalInstructionData', ctx.entity(key, {
-      ConditionalInstructionProperties: {
-        IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
-        CheckPerStoryFragment: true, ConditionalInstructions: rows,
-      },
-    }, `${ctx.prefix}/Conditional Instructions/${mod.name}`)));
+    let shown = it;
+    try {
+      shown = withVariants(it, ty, mod, (key, rows, last) => (last ? writtenLast : added).push(ctx.entity(key, {
+        ConditionalInstructionProperties: {
+          IsDone: false, Priority: 0, IsOneTime: false, CheckPerStep: true, CheckPerTurn: false, CheckOnStepNo: -1, CheckOnTurnNo: -1,
+          CheckPerStoryFragment: true, ConditionalInstructions: rows,
+        },
+      }, `${ctx.prefix}/Conditional Instructions/${mod.name}`)), ctx.luaRule);
+    } catch (e) { err(`A text made of parts has a rule that can’t be read: ${(e as Error).message}`); }
+    for (const ci of added.splice(0)) add('ConditionalInstructionData', ci);
     try { ty.check(it, ctx); ty.compile(shown, ctx); }
     catch (e: any) { err(`It couldn’t be read (${e?.message ?? e}). Was it made with a newer editor?`); }
     // Picture fields: of about the shape the game shows them at (ctx.image reports one that isn't uploaded).
@@ -549,6 +575,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     for (const p of ty.parts) fits(p.fields, it);
   }
   at = {};
+  for (const ci of writtenLast) add('ConditionalInstructionData', ci);
   for (const a of appends.values()) {
     const seen = new Set<string>();
     const values = a.values.filter(v => { const k = typeof v === 'string' ? v : JSON.stringify(v); return !seen.has(k) && !!seen.add(k); });

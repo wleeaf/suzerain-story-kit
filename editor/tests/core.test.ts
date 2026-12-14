@@ -223,6 +223,43 @@ ok(compile(bad, ix).errors.some(e => e.includes('option that leaves it')), 'a me
   ok(compile(norule, ix).errors.some(e => e.includes('has no rule')), 'a version without a rule is an error');
 }
 
+// A text made of parts: each part its first choice whose rule holds, kept up to date or written once; number formats.
+{
+  const tm = sampleMod();
+  const d = tm.items.find(i => i.type === 'decision')!;
+  d.assembly = { description: { written: '', parts: [
+    { id: 'p1', para: false, choices: [{ id: 'c1', rule: 'BridgeMod.Tolls == true', text: 'Tolls are {RiziaDLC.Resources_Budget:N0}.' }, { id: 'c2', rule: '', text: 'No tolls.' }] },
+    { id: 'p2', para: false, choices: [{ id: 'c3', rule: 'BridgeMod.BridgeBuilt == true', text: 'The bridge stands.' }] },
+    { id: 'p3', para: true, choices: [{ id: 'c4', rule: '', text: 'A new paragraph.' }] },
+  ] } };
+  const to = compile(tm, ix);
+  ok(to.errors.length === 0, 'a text made of parts compiles: ' + to.errors.join('; '));
+  const slot = 'BridgeMod.Text_BridgeMod_ABridgeForHavas_description';
+  ok(JSON.stringify(to.files.DecisionData.items).includes(`{${slot}}`), 'the description reads its memory item');
+  const ci = to.files.ConditionalInstructionData.items.find((c: any) => c.NameInDatabase === 'BridgeMod_ABridgeForHavas_Text_description');
+  const rows = ci?.ConditionalInstructionProperties?.ConditionalInstructions ?? [];
+  ok(rows.length === 1 && rows[0].Condition === 'true' && rows[0].Instruction.startsWith(`Variable["${slot}"] = (function()`), 'kept up to date: one Lua row: ' + rows[0]?.Instruction.slice(0, 60));
+  const lua = rows[0].Instruction as string;
+  ok(lua.includes('if Variable["BridgeMod.Tolls"] == true then add(') && lua.includes('else add("No tolls.") end') && lua.includes('math.floor(tonumber(n)'), 'choices in order, a fallback, the number format');
+  ok(lua.indexOf('close()') < lua.indexOf('add("A new paragraph.")') && lua.includes('if Variable["BridgeMod.BridgeBuilt"] == true then add("The bridge stands.") end'), 'a paragraph break before the part that starts one');
+  // Written once: guarded by its own yes/no, marked for the runtime, after every other instruction (facts included).
+  tm.items.push({ ...newItem(tm, typeById('facts')!, 'Bridge state'), facts: [{ flag: 'BridgeMod.BridgeBuilt', mode: 'mirror', rule: 'BridgeMod.Tolls == true', rows: [], otherwise: '', value: '', join: 'and' }] });
+  d.assembly.description.written = 'BridgeMod.Tolls == true';
+  const tw = compile(tm, ix);
+  ok(tw.errors.length === 0, 'written once compiles: ' + tw.errors.join('; '));
+  const cis = tw.files.ConditionalInstructionData.items;
+  const w = cis.find((c: any) => c.NameInDatabase === 'BridgeMod_ABridgeForHavas_Text_description');
+  const wr = w.ConditionalInstructionProperties.ConditionalInstructions[0];
+  ok(wr.Condition === `(BridgeMod.Tolls == true) && ${slot}_Written == false` && wr.Instruction.endsWith(`Variable["${slot}_Written"] = true -- written once`), 'written once: its rule, not yet written; then marked: ' + wr.Condition);
+  ok(cis.indexOf(w) === cis.length - 1 && cis.length > 1, 'written after the facts');
+  ok(tw.files._Variables.items.some((v: any) => v.name === `${slot}_Written` && v.type === 'Boolean'), 'its written flag is a memory item');
+  // A format where the game fills the text in itself is an error.
+  const plain = sampleMod(); plain.items.find(i => i.type === 'decision')!.description = 'Budget {RiziaDLC.Resources_Budget:N0}.';
+  ok(compile(plain, ix).errors.some(e => e.includes('knows no formats')), 'a format in a text the game fills in is an error');
+  const bad = structuredClone(tm); bad.items.find(i => i.type === 'decision')!.assembly.description.parts[0].choices[0].text = '{RiziaDLC.Resources_Budget:X9}';
+  ok(compile(bad, ix).errors.some(e => e.includes('not a format')), 'an unknown format is an error');
+}
+
 // Facts: yes/no memory items kept up to date from rules, in order, after every scene and step.
 {
   const fm = sampleMod();
@@ -604,6 +641,27 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
   ok(has(withItem(m => { it(m, 'BridgeMod_HavasBridgeTolls').shownWhile = 'BaseGame.Agnolia_Alliance'; }), 'warnings', 'belongs to Sordland'), 'a situation shown while another story\'s value is warned about');
   ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').amount = 'lots'; }), 'errors', 'whole number'), 'a resource line without a whole number is an error');
   ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').stat = 'Sordland_HUDStat_GovernmentBudget'; }), 'errors', 'isn’t a resource of Rizia'), 'a resource of another story is an error');
+  // A resource line whose amount is read from a number memory item the mod keeps up to date.
+  const fromMemory = (name: string) => withItem(m => {
+    m.variables.push({ name: 'BridgeMod.TollIncome', type: 'Integer', value: '0', description: '' } as any);
+    Object.assign(it(m, 'BridgeMod_BridgeTolls'), { amountFrom: 'memory', amountVar: name, amount: 'ignored' });
+  });
+  const rm = fromMemory('BridgeMod.TollIncome');
+  const rmp = rm.files.HUDPeriodicStatModifierData.items.find((x: any) => x.NameInDatabase === 'BridgeMod_BridgeTolls').HUDPeriodicStatModifierProperties;
+  ok(rm.errors.length === 0 && rmp.Variable === 'BridgeMod.TollIncome' && !rm.files._Variables.items.some((x: any) => x.name === 'BridgeMod.Modifier_BridgeTolls'),
+    'resource line from a memory item: the line reads that item, and makes no amount item of its own: ' + rm.errors.join(' / '));
+  ok(has(fromMemory(''), 'errors', 'Pick the number memory item'), 'a resource line from no memory item is an error');
+  ok(has(fromMemory('BridgeMod.Tolls'), 'errors', 'Pick a number memory item'), 'a resource line from a yes/no item is an error');
+  // One of the game's lines, hidden while a rule holds: its rule patched around, nothing of the game copied.
+  const hideLine = (line: string, rule: string) => withItem(m => { Object.assign(it(m, 'BridgeMod_BridgeTolls'), { kind: 'hide', gameLine: line, hideWhile: rule }); });
+  const gl = (ix.entities.HUDPeriodicStatModifierData ?? []).find((e: any) => e.packs?.includes('StoryPack_Rizia'))!.name;
+  const rh = hideLine(gl, 'BridgeMod.Tolls == true');
+  const rhp = rh.files.HUDPeriodicStatModifierData.items;
+  ok(rh.errors.length === 0 && JSON.stringify(rhp) === JSON.stringify([{ NameInDatabase: gl, $patch: true, $prependText: { 'HUDPeriodicStatModifierProperties.Condition': '(' }, $appendText: { 'HUDPeriodicStatModifierProperties.Condition': ') && !(BridgeMod.Tolls == true)' } }])
+    && !rh.files.HUDStatData && !rh.files._Variables.items.some((x: any) => x.name === 'BridgeMod.Modifier_BridgeTolls'),
+    'a game line hidden while a rule holds: a patch of its rule, no line or amount of its own: ' + JSON.stringify(rhp) + rh.errors.join(' / '));
+  ok(has(hideLine('Rizia_Budget_Modifier_Nothing', 'BridgeMod.Tolls == true'), 'errors', 'isn’t one of Rizia’s resource lines'), 'hiding a line the game doesn\'t have is an error');
+  ok(has(hideLine(gl, ''), 'errors', 'has no rule for when'), 'hiding a line with no rule is an error');
   ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').key = 'BridgeMod_HavasBridgeTolls'; }), 'errors', 'same internal name'), 'two items with one internal name is an error');
   ok(has(withItem(m => { it(m, 'BridgeMod_BridgeTolls').key = 'Rizia_HUDStat_Budget'; }), 'errors', 'already has something called'), 'an item with a game name is an error');
   ok(has(withItem(m => { m.items.push({ id: 'x', type: 'warmachine', key: 'BridgeMod_X', title: 'X' }); }), 'errors', 'doesn’t know'), 'an item of an unknown type is an error, not a crash');
@@ -668,7 +726,8 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
     ] }],
     entities: [
       { file: 'NewsData', name: 'News_A', fields: { 'NewsProperties.Title': 'Old title', 'NewsProperties.Description': 'Old text' } },
-      { file: 'DecreeData', name: 'Decree_A', fields: { 'DecreeProperties.Title': 'A decree', 'DecreeProperties.IsEnabled': 'RiziaDLC.Resources_Budget > 1', 'DecreeProperties.OnDecreeEnact': 'RiziaDLC.Resources_Budget -= 1;', 'DecreeProperties.DecreeApprovals': ['AP_Hugo_A', 'AP_Angelica_Shared'] } },
+      { file: 'DecreeData', name: 'Decree_A', fields: { 'DecreeProperties.Title': 'A decree', 'DecreeProperties.IsEnabled': 'RiziaDLC.Resources_Budget > 1', 'DecreeProperties.OnDecreeEnact': 'RiziaDLC.Resources_Budget -= 1;', 'DecreeProperties.DecreeApprovals': ['AP_Hugo_A', 'AP_Angelica_Shared'],
+        'DecreeProperties.ErrorValidationDatas': [{ ErrorMessage: 'Low budget', ErrorCondition: 'RiziaDLC.Resources_Budget <= 1' }, { ErrorMessage: 'Low authority', ErrorCondition: 'RiziaDLC.Resources_Authority <= 1' }] } },
       { file: 'DecreeData', name: 'Decree_B', fields: { 'DecreeProperties.Title': 'B decree', 'DecreeProperties.IsEnabled': '', 'DecreeProperties.DecreeApprovals': ['AP_Angelica_Shared'] } },
       { file: 'DecreeApprovalData', name: 'AP_Hugo_A', fields: { 'DecreeApprovalProperties.DecreeApprovalCharacter': 'DecreeApproval_HugoToras', 'DecreeApprovalProperties.DecreeApprovalConditions': [{ Approval: 1, Condition: '' }] } },
       { file: 'DecreeApprovalData', name: 'AP_Angelica_Shared', fields: { 'DecreeApprovalProperties.DecreeApprovalCharacter': 'DecreeApproval_AngelicaSazon', 'DecreeApprovalProperties.DecreeApprovalConditions': [{ Approval: 0, Condition: '' }] } },
@@ -779,6 +838,35 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
   const d2 = compile(editMod([], [de({ decree: 'DecreeData/Decree_B', expects: decreeExpects(dxf, 'DecreeData/Decree_B'), reactions: [] })]), ix, dxf);
   ok(d2.files.DecreeData.items[0].DecreeProperties.IsEnabled === 'TestMod.Met == true' && d2.files.DecreeData.items[0].$expect['DecreeProperties.IsEnabled'] === fpText(''), 'a decree with no rule of its own gets the new one');
   ok(compile(editMod([], [de({ expects: { ...decreeExpects(dxf, 'DecreeData/Decree_A'), 'DecreeProperties.Title': 'deadbeef' } })]), ix, dxf).errors.some(e => e.includes('changed this decree')), 'a decree the game changed is an error');
+  {
+    // either rule, a paragraph, changes with an "if", reactions in grades, a new rule, a changed reason it is blocked
+    const only = { newTitle: '', alsoIf: '', blocked: [], onEnact: '', reactions: [] };
+    const e1 = compile(editMod([], [de({ ...only, orIf: 'TestMod.Count > 5', alsoIf: 'TestMod.Met == true' })]), ix, dxf);
+    const r1 = e1.files.DecreeData.items[0];
+    ok(e1.errors.length === 0 && r1.$prependText['DecreeProperties.IsEnabled'] === '((' && r1.$appendText['DecreeProperties.IsEnabled'] === ') || (TestMod.Count > 5)) && (TestMod.Met == true)' && r1.$expect['DecreeProperties.IsEnabled'],
+      'decree edit: available if the game\'s rule or another holds, and only if a third: ' + JSON.stringify(r1) + e1.errors.join());
+    const e2 = compile(editMod([], [de({ ...only, appendDescription: 'More to say.' })]), ix, dxf);
+    ok(JSON.stringify(e2.files.DecreeData.items) === JSON.stringify([{ NameInDatabase: 'Decree_A', $patch: true, $appendText: { 'DecreeProperties.Description': '\n\nMore to say.' } }]), 'decree edit: a paragraph added to the game\'s description, nothing copied: ' + JSON.stringify(e2.files.DecreeData.items));
+    const e3 = compile(editMod([], [de({ ...only, onEnact: 'if TestMod.Met == true then\nTestMod.Count += 1;\nend' })]), ix, dxf);
+    const ci3 = (e3.files.ConditionalInstructionData?.items ?? []).find((x: any) => x.NameInDatabase === 'EditTest_Decree_Enact')?.ConditionalInstructionProperties;
+    ok(e3.errors.length === 0 && ci3 && !ci3.CheckPerStep && !ci3.CheckPerStoryFragment && e3.files.DecreeData.items.some((x: any) => x.$appendText?.['DecreeProperties.OnDecreeEnact'] === '\nEvaluateConditionalInstruction("EditTest_Decree_Enact");'),
+      'decree edit: changes with an "if" run as an instruction of the mod\'s own: ' + e3.errors.join());
+    const e4 = compile(editMod([], [de({ ...only, graded: [{ councillor: 'DecreeApproval_HugoToras', rows: [{ approval: 1, rule: 'RiziaDLC.Resources_Energy >= 7' }, { approval: 0, rule: 'RiziaDLC.Resources_Energy >= 4' }, { approval: -1, rule: '' }] }] })]), ix, dxf);
+    const ap4 = e4.files.DecreeApprovalData?.items?.[0];
+    ok(e4.errors.length === 0 && ap4?.NameInDatabase === 'AP_Hugo_A' && ap4.$expect && JSON.stringify(ap4.DecreeApprovalProperties.DecreeApprovalConditions) === JSON.stringify([{ Approval: 1, Condition: 'RiziaDLC.Resources_Energy >= 7' }, { Approval: 0, Condition: 'RiziaDLC.Resources_Energy >= 4' }, { Approval: -1, Condition: '' }]),
+      'decree edit: a reaction in grades, in order: ' + JSON.stringify(ap4) + e4.errors.join());
+    ok(compile(editMod([], [de({ ...only, reactions: [{ councillor: 'DecreeApproval_HugoToras', approval: 1, rule: '', otherwise: 0 }], graded: [{ councillor: 'DecreeApproval_HugoToras', rows: [{ approval: 1, rule: '' }] }] })]), ix, dxf).errors.some(e => e.includes('keep one of them')), 'a councillor with a reaction and grades is an error');
+    const e5 = compile(editMod([], [de({ ...only, newRule: 'TestMod.Count > 1', orIf: 'TestMod.Count > 5', alsoIf: 'TestMod.Met == true' })]), ix, dxf);
+    const r5 = e5.files.DecreeData.items[0];
+    ok(e5.errors.length === 0 && r5.DecreeProperties.IsEnabled === '((TestMod.Count > 1) || (TestMod.Count > 5)) && (TestMod.Met == true)' && r5.$expect['DecreeProperties.IsEnabled'] === fpText('RiziaDLC.Resources_Budget > 1') && !r5.$prependText,
+      'decree edit: a rule instead of the game\'s, with the other two applied to it: ' + JSON.stringify(r5) + e5.errors.join());
+    const e6 = compile(editMod([], [de({ ...only, changedBlocks: [{ from: 'RiziaDLC.Resources_Budget <= 1', rule: 'RiziaDLC.Resources_Budget <= 3' }], blocked: [{ rule: 'TestMod.Count > 3', message: 'Too many' }] })]), ix, dxf);
+    const r6 = e6.files.DecreeData.items;
+    ok(e6.errors.length === 0 && JSON.stringify(r6[0].DecreeProperties.ErrorValidationDatas) === JSON.stringify([{ ErrorMessage: 'Low budget', ErrorCondition: 'RiziaDLC.Resources_Budget <= 3' }, { ErrorMessage: 'Low authority', ErrorCondition: 'RiziaDLC.Resources_Authority <= 1' }])
+      && r6[0].$expect['DecreeProperties.ErrorValidationDatas'] && r6.at(-1).DecreeProperties?.$append?.ErrorValidationDatas?.[0]?.ErrorMessage === 'Too many',
+      'decree edit: a reason\'s rule changed (the list written whole, fingerprinted), a new reason added after: ' + JSON.stringify(r6) + e6.errors.join());
+    ok(compile(editMod([], [de({ ...only, changedBlocks: [{ from: 'RiziaDLC.Resources_Budget <= 9', rule: 'TestMod.Met == true' }] })]), ix, dxf).errors.some(e => e.includes('no reason it is blocked with the rule')), 'a changed reason the game doesn\'t have is an error');
+  }
 
   // Older projects: edits and items saved before fields existed are filled in; projects from before these types open as before.
   const oldEdits: any = editMod([{ id: 'x', op: 'only', anchor: 'L3', expect: nodeOf('L3').f, rule: 'TestMod.Met == true' } as any], [{ id: 'te', type: 'textedit', key: 'EditTest_Old', title: 'Old', target: 'NewsData/News_A', field: 'NewsProperties.Title', text: 'T' }]);
@@ -948,6 +1036,11 @@ if (process.env.MODKIT_DX) {
     ok(lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_Landed1' && v.type === 'Boolean') &&
       lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_TilesHeld' && v.type === 'Integer' && v.value === '3') && lo.kit.WarOperation.items[0].tilesHeld === 'BridgeMod.War_IronGate_TilesHeld',
       'a landing has its own “landed” memory item, and the operation keeps the tiles held, starting at the board’s (3 land tiles)');
+    const k0 = lo.kit.WarOperation.items[0];
+    ok(k0.tilesTaken === 'BridgeMod.War_IronGate_PhaseTilesTaken' && k0.tilesLost === 'BridgeMod.War_IronGate_PhaseTilesLost' && k0.phaseOurLosses === 'BridgeMod.War_IronGate_PhaseOurLosses'
+      && k0.phaseEnemyLosses === 'BridgeMod.War_IronGate_PhaseEnemyLosses' && k0.phaseStart === 'BridgeMod.War_IronGate_PhaseStart'
+      && lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_PhaseStart' && v.type === 'String' && v.value === ''),
+      'the phase as fought: tiles taken and lost, both sides’ losses, where it began (a text item), named for the runtime');
     const kc = kev.find((e: any) => e.on === 'capture' && e.tile === '6');
     ok(kc && !('fragment' in kc) && kc.instruction.includes('+= 1'), 'a capture event can make changes without opening a scene: ' + JSON.stringify(kc));
     ok(lo.files.WarFragmentData.items[0].StoryFragmentProperties.OnStoryFragmentEndInstruction.endsWith('EnableReport("BridgeMod_WarWon");'), 'a phase’s own changes run when it ends');
@@ -1190,6 +1283,14 @@ if (process.env.MODKIT_DX) {
   ok(bucket?.$patch && JSON.stringify(bucket.ConditionalInstructionProperties.$append.ConditionalInstructions) === '[{"Condition":"HavasTreaty.Signed == true","Instruction":"RiziaDLC.Country_HouseAzaro += 2;"}]', 'lasting: one more row in the bucket');
   const ap = r5('ConditionalInstructionData', 'HavasTreaty_GoodwillHolds_Apply').ConditionalInstructionProperties.ConditionalInstructions;
   ok(ap.length === 2 && ap[0].Instruction.startsWith('HavasTreaty.Goodwill += 1;') && ap[1].Instruction.startsWith('HavasTreaty.Goodwill -= 1;'), 'lasting: a number nothing recounts is changed and changed back');
+  // Held at a value: a row that sets the recounted number, after the game's own; a number nothing recounts can't be held.
+  const held = structuredClone(story);
+  Object.assign(held.items.find(i => i.key === 'HavasTreaty_AzaroLikesTheBridge')!, { mode: 'set', amount: -1 });
+  const ho = compile(held, ix, edx);
+  const hb = ho.files.ConditionalInstructionData.items.find((i: any) => i.NameInDatabase === 'HouseOpinions_DecreesSeven');
+  ok(ho.errors.length === 0 && JSON.stringify(hb.ConditionalInstructionProperties.$append.ConditionalInstructions) === '[{"Condition":"HavasTreaty.Signed == true","Instruction":"RiziaDLC.Country_HouseAzaro = -1;"}]', 'lasting held at a value: a row that sets it: ' + ho.errors.join(' / '));
+  Object.assign(held.items.find(i => i.key === 'HavasTreaty_GoodwillHolds')!, { mode: 'set', amount: 2 });
+  ok(compile(held, ix, edx).errors.some(e => e.includes('can’t be held at a value')), 'lasting: a number nothing recounts can’t be held at a value');
   const ix5 = structuredClone(ix); ix5.format = 5; for (const e of ix5.entities.ConditionalInstructionData) { delete e.resets; delete e.every; }
   ok(compile(story, ix5, edx).problems.some(p => p.text.includes('older than this editor')), 'lasting: an index without recount facts is reported');
 
@@ -1271,6 +1372,18 @@ if (process.env.MODKIT_DX) {
     ok(rc.errors.length === 0 && c1?.ConditionalInstructions[0].Condition.includes('< RiziaDLCSetup.CurrentTurn && (Rt.Blockade == true)') && c1.ConditionalInstructions[0].Instruction.includes('= RiziaDLCSetup.CurrentTurn;')
       && c1.CheckPerStep && c1.CheckPerStoryFragment && !c1.IsOneTime, 'routine: every turn, guarded by the turn it last ran: ' + JSON.stringify(c1) + rc.errors.join());
     ok(c2?.ConditionalInstructions[0].Condition.endsWith('== false && (Rt.Blockade == true)') && /= true;\nRiziaDLC\.Diplomacy_Wehlen_NegotiatingPower -= 2;$/.test(c2.ConditionalInstructions[0].Instruction), 'routine: once, guarded by a yes/no: ' + JSON.stringify(c2));
+    // every check: no guard of its own and no memory item; adding to a value at every check is a warning
+    const r3 = Object.assign(newItem(m, typeById('routine')!, 'Eased'), { when: 'step', rule: 'Rt.Blockade == true', changes: 'RiziaDLC.Budget_Modifier_EastTradeReduced = -1;' });
+    const r4 = Object.assign(newItem(m, typeById('routine')!, 'Drains'), { when: 'step', rule: 'Rt.Blockade == true', changes: 'RiziaDLC.Resources_Budget -= 1;' });
+    const m3 = { ...m, items: [r3, r4] };
+    const r3c = compile(m3, ix);
+    const c3 = ((r3c.files.ConditionalInstructionData?.items ?? []) as any[]).find(x => x.NameInDatabase === r3.key)?.ConditionalInstructionProperties;
+    ok(r3c.errors.length === 0 && c3?.ConditionalInstructions[0].Condition === 'Rt.Blockade == true' && c3.ConditionalInstructions[0].Instruction === 'RiziaDLC.Budget_Modifier_EastTradeReduced = -1;'
+      && c3.CheckPerStep && !c3.IsOneTime && !(r3c.files._Variables?.items ?? []).some((v: any) => /Routine/.test(JSON.stringify(v))), 'routine: every check, while its rule holds, with no guard: ' + JSON.stringify(c3) + r3c.errors.join());
+    ok(r3c.problems.some(p => p.level === 'warning' && p.item === r4.id && p.text.includes('adds again')) && !r3c.problems.some(p => p.item === r3.id), 'routine: adding at every check is a warning');
+    const r5 = Object.assign(newItem(m, typeById('routine')!, 'Watch'), { when: 'step', rule: 'Rt.Blockade == true && Rt.Seen == false', changes: 'Rt.Seen = true;\nRiziaDLC.Resources_Budget -= 1;' });
+    m.variables.push({ name: 'Rt.Seen', type: 'Boolean', value: 'False', description: '' });
+    ok(!compile({ ...m, items: [r5] }, ix).problems.some(p => p.text.includes('adds again')), 'routine: one that ends its own rule may add');
   }
 
   // Narrative war (wizard): a bundle of decisions, a situation, news and the enemy's relation.

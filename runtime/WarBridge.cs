@@ -339,6 +339,7 @@ static class WarBridge
         if (wf == null) return;
         int phase = wf.currentPhaseNo, turn = wf.GetCurrentWarTurn();
         CountTiles();
+        TrackPhase(phase);
         // One look at the board for all landings due now: the game places tokens a frame later (a coroutine), so tiles
         // taken by one landing are marked here for the next.
         Dictionary<string, WarKit.BoardTile> board = null;
@@ -384,6 +385,75 @@ static class WarBridge
         try { VeinsLuaHelper.RunInstant($"{_plan.TilesHeld} = {n};"); } catch (Exception x) { Warn($"{_current}: {_plan.TilesHeld}: {x.Message}"); }
     }
 
+    /// <summary>The land tiles the player holds on the board now.</summary>
+    static List<string> HeldTiles()
+    {
+        var held = new List<string>();
+        var all = Managers.Instance?.WarTileManager?.allTiles;
+        if (all == null) return held;
+        foreach (var t in all)
+            if (t?.currentWarTileData != null && t.gameObject.activeInHierarchy && t.GetTileType() == WarTile.TileType.Land && t.GetTileAllegiance() == WarToken.WarAllegiance.Player)
+                held.Add(t.currentWarTileData.tileName);
+        return held;
+    }
+
+    static string GetText(string name)
+    {
+        try { return VeinsLuaHelper.GetVariable(name)?.AsString ?? ""; } catch { return ""; }
+    }
+
+    static void SetNumber(string name, int n)
+    {
+        if (name == null) return;
+        try { VeinsLuaHelper.RunInstant($"{name} = {n};"); } catch (Exception x) { Warn($"{_current}: {name}: {x.Message}"); }
+    }
+
+    /// <summary>
+    /// The phase as fought (war facts): the first time the runtime sees a phase's board (its first war turn), it keeps
+    /// where the phase began in the operation's "phase start" item: the land tiles the player holds and both sides' losses
+    /// so far. From then on, the tiles taken and lost against that board and the losses since are kept up to date: on every
+    /// war turn, every tile that changes hands, and as the phase ends (before its changes run). The start is kept in the
+    /// save, so a phase loaded half-way is still compared with where it began.
+    /// </summary>
+    static void TrackPhase(int phase)
+    {
+        if (_plan?.PhaseStart == null) return;
+        var wf = Managers.Instance?.WarFlowManager;
+        if (wf == null) return;
+        if (!WarKit.ReadSnapshot(GetText(_plan.PhaseStart), out int was, out _, out _, out _) || was != phase)
+        {
+            var snap = WarKit.PhaseSnapshot(phase, wf.OperationPlayerDeadVariableCount, wf.OperationEnemyDeadVariableCount, HeldTiles());
+            try { VeinsLuaHelper.RunInstant($"Variable[\"{_plan.PhaseStart}\"] = \"{snap}\""); }
+            catch (Exception x) { Warn($"{_current}: {_plan.PhaseStart}: {x.Message}"); return; }
+            Log($"{_current}: phase {phase} begins with {HeldTiles().Count} land tiles held.");
+        }
+        PhaseFacts();
+    }
+
+    /// <summary>Brings the phase's war facts up to date against where it began.</summary>
+    static void PhaseFacts()
+    {
+        if (_plan?.PhaseStart == null) return;
+        var wf = Managers.Instance?.WarFlowManager;
+        if (wf == null || !WarKit.ReadSnapshot(GetText(_plan.PhaseStart), out _, out int our, out int enemy, out var start)) return;
+        var (taken, lost) = WarKit.PhaseGround(start, HeldTiles());
+        SetNumber(_plan.TilesTaken, taken);
+        SetNumber(_plan.TilesLost, lost);
+        SetNumber(_plan.PhaseOurLosses, Math.Max(0, wf.OperationPlayerDeadVariableCount - our));
+        SetNumber(_plan.PhaseEnemyLosses, Math.Max(0, wf.OperationEnemyDeadVariableCount - enemy));
+    }
+
+    /// <summary>A war phase is about to finish (its changes are run next): its war facts as it ends.</summary>
+    public static void OnPhaseFinishing(StoryFragmentData fragment)
+    {
+        if (_current == null || _plan == null) return;
+        var w = fragment?.TryCast<WarFragmentData>();
+        if (w?.WarFragmentProperties?.Operation != _current) return;
+        CountTiles();
+        PhaseFacts();
+        Log($"{_current}: the phase ends.");
+    }
+
     /// <summary>A tile changed hands in play: count again, and run the changes of the capture events on it.</summary>
     public static void OnTileChanged(WarTile t, WarToken.WarAllegiance before, bool events)
     {
@@ -391,6 +461,7 @@ static class WarBridge
         var now = t.GetTileAllegiance();
         if (now == before || !events) return;
         CountTiles();
+        PhaseFacts();
         var name = t.currentWarTileData.tileName;
         foreach (var e in _plan.Events)
             if (e.On == "capture" && e.Instruction != null && e.Tile == name && e.To == now.ToString())
@@ -689,6 +760,13 @@ static class WarLandings
 }
 
 /// <summary>A tile changing hands in play (with its events): the tiles held, and capture events that make changes.</summary>
+/// <summary>A story fragment is finishing: a mod war phase's war facts are brought up to date before its changes run.</summary>
+[HarmonyPatch(typeof(GameFlowManager), nameof(GameFlowManager.FinishStoryFragment))]
+static class WarPhaseFinishing
+{
+    static void Prefix(StoryFragmentData __0) { try { WarBridge.OnPhaseFinishing(__0); } catch (Exception e) { Plugin.Log.Error("War: phase facts: " + e.Message); } }
+}
+
 [HarmonyPatch(typeof(WarTile), nameof(WarTile.SetTileAllegiance))]
 static class WarTileChanged
 {

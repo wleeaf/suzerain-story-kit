@@ -2,7 +2,7 @@
 // category (CodexCategoryData). It is listed while its yes/no memory item is true: from the start, once a change
 // unlocks it ("Unlock codex entry", EnableCodexEntry), or once a rule becomes true.
 import { keyBody, modSet } from '../model.ts';
-import { flagName, ofStory, type ContentType, type Source } from './schema.ts';
+import { flagName, ofStory, type ContentType, type Source, madeOfParts } from './schema.ts';
 
 export const UNLOCK: [string, string][] = [['start', 'From the start of the story'], ['change', 'When a change unlocks it (“Unlock codex entry”)'], ['rule', 'By itself, when a rule becomes true']];
 /** "CodexTopic_Characters_Council" -> "CodexCategory_Characters". */
@@ -37,7 +37,7 @@ export const codex: ContentType = {
     if (!it.topic) ctx.err('Pick the topic it is listed under.');
     else if (!topics(ctx.ix, ctx.mod).some(t => t.value === it.topic)) ctx.err(`“${it.topic}” isn’t a codex topic of ${ctx.storyName}. Pick another.`);
     else if (!(ctx.ix.entities.CodexCategoryData ?? []).some(c => c.name === categoryOf(it.topic))) ctx.err(`The topic “${it.topic}” belongs to no codex category the game knows.`);
-    if (!it.text.trim()) ctx.warn('The entry has no text.');
+    if (!it.text.trim() && !madeOfParts(it, 'text')) ctx.warn('The entry has no text.');
     if (!UNLOCK.some(([v]) => v === it.unlock)) ctx.err('Pick when it is unlocked.');
     if (it.unlock === 'rule') {
       if (!it.rule.trim()) ctx.err('It is unlocked by a rule, but has none. Add it under “When it is in the codex”.');

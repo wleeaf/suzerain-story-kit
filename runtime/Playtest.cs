@@ -19,7 +19,7 @@ namespace ModKit.Runtime;
 /// "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "report:Name" | "decree:Name" | "codex:Name",
+/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name",
 /// "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
 /// there)}], run in order
@@ -764,9 +764,14 @@ public static class Playtest
             case "overview":
             {
                 var p = Find<OverviewPanel>(); p.Setup(); p.Show();
-                // "overview:Military" opens a category on its first page; "overview:Military/1" on another (1: situations).
+                // "overview:Military" opens a category on its first page; "overview:Military/1" on another (1: situations);
+                // "overview:Military/0/Brenas" also selects the entry whose title holds the text and scrolls it into view.
+                // The entries the page lists are written to the transcript.
                 var parts = name.Split('/');
                 if (Enum.TryParse<OverviewCategoryType>(parts[0], out var cat)) p.GoToOverviewPage(cat, parts.Length > 1 && int.TryParse(parts[1], out var pg) ? pg : 0);
+                string want = parts.Length > 2 ? parts[2] : null;
+                _then = () => Say("  " + OverviewEntries(p, want));
+                if (want != null) _scroll = () => OverviewEntries(p, want, quiet: true);
                 _shown = () => p.OnCloseButtonClick(); break;
             }
             case "report":
@@ -818,6 +823,40 @@ public static class Playtest
         // again on each tick until the screenshot.
         _scroll = () => ScrollTo(p, art);
         return $"news: {paper} open at {name} ({ScrollTo(p, art)})";
+    }
+
+    /// <summary>The entries the Overview page lists (active ones, in order); with a text, the first whose title holds it is
+    /// selected and scrolled into view.</summary>
+    static string OverviewEntries(OverviewPanel p, string want, bool quiet = false)
+    {
+        var titles = new List<string>();
+        TemplateOverviewEntry hit = null;
+        foreach (var e in p.GetComponentsInChildren<TemplateOverviewEntry>(false))
+        {
+            var t = string.Join(" ", e.GetComponentsInChildren<Il2CppTMPro.TMP_Text>().Select(x => x.text)).Replace("\n", " ").Trim();
+            titles.Add(t);
+            if (hit == null && want != null && t.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0) hit = e;
+        }
+        string what = $"overview lists {titles.Count}: {string.Join(" | ", titles)}";
+        if (want == null) return what;
+        if (hit == null) return what + $"; no entry holds \"{want}\"";
+        try { if (!quiet) hit.GetToggle().isOn = true; } catch { }
+        try
+        {
+            Canvas.ForceUpdateCanvases();
+            var sr = hit.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+            if (sr != null)
+            {
+                var content = sr.content; var view = sr.viewport != null ? sr.viewport : sr.transform.Cast<RectTransform>();
+                var corners = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4);
+                hit.transform.Cast<RectTransform>().GetWorldCorners(corners);
+                var at = content.rect.yMax - content.InverseTransformPoint(corners[1]).y - 10;
+                var room = content.rect.height - view.rect.height;
+                if (room > 0) sr.verticalNormalizedPosition = Mathf.Clamp01(1 - (float)at / room);
+            }
+        }
+        catch (Exception e) { return what + $"; selected \"{want}\", no scroll: {e.Message}"; }
+        return what + $"; selected \"{want}\"";
     }
 
     static string ScrollTo(NewsPanel p, TemplateNewsArticle art)

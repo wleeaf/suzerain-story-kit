@@ -2,7 +2,7 @@
 // text, an icon and a colour, and optionally a progress bar that fills over some turns. The editor puts it on its place
 // from the start of the story, or while a rule holds (a ConditionalInstructionData that adds and removes it).
 import { keyBody, modSet } from '../model.ts';
-import { flagName, ofStory, sources, type ContentType, type Source } from './schema.ts';
+import { flagName, ofStory, sources, type ContentType, type Source, madeOfParts } from './schema.ts';
 
 export const STATUS_COLORS: [string, string][] = [
   ['Default', 'Plain'], ['GreenPositive', 'Green (good news)'], ['OrangeMild', 'Orange (a worry)'], ['RedNegative', 'Red (bad news)'],
@@ -59,7 +59,7 @@ export const mapstatus: ContentType = {
     else if (!sources.places(ctx.ix, ctx.mod).some(p => p.value === it.place)) ctx.err(`“${it.place}” isn’t a place on ${ctx.storyName}’s map. Pick another.`);
     if (!it.icon) ctx.err('Pick an icon for the badge.');
     if (!STATUS_COLORS.some(([v]) => v === it.color)) ctx.err(`“${it.color}” isn’t a colour the game knows. Pick one from the list.`);
-    if (!it.text.trim()) ctx.warn('It has no text, so pointing at it only shows the title.');
+    if (!it.text.trim() && !madeOfParts(it, 'text')) ctx.warn('It has no text, so pointing at it only shows the title.');
     if (it.show === 'rule') {
       if (!it.rule.trim()) ctx.err('It is shown while a rule holds, but has no rule. Add it under “When it is on the map”.');
       ctx.checkExpr('The “shown while” rule', it.rule, 'condition');

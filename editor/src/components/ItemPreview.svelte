@@ -7,7 +7,7 @@
   import { fieldLabel } from '../lib/types/textedit.ts';
   import { gameReactions } from '../lib/types/decreeedit.ts';
   import { DEFAULT_ANSWER } from '../lib/types/ending.ts';
-  import type { TextVariant } from '../lib/textvariants.ts';
+  import type { TextParts, TextVariant } from '../lib/textvariants.ts';
   import { ACTIONS, CUES, describeCondition, describeChanges, type ActionId, type CueId } from '../lib/rules.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { friendly } from '../lib/vars.svelte.ts';
@@ -270,6 +270,14 @@
       <p class="foot">{item.rule.trim() ? `While ${rule(item.rule)}` : 'Every turn'}</p>
     </div>
   {/if}
+  {#each Object.entries((item.assembly ?? {}) as Record<string, TextParts>) as [k, a]}
+    {#if a?.parts?.length}
+      <div class="card version"><p class="foot">{k}, made of {a.parts.length} part{a.parts.length === 1 ? '' : 's'}, {a.written?.trim() ? `written once, when ${rule(a.written)}` : 'kept up to date'}</p>
+        {#each a.parts as p, i}
+          {#each p.choices as c, j}<p class="txt">{#if j === 0 && p.para && i > 0}¶ {/if}{c.text || '(no text)'}<br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
+        {/each}</div>
+    {/if}
+  {/each}
   {#each Object.entries((item.variants ?? {}) as Record<string, TextVariant[]>) as [k, list]}
     {#each list as v, i}
       <div class="card version"><p class="foot">Version {i + 1} of {k}, shown while {v.rule.trim() ? rule(v.rule) : '(no rule yet)'}</p>

@@ -23,6 +23,11 @@
 // the last phase as facts; the per-turn costs as routines (the strait, Beatrice's patience, the Wraclawitz file); and the
 // foreign attitudes (F15): Valgsland hostile in the war, Lespia's grievance. 3.1 scene music (PlaySceneMusic) plays as
 // "Play music" changes.
+// Slice 4b: the General Staff's dispatch after each phase (F10), a text made of parts written once when the phase ends,
+// its sentences read from AfterAction.cs for every combination they branch on (dispatch.ts).
+// Slice 5: the royal decrees (F17: the wartime, post-war, every-game and action point decrees, with what signing them does),
+// what they keep in force (F19: HUD lines and Overview cards as facts, recount rows as lasting changes, step functions as
+// routines; the war's own HUD lines and cards), the edits of the game's decrees (F18), and Alvarez's call after the war.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -34,7 +39,8 @@ import type { Sel } from './zille31.ts';
 import { phaseOneBoard, TIERS, UNITS } from './board.ts';
 import { findScenes } from './scenes.ts';
 import { measure, summary, type Db31 } from './refs.ts';
-import { campaignDispatches, SEQUENCE } from './reports.ts';
+import { dispatchParts, SEQUENCE } from './dispatch.ts';
+import { portDecrees } from './decrees.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { EnumVal, TypeRef } from './interp.ts';
 import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
@@ -248,10 +254,8 @@ if (db31) {
 }
 
 // ---------------------------------------------------------------- reports
-// After every phase the General Staff's dispatch: a won and a lost report per phase, each with a version for every aim
-// the phase can have (it fights the first aim not yet taken). The operation's own verdict is shown at its end.
-const disp = campaignDispatches(z);
-report.problems.push(...disp.problems);
+// After every phase the General Staff's dispatch: a won and a lost report per phase, their text made of parts (slice 4b,
+// below, once the council's facts exist). The operation's own verdict is shown at its end.
 const reportItem = (title: string, text: string) => {
   const it = Object.assign(newItem(mod, typeById('report')!, title), { text, kind: 'Default', token: K('ZilleOperation', 'TokenName'), show: 'change' });
   mod.items.push(it);
@@ -268,19 +272,13 @@ const phaseReports: { won: any; lost: any }[] = [];
 for (let p = 1; p <= 3; p++) {
   const pair = { won: null as any, lost: null as any };
   for (const outcome of ['won', 'lost'] as const) {
-    const ds = disp.dispatches.filter(d => d.phase === p && d.outcome === outcome);
-    const main = ds.find(d => d.objective === SEQUENCE[p - 1]) ?? ds.at(-1);
     const title = p === 1 && outcome === 'lost' ? `${phase1}: After-Action Report (Zille Holds)` : `${phaseTitle(p)}: After-Action Report`;
-    const it = reportItem(title, main?.text ?? '');
+    const it = reportItem(title, '');
     it.key = `ZilleWar_Report_Phase${p}_${outcome === 'won' ? 'Won' : 'Lost'}`; it.autoKey = false;
-    const others = ds.filter(d => d !== main);
-    if (others.length) it.variants = { text: others.map(d => ({ id: '', rule: `${phaseObjective(p)} == "${d.objective}"`, text: d.text })) };
     pair[outcome] = it;
-    for (const d of ds) report.converted.push({ what: `after-action dispatch, phase ${p}, ${d.objective}, ${d.outcome}`, from: 'AfterAction.FullReport (AfterAction.cs:198-259), run on a set outcome', to: `report ${it.key}${d === main ? '' : ` (version for ${phaseObjective(p)} == "${d.objective}")`} (${d.assumed})`, route: 'automatic' });
   }
   phaseReports.push(pair);
 }
-report.notConverted.push({ what: 'the dispatch as it changes with the phase played', where: 'AfterAction.cs', why: 'the 3.1 dispatch is written at the phase’s end from the map, the losses, the War Council’s orders and earlier phases (about 150 sentence templates); a kit report holds texts chosen by rule, so each phase keeps the dispatch for its aim taken or missed, with 4 Rizian and 9 Wehzek units lost (gap F10)' });
 // The operation's verdict (ZilleReports.Register), its texts read from the 3.1 code.
 const verdict: { title: string; text: string }[] = [];
 {
@@ -850,7 +848,32 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
     if (council) council.order = { after: [...CALLS.map(cs => firstKey.get(cs.key)!), ...GAME_SCENES], before: [], blocksWar: false, blocksTurnEnd: false };
     report.handMapped.push({ what: 'when the calls come up, and in what order', where: 'SupplyWar.Offer (SupplyWar.cs:554-612), Scheduler.Tiers (Scheduler.cs:21-28)', why: `3.1 added each call as a scene from C# and held it back by tier; the port places every call with each of the three councils (turn 4 after the balcony, turn 5 with the Wehlen negotiations, turn 6 with the workers' strike), shown when the turn's routine offered it, with scene orders for the tiers: the consulate first, then Beatrice, Alvarez and Saltana after the step's own scenes, then Hegel, then Smolak (whose ceasefire can end the war), then the council` });
     report.notConverted.push({ what: 'the war room call (ZilleWar/Calls/WarRoom)', where: 'SupplyWarRoom.cs', why: '3.1 kept it only for old saves; the naval orders are part of the War Council, ported in slice 3' });
-    report.notConverted.push({ what: 'Alvarez’s call after the war that drops the strait surcharge (ZilleWar/Calls/AlvarezRent)', where: 'SupplyWar.LateAlvarez (SupplyWar.cs:742-788)', why: 'a call of the turns after the war; it comes with the late turns (slice 5)' });
+    // Slice 5: Alvarez's call after the war, once, dropping a strait surcharge whose reason went away (SupplyWar.LateAlvarez).
+    // It comes with the first step of any turn up to the last (turn 10), once the war is over and the lift is due.
+    {
+      const conv = 'ZilleWar/Calls/AlvarezRent', ns = nodesOf(conv);
+      const offered = own4(SW('VarLiftCallOffered'), 'Boolean');
+      const start = ns.find(n => n.hooks.some(h => h.at.sel === 'start' && h.at.conv === conv)) ?? ns[0];
+      const FIRST = ['Turn05_FPnT_WehlenNegotiations', 'Turn06_Decision_MalenyevistWorkersStrike', 'Turn07_Decision_OP1_MilitiaJoinsWar', 'Turn08_Decision_VendonesamLoses', 'Turn9_FPnT_Mediation', 'Turn10_RelationshipAnnouncement'];
+      if (!start) report.problems.push(`${conv}: not found in the 3.1 source`);
+      else {
+        const r = structure(ns, start.name, rename, gameLink);
+        r.problems = r.problems.filter(p => !p.includes('compares with nil'));
+        const condition = `${K('WarFlags', 'Over')} == true && ${offered} == false && ${CUR} <= ${K('SupplyWar', 'LastTurn')} && ${declared} == true && ${surchargeDue}`;
+        const token = tokenName('RiziaCityMonqiz'), subtitle = 'Palas Toras, Monqiz';
+        const c: Conversation = {
+          key: 'ZilleWar_Call_AlvarezRent', autoKey: false, title: 'Call With Prime Minister Alvarez', subtitle, type: 'ForeignPolicyAndTrade', token,
+          placement: { mode: 'with', fragment: FIRST[0] }, condition, onBegin: `${offered} = true;`, onEnd: '', body: r.body, sections: r.sections,
+          order: { after: [...GAME_SCENES], before: [], blocksWar: false, blocksTurnEnd: false },
+          repeats: FIRST.slice(1).map((fragment, i) => ({ key: `ZilleWar_Call_AlvarezRent_${i + 2}`, title: 'Call With Prime Minister Alvarez', subtitle, placement: { mode: 'with' as const, fragment }, token, condition })),
+        };
+        mod.conversations.push(c);
+        callLines += count([c], 'line');
+        for (const p of r.problems) report.notConverted.push({ what: `${conv}: a line or link`, why: p });
+        report.converted.push({ what: `Alvarez’s call after the war that drops the strait surcharge (${ns.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options)`, from: `${conv} (SupplyAlvarez.cs:776), SupplyWar.LateAlvarez (SupplyWar.cs:742-788)`, to: `conversation ${c.key} with times ${(c.repeats ?? []).map(x => x.key).join(', ')}`, route: 'automatic' });
+        report.handMapped.push({ what: 'when Alvarez’s post-war call comes up', where: 'SupplyWar.LateAlvarez (SupplyWar.cs:762-788)', why: '3.1 added the call from C# on any step after the war while the lift was due; the port places it with the first scene of each turn 5-10 (Wehlen negotiations, the workers’ strike, the militia, the Vendonesam results, the mediation, the relationship announcement), once' });
+      }
+    }
     report.notConverted.push({ what: 'the lever news and reports, the supply lines of the resource panel (Rumburg’s credit, the Lespian gas, Valgsland’s ports), the ceasefire terms kept for the papers', where: 'SupplyWar.ReportNewLevers, SupplyModifiers, GasContract, CeasefireTerms, SupplyNews', why: 'news and the resource panel come with slices 5 and 6; the levers themselves are counted by the calls and read by the council and the landings' });
     report.notConverted.push({ what: 'the guarantee Hegel’s call checks (Valgsland_Breach)', where: 'ReactionsForeign.Breach (ReactionsForeign.cs:308-347)', why: 'kept up to date by the home and foreign reactions (a later slice); until then it reads as never broken' });
 
@@ -867,7 +890,67 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
     report.converted.push({ what: 'Valgsland at war in all but name: its standing drops by four at the declaration and stays at Unfriendly or below until the CSP base or a peace treaty (a Malenyevist King is spared)', from: 'SupplyWar.ForeignGrudges (SupplyGrudges.cs:85-111)', to: `foreign relation ${valg.key}`, route: 'automatic' });
     report.converted.push({ what: 'Lespia’s grievance: broken faith at the Meftiem or every offer refused; it costs two standing once, cancels Lespia’s vote against sanctions and, once Alvarez has said it, thins the strait patrols every turn', from: 'SupplyWar.ForeignGrudges (SupplyGrudges.cs:113-133)', to: `facts ${grudges.key}, foreign relation ${lesp.key}`, route: 'automatic' });
   }
+
+  // ---------------------------------------------------------------- slice 4b: the dispatch that changes with play (F10)
+  // 3.1 wrote the General Staff's dispatch at a phase's end from the map, the losses, the orders and the earlier phases
+  // (AfterAction.FullReport). Here each phase's report is a text made of parts, written once when the phase ends: the
+  // sentences are read from the 3.1 methods for every combination they branch on (dispatch.ts), and the values they
+  // show are facts. The phase as fought (tiles taken and lost, both sides' losses) are the operation's war facts.
+  {
+    const fx = warFacts(mod, op);
+    const W2 = (n: string): string => K('WarCouncil', n);
+    const id2 = (c: string) => c.replace(/ /g, '');
+    const lespiaLever: string = S('SupplyWar', 'Count', new EnumVal('Lever', 'Lespia'));
+    const out = dispatchParts(z, {
+      zille: ZILLE, rizian: RIZIAN,
+      captured, gained, lostNow: lostNowVar, lostEver, startHeld, occ,
+      aimOf, townsOf,
+      lastAim: V.lastAim, lastObjective: V.lastObjective, lastResult: V.lastResult, lastPart: V.lastPart, extraList: V.extraList, lostZList: V.lostZList,
+      leftList: V.leftList, occupied: V.occupied, lostAny: V.lostAny, objective: V.objective, phases: facts3.phases.name, nextAim: V.nextAim, phaseObjective,
+      tilesTaken: fx.tilesTaken.name, tilesLost: fx.tilesLost.name, phaseOur: fx.phaseOurLosses.name, phaseEnemy: fx.phaseEnemyLosses.name,
+      strength: K('ZilleCampaign', 'VarStrength'), landed: K('PhaseResume', 'VarLanded'), landedAt: K('PhaseResume', 'VarLandedAt'),
+      approach: V.approach, form: V.opForm, adapt: V.opAdapt, navy: V.navy, subsOut: V.subsOut,
+      bombard: W2('VarBombard'), recalled: W2('VarFleetRecalled'), delegated: W2('VarDelegated'),
+      straitClosed: `${K('WorldSystems', 'LespiaStraitVar')} == true || ${K('WorldModifiers', 'StraitClosed')} == true || (${lespiaLever} > 0 && ${K('WorldSystems', 'LespiaWithdrawnVar')} == false)`,
+      allTaken, eventFlag: (n: string) => S('CityEvents', 'Flag', n),
+    });
+    void id2;
+    report.problems.push(...out.stats.problems);
+    for (const [n, t] of out.vars) ownVars.set(n, t);
+    const dfacts = Object.assign(newItem(mod, typeById('facts')!, 'What the General Staff’s dispatch tells'), { facts: out.facts });
+    dfacts.key = 'ZilleWar_Facts_Dispatch'; dfacts.autoKey = false;
+    mod.items.push(dfacts);
+    // Each phase's reports (won and lost) are written once, when the phase has ended (its number of phases played).
+    for (let p = 1; p <= 3; p++) {
+      for (const r of [phaseReports[p - 1].won, phaseReports[p - 1].lost]) {
+        r.text = '';
+        delete r.variants;
+        r.assembly = { text: { written: `${facts3.phases.name} == ${p}`, parts: structuredClone(out.parts.get(p)!) } };
+      }
+      const ph = op.phases[p - 1];
+      ph.onEnd = `${out.onEnd.get(p)}\n${ph.onEnd}`;
+    }
+    // The event notes are told once: marked when the next phase is ordered (after the dispatch that told them).
+    const council = mod.conversations.find(c => c.key === COUNCIL_KEYS[0])!;
+    const head = `if ${V.orderTurn} == ${V.turn} then\n`;
+    if (!council.onEnd.startsWith(head)) throw new Error('the council’s ending changes are not as expected');
+    council.onEnd = head + out.toldOnOrder + '\n' + council.onEnd.slice(head.length);
+    const n = [1, 2, 3].map(p => out.parts.get(p)!.reduce((a, x) => a + x.choices.length, 0));
+    report.converted.push({ what: `the General Staff’s dispatch as it changes with the phase played: Phases I–III, ${n.join(', ')} sentence choices in ${[1, 2, 3].map(p => out.parts.get(p)!.length).join(', ')} parts, read from ${out.stats.runs} runs of the 3.1 sentence methods; ${out.facts.length} facts for the values they show`,
+      from: 'AfterAction.FullReport and its sentence methods (AfterAction.cs:198-1061)', to: `reports ${phaseReports.map(r => r.won.key).join(', ')} (and the lost ones) made of parts, written once when the phase ends; facts ${dfacts.key}; the operation’s phase war facts (${fx.tilesTaken.name}, ${fx.tilesLost.name}, ${fx.phaseOurLosses.name}, ${fx.phaseEnemyLosses.name})`, route: 'automatic' });
+    report.handMapped.push({ what: 'what the dispatch reads', where: 'AfterAction.Compute, Classify (AfterAction.cs:33-114)', why: `3.1 diffed the map at the phase’s start and end; the port reads the council’s facts on the last phase (cities won and lost against the map the council ordered the phase on), the operation’s phase war facts, and keeps each phase’s losses when it ends (${[1, 2, 3].map(p => out.onEnd.get(p)).join(' ')}); the event notes are marked told when the next phase is ordered` });
+  }
 }
+
+// ---------------------------------------------------------------- slice 5: decrees and lasting modifiers (F17-F19)
+// The royal decrees of the war, after it and of every game, with what they keep in force (HUD lines, Overview cards,
+// recount rows, the treaty leverage), the war's HUD lines and Overview cards (WorldModifiers), and the edits of the
+// game's own decrees (F18). See decrees.ts.
+portDecrees({ z, mod, ix, dx, report, rewrite, ownVars, turn: CUR, gameEntry: (conv, entry) => {
+  const ref = refs?.entries.find(e => e.conv === conv && e.entry === entry);
+  const n = ref?.node ? dxNodes.get(ref.node) : undefined;
+  return ref && n && (ref.match === 'articy' || ref.match === 'text') ? n : null;
+} });
 
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }
@@ -966,6 +1049,8 @@ function stableIds(m: Mod) {
   for (const it of m.items) {
     it.id = mk(`item/${it.key}`);
     for (const [k, list] of Object.entries((it.variants ?? {}) as Record<string, { id: string }[]>)) list.forEach((v, j) => { v.id = mk(`${it.key}/var/${k}/${j}`); });
+    for (const [k, a] of Object.entries((it.assembly ?? {}) as Record<string, { parts: { id: string; choices: { id: string }[] }[] }>))
+      a.parts.forEach((p, i) => { p.id = mk(`${it.key}/part/${k}/${i}`); p.choices.forEach((c, j) => { c.id = mk(`${it.key}/part/${k}/${i}/${j}`); }); });
     if (it.type === 'convedit') it.edits.forEach((e: any, i: number) => {
       e.id = mk(`${it.key}/${i}`); e.option.id = mk(`${it.key}/${i}/opt`); blocks(e.body, `${it.key}/${i}`); blocks(e.option.body, `${it.key}/${i}/opt`);
       sections(e.sections ?? [], [e.body, e.option.body], `${it.key}/${i}`);

@@ -1,0 +1,862 @@
+// A small translator from the C# the 3.1 mod computes its state with into kit rules, values and changes.
+//
+// The interpreter (interp.ts) runs the mod's registration and gives back its tables: decree records, HUD lines, cards. Their
+// C# parts (an "Enacted" action, a line's Func<int>, a card's Func<bool>, a step function) read the game's state at run
+// time, so they can't be run here; they are translated instead. The translator evaluates the C# symbolically: anything that
+// needs no game state (constants, names built from keys, the mod's own tables) is computed, and what reads the game becomes
+// a kit expression:
+//   Variables.GetBool(X)   -> a rule      "X == true"
+//   Variables.GetInt(X)    -> a number    "X"
+//   Variables.GetString(X) -> a text item "X" (compared with a word: X == "held")
+//   c ? a : b with a rule  -> a choice: the first case whose rule holds, else the other value
+// Statements become changes: Variables.Set(X, v) -> "X = v;", an "if" on a rule -> "if … then … else … end", an early
+// "return" -> the rest in the "else". Helper methods and properties of the mod are inlined; a game API with no translation
+// stops the translation with NoTr (what and where), which the caller lists as not converted. Nothing is guessed.
+import type { Expr, Stmt, Pattern, Member } from './cs.ts';
+import { Closure, EnumVal, Env, Instance, Interp, Native, Rec, Tuple, TypeRef, type ClassInfo } from './interp.ts';
+
+export class NoTr extends Error {
+  what: string; where: string;
+  constructor(what: string, where: string) { super(`${what} (${where})`); this.what = what; this.where = where; }
+}
+
+/** A value read from the game at run time. */
+export class Sym {
+  k: 'b' | 'n' | 's' | 'c' | 'list' | 'count' | 'self';
+  e = '';
+  cases: { when: string; v: any }[] = [];
+  other: any = null;
+  items: { v: any; when: string }[] = [];
+  constructor(k: Sym['k']) { this.k = k; }
+}
+const B = (e: string) => Object.assign(new Sym('b'), { e });
+const N = (e: string) => Object.assign(new Sym('n'), { e });
+const S = (e: string) => Object.assign(new Sym('s'), { e });
+const isSym = (v: any): v is Sym => v instanceof Sym;
+export class ClassRef { name: string; constructor(name: string) { this.name = name; } }
+class Lam { params: string[]; body: Expr | Stmt[]; sc: Scope; constructor(params: string[], body: Expr | Stmt[], sc: Scope) { this.params = params; this.body = body; this.sc = sc; } }
+class MethodRef { c: ClassInfo; ms: Member[]; self: any; constructor(c: ClassInfo, ms: Member[], self: any) { this.c = c; this.ms = ms; this.self = self; } }
+
+// ---------------------------------------------------------------- rules as text
+const SIMPLE = /^!?[\w.]+( (==|!=|<|<=|>|>=) (-?[\w.]+|"[^"]*"))?$/;
+export const par = (x: string) => SIMPLE.test(x) || /^\(.*\)$/.test(x) && balanced(x.slice(1, -1)) ? x : `(${x})`;
+function balanced(s: string) { let d = 0; for (const c of s) { if (c === '(') d++; else if (c === ')' && --d < 0) return false; } return d === 0; }
+/** The parts of a rule joined at its top level by op ("&&" only where no "||" is at the top level). */
+function splitTop(x: string, op: '&&' | '||'): string[] {
+  let s = x.trim();
+  while (/^\(.*\)$/.test(s) && balanced(s.slice(1, -1))) s = s.slice(1, -1).trim();
+  const cut = (o: string) => {
+    const out: string[] = [];
+    let d = 0, q = false, from = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '"') q = !q;
+      else if (q) continue;
+      else if (ch === '(') d++;
+      else if (ch === ')') d--;
+      else if (d === 0 && s.startsWith(o, i)) { out.push(s.slice(from, i).trim()); from = i + o.length; i += o.length - 1; }
+    }
+    out.push(s.slice(from).trim());
+    return out;
+  };
+  if (op === '&&' && cut('||').length > 1) return [x.trim()];
+  const parts = cut(op);
+  return parts.length > 1 ? parts.flatMap(p => splitTop(p, op)) : [x.trim()];
+}
+const uniq = (xs: string[]) => [...new Set(xs.map(x => x.trim()))];
+export function and(...xs: string[]): string {
+  const r = uniq(xs.flatMap(x => splitTop(x, '&&'))).filter(x => x !== 'true');
+  if (r.includes('false')) return 'false';
+  return r.length ? r.map(x => r.length > 1 ? par(x) : x).join(' && ') : 'true';
+}
+export function or(...xs: string[]): string {
+  const r = uniq(xs.flatMap(x => splitTop(x, '||'))).filter(x => x !== 'false');
+  if (r.includes('true')) return 'true';
+  return r.length ? r.map(x => r.length > 1 ? par(x) : x).join(' || ') : 'false';
+}
+const FLIP: Record<string, string> = { '==': '!=', '!=': '==', '<': '>=', '>=': '<', '>': '<=', '<=': '>' };
+export function not(x: string): string {
+  if (x === 'true') return 'false';
+  if (x === 'false') return 'true';
+  const m = /^([\w.]+) (==|!=|<|<=|>|>=) (-?[\w.]+|"[^"]*")$/.exec(x);
+  if (m) {
+    if (m[3] === 'true' && (m[2] === '==' || m[2] === '!=')) return `${m[1]} == ${m[2] === '==' ? 'false' : 'true'}`;
+    if (m[3] === 'false' && (m[2] === '==' || m[2] === '!=')) return `${m[1]} == ${m[2] === '==' ? 'true' : 'false'}`;
+    return `${m[1]} ${FLIP[m[2]]} ${m[3]}`;
+  }
+  if (/^!\(.*\)$/.test(x) && balanced(x.slice(2, -1))) return x.slice(2, -1);
+  // De Morgan, when every part is a comparison that flips: !(a || b) = !a && !b, !(a && b) = !a || !b
+  for (const [op, join] of [['||', and], ['&&', or]] as const) {
+    const parts = splitTop(x, op);
+    if (parts.length > 1) {
+      const flipped = parts.map(flipCompare);
+      if (flipped.every(Boolean)) return join(...(flipped as string[]));
+    }
+  }
+  const one = flipCompare(x);
+  if (one) return one;
+  return `!${par(x)}`;
+}
+/** "a OP b" with its one comparison at the top level flipped ("a < b + 2" -> "a >= b + 2"), or null. */
+function flipCompare(x: string): string | null {
+  let s = x.trim();
+  while (/^\(.*\)$/.test(s) && balanced(s.slice(1, -1))) s = s.slice(1, -1).trim();
+  if (/&&|\|\||^!/.test(s.replace(/"[^"]*"/g, '""'))) return null;
+  const found: [number, string][] = [];
+  let d = 0, q = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') { q = !q; continue; }
+    if (q) continue;
+    if (ch === '(') d++;
+    else if (ch === ')') d--;
+    else if (d === 0) {
+      const two = s.slice(i, i + 2);
+      if (['==', '!=', '<=', '>='].includes(two)) { found.push([i, two]); i++; }
+      else if (ch === '<' || ch === '>') found.push([i, ch]);
+    }
+  }
+  if (found.length !== 1) return null;
+  const [i, op] = found[0];
+  const a = s.slice(0, i).trim(), b = s.slice(i + op.length).trim();
+  if (b === 'true' && (op === '==' || op === '!=')) return `${a} == ${op === '==' ? 'false' : 'true'}`;
+  if (b === 'false' && (op === '==' || op === '!=')) return `${a} == ${op === '==' ? 'true' : 'false'}`;
+  return `${a} ${FLIP[op]} ${b}`;
+}
+
+/** A value as a literal of a kit expression. */
+export function lit(v: any): string {
+  if (v instanceof Number) v = v.valueOf();
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (v == null) return '""';
+  if (v instanceof EnumVal) return JSON.stringify(v.name);
+  throw new Error(`no literal for ${v?.constructor?.name}`);
+}
+
+/** A choice: the first case whose rule holds, else the other value. Flattened, with impossible cases dropped. */
+export function choice(cases: { when: string; v: any }[], other: any): any {
+  const out: { when: string; v: any }[] = [];
+  const push = (when: string, v: any) => {
+    if (when === 'false') return false;
+    if (v instanceof Sym && v.k === 'c') {
+      for (const c of v.cases) push(and(when, c.when), c.v);
+      return push(when, v.other);
+    }
+    out.push({ when, v });
+    return when === 'true';
+  };
+  let closed = false;
+  for (const c of cases) if (push(c.when, c.v)) { closed = true; break; }
+  let rest = other;
+  if (closed) { rest = out.pop()!.v; }
+  else if (rest instanceof Sym && rest.k === 'c') {
+    for (const c of rest.cases) if (push(c.when, c.v)) { closed = true; break; }
+    rest = closed ? out.pop()!.v : rest.other;
+  }
+  // cases that give the other value anyway are dropped from the end
+  while (out.length && same(out.at(-1)!.v, rest)) out.pop();
+  if (!out.length) return rest;
+  return Object.assign(new Sym('c'), { cases: out, other: rest });
+}
+function same(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (a instanceof Number) a = a.valueOf();
+  if (b instanceof Number) b = b.valueOf();
+  if (a instanceof Sym && b instanceof Sym && a.k === 'c' && b.k === 'c')
+    return a.cases.length === b.cases.length && a.cases.every((c, i) => c.when === b.cases[i].when && same(c.v, b.cases[i].v)) && same(a.other, b.other);
+  if (a instanceof Sym || b instanceof Sym) return a instanceof Sym && b instanceof Sym && a.k === b.k && a.e === b.e && a.k !== 'c' && a.k !== 'list' && a.k !== 'count';
+  return a === b;
+}
+
+/** A value that is true or false as a rule. */
+export function asRule(v: any): string {
+  if (v instanceof Number) v = v.valueOf();
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (v instanceof Sym) {
+    if (v.k === 'b') return v.e;
+    if (v.k === 'c') {
+      let acc = asRule(v.other);
+      for (const c of [...v.cases].reverse()) {
+        const r = asRule(c.v);
+        acc = r === 'true' ? or(c.when, acc) : r === 'false' ? and(not(c.when), acc) : or(and(c.when, r), and(not(c.when), acc));
+      }
+      return acc;
+    }
+  }
+  throw new Error(`not a yes/no value`);
+}
+
+/** The cases of a value as an if-chain reads them: the first whose rule holds (the last with "true"). */
+export function chainOf(v: any): { when: string; v: any }[] {
+  if (v instanceof Sym && v.k === 'c') return [...v.cases.map(c => ({ when: c.when, v: c.v })), { when: 'true', v: v.other }];
+  return [{ when: 'true', v }];
+}
+
+/** The cases of a value, each with a rule of its own that excludes the ones before: [{ when, v }], the last for the rest. */
+export function casesOf(v: any): { when: string; v: any }[] {
+  if (v instanceof Sym && v.k === 'c') {
+    const out: { when: string; v: any }[] = [];
+    let prior: string[] = [];
+    for (const c of v.cases) { out.push({ when: and(...prior.map(not), c.when), v: c.v }); prior.push(c.when); }
+    out.push({ when: and(...prior.map(not)), v: v.other });
+    return out;
+  }
+  return [{ when: 'true', v }];
+}
+
+// ---------------------------------------------------------------- scopes
+interface Scope { vars: Map<string, { v: any }>; parent: Scope | null; cls: ClassInfo | null; ienv: Env | null; self: any }
+const child = (p: Scope, o: Partial<Scope> = {}): Scope => ({ vars: new Map(), parent: p, cls: o.cls ?? p.cls, ienv: o.ienv !== undefined ? o.ienv : p.ienv, self: o.self !== undefined ? o.self : p.self });
+function find(sc: Scope | null, n: string): { v: any } | undefined { for (let s = sc; s; s = s.parent) { const x = s.vars.get(n); if (x) return x; } return undefined; }
+
+type Flow = 'fall' | 'ret' | 'cont' | 'brk';
+interface Out { lines: string[]; ret?: any }
+
+export interface Hooks {
+  /** Values read from the game, by full name ("WarFlow.AtWar"): replace the mod's own computation. */
+  leaves?: Record<string, (sc: unknown) => any>;
+  /** Calls with a translation, by full name: their value (in a rule or a value) or their changes (as a statement). */
+  calls?: Record<string, (args: any[], t: Tr) => any>;
+  /** Assignments to the game's state, by full name ("ZilleCampaign.Strength"): the memory item they write. */
+  setters?: Record<string, string>;
+  /** Names of every memory item written out, rewritten (3.1 names to the port's). */
+  rewrite?: (s: string) => string;
+  /** Static fields and settable properties that hold the same data in every game (tables filled at registration). Any
+   *  other field that isn't "const" or "readonly" holds state of the game and can't be read here. */
+  data?: Set<string>;
+  /** The mod's sources by file name, to tell "readonly" fields from state. */
+  sources?: Record<string, string>;
+}
+
+/** Changes for a C# effect, values and rules for C# functions. */
+export class Tr {
+  it: Interp;
+  h: Hooks;
+  where = '';
+  constructor(it: Interp, hooks: Hooks) { this.it = it; this.h = hooks; }
+  rw = (s: string) => this.h.rewrite ? this.h.rewrite(s) : s;
+  fail(what: string): never { throw new NoTr(what, this.where); }
+  at(m: { file: string }, pos: number) { this.where = `${m.file}:${this.it.lineOf.get(m.file)?.(pos) ?? 0}`; }
+
+  // ---------------------------------------------------------------- entry points
+  /** The value of a function (Func<int>, Func<bool>, a getter) called with these arguments. */
+  value(fn: any, args: any[] = []): any { return this.callValue(fn, args); }
+  /** The rule of a Func<bool>. */
+  rule(fn: any, args: any[] = []): string { const v = this.value(fn, args); try { return this.rw(asRule(v)); } catch { this.fail(`a value that isn't yes or no`); } }
+  /** The changes of an Action (or a void method). */
+  changes(fn: any, args: any[] = []): string { const o: Out = { lines: [] }; this.callEffect(fn, args, o); return tidy(o.lines).map(this.rw).join('\n'); }
+  /** A static member of the mod, as a value. */
+  member(cls: string, name: string): any { return this.staticMember(this.cls(cls), name); }
+  /** The method of the mod, as a function value. */
+  method(cls: string, name: string): MethodRef { const c = this.cls(cls); const ms = c.members.get(name); if (!ms) this.fail(`${cls}.${name}`); return new MethodRef(c, ms, null); }
+  cls(name: string): ClassInfo { const c = this.it.classes.get(name); if (!c) this.fail(`class ${name}`); return c; }
+
+  // ---------------------------------------------------------------- calling
+  private bind(fn: any, args: any[]): { sc: Scope; body: Expr | Stmt[]; m?: Member } {
+    if (fn instanceof Lam) {
+      const sc = child(fn.sc);
+      fn.params.forEach((p, i) => sc.vars.set(p, { v: args[i] }));
+      return { sc, body: fn.body };
+    }
+    if (fn instanceof Closure) {
+      const sc: Scope = { vars: new Map(), parent: null, cls: fn.cls, ienv: fn.env, self: fn.self };
+      fn.params.forEach((p, i) => sc.vars.set(p, { v: i === fn.rest ? args.slice(i) : args[i] }));
+      return { sc, body: fn.body };
+    }
+    let mr: MethodRef | null = fn instanceof MethodRef ? fn : null;
+    if (fn instanceof Native) {
+      const i = fn.name.lastIndexOf('.');
+      const c = this.it.classes.get(fn.name.slice(0, i));
+      const ms = c?.members.get(fn.name.slice(i + 1));
+      if (!c || !ms) this.fail(`a call of ${fn.name}`);
+      mr = new MethodRef(c, ms, null);
+    }
+    if (!mr) this.fail(`a call of a ${fn?.constructor?.name ?? typeof fn}`);
+    const m = mr.ms.find(x => x.kind === 'method' && x.body && this.it.fits(x.params ?? [], args.length, {})) ?? mr.ms.find(x => x.kind === 'method' && x.body);
+    if (!m) this.fail(`${mr.c.name}.${mr.ms[0].name} (no body)`);
+    const sc: Scope = { vars: new Map(), parent: null, cls: mr.c, ienv: null, self: mr.self };
+    (m.params ?? []).forEach((p, i) => {
+      const v = p.params ? args.slice(i) : i < args.length ? args[i] : p.def ? this.ev(p.def, sc) : null;
+      sc.vars.set(p.name, { v });
+    });
+    return { sc, body: m.body!, m };
+  }
+  callValue(fn: any, args: any[]): any {
+    const { sc, body, m } = this.bind(fn, args);
+    const saved = this.where;
+    if (m) this.at(m, m.pos);
+    try {
+      if (!Array.isArray(body)) return this.ev(body as Expr, sc);
+      this.tops.add(body as Stmt[]);
+      const o: Out = { lines: [] };
+      const f = this.seq(body as Stmt[], 0, sc, o);
+      if (o.lines.length) this.fail('a value computed with changes');
+      if (f !== 'ret') this.fail('a function that may return nothing');
+      return o.ret;
+    } finally { this.where = saved; }
+  }
+  callEffect(fn: any, args: any[], o: Out) {
+    const { sc, body, m } = this.bind(fn, args);
+    const saved = this.where;
+    if (m) this.at(m, m.pos);
+    try {
+      if (!Array.isArray(body)) { this.stmtExpr(body as Expr, sc, o); return; }
+      this.tops.add(body as Stmt[]);
+      this.seq(body as Stmt[], 0, sc, o);
+    } finally { this.where = saved; }
+  }
+
+  // ---------------------------------------------------------------- statements
+  /** Runs stmts[i..] and says how it ended. A symbolic "if" whose branch ends (return, continue) takes the rest as its "else". */
+  private seq(stmts: Stmt[], i: number, sc: Scope, o: Out): Flow {
+    for (; i < stmts.length; i++) {
+      const s = stmts[i];
+      const m = this.cur(sc);
+      if (m) this.where = `${m.file}:${this.it.lineOf.get(m.file)?.(s.pos) ?? 0}`;
+      // the last statement of a list at the end of its method (or loop body): a return in its blocks ends nothing after it
+      const tail = (this.tops.has(stmts) || this.tails.has(stmts)) && i === stmts.length - 1;
+      if (s.t === 'block' && tail) this.tails.add(s.body);
+      if (s.t === 'if') {
+        const la = [s.a], lb = s.b ? [s.b] : null;
+        if (tail) { this.tails.add(la); if (lb) this.tails.add(lb); }
+        const c = this.ev(s.c, sc);
+        const cr = this.ruleOf(c);
+        if (cr === 'true' || cr === 'false') {
+          const f = cr === 'true' ? this.seq(la, 0, sc, o) : lb ? this.seq(lb, 0, sc, o) : 'fall';
+          if (f !== 'fall') { if (f === 'ret' || f === 'cont' || f === 'brk') return f; }
+          continue;
+        }
+        // both ways, each on a copy of the scope (and of the values computed so far); the rest of the list follows each
+        // branch that falls through
+        const scA = fork(sc), scB = fork(sc);
+        const st0 = this.state, stA = st0 && new Map(st0), stB = st0 && new Map(st0);
+        const inA = <T>(f: () => T) => this.within(cr, stA, f), inB = <T>(f: () => T) => this.within(not(cr), stB, f);
+        const oa: Out = { lines: [] }, ob: Out = { lines: [] };
+        const fa = inA(() => this.seq(la, 0, scA, oa));
+        const fb = lb ? inB(() => this.seq(lb, 0, scB, ob)) : 'fall';
+        if (fa === 'fall' && fb === 'fall') {
+          emitIf(o, cr, oa.lines, ob.lines);
+          merge(sc, cr, scA, scB);
+          if (st0) mergeState(st0, cr, stA!, stB!);
+          continue;
+        }
+        // one or both branches end: the rest runs in the ones that fall through. Only at the top of a method body (a
+        // return) or of a loop's body (a continue): deeper, the rest of the enclosing lists would be lost.
+        if (fa !== fb && !this.tops.has(stmts) && !this.tails.has(stmts)) this.fail('a return or continue inside a nested block');
+        const ra = fa === 'fall' ? inA(() => this.seq(stmts, i + 1, scA, oa)) : fa;
+        const rb = fb === 'fall' ? inB(() => this.seq(stmts, i + 1, scB, ob)) : fb;
+        emitIf(o, cr, oa.lines, ob.lines);
+        if (st0) mergeState(st0, cr, stA!, stB!);
+        if (ra === 'ret' || rb === 'ret') {
+          if (oa.ret === undefined && ob.ret === undefined && ra !== rb && (ra === 'ret' ? rb : ra) === 'fall') return 'ret';   // a void method
+          o.ret = choice([{ when: cr, v: oa.ret }], ob.ret);
+          return 'ret';
+        }
+        return ra === rb ? ra : ra === 'fall' || rb === 'fall' ? 'fall' : this.fail('branches that end differently');
+      }
+      const f = this.stmt(s, sc, o);
+      if (f !== 'fall') return f;
+    }
+    return 'fall';
+  }
+  /** The rules of the "if"s the statement being translated is in (a call hook reads them: a routine made there). */
+  path: string[] = [];
+  /** Values computed so far, by memory item, while a function that computes them is translated ("compute mode"). */
+  state: Map<string, any> | null = null;
+  /** Statement lists at the top of a method body or a loop body. */
+  tops = new Set<Stmt[]>();
+  /** Statement lists nothing follows up to the top of their method or loop body (a return in them ends only them). */
+  tails = new WeakSet<Stmt[]>();
+  within<T>(cond: string, st: Map<string, any> | null, f: () => T): T {
+    const saved = this.state;
+    this.path.push(cond); this.state = st;
+    try { return f(); } finally { this.path.pop(); this.state = saved; }
+  }
+  /** The rule of the "if"s around the current statement. */
+  pathRule(): string { return and(...this.path); }
+  private cur(sc: Scope): { file: string } | null { const f = this.where.split(':')[0]; return f ? { file: f } : (sc.cls ? { file: sc.cls.decl.file } : null); }
+
+  private stmt(s: Stmt, sc: Scope, o: Out): Flow {
+    switch (s.t) {
+      case 'nop': return 'fall';
+      case 'block': { const inner = child(sc); const f = this.seq(s.body, 0, inner, o); for (const [k, v] of inner.vars) if (find(sc, k)) find(sc, k)!.v = v.v; return f; }
+      case 'expr': this.stmtExpr(s.e, sc, o); return 'fall';
+      case 'var':
+        for (const d of s.decls) {
+          const v = d.v ? this.ev(d.v, sc) : null;
+          if (Array.isArray(d.name)) {
+            const items = v instanceof Tuple ? v.items : Array.isArray(v) ? v : this.fail('a deconstruction of a value from the game');
+            d.name.forEach((n, i) => sc.vars.set(n, { v: items[i] }));
+          } else sc.vars.set(d.name, { v });
+        }
+        return 'fall';
+      case 'return': o.ret = s.e ? this.ev(s.e, sc) : undefined; return 'ret';
+      case 'continue': return 'cont';
+      case 'break': return 'brk';
+      case 'try': return this.seq(s.body, 0, child(sc), o);
+      case 'foreach': {
+        const list = this.ev(s.e, sc);
+        if (list instanceof Sym) this.fail('a loop over a list read from the game');
+        const items = this.it.iter(list);
+        const body = s.body.t === 'block' ? s.body.body : [s.body];
+        this.tops.add(body);
+        for (const x of items) {
+          const inner = child(sc);
+          if (Array.isArray(s.name)) { const xs = x instanceof Tuple ? x.items : x; s.name.forEach((n, i) => inner.vars.set(n, { v: xs[i] })); }
+          else inner.vars.set(s.name, { v: x });
+          const f = this.seq(body, 0, inner, o);
+          if (f === 'brk') break;
+          if (f === 'ret') return 'ret';
+        }
+        return 'fall';
+      }
+      case 'if': return this.seq([s], 0, sc, o);
+      default: this.fail(`a ${s.t} statement`);
+    }
+  }
+
+  private stmtExpr(e: Expr, sc: Scope, o: Out) {
+    if (e.t === 'assign') { this.assign(e, sc, o); return; }
+    if (e.t === 'post' || (e.t === 'un' && (e.op === '++' || e.op === '--'))) {
+      const a = (e as any).a as Expr;
+      this.assign({ t: 'assign', op: e.op === '++' ? '+=' : '-=', target: a, v: { t: 'lit', v: 1 } }, sc, o);
+      return;
+    }
+    if (e.t === 'call') { this.call(e, sc, o); return; }
+    if (e.t === 'lambda') return;
+    this.fail(`a statement of kind ${e.t}`);
+  }
+
+  private assign(e: Extract<Expr, { t: 'assign' }>, sc: Scope, o: Out) {
+    const t = e.target;
+    if (t.t === 'id' && find(sc, t.name)) {
+      const cell = find(sc, t.name)!;
+      const v = this.ev(e.v, sc);
+      cell.v = e.op === '=' ? v : this.bin(e.op.slice(0, -1), cell.v, v);
+      return;
+    }
+    const full = this.fullName(t, sc);
+    const target = full ? this.h.setters?.[full] : undefined;
+    if (!target) this.fail(`an assignment to ${full ?? 'a value of the game'}`);
+    const v = this.ev(e.v, sc);
+    const now = e.op === '=' ? v : this.bin(e.op.slice(0, -1), N(target), v);
+    this.set(o, target, now);
+    this.poison(sc, [target]);
+  }
+
+  /** Locals that hold a value read from a memory item just changed: C# kept the old value, the changes would read the
+   *  new one, so using them afterwards stops the translation. */
+  private poison(sc: Scope, names: string[]) {
+    if (!names.length || this.state) return;
+    for (let s: Scope | null = sc; s; s = s.parent)
+      for (const cell of s.vars.values()) {
+        const n = names.find(x => mentions(cell.v, x));
+        if (n) cell.v = new Stale(n);
+      }
+  }
+
+  /** "X = v;" for a value that may be a choice. */
+  set(o: Out, name: string, v: any) {
+    for (const line of setLines(name, v)) o.lines.push(line);
+  }
+
+  // ---------------------------------------------------------------- calls
+  private fullName(e: Expr, sc: Scope): string | null {
+    if (e.t === 'id') {
+      if (find(sc, e.name) || sc.ienv?.get(e.name)) return null;
+      const c = this.ownerOf(sc.cls, e.name);
+      return c ? `${c.name}.${e.name}` : e.name;
+    }
+    if (e.t === 'mem') {
+      const o = e.o.t === 'id' || e.o.t === 'mem' ? this.fullName(e.o, sc) : null;
+      if (!o) return null;
+      // a class's member, by its class's own name
+      return `${o}.${e.name}`;
+    }
+    return null;
+  }
+  /** The class (this one, its outer classes, its "using static" ones) that has a member of this name. */
+  private ownerOf(c: ClassInfo | null, name: string): ClassInfo | null {
+    for (let x = c; x; x = x.outer ? this.it.classes.get(x.outer) ?? null : null) {
+      if (x.members.has(name)) return x;
+      for (const u of x.usingStatic) { const uc = this.it.classes.get(u.split('.').at(-1)!); if (uc?.members.has(name)) return uc; }
+    }
+    return null;
+  }
+
+  private call(e: Extract<Expr, { t: 'call' }>, sc: Scope, o: Out | null): any {
+    const full = this.fullName(e.f, sc);
+    const hook = full ? this.h.calls?.[full] ?? this.h.calls?.[full.split('.').slice(-2).join('.')] : undefined;
+    const args = () => e.args.map(a => { if (a.ref) this.fail('an out argument'); return this.ev(a.v, sc); });
+    if (hook) {
+      const r = hook(args(), this);
+      const lines = o ? (typeof r === 'string' ? (r ? r.split('\n') : []) : Array.isArray(r) ? r : []) : [];
+      if (o) { o.lines.push(...lines); this.poison(sc, written(lines)); return undefined; }
+      return r;
+    }
+    if (full && /^(Core\.)?Log\.|^LuaLint\.|^MelonLogger\./.test(full)) return undefined;
+    // the function: a local (a lambda passed in), a member of the mod, or a method of a value (a list, a text)
+    let fn: any;
+    if (e.f.t === 'id' && (find(sc, e.f.name) || sc.ienv?.get(e.f.name))) fn = (find(sc, e.f.name) ?? sc.ienv!.get(e.f.name))!.v;
+    else if (e.f.t === 'id') {
+      const c = this.ownerOf(sc.cls, e.f.name);
+      if (!c) this.fail(`a call of ${e.f.name}`);
+      fn = new MethodRef(c, c.members.get(e.f.name)!, sc.self);
+    } else if (e.f.t === 'mem') {
+      const recv = this.ev(e.f.o, sc);
+      if (recv instanceof ClassRef) {
+        const c = this.it.classes.get(recv.name);
+        if (!c && BUILTIN_TYPES.test(recv.name)) {
+          // string.Join, Math.Clamp: computed when nothing in them is read from the game
+          const a = args();
+          if (a.some(x => x instanceof Sym)) this.fail(`${recv.name}.${e.f.name} of a value read from the game`);
+          try { const nf = this.it.member(new TypeRef(recv.name), e.f.name); return nf instanceof Native ? nf.fn(a, {}) : this.fail(`${recv.name}.${e.f.name}`); }
+          catch (err) { if (err instanceof NoTr) throw err; this.fail(`${recv.name}.${e.f.name} (${(err as Error).message})`); }
+        }
+        const ms = c?.members.get(e.f.name);
+        if (!c || !ms) this.fail(`${recv.name}.${e.f.name}`);
+        fn = new MethodRef(c, ms, null);
+      } else return this.builtin(recv, e.f.name, args(), e);
+    } else fn = this.ev(e.f, sc);
+    const a = args();
+    if (o) { this.callEffect(fn, a, o); return undefined; }
+    return this.callValue(fn, a);
+  }
+
+  /** A method of a value: a list or a text of the mod (computed), or a list read from the game (Where, Count). */
+  private builtin(recv: any, name: string, a: any[], e: Expr): any {
+    if (recv instanceof Sym && recv.k === 'list') {
+      if (name === 'ToList' || name === 'ToArray') return recv;
+      if (name === 'Where') return Object.assign(new Sym('list'), { items: recv.items.map(x => ({ v: x.v, when: and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)) })) });
+      if (name === 'Any' && a.length === 1) return B(or(...recv.items.map(x => and(x.when, asRuleOr(this.callValue(a[0], [x.v]), this)))));
+      this.fail(`${name} on a list read from the game`);
+    }
+    if (recv instanceof Sym || a.some(x => x instanceof Sym)) this.fail(`${name} on a value read from the game`);
+    if (Array.isArray(recv) && name === 'Where') {
+      const items = recv.map(v => ({ v, when: asRuleOr(this.callValue(a[0], [v]), this) }));
+      if (items.every(x => x.when === 'true' || x.when === 'false')) return items.filter(x => x.when === 'true').map(x => x.v);
+      return Object.assign(new Sym('list'), { items: items.filter(x => x.when !== 'false') });
+    }
+    if (a.some(x => x instanceof Lam)) {
+      // a lambda over the mod's own list (Exists, Any, Select): computed only if it reads nothing of the game
+      const f = this.it.member(recv, name);
+      try { return (f as Native).fn(a.map(x => x instanceof Lam ? new Native('λ', (xs: any[]) => { const v = this.callValue(x, xs); if (v instanceof Sym) throw new NoTr('a lambda reading the game', this.where); return v; }) : x), {}); }
+      catch (err) { if (err instanceof NoTr) throw err; this.fail(`${name} on a list (${(err as Error).message})`); }
+    }
+    try { const f = this.it.member(recv, name); return f instanceof Native ? f.fn(a, {}) : f; }
+    catch (err) { if (err instanceof NoTr) throw err; this.fail(`${name}${e ? '' : ''} (${(err as Error).message})`); }
+  }
+
+  // ---------------------------------------------------------------- values
+  private staticMember(c: ClassInfo, name: string, self: any = null): any {
+    const leaf = this.h.leaves?.[`${c.name}.${name}`];
+    if (leaf) return leaf(null);
+    const ms = c.members.get(name);
+    if (!ms) {
+      const nested = this.it.classes.get(`${c.name}.${name}`);
+      if (nested) return new ClassRef(nested.name);
+      if (c.enumValues?.includes(name)) return new EnumVal(c.name, name);
+      this.fail(`${c.name}.${name}`);
+    }
+    const m = ms[0];
+    if (m.kind === 'method') return new MethodRef(c, ms, self);
+    if (m.kind === 'prop' && m.getter) {
+      const sc: Scope = { vars: new Map(), parent: null, cls: c, ienv: null, self };
+      const saved = this.where;
+      this.at(m, m.pos);
+      try {
+        if (!Array.isArray(m.getter)) return this.ev(m.getter as Expr, sc);
+        const o: Out = { lines: [] };
+        this.tops.add(m.getter as Stmt[]);
+        if (this.seq(m.getter as Stmt[], 0, sc, o) !== 'ret' || o.lines.length) this.fail(`the property ${c.name}.${name}`);
+        return o.ret;
+      } finally { this.where = saved; }
+    }
+    // data: constants, tables, names (computed once at registration, the same in every game)
+    if (!m.isConst && !this.h.data?.has(`${c.name}.${name}`)) {
+      const src = this.h.sources?.[m.file] ?? '';
+      const a = src.lastIndexOf('\n', m.pos) + 1, b = src.indexOf('\n', m.pos);
+      const line = src.slice(a, b < 0 ? undefined : b);
+      if (!/\breadonly\b|\bconst\b/.test(line)) this.fail(`${c.name}.${name}, which holds state of the game`);
+    }
+    try { return this.it.member(new TypeRef(c.name), name); }
+    catch (err) { this.fail(`${c.name}.${name} (${(err as Error).message})`); }
+  }
+
+  ev(e: Expr, sc: Scope): any {
+    switch (e.t) {
+      case 'lit': return (e as any).real ? Number(e.v) : e.v && typeof e.v === 'object' && 'char' in e.v ? e.v.char : e.v;
+      case 'istr': {
+        const parts = e.parts.map(p => typeof p === 'string' ? p : this.ev(p, sc));
+        return lift(parts, xs => {
+          if (xs.some(x => x instanceof Sym)) this.fail('text built from a value read from the game');
+          return xs.map(x => typeof x === 'string' ? x : this.it.str(x)).join('');
+        });
+      }
+      case 'id': {
+        const v = find(sc, e.name);
+        if (v) { if (v.v instanceof Stale) this.fail(`${e.name}, a value of ${v.v.name} kept from before it was changed`); return v.v; }
+        const iv = sc.ienv?.get(e.name);
+        if (iv) return iv.v;
+        const c = this.ownerOf(sc.cls, e.name);
+        if (c) return this.staticMember(c, e.name, sc.self);
+        if (this.h.leaves?.[e.name]) return this.h.leaves[e.name](sc);
+        if (this.it.classes.has(e.name) || BUILTIN_TYPES.test(e.name)) return new ClassRef(e.name);
+        if (/^[A-Z]/.test(e.name)) return new ClassRef(e.name);
+        this.fail(`the name ${e.name}`);
+      }
+      case 'mem': {
+        const full = this.fullName(e, sc);
+        if (full && this.h.leaves?.[full]) return this.h.leaves[full](sc);
+        const o = this.ev(e.o, sc);
+        if (o == null && e.safe) return null;
+        if (o instanceof ClassRef) {
+          const lf = this.h.leaves?.[`${o.name}.${e.name}`];
+          if (lf) return lf(sc);
+          const c = this.it.classes.get(o.name);
+          if (c) return this.staticMember(c, e.name);
+          if (BUILTIN_TYPES.test(o.name)) {
+            try { const v = this.it.member(new TypeRef(o.name), e.name, true); return v instanceof TypeRef ? new ClassRef(v.name) : v; }
+            catch (err) { this.fail(`${o.name}.${e.name} (${(err as Error).message})`); }
+          }
+          return new ClassRef(`${o.name}.${e.name}`);
+        }
+        if (o instanceof Sym) {
+          if (o.k === 'list' && e.name === 'Count') return Object.assign(new Sym('count'), { items: o.items });
+          this.fail(`.${e.name} of a value read from the game`);
+        }
+        try { return this.it.member(o, e.name); } catch (err) { this.fail(`.${e.name} (${(err as Error).message})`); }
+      }
+      case 'call': return this.call(e, sc, null);
+      case 'cond': {
+        const c = this.ev(e.c, sc);
+        const r = this.ruleOf(c);
+        if (r === 'true') return this.ev(e.a, sc);
+        if (r === 'false') return this.ev(e.b, sc);
+        return choice([{ when: r, v: this.ev(e.a, sc) }], this.ev(e.b, sc));
+      }
+      case 'un': {
+        const a = this.ev(e.a, sc);
+        if (e.op === '!') return lift([a], ([x]) => x instanceof Sym ? B(not(asRule(x))) : !x);
+        if (e.op === '-') return lift([a], ([x]) => x instanceof Sym ? (x.k === 'n' ? N(`-${par(x.e)}`) : this.fail('a minus of a non-number')) : -x);
+        this.fail(`the operator ${e.op}`);
+      }
+      case 'bin': {
+        if (e.op === '&&' || e.op === '||') {
+          const a = this.ev(e.a, sc);
+          const ra = this.ruleOf(a);
+          if (e.op === '&&' && ra === 'false') return false;
+          if (e.op === '||' && ra === 'true') return true;
+          const rb = this.ruleOf(this.ev(e.b, sc));
+          const r = e.op === '&&' ? and(ra, rb) : or(ra, rb);
+          return r === 'true' ? true : r === 'false' ? false : B(r);
+        }
+        if (e.op === '??') { const a = this.ev(e.a, sc); return a ?? this.ev(e.b, sc); }
+        return this.bin(e.op, this.ev(e.a, sc), this.ev(e.b, sc));
+      }
+      case 'is': return this.matchV(this.ev(e.a, sc), e.pat, sc);
+      case 'switch': {
+        const v = this.ev(e.a, sc);
+        const cases: { when: string; v: any }[] = [];
+        for (const arm of e.arms) {
+          let w = this.ruleOf(this.matchV(v, arm.pat, sc));
+          if (arm.when) w = and(w, this.ruleOf(this.ev(arm.when, sc)));
+          cases.push({ when: w, v: this.ev(arm.v, sc) });
+          if (w === 'true') break;
+        }
+        const last = cases.at(-1);
+        if (!last || last.when !== 'true') this.fail('a switch with no default');
+        return choice(cases.slice(0, -1), last.v);
+      }
+      case 'lambda': return new Lam(e.params, e.body, sc);
+      case 'tuple': return new Tuple(e.items.map(x => this.ev(x, sc)), e.names);
+      case 'arr': return e.items.map(x => this.ev(x, sc));
+      case 'cast': return this.ev(e.a, sc);
+      case 'new': {
+        const args = e.args.map(a => this.ev(a.v, sc));
+        if (args.some(x => x instanceof Sym)) this.fail('a new object from a value read from the game');
+        if (e.init && e.init.length) { const items = e.init.map(x => this.ev(x, sc)); if (items.some(x => x instanceof Sym)) this.fail('a list of values read from the game'); return items; }
+        if (/^List|^\?$/.test(e.type)) return [];
+        this.fail(`a new ${e.type}`);
+      }
+      default: this.fail(`an expression of kind ${e.t}`);
+    }
+  }
+
+  /** A value as a rule ("true", "false" for known values). */
+  ruleOf(v: any): string {
+    if (v instanceof Sym && v.k === 'count') this.fail('a count used as yes/no');
+    try { return asRule(v); } catch { this.fail(`a value that isn't yes or no (${v?.constructor?.name ?? typeof v})`); }
+  }
+
+  private matchV(v: any, p: Pattern, sc: Scope): any {
+    // a value that is one of several: matched case by case
+    if (v instanceof Sym && v.k === 'c') return lift([v], ([x]) => this.matchV(x, p, sc));
+    switch (p.p) {
+      case 'any': return true;
+      case 'null': return this.bin('==', v, null);
+      case 'const': return this.bin('==', v, this.ev(p.v, sc));
+      case 'rel': return this.bin(p.op, v, this.ev(p.v, sc));
+      case 'not': return lift([this.matchV(v, p.a, sc)], ([x]) => x instanceof Sym ? B(not(asRule(x))) : !x);
+      case 'and': { const a = this.ruleOf(this.matchV(v, p.a, sc)), b = this.ruleOf(this.matchV(v, p.b, sc)); const r = and(a, b); return r === 'true' ? true : r === 'false' ? false : B(r); }
+      case 'or': { const a = this.ruleOf(this.matchV(v, p.a, sc)), b = this.ruleOf(this.matchV(v, p.b, sc)); const r = or(a, b); return r === 'true' ? true : r === 'false' ? false : B(r); }
+      default: this.fail(`a pattern of kind ${p.p}`);
+    }
+  }
+
+  /** a op b, for values that may be read from the game. */
+  bin(op: string, a: any, b: any): any {
+    return lift([a, b], ([x, y]) => {
+      if (x instanceof Number) x = x.valueOf();
+      if (y instanceof Number) y = y.valueOf();
+      if (!(x instanceof Sym) && !(y instanceof Sym)) {
+        switch (op) {
+          case '==': return this.it.eq(x, y);
+          case '!=': return !this.it.eq(x, y);
+          case '<': return x < y; case '>': return x > y; case '<=': return x <= y; case '>=': return x >= y;
+          case '+': return typeof x === 'string' || typeof y === 'string' ? this.it.str(x) + this.it.str(y) : x + y;
+          case '-': return x - y; case '*': return x * y;
+          case '/': return Math.trunc(x / y); case '%': return x % y;
+          case '&': return x && y; case '|': return x || y;
+        }
+        this.fail(`the operator ${op}`);
+      }
+      // a count of a list read from the game: only against nothing ("none", "some")
+      const cnt = x instanceof Sym && x.k === 'count' ? x : y instanceof Sym && y.k === 'count' ? y : null;
+      if (cnt) {
+        const n = cnt === x ? y : x, o2 = cnt === x ? op : FLIP_SIDES[op];
+        const any = or(...cnt.items.map(i => i.when));
+        if (n === 0 && (o2 === '==' || o2 === '<=')) return B(not(any));
+        if ((n === 0 && (o2 === '>' || o2 === '!=')) || (n === 1 && o2 === '>=')) return B(any);
+        this.fail(`a count compared with ${n}`);
+      }
+      const kOf = (v: any) => v instanceof Sym ? v.k : typeof v === 'string' || v == null ? 's' : typeof v === 'boolean' ? 'b' : 'n';
+      if (op === '==' || op === '!=') {
+        if (kOf(x) === 'b' || kOf(y) === 'b') {
+          const [s, l] = x instanceof Sym ? [x, y] : [y, x];
+          if (!(s instanceof Sym) || s.k !== 'b') this.fail('a comparison of a yes/no with something else');
+          const r = l instanceof Sym ? `${par(s.e)} == ${par(asRule(l))}` : (l === true) === (op === '==') ? s.e : not(s.e);
+          return B(l instanceof Sym && op === '!=' ? not(r) : r);
+        }
+        const ex = (v: any) => v instanceof Sym ? v.e : v == null ? '""' : lit(v);
+        return B(`${ex(x)} ${op} ${ex(y)}`);
+      }
+      if (['<', '>', '<=', '>='].includes(op)) {
+        if (kOf(x) !== 'n' || kOf(y) !== 'n') this.fail(`${op} on something that isn't a number`);
+        const ex = (v: any) => v instanceof Sym ? v.e : lit(v);
+        return B(`${ex(x)} ${op} ${ex(y)}`);
+      }
+      if (['+', '-', '*'].includes(op)) {
+        if (kOf(x) !== 'n' || kOf(y) !== 'n') this.fail(`${op} on text read from the game`);
+        if (op !== '*' && y === 0) return x;
+        if (op === '+' && x === 0) return y;
+        if ((op === '+' || op === '-') && typeof y === 'number' && y < 0) return this.bin(op === '+' ? '-' : '+', x, -y);
+        const ex = (v: any) => v instanceof Sym ? (/^[\w.]+$/.test(v.e) ? v.e : `(${v.e})`) : lit(v);
+        return N(`${ex(x)} ${op} ${ex(y)}`);
+      }
+      this.fail(`the operator ${op} on a value read from the game`);
+    });
+  }
+}
+/** Types of .NET whose static members are computed (when given no value of the game). */
+const BUILTIN_TYPES = /^(string|String|int|Int32|char|Char|Math|Mathf|StringComparison|StringComparer)$/;
+const FLIP_SIDES: Record<string, string> = { '==': '==', '!=': '!=', '<': '>', '>': '<', '<=': '>=', '>=': '<=' };
+
+function asRuleOr(v: any, t: Tr): string { return t.ruleOf(v); }
+
+/** f over values that may be choices: f runs once per combination of cases, and the results make a choice again. */
+export function lift(vals: any[], f: (xs: any[]) => any): any {
+  const i = vals.findIndex(v => v instanceof Sym && v.k === 'c');
+  if (i < 0) return f(vals);
+  const c = vals[i] as Sym;
+  const at = (v: any) => { const xs = [...vals]; xs[i] = v; return lift(xs, f); };
+  return choice(c.cases.map(x => ({ when: x.when, v: at(x.v) })), at(c.other));
+}
+
+function fork(sc: Scope): Scope {
+  // a copy of every local visible here, so a branch can change them without the other seeing it
+  const copy = (s: Scope | null): Scope | null => s ? { vars: new Map([...s.vars].map(([k, v]) => [k, { v: v.v }])), parent: copy(s.parent), cls: s.cls, ienv: s.ienv, self: s.self } : null;
+  return copy(sc)!;
+}
+/** After "if c then A else B": each local is A's value when c holds, else B's. */
+function merge(sc: Scope, c: string, a: Scope, b: Scope) {
+  for (let s: Scope | null = sc, x: Scope | null = a, y: Scope | null = b; s && x && y; s = s.parent, x = x.parent, y = y.parent)
+    for (const [k, cell] of s.vars) { const va = x.vars.get(k)!.v, vb = y.vars.get(k)!.v; cell.v = same(va, vb) ? va : choice([{ when: c, v: va }], vb); }
+}
+
+class Stale { name: string; constructor(name: string) { this.name = name; } }
+/** The memory items change lines write ("X = …", "X += …"). */
+function written(lines: string[]): string[] { return lines.map(l => /^([\w.]+) (?:=|\+=|-=) /.exec(l.trim())?.[1]).filter((x): x is string => !!x); }
+/** A value read from the game that names this memory item. */
+function mentions(v: any, name: string): boolean {
+  if (!(v instanceof Sym)) return Array.isArray(v) ? v.some(x => mentions(x, name)) : false;
+  const re = new RegExp(`(^|[^\\w.])${name.replace(/\./g, '\\.')}(?![\\w])`);
+  return re.test(v.e) || v.cases.some(c => re.test(c.when) || mentions(c.v, name)) || mentions(v.other, name) || v.items.some(i => re.test(i.when) || mentions(i.v, name));
+}
+
+/** A memory item a branch did not write: it keeps the value it had. */
+export const self = (name: string) => Object.assign(new Sym('self'), { e: name });
+export const isSelf = (v: any, name?: string) => v instanceof Sym && v.k === 'self' && (name === undefined || v.e === name);
+/** After "if c then A else B" in compute mode: each value A or B computed is A's when c holds, else B's. */
+function mergeState(st: Map<string, any>, c: string, a: Map<string, any>, b: Map<string, any>) {
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const va = a.has(k) ? a.get(k) : st.has(k) ? st.get(k) : self(k), vb = b.has(k) ? b.get(k) : st.has(k) ? st.get(k) : self(k);
+    st.set(k, same(va, vb) ? va : choice([{ when: c, v: va }], vb));
+  }
+}
+
+function emitIf(o: Out, c: string, a: string[], b: string[]) {
+  if (!a.length && !b.length) return;
+  if (!a.length) { o.lines.push(`if ${not(c)} then`, ...b.map(ind), 'end'); return; }
+  o.lines.push(`if ${c} then`, ...a.map(ind));
+  if (b.length) {
+    // "else if" chains read as "elseif"
+    if (b[0].startsWith('if ') && b.at(-1) === 'end' && closesAtEnd(b)) o.lines.push(`else${b[0]}`, ...b.slice(1, -1), 'end');
+    else o.lines.push('else', ...b.map(ind), 'end');
+  } else o.lines.push('end');
+}
+const ind = (l: string) => l;
+/** The first "if" of these lines ends at their last line. */
+function closesAtEnd(b: string[]): boolean {
+  let d = 0;
+  for (let i = 0; i < b.length; i++) {
+    const l = b[i];
+    if (/^if .* then$/.test(l)) d++;
+    else if (l === 'end') { d--; if (d === 0 && i !== b.length - 1) return false; }
+  }
+  return true;
+}
+/** "X = X + 1;" read as "X += 1;". */
+function tidy(lines: string[]): string[] {
+  return lines.map(l => l.replace(/^([\w.]+) = \1 ([+-]) (\d+);$/, '$1 $2= $3;'));
+}
+
+/** "X = v;" lines for a value that may be a choice. */
+export function setLines(name: string, v: any): string[] {
+  if (v instanceof Sym && v.k === 'c') return chainLines(chainOf(v).map(c => ({ when: c.when, lines: setLines(name, c.v) })));
+  if (v instanceof Sym && v.k === 'b') return [`if ${v.e} then`, `${name} = true;`, 'else', `${name} = false;`, 'end'];
+  if (v instanceof Sym && v.k === 'self') return [];
+  if (v instanceof Sym) {
+    if (v.k !== 'n' && v.k !== 's') throw new Error('not a value');
+    if (v.e === name) return [];
+    return tidy([`${name} = ${v.e};`]);
+  }
+  return [`${name} = ${lit(v)};`];
+}
+
+/** An if-chain: the lines of the first case whose rule holds (cases that change nothing at the end are left out). */
+export function chainLines(cases: { when: string; lines: string[] }[]): string[] {
+  const cs = [...cases];
+  while (cs.length && !cs.at(-1)!.lines.length) cs.pop();
+  if (!cs.length) return [];
+  if (cs.length === 1 && cs[0].when === 'true') return cs[0].lines;
+  const out: string[] = [];
+  cs.forEach((c, i) => {
+    if (c.when === 'true' && i > 0) out.push('else', ...c.lines);
+    else out.push(`${i === 0 ? 'if' : 'elseif'} ${c.when} then`, ...c.lines);
+  });
+  out.push('end');
+  return out;
+}

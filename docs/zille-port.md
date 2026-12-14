@@ -5,7 +5,7 @@ Suzerain Modding Kit 2.4 and Pixel Crushers, so it does not run on 4.0. The port
 project that anyone can open and edit in the editor. The feature numbers (F1–F34) are those of
 [zille-inventory.md](zille-inventory.md).
 
-This page covers stages 1 to 3:
+This page covers stages 1 to 5:
 
 - the plan;
 - the importer, `tools/zille-import/`;
@@ -14,6 +14,9 @@ This page covers stages 1 to 3:
   IndexedDB, facts) and the second slice;
 - the kit gaps closed in stage 3 (facts that keep texts and numbers, conversations that come up again, landings) and
   the third slice: the War Council and Phases II and III.
+- stage 4: the supply war, the calls and the foreign attitudes;
+- stage 5: the dispatch that changes with play (texts made of parts, written once; the phase's war facts) and the
+  decrees and lasting modifiers.
 
 ## The importer
 
@@ -68,7 +71,7 @@ block trees), with a 2 GB cap and no game running, **all 19 fit**: 395 MB reside
 | `refs.ts` | Measures every reference the mod makes to the game (next section). |
 | `scenes.ts` | Finds every scene the mod adds at run time, with its title, place and kind. |
 | `board.ts` | Builds the Phase I board. |
-| `reports.ts` | Writes the dispatches. |
+| `dispatch.ts` | Reads the after-action dispatch's sentences from the 3.1 methods for every combination they branch on, and writes each phase's report as a text made of parts with the facts its values come from. |
 | `vars.ts` | Infers the memory item types. |
 | `map.py` | Composes the war map picture and traces the tiles. |
 
@@ -256,11 +259,16 @@ Totals:
 - **Scene orders with several scenes** (F30). "Opens only after" and "comes before" take lists. A conversation of the
   mod named in an order stands for every time it comes up, and its other times keep its order.
 
+### Closed in stage 5
+
+- **Gap 1, assembled text for the dispatch (F10).** A long text can be made of parts (each its first choice whose rule
+  holds, paragraphs closed when a part starts one), kept up to date or written once, the first time a rule holds; numbers
+  can be shown with thousands separators (`{Set.Name:N0}`); a war operation keeps four more facts about the phase being
+  fought or just ended (land tiles taken and lost, both sides' losses). The editor shows parts in the text's form and
+  preview; the compiler checks every part's rules and values. See slice 4b.
+
 ### Open
 
-1. **Assembled text for the dispatch (F10, F22, F23, F25).** The War Council is covered (stage 3). The after-action
-   dispatch is still written for fixed outcomes: about 150 sentence templates joined from the map, the losses and the
-   orders.
 2. **Auto-resolve (F9).** There is no way to settle a war phase without the war map: no "resolve" outcome that books
    losses and ownership. Slice 3 doesn't need it: every phase can be fought on the map, and the council's option to
    give the Staff full authority is kept but still opens the map.
@@ -284,9 +292,9 @@ Totals:
 | 2 | The AN route (F1 rest): the injected AN branch, the homecoming, war state flags (F2), city capture and loss events (F11) | Done (stage 2) |
 | 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Done (stage 3) |
 | 4 | Supply war, calls and attitudes (F12–F15, F30) | Done (stage 4) |
-| 4b | The dispatch that changes with play (F10, the open part of gap 1) | Next: not reached in stage 4 |
-| 5 | Decrees and lasting modifiers (F17–F19) | |
-| 6 | News, reports, codex and text overrides (F22–F25) | Text versions cover sentences chosen by rules; the dispatch that changes with play (F10) is the open part of gap 1 |
+| 4b | The dispatch that changes with play (F10, the open part of gap 1) | Done (stage 5) |
+| 5 | Decrees and lasting modifiers (F17–F19), Alvarez's call after the war | Done (stage 5) |
+| 6 | News, reports, codex and text overrides (F22–F25) | Text versions and texts made of parts cover them; the decree press notes (`DecreePress`, `FixDecreeNews`) wait here |
 | 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Needs gaps 2 and 3 for full parity |
 | 8 | The vanilla conversation patches (F16, F27) | Mostly automatic; can run in parallel with slices 3–7 |
 
@@ -554,9 +562,111 @@ Two runs from the playtest save of turn 4, the same choices except at Alvarez's 
 Runs (6 GB cap each): A 25 min, B 24 min. Evidence: the transcripts, probes and screenshots of both runs were kept outside
 the repository.
 
-### Next: slice 4b, the dispatch that changes with play (F10)
+## Slice 4b in detail: the dispatch that changes with play (F10)
 
-Not reached in stage 4. The after-action dispatch is written at a phase's end from the map, the losses, the council's
-orders and earlier phases (about 150 sentence templates, `AfterAction.cs`). The council's facts now hold most of what it
-reads (aims, cities won and lost, losses, the plan's form, the strait), so the next step is to see how far text versions
-chosen by those facts carry it before adding anything to the kit.
+**How far text versions carried it.** Every choice the 3.1 dispatch makes (`AfterAction.cs`, about 150 sentences in a
+dozen methods) can be said as a rule over the council's facts (cities won and lost on the last phase, the aim, the result,
+the orders, the event flags), except five things, which became general kit features:
+
+| What was missing | Kit feature |
+|---|---|
+| Ground taken and lost in the phase (the council only knew the net tiles held) and each side's losses in the phase | Four more **war facts** of an operation: land tiles taken and lost, both sides' losses, for the phase being fought or just ended, counted against the phase's start (kept in a fifth, text fact) |
+| Sentences joined from pieces, each with its own rule, with empty pieces and paragraphs left out | A long text **made of parts**: each part its first choice whose rule holds, a part may start a paragraph. One choice list per sentence instead of one version per combination (the dispatch would need thousands) |
+| The dispatch as the phase ended, read later (the next council resets what it compares with) | **Written once**: the text is filled the first time a rule holds and then kept. Its conditional instruction runs after every fact of the mod; if the game shows the text before it has run, the runtime runs the facts and then it |
+| Numbers like 1,850 | `{Set.Name:N0}` in a text the mod fills |
+| Event notes told once | No feature: a yes/no per note, set when the next phase is ordered |
+
+**The port** (`tools/zille-import/dispatch.ts`). The sentences are not copied by hand: the importer runs each sentence
+method of `AfterAction.cs` (or the expression of one sentence inside a method) in the interpreter for every combination
+of the things it branches on, with the values it shows replaced by markers. The texts that come out are grouped, and each
+text's rule is the combinations that give it, simplified (a thing whose every value gives the same text drops out). A
+fact item, "What the General Staff's dispatch tells", holds the values the sentences show (the cities taken, "is" or
+"are", the losses in men, the town with the prisoner cages, how many phases running this aim was fought) and a few short
+names for long conditions, so the rules stay readable.
+
+Each phase's two reports (won and lost) are made of 27 or 28 parts in 3.1's paragraph order for that phase: the opening
+and the front (taken, held, missed; far more ground, modest ground, pushed back), the plan (the Staff's authority, the
+barrage, the form the King chose and how the Staff adapted it, running out of strength, the navy, the recalled squadron),
+the cities beyond the aim, won back, lost, the landings between phases, the losses (ours, the whole operation's, theirs),
+the event notes, and the closing (the garrison's tier and the next aim, or how the war ended). 90, 122 and 109 choices,
+read from about 13,000 runs of the 3.1 methods. Each report is written once, when its phase has ended. Each phase's
+ending also keeps its losses (`Dispatch_Dead1..3`), which the later dispatches compare with ("the heaviest losses of the
+operation").
+
+Checked without the game: the compiled conditional instructions, run in Lua 5.4 with the memory items' starting values,
+give for Phase I played two ways (Zille taken on a direct assault, 2 units lost; Zille held against a feint, 5 lost) two
+different dispatches: "has reached its objective ... Zille is in Rizian hands. Rizian divisions pushed the front well
+forward ... casualties are put at 1,891 men" against "ended without taking Zille ... gained modest ground, ... though the
+enemy won some of it back ... Rizian casualties are severe: 4,252 men".
+
+## Slice 5 in detail: decrees and lasting modifiers (F17–F19)
+
+`tools/zille-import/decrees.ts` ports the mod's own decrees, its edits to the game's decrees and the lasting modifiers
+of the war, with `csx.ts`, a small translator from the C# parts of the 3.1 tables (an `Enacted` action, a HUD line's
+`Func<int>`, a card's `Func<bool>`, a step function) into kit rules and changes: what needs no game state is computed,
+what reads the game becomes a rule or a change.
+
+- **F17, the mod's decrees**: 50 decrees (war decrees such as the Brenas reserves, wartime censorship, fuel rationing,
+  the war loan, the Zillean legion; decrees for every game such as the general staff course), each with its costs,
+  blocks, approvals and papers (86 articles, one per paper, 2 reports). Their lasting effects are kit items, not code:
+  HUD lines per turn (resource lines whose amount is read from a fact), Overview cards (36 situations and policies),
+  160 lasting changes (the 3.1 recount rows), and 22 routines (watchers for flags the game sets, countdowns, the
+  embargo's three stages).
+- **F18, edits to the game's decrees**: 78 decree edits, each guarded by the game's fingerprint. The war-only parts
+  apply only once the war is declared, so peace games stay vanilla except the Royal Decrees panel.
+- **F19, lasting modifiers of the world** (`WorldModifiers.Compute`): the facts "ZilleWar_Facts_World" with the cards,
+  policies and lines they show, and a routine that counts down the lines that last a number of turns. Five Wehlen trade
+  lines and two game lines are hidden while the war makes them wrong.
+- **Alvarez's call after the war** (`AlvarezRent`): a conversation on the first step of turns 5 to 10 once the war is over
+  and the surcharge is due.
+
+Kit features this needed (each with an editor field, a compiler check, a test and a row in
+[content-types.md](content-types.md)): a resource line whose amount is a memory item; hiding a game HUD line while a rule
+holds; a lasting change that holds a value (not only adds); a routine checked every step; in game decree edits, a new
+rule, changed blocks (checked against the game's rows), "or if", an appended description, approvals graded by
+councillor, and changes on enacting with an if.
+
+**Not ported** (all in the report with the source line): the decree panel's "new decree" notice (needs a runtime hook);
+two recount rows that set yes/no values; the texts of three cards that name the towns held; war-only texts and costs of
+four game decrees and the cost lines that follow the energy price (a decree's text and cost have no versions yet); the
+decree press notes (slice 6); a game scene and a game report gated by a rule (no kit edit for a game record without an
+item yet).
+
+Importer result (all slices): 11 conversations, 602 items, 630 memory items; 0 compile errors, 24 warnings, 19 not
+converted, 1 problem (`RiziaDLC.Iza_AntiMonarchism` is not recounted by the game, so its row applies and reverses).
+
+## Stage 5 in the game
+
+Two headless runs from the playtest save of turn 4 (6 GB cap each), the same council choices, playing Phase I and II
+differently and signing a different decree at the first council. Run A signs "Call Up the Brenas Reserve Divisions"
+and takes four tiles with Zille in Phase I; run B signs "Wartime Fuel Rationing", takes one tile and loses another, and
+takes Zille only in Phase II. Both let the Wehzek AI play its turns, so both lost ground they did not choose to lose.
+
+| Check | Run A | Run B |
+|---|---|---|
+| The phase as fought (war facts at the phase's end) | 4 tiles taken, 11 lost, 1 unit lost | 1 taken, 13 lost, 2 units lost |
+| The Phase I dispatch, written when the phase ended | "has reached its objective ... Zille is in Rizian hands. Elsewhere on the line, the enemy struck back. Rizian divisions pushed the front well forward, though the enemy won some of it back ... Dapalle has fallen to the enemy. Rizian casualties were light ... In Zille, on the King's order, the Golden Banner was raised ..." and the next aim, Auremina | "Phase I ... has ended without taking Zille ... Zille remains in Wehzek hands ... gained modest ground, less than the General Staff had expected ... The direct assault ... ran directly into prepared Wehzek positions ... casualties are put at 1,891 men ..." and another advance on Zille |
+| Kept as written | Shown again at turn 6 after the next council: the same text | The same |
+| The Phase II dispatch | "Rizian forces held Auremina ... Zille, taken earlier in the operation, has been lost to a Wehzek counterattack ... Between phases, Wehlen landed a fresh formation at Nanta ... The phase cost 2,578 Rizian soldiers ... One phase remains, and its task is to retake Zille" | "On the second attempt, Zille has fallen ... directed against the objective the opening phase could not take ..." |
+| The decree is offered and signable | In the panel, but not valid: the save's budget is 0 and the decree costs 2 (the driver signed it anyway) | "Ready for your signature", Sign button; signed |
+| What signing does at once | Authority 15 to 13, budget 0 to -2, manpower 4,450 to 5,200, public opinion -1; House Sazon +1 from the next recount | Authority 15 to 13 |
+| HUD line each turn | "(-1) per turn from Brenas Reserve Pay" on Budget at turns 5 and 6 | "+2 per turn from Wartime Fuel Rationing" on Energy at turns 5 and 6 |
+| Overview card | "Brenas Reserves Under Arms" enabled under Military at turns 5 and 6 (probe); the screenshot shows the first five entries only, as the list scrolls | "Wartime Fuel Rationing" listed and shown under Economy at turns 4 and 6 |
+
+Found and fixed on the way: the test page warned "The report has no text" on a report made of parts (fixed for reports,
+news, codex entries and map statuses); the Overview list scrolls, so the driver now writes the entries a page lists to
+the transcript and can select and scroll to one (`"show": "overview:Military/0/Brenas"`). The House Sazon +1 (a row in
+the game's recount) held through turn 5; at turn 6 the house stood at 0 again while the row's rule still held, which
+looks like the game's own count moving, but this run cannot tell.
+
+Runs: A 25 min, B 24 min. Evidence (transcripts, probes, screenshots, the Lua check) was kept outside the repository.
+
+### Next
+
+- **Auto-resolve (gap 2, F9)**: settling a phase without the war map when the King delegates: a resolve outcome that
+  books losses, moves the front and takes or loses cities from a model of strength, plan fit and the garrison, then
+  ends the phase as the map does (so the dispatch, the council and the war facts follow).
+- Slice 5's open items: a decree's text and cost with versions (war-only texts, costs that follow the energy price), a
+  kit edit for a game scene or report gated by a rule, the decree panel's "new decree" notice, HUD line conditions in
+  the game index so a hidden line's condition can be checked.
+- Slice 6: the decree press notes and the rest of the news.

@@ -211,3 +211,6 @@ export function allOf(...rules: string[]): string {
   const r = rules.map(x => x.trim()).filter(Boolean);
   return r.length <= 1 ? (r[0] ?? '') : r.map(x => /\|\||&&/.test(x) ? `(${x})` : x).join(' && ');
 }
+
+/** Whether a long text of an item is made of parts (textvariants.ts): its own text is then not used. */
+export const madeOfParts = (it: Record<string, any>, key: string): boolean => (it.assembly?.[key]?.parts?.length ?? 0) > 0;

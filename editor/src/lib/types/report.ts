@@ -1,7 +1,7 @@
 // A report or letter (the game's ReportData): shown in the turn's reports at a place on the map. Shown by a change
 // elsewhere (EnableReport) or, like a news article, by a rule (a one-time ConditionalInstructionData).
 import { keyBody, modSet } from '../model.ts';
-import { REPORT_KINDS, flagName, sources, type ContentType } from './schema.ts';
+import { REPORT_KINDS, flagName, sources, type ContentType, madeOfParts } from './schema.ts';
 
 export const SHOW: [string, string][] = [['change', 'By a change elsewhere (“Show report”)'], ['rule', 'By itself, when a rule becomes true']];
 
@@ -26,7 +26,7 @@ export const report: ContentType = {
   summary: it => `${it.kind === 'Letter' ? 'Letter' : 'Report'} · ${it.show === 'rule' ? 'shown by a rule' : 'shown by a change'}`,
 
   check(it, ctx) {
-    if (!it.text.trim()) ctx.warn('The report has no text.');
+    if (!it.text.trim() && !madeOfParts(it, 'text')) ctx.warn('The report has no text.');
     if (!REPORT_KINDS.some(([v]) => v === it.kind)) ctx.err(`“${it.kind}” isn’t a kind of report the game knows. Pick one from the list.`);
     if (!it.token) ctx.warn('It has no place on the map. Pick one under “The report”.');
     else if (!sources.places(ctx.ix, ctx.mod).some(p => p.value === it.token)) ctx.err(`“${it.token}” isn’t a place on ${ctx.storyName}’s map. Pick another.`);

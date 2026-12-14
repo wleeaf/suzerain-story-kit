@@ -1002,7 +1002,7 @@ static class SelfTest
         {
             var probs = new List<string>();
             var mod = One("""
-{"items": [{"operation": "Mod_Op", "tilesHeld": "Set.Held",
+{"items": [{"operation": "Mod_Op", "tilesHeld": "Set.Held", "tilesTaken": "Set.Taken", "tilesLost": "Set.Lost", "phaseOurLosses": "Set.Ours", "phaseEnemyLosses": "Set.Theirs", "phaseStart": "Set.Start",
                 "events": [{"on": "land", "phase": 2, "turn": 1, "when": "Set.Due", "flag": "Set.Landed1", "near": ["3", "2", "99"],
                             "units": [{"unit": "LandUnit_Armor", "when": "Set.Strong"}, "LandUnit_Infantry", "LandUnit_Dragon", "City_A", "NavalUnit_MilitaryShip"],
                             "instruction": "Set.Came = true;"},
@@ -1024,6 +1024,19 @@ static class SelfTest
             Ok(probs.Any(p => p.Contains("tile 99")) && probs.Any(p => p.Contains("LandUnit_Dragon")) && probs.Any(p => p.Contains("City_A is not a land unit")), "reported: " + string.Join(" | ", probs));
             Ok(r.Events.Any(e => e.On == "capture" && e.Fragment == null && e.Instruction == "Set.Gate = true;"), "a capture event that only makes changes is kept");
             Ok(r.TilesHeld == "Set.Held", "the tiles-held item carried to the plan");
+            Ok(r.TilesTaken == "Set.Taken" && r.TilesLost == "Set.Lost" && r.PhaseOurLosses == "Set.Ours" && r.PhaseEnemyLosses == "Set.Theirs" && r.PhaseStart == "Set.Start",
+                "the phase's war facts carried to the plan");
+            var badVar = new List<string>();
+            Ok(One("""{"items": [{"operation": "Mod_Bad2", "tilesTaken": "not a name"}]}""", badVar)?.TilesTaken == null && badVar.Any(p => p.Contains("tilesTaken")), "a phase fact that is no memory item name is refused: " + string.Join(" | ", badVar));
+            // Where a phase began, kept as text, and the ground taken and lost against it.
+            var snap = WarKit.PhaseSnapshot(2, 5, 11, new[] { "12", "3", "7" });
+            bool read = WarKit.ReadSnapshot(snap, out var sp, out var so, out var se, out var sh);
+            Ok(snap == "2|5|11|12,3,7" && read && sp == 2 && so == 5 && se == 11 && sh.SetEquals(new[] { "3", "7", "12" }),
+                "a phase's start is written and read back: " + snap);
+            Ok(!WarKit.ReadSnapshot("", out _, out _, out _, out _) && !WarKit.ReadSnapshot("x|1|2|", out _, out _, out _, out _) && WarKit.ReadSnapshot("1|0|0|", out _, out _, out _, out var none) && none.Count == 0,
+                "an empty or broken start is not one; no tiles held is");
+            var (taken, lost) = WarKit.PhaseGround(sh, new[] { "3", "12", "20", "21" });
+            Ok(taken == 2 && lost == 1, $"taken and lost against the start: {taken} taken, {lost} lost");
 
             // A strip of land 1-2-3-4-5-6 with sea S1 off 5 and 6: the player holds 1 and 2, the enemy the rest; a city on 6.
             WarKit.BoardTile T(string n, string owner, string unit, params string[] nb) => new() { Name = n, Owner = owner, Sea = n.StartsWith("S"), Unit = unit, Neighbours = nb.ToList() };

@@ -2,7 +2,7 @@
 // (EnableNews, which stamps the turn and sets its flag) or, like the game's own "check per step" articles, by a rule:
 // a one-time ConditionalInstructionData that publishes it at the start of the first step where the rule holds.
 import { keyBody, modSet } from '../model.ts';
-import { flagName, readable, sources, type ContentType } from './schema.ts';
+import { flagName, readable, sources, type ContentType, madeOfParts } from './schema.ts';
 
 export const PUBLISH: [string, string][] = [['change', 'By a change elsewhere (“Publish news article”)'], ['rule', 'By itself, when a rule becomes true']];
 
@@ -27,7 +27,7 @@ export const news: ContentType = {
   summary: it => `${readable(it.newspaper || 'no newspaper')} · ${it.publish === 'rule' ? 'published by a rule' : 'published by a change'}`,
 
   check(it, ctx) {
-    if (!it.text.trim()) ctx.warn('The article has no text.');
+    if (!it.text.trim() && !madeOfParts(it, 'text')) ctx.warn('The article has no text.');
     const papers = sources.newspapers(ctx.ix, ctx.mod, it);
     if (!it.newspaper) ctx.err('Pick the newspaper that prints it.');
     else if (!papers.some(p => p.value === it.newspaper)) ctx.err(`“${readable(it.newspaper)}” isn’t a newspaper of ${ctx.storyName}. Pick another.`);

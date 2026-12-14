@@ -71,12 +71,21 @@ export class Interp {
       const members = new Map<string, Member[]>();
       for (const m of d.members) members.set(m.name, [...(members.get(m.name) ?? []), m]);
       const info: ClassInfo = { name: d.name, decl: d, members, usingStatic: d.usingStatic, outer, enumValues: d.enumValues };
-      const prev = this.classes.get(d.name);
+      // nested types are known by "Outer.Name" (two classes may nest a record of the same name: WarDecrees.Card and
+      // WorldModifiers.Card) and, the first of each name, by their simple name too; only the same full name is a partial class
+      const full = outer ? `${outer}.${d.name}` : d.name;
+      const found = this.classes.get(full);
+      const prev = found && (outer ? found.outer === outer : !found.outer) ? found : undefined;
       if (prev && prev.decl !== d) {
-        // a partial class: merge members
-        for (const [k, v] of members) prev.members.set(k, [...(prev.members.get(k) ?? []), ...v]);
-      } else this.classes.set(d.name, info);
-      if (outer) this.classes.set(`${outer}.${d.name}`, this.classes.get(d.name)!);
+        // a partial class: merge members. A partial method declared without a body in one file and implemented in another
+        // is the implementation (C#: the bodiless declaration only announces it), whichever file came first.
+        for (const [k, v] of members) {
+          const all = [...(prev.members.get(k) ?? []), ...v];
+          const bodied = all.some(m => m.kind === 'method' && m.body);
+          prev.members.set(k, bodied ? all.filter(m => m.kind !== 'method' || m.body) : all);
+        }
+      } else this.classes.set(full, info);
+      if (outer && !this.classes.has(d.name)) this.classes.set(d.name, this.classes.get(full)!);
       for (const n of d.nested) add(n, d.name);
     };
     for (const d of decls) add(d);
@@ -730,6 +739,8 @@ export class Interp {
       const local = env.get(name);
       if (local) { if (local.v instanceof Poison) throw new Unsup(`${name}, which needed the game`); return this.apply(local.v, pos, named, discard); }
       if (self instanceof Instance) {
+        const ic = this.intercepts[`${self.cls.name}.${name}`];
+        if (ic) return ic(pos, named, this);
         const ms = self.cls.members.get(name);
         if (ms && ms[0].kind === 'method') return this.callMethod(self.cls, ms, self, pos, named, discard);
       }
@@ -779,7 +790,8 @@ export class Interp {
       if (simple === 'List' || simple === 'Queue' || simple === 'Stack') {
         obj = Array.isArray(pos[0]) ? [...pos[0]] : [];
         const full = e.type === '?' ? this.expect : e.type;
-        const el = full && /<\(/.test(full) ? full.slice(full.indexOf('<') + 1, full.lastIndexOf('>')) : null;
+        // the element type: names a tuple's items, and makes a target-typed "new(...)" added later (List.Add)
+        const el = full && full.includes('<') ? full.slice(full.indexOf('<') + 1, full.lastIndexOf('>')) : null;
         if (el) Object.defineProperty(obj, '__elem', { value: el, enumerable: false });
       }
       else if (simple === 'HashSet') obj = new Set(Array.isArray(pos[0]) ? pos[0] : []);
@@ -1038,8 +1050,9 @@ function builtinCall(o: any, name: string, a: any[], it: Interp, _generic?: stri
   if (Array.isArray(o)) {
     const f = a[0] !== undefined && (a[0] instanceof Closure || a[0] instanceof Native) ? fn(a[0]) : null;
     switch (name) {
-      case 'Add': o.push(nameTuples(a[0], (o as any).__elem ?? null)); return null;
-      case 'AddRange': o.push(...it.iter(a[0]).map(x => nameTuples(x, (o as any).__elem ?? null))); return null;
+      // a target-typed "new(...)" added to a typed list is made as the list's element type
+      case 'Add': o.push(nameTuples(it.materialize(a[0], (o as any).__elem ?? undefined, it.classes.get(it.where.cls) ?? null), (o as any).__elem ?? null)); return null;
+      case 'AddRange': o.push(...it.iter(a[0]).map(x => nameTuples(it.materialize(x, (o as any).__elem ?? undefined, it.classes.get(it.where.cls) ?? null), (o as any).__elem ?? null))); return null;
       case 'Insert': o.splice(it.num(a[0]), 0, a[1]); return null;
       case 'Enqueue': case 'Push': o.push(a[0]); return null;
       case 'Dequeue': if (!o.length) throw new ThrowSig('empty queue'); return o.shift();

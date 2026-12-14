@@ -29,6 +29,11 @@ export function warFacts(mod: { id: string }, it: { key: string; title: string }
     enemyLosses: { name: f('EnemyLosses'), type: 'Integer' as const, label: `${t}: enemy losses`, description: `Made by the editor: enemy units lost in “${t}” (the game counts them).` },
     playerLosses: { name: f('PlayerLosses'), type: 'Integer' as const, label: `${t}: our losses`, description: `Made by the editor: our units lost in “${t}” (the game counts them).` },
     tilesHeld: { name: f('TilesHeld'), type: 'Integer' as const, label: `${t}: land tiles we hold`, description: `Made by the editor: how many land tiles of “${t}” the player holds, kept up to date while it is fought (and as the last phase left them).` },
+    tilesTaken: { name: f('PhaseTilesTaken'), type: 'Integer' as const, label: `${t}: land tiles we took this phase`, description: `Made by the editor: how many land tiles the player holds that it did not hold when this phase of “${t}” began, kept up to date while it is fought (and as the last phase ended).` },
+    tilesLost: { name: f('PhaseTilesLost'), type: 'Integer' as const, label: `${t}: land tiles we lost this phase`, description: `Made by the editor: how many land tiles the player held when this phase of “${t}” began and holds no more, kept up to date while it is fought (and as the last phase ended).` },
+    phaseOurLosses: { name: f('PhaseOurLosses'), type: 'Integer' as const, label: `${t}: our losses this phase`, description: `Made by the editor: our units lost since this phase of “${t}” began (as the last phase ended, once it has).` },
+    phaseEnemyLosses: { name: f('PhaseEnemyLosses'), type: 'Integer' as const, label: `${t}: enemy losses this phase`, description: `Made by the editor: enemy units lost since this phase of “${t}” began (as the last phase ended, once it has).` },
+    phaseStart: { name: f('PhaseStart'), type: 'String' as const, label: `${t}: where this phase began`, description: `Made by the editor: kept by the game for the phase facts (the tiles held and the losses when the phase of “${t}” began).` },
   };
 }
 /** The yes/no memory item that says a landing of an operation has happened (one per "land" event, by its number
@@ -200,7 +205,7 @@ export const warop: ContentType = {
     }
   },
   memory: (it, mod, war) => [
-    ...Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.name === warFacts(mod, it).tilesHeld.name ? String(heldAtStart(it, mod, war)) : '0', description: f.description })),
+    ...Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.type === 'String' ? '' : f.name === warFacts(mod, it).tilesHeld.name ? String(heldAtStart(it, mod, war)) : '0', description: f.description })),
     ...landEvents(it).map((_, i) => ({ name: landedFlag(mod, it, i + 1), type: 'Boolean' as const, value: 'False', description: `Made by the editor: the ${i === 0 ? 'first' : `number ${i + 1}`} landing of “${it.title}” has happened.` })),
   ],
   opens: it => [it.winReport, it.loseReport, ...(it.events ?? []).map((e: any) => e.fragment)].filter((x: any) => typeof x === 'string' && x),
@@ -339,7 +344,8 @@ export const warop: ContentType = {
     if (it.musicIntro.trim()) settings.musicIntro = it.musicIntro.trim();
     if (it.musicLoop.trim()) settings.musicLoop = it.musicLoop.trim();
     ctx.kit('WarOperation', {
-      operation: it.key, tilesHeld: f.tilesHeld.name, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
+      operation: it.key, tilesHeld: f.tilesHeld.name, tilesTaken: f.tilesTaken.name, tilesLost: f.tilesLost.name, phaseOurLosses: f.phaseOurLosses.name,
+      phaseEnemyLosses: f.phaseEnemyLosses.name, phaseStart: f.phaseStart.name, ...kitBoard(boardWar(ctx.war, ctx.mod, it.board?.template), it.board as Board),
       events: it.events.map((e: any) => {
         const base = { on: e.on, ...(e.when.trim() ? { when: e.when.trim() } : {}), once: !!e.once };
         switch (e.on) {

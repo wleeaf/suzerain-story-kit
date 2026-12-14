@@ -79,6 +79,9 @@ public sealed class WarOpSpec
     public WarSettings Settings;
     /// <summary>A number memory item kept at the count of land tiles the player holds while the operation is on the table.</summary>
     public string TilesHeld;
+    /// <summary>The phase as fought, kept by the runtime in number memory items: land tiles the player took and lost
+    /// against the board the phase began with, and each side's losses since it began; and where it began (a text item).</summary>
+    public string TilesTaken, TilesLost, PhaseOurLosses, PhaseEnemyLosses, PhaseStart;
 }
 
 public static class WarKit
@@ -136,6 +139,14 @@ public static class WarKit
         if (op.Map != null && !NameRx.IsMatch(op.Map)) p.Add("\"map\" may only use letters, digits and _");
         op.TilesHeld = Str(it, "tilesHeld");
         if (op.TilesHeld != null && !VarRx.IsMatch(op.TilesHeld)) { p.Add("\"tilesHeld\" must be a memory item name (Set.Name)"); op.TilesHeld = null; }
+        string Var(string key)
+        {
+            var v = Str(it, key);
+            if (v != null && !VarRx.IsMatch(v)) { p.Add($"\"{key}\" must be a memory item name (Set.Name)"); return null; }
+            return v;
+        }
+        op.TilesTaken = Var("tilesTaken"); op.TilesLost = Var("tilesLost"); op.PhaseOurLosses = Var("phaseOurLosses");
+        op.PhaseEnemyLosses = Var("phaseEnemyLosses"); op.PhaseStart = Var("phaseStart");
         if (it.TryGetProperty("tiles", out var t)) op.Tiles = StrList(t, "tiles", p);
         if (it.TryGetProperty("supplyLines", out var sl))
         {
@@ -471,7 +482,31 @@ public static class WarKit
         }
         r.Settings = mod.Settings;
         r.TilesHeld = mod.TilesHeld;
+        r.TilesTaken = mod.TilesTaken; r.TilesLost = mod.TilesLost; r.PhaseOurLosses = mod.PhaseOurLosses;
+        r.PhaseEnemyLosses = mod.PhaseEnemyLosses; r.PhaseStart = mod.PhaseStart;
         return r;
+    }
+
+    /// <summary>Where a phase began, as its memory item keeps it: "phase|our losses|enemy losses|tile,tile,..." (the land
+    /// tiles the player held). Kept in the save, so a phase loaded half-way is still compared with its start.</summary>
+    public static string PhaseSnapshot(int phase, int ourLosses, int enemyLosses, IEnumerable<string> held) =>
+        $"{phase}|{ourLosses}|{enemyLosses}|{string.Join(",", held.OrderBy(t => t, StringComparer.Ordinal))}";
+
+    /// <summary>Reads <see cref="PhaseSnapshot"/>; false when the text is empty or not one.</summary>
+    public static bool ReadSnapshot(string s, out int phase, out int ourLosses, out int enemyLosses, out HashSet<string> held)
+    {
+        phase = ourLosses = enemyLosses = 0; held = new HashSet<string>(StringComparer.Ordinal);
+        var parts = (s ?? "").Split('|');
+        if (parts.Length != 4 || !int.TryParse(parts[0], out phase) || !int.TryParse(parts[1], out ourLosses) || !int.TryParse(parts[2], out enemyLosses)) return false;
+        foreach (var t in parts[3].Split(',', StringSplitOptions.RemoveEmptyEntries)) held.Add(t);
+        return true;
+    }
+
+    /// <summary>The land tiles the player took (held now, not at the start) and lost (held at the start, not now).</summary>
+    public static (int taken, int lost) PhaseGround(ISet<string> atStart, IEnumerable<string> heldNow)
+    {
+        var now = new HashSet<string>(heldNow, StringComparer.Ordinal);
+        return (now.Count(t => !atStart.Contains(t)), atStart.Count(t => !now.Contains(t)));
     }
 
     /// <summary>A tile of the board as a landing sees it.</summary>

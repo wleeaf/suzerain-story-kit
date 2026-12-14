@@ -12,7 +12,9 @@ namespace ModKit.Runtime;
 /// runs such instructions only after a step or a scene, so a text shown in the middle of one (a decision a war event
 /// opens, say) would show the version of the last step. Here, every time the game fills a text's {…} values, each value
 /// that such an instruction keeps is brought up to date first. An instruction counts when every row of it does nothing
-/// but set the same variable (Variable["X"] = …), which is how the editor writes them.
+/// but set the same variable (Variable["X"] = …), which is how the editor writes them. A text written once (a text made
+/// of parts, kept as it was first written) is written only while its rule holds and it is not written yet; the mod's
+/// facts are checked first, so it reads them as they stand.
 /// </summary>
 public static class TextVersions
 {
@@ -47,6 +49,20 @@ public static class TextVersions
         return map;
     }
 
+    /// <summary>The editor marks the instruction of a text written once with this Lua comment.</summary>
+    public const string WrittenOnceMark = "-- written once";
+
+    static bool WrittenOnce(ConditionalInstructionData ci)
+    {
+        var rows = ci.ConditionalInstructionProperties?.ConditionalInstructions;
+        return rows != null && rows.Count > 0 && (rows[0]?.Instruction ?? "").Contains(WrittenOnceMark);
+    }
+
+    static string Value(string name)
+    {
+        try { return VeinsLuaHelper.GetVariable(name)?.AsString ?? ""; } catch { return ""; }
+    }
+
     /// <summary>Brings the versions a text shows up to date.</summary>
     public static void Refresh(string text)
     {
@@ -56,8 +72,16 @@ public static class TextVersions
         {
             var map = Map();
             if (map.Count == 0) return;
+            bool factsChecked = false;
             foreach (Match m in Placeholder.Matches(text))
-                if (map.TryGetValue(m.Groups[1].Value.Trim(), out var ci)) ConditionalInstructionHelper.Evaluate(ci);
+            {
+                var name = m.Groups[1].Value.Trim();
+                if (!map.TryGetValue(name, out var ci)) continue;
+                // A text written once (its instruction says so) is written from the facts as they stand: check them
+                // first, the way a turn's start does, unless it is written already.
+                if (!factsChecked && WrittenOnce(ci) && string.IsNullOrEmpty(Value(name))) { TurnStart.Refresh(); factsChecked = true; }
+                ConditionalInstructionHelper.Evaluate(ci);
+            }
         }
         catch (Exception e) { Plugin.Log.Warning("Text versions: " + e.Message); }
         finally { _busy = false; }

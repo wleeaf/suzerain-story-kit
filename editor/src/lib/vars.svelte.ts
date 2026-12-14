@@ -88,7 +88,7 @@ function madeNow() {
 export const vars = {
   get all(): VarInfo[] {
     const mine = app.mod.variables.map(v => ({ ...v, mine: true }));
-    const facts = warFacts().filter(f => !f.game).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description, mine: true }));
+    const facts = warFacts().filter(f => !f.game).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.type === 'String' ? '' : '0', description: f.description, mine: true }));
     const game = storyVariables().map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: false }));
     const made = madeNow().list.filter(v => !mine.some(m => m.name === v.name));
     return [...mine, ...facts, ...made, ...game];
@@ -97,7 +97,7 @@ export const vars = {
     if (app.mod.variables.some(v => v.name === name)) return { ...app.mod.variables.find(v => v.name === name)!, mine: true };
     const f = factsNow().byName.get(name);
     if (f?.game) return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
-    if (f) return { name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description, mine: true };
+    if (f) return { name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.type === 'String' ? '' : '0', description: f.description, mine: true };
     const made = madeNow().byName.get(name);
     if (made) return made;
     return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
