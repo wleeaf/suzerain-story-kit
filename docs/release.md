@@ -1,0 +1,100 @@
+# Player release
+
+What players download, how it is built, and how it was checked. The first release is the Story Kit 0.1.0 with
+The Zille War as its first story mod.
+
+## Layout
+
+Two kinds of zip, both extracted straight into the game folder (the folder with `Suzerain.exe`), so the kit and each
+story mod ship and update on their own:
+
+```
+Suzerain-Story-Kit-<kit version>.zip            the kit: loader, runtime, an empty StoryMods folder
+  version.dll                                   KitLoader's proxy (the only file next to Suzerain.exe)
+  KitLoader/                                    KitLoader's package, unchanged (core/, gen/, dotnet/, licenses/, README.txt)
+  KitLoader/Mods/ModKit.Runtime.dll             ModKit Runtime, KitLoader build
+  StoryMods/README.txt                          where story mods go
+  README - Suzerain Story Kit.txt               install, uninstall, moving from MelonLoader, disclaimer
+
+Suzerain-The-Zille-War-<mod version>.zip        one story mod
+  StoryMods/zille-war/                          mod.json, data/, kit/, images/, project.modkit.json
+  README - The Zille War.txt
+```
+
+- **One loader variant**: only `version.dll`. Proton players already have `WINEDLLOVERRIDES="version=n,b" %command%`
+  from MelonLoader, and a second variant (winhttp.dll) would be one more thing to get wrong.
+- **What a story mod zip holds** is exactly what the editor writes into `StoryMods/<id>/`, the editor project
+  included, so anyone can open the released mod in the editor.
+- **Never shipped**: game files, interop assemblies, and the indexes the runtime writes from the player's game
+  (`game-index.json`, `dialogue-index-*.json`, `war-index.json`, `load-report.json`). The Zille War's compiled files
+  carry fingerprints and ids of the game's content, never its text (a sample of 3,000 of the game's dialogue lines
+  over 80 characters: none appears in the mod's files).
+- **Player guides**: `release/README-kit.txt` (Windows, Linux / Steam Deck with the Proton launch option, coming from
+  MelonLoader and The Zille War 1.5.0 for Suzerain 3.1, saves, switching off, uninstall, the fan-project disclaimer)
+  and `release/README-zille-war.txt`. Plain text with Windows paths, as players read them before extracting.
+- **Saves from 3.1** carry over through the mod's "Older saves" item, which reads SuzerainModdingKit's
+  `moddingkit/<save>.json` files beside the saves. The guide tells players to keep that folder (the old uninstaller
+  said it could go).
+
+## Building
+
+```
+release/build.sh            # needs the game closed; writes dist/
+```
+
+| input | from |
+|---|---|
+| KitLoader package | the loader repo's own `tools/package.sh version` (its tree must be clean in what the package is built from) |
+| ModKit Runtime | `runtime/` at `KIT_REF` (default HEAD) via `git archive`, `-p:KitHost=KitLoader` |
+| The Zille War | `kit-port/project.modkit.json` at zille-war's `ZILLE_REF` (default `kit-port`), compiled by `release/export-mod.ts` with the editor's compiler (`editor/src/lib` at `KIT_REF`), exactly as the editor writes a mod |
+| game indexes | `INDEX_DIR` (default `<game>/StoryMods`): they pin the game version the mod is compiled for (4.0.0.1.218) |
+| interop to compile against | `IL2CPP_DIR`: MelonLoader's or KitLoader's set of the game (same generator options) |
+
+Committed sources only (uncommitted editor work never reaches a release). The runtime builds deterministically
+(no local paths, no commit hash: see the csproj). Zip entries are sorted, with fixed permissions and the time of the
+last commit that changed what is in that zip (`loader/tools/zip_reproducible.py`): the kit zip takes the latest of
+KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip takes its project's commit and its
+README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
+`dist/<zip>.sha256` lists every file in each zip.
+
+## Release 0.1.0 (2026-12-14)
+
+Built from modkit e0567a4, loader 04d32d9, zille-war kit-port 223daf0; game index 4.0.0.1.218. Built three times
+(twice against MelonLoader's interop set, once against KitLoader's): same bytes each time.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.1.0.zip | 37,078,256 | 2bc0aed556d676c08ea84ff808cbf5dcfece9d0fb984358792109292e459491b |
+| Suzerain-The-Zille-War-1.5.0-kit.zip | 12,071,923 | 0284dab321d4bf9b4d7a703e145acbefa9cbff79ac7cfba37d23fa6bd758983c |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 465,408 | 979ce5fe75098e06d3f1b6631e18e32044212d4fa47850853080086fcc9e0b46 |
+| in the kit: version.dll | 66,048 | f3f13cdaf4cc15d8e3d9a1c5acf79f8ef376fd40781d78afbc399ff7d2915244 |
+
+The kit's `version.dll` and `KitLoader/` are byte for byte KitLoader's own release zip of loader 04d32d9
+(`c19502450a34…d364`). VirusTotal results: loader `docs/av-notes.md`, "Story Kit release 0.1.0".
+
+Two build fixes came out of this release, both so the same source gives the same file whichever interop set it is
+compiled against: ModKit.Runtime and KitLoader.Unity are built without a PDB (a PDB records the MVID of every
+referenced assembly, and each machine generates its own interop set). The IL is unchanged.
+
+### In-game test, as a player installs it
+
+`loader/tools/game-test.sh player-install <zips>` moves MelonLoader's files (version.dll, MelonLoader, Mods,
+Mods_disabled, Plugins, UserData, UserLibs) and the old StoryMods aside, then extracts the two release zips into the
+game folder; `rollback` removes the release's files, puts everything back and compares the whole game folder with a
+listing taken before (names, sizes, times, sha256 outside Suzerain_Data). Runs headless through
+`tools/run-headless.sh` (save snapshots, 6-7 GB cap, started only with 8 GB available, watchdog at 1.5 GB).
+
+| run | release | what | result |
+|---|---|---|---|
+| R0 | first build | first start on a clean folder | interop made in 30 s, start-up 49.7 s, launch to load report 90 s; 15/15 KitLoader milestones; `zille-war 1.5.0-kit`: 38/38 files merged, 1484/1484 conversation edits; load report: no missing, refused or unchanged item; the indexes written match the ones the mod was compiled from |
+| R1 | first build | the zille4 campaign's turn 6 save from Zille War 1.5.0 on 3.1 (playtest Z8: carried over, War Council 3, the calls, Phase III on the war map, news after it) | 3.1 save carried over (438 old values, 102 records shown); same transcript as MelonLoader's Z8 except the map battle's dice (camera positions, which town falls when) |
+| R3 | first build | the same 3.1 save: turn 6 step 2 news and the codex's war entry, then on to turn 9 | first 60 lines identical to MelonLoader's Z3; carried-over values identical (war declared, 2 phases, aims, Zille and Nanta held); the Royal Herald's war stories and the codex entry with its map picture on screen; no warning or error in the log |
+| R2 | first build | the playtest campaign's turn 5 kit save (P1b: news, codex, a decree) | transcript identical to MelonLoader's G1, all 19 watched values identical |
+| R4 | final | first start on a clean folder | 15/15 milestones, 38/38 files, 1484/1484 edits, clean load report |
+| R5 | final | P1b | transcript identical to MelonLoader's G1, no warning or error |
+| R6 | final | Z8 (3.1 war save, Phase III on the map) | as R1: same story, the battle's dice differ |
+
+Memory: the game played at 2.6-3.3 GB, 3.8 GB peak on a first start (interop generation).
+Warnings: only the 4 known map-paint lines after Phase III (`MapLayer_Zille_Brenas` / `MapLayer_Zille_OwnState` not
+on the map; the same on MelonLoader) and Il2CppInterop's "no unstripping" on a first start.
+Rollback after both rounds: the folder matched its listing, MelonLoader's version.dll `0ce7a4e5…a929` byte for byte.
