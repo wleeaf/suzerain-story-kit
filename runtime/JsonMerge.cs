@@ -76,16 +76,19 @@ public static class JsonMerge
     /// <param name="owners">Optional, shared across every mod file of one load: "file\0field\0key" → the mod that
     /// added or changed that item, so clashes between mods can name the other mod.</param>
     /// <param name="vanilla">Optional: the game's own item for a key ("field\0value"), before any mod; for "$expect".</param>
-    public static string Merge(string gameJson, JsonElement modRoot, MergeRecord rec, Dictionary<string, string> owners = null, Func<string, JsonObject> vanilla = null)
+    public static string Merge(string gameJson, JsonElement modRoot, MergeRecord rec, Dictionary<string, string> owners = null, Func<string, JsonObject> vanilla = null) =>
+        Encoding.UTF8.GetString(MergeUtf8(Encoding.UTF8.GetBytes(gameJson.TrimStart('﻿')), modRoot, rec, owners, vanilla));
+
+    /// <summary><see cref="Merge"/> on the file's UTF-8 bytes (no byte order mark). Returns new bytes, or the same array
+    /// when nothing changed; the array given is never changed.</summary>
+    public static byte[] MergeUtf8(byte[] bytes, JsonElement modRoot, MergeRecord rec, Dictionary<string, string> owners = null, Func<string, JsonObject> vanilla = null)
     {
         var keyFields = KeyFieldsFor(rec.File);
         if (modRoot.ValueKind != JsonValueKind.Object)
             throw new FormatException($"the file must be a JSON object {{\"items\": [...]}}, not {Describe(modRoot.ValueKind)}");
         if (!modRoot.TryGetProperty("items", out var modItems) || modItems.ValueKind != JsonValueKind.Array)
             throw new FormatException("the file has no \"items\" list");
-        if (gameJson.Length > 0 && gameJson[0] == '﻿') gameJson = gameJson.TrimStart('﻿');
 
-        var bytes = Encoding.UTF8.GetBytes(gameJson);
         var (contentStart, contentEnd, elems) = ScanItems(bytes, keyFields);
         var index = new Dictionary<string, int>(StringComparer.Ordinal);   // "field\0value" → element
         for (int i = 0; i < elems.Count; i++) foreach (var k in elems[i].keys) index.TryAdd(k, i);
@@ -211,23 +214,39 @@ public static class JsonMerge
             catch (Exception e) { rec.Problems.Add($"{key}: {e.Message}; skipped"); }
         }
 
-        // Write UTF-8 slices straight into one buffer and decode once: the dialogue file is over a hundred megabytes.
-        using var ms = new MemoryStream(bytes.Length + appended.Sum(a => (a?.Length ?? 0) * 3 + 1) + 16);
-        ms.Write(bytes, 0, contentStart);
-        bool first = true;
-        void Sep() { if (!first) ms.WriteByte((byte)','); first = false; }
+        if (replace.Count == 0 && appended.All(a => a == null)) return bytes;
+        var repl = new Dictionary<int, byte[]>(replace.Count);
+        foreach (var (i, r) in replace) repl[i] = r == null ? null : Encoding.UTF8.GetBytes(r);
+        return Rebuild(bytes, contentStart, contentEnd, elems, repl, appended.Where(a => a != null).Select(a => Encoding.UTF8.GetBytes(a)).ToList());
+    }
+
+    /// <summary>A file's bytes with some of its items replaced (null: left out) and others added at the end, in one
+    /// array of the exact size: the dialogue file is over a hundred megabytes.</summary>
+    internal static byte[] Rebuild(byte[] bytes, int contentStart, int contentEnd, List<(int start, int end, List<string> keys)> elems, Dictionary<int, byte[]> replace, List<byte[]> added)
+    {
+        long size = contentStart + (bytes.Length - contentEnd); int count = 0;
         for (int i = 0; i < elems.Count; i++)
         {
-            if (replace.TryGetValue(i, out var r))
-            {
-                if (r == null) continue;
-                Sep(); var rb = Encoding.UTF8.GetBytes(r); ms.Write(rb, 0, rb.Length);
-            }
-            else { Sep(); ms.Write(bytes, elems[i].start, elems[i].end - elems[i].start); }
+            if (replace.TryGetValue(i, out var r)) { if (r == null) continue; size += r.Length; }
+            else size += elems[i].end - elems[i].start;
+            count++;
         }
-        foreach (var a in appended) { if (a == null) continue; Sep(); var ab = Encoding.UTF8.GetBytes(a); ms.Write(ab, 0, ab.Length); }
-        ms.Write(bytes, contentEnd, bytes.Length - contentEnd);
-        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+        foreach (var a in added) { size += a.Length; count++; }
+        if (count > 1) size += count - 1;
+        var res = new byte[size];
+        int at = 0;
+        void Put(ReadOnlySpan<byte> b) { b.CopyTo(res.AsSpan(at)); at += b.Length; }
+        bool first = true;
+        void Sep() { if (!first) res[at++] = (byte)','; first = false; }
+        Put(bytes.AsSpan(0, contentStart));
+        for (int i = 0; i < elems.Count; i++)
+        {
+            if (replace.TryGetValue(i, out var r)) { if (r == null) continue; Sep(); Put(r); }
+            else { Sep(); Put(bytes.AsSpan(elems[i].start, elems[i].end - elems[i].start)); }
+        }
+        foreach (var a in added) { Sep(); Put(a); }
+        Put(bytes.AsSpan(contentEnd));
+        return res;
     }
 
     static string Describe(JsonValueKind k) => k switch

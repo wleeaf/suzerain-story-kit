@@ -324,6 +324,14 @@ Totals:
   the form shows which rows it takes and the compiler catches a text no row mentions.
 - **The runtime runs on either loader**, MelonLoader or KitLoader (see the README's Build section).
 
+### Closed in stage 10
+
+- **The merge's memory.** The merge works on one UTF-8 copy of each game file and gives each changed file back once,
+  and both collectors run after the merge and after the game drops its texts. The game now plays at 2.6 to 2.9 GB and
+  loads a save at 3.5 GB (stage 9: 5.1 and 5.8 GB). See "Stage 10".
+- **The gates in the game**: three scene gates and two instruction gates seen acting on the war route and following the
+  game's rule with the war off.
+
 ### Open
 
 6. **Links from a mod's own conversation into a game conversation.** Links from an edit's lines are done (gap 9). The
@@ -1016,15 +1024,102 @@ them all, the six that 3.1 applied from `LateState.OnStep` included (it runs tha
 All 33 of 3.1's gates are converted, with 3.1's rules (city flags rewritten as everywhere else); none is left in "not
 converted". Checked offline: the merged database (MergeTest against the game's 4.0 data) has the rule on all 14
 scenes and on exactly the rows each of the 18 instruction gates names, and keeps the game's own rule in front of it.
-Not yet seen in the game: the runs planned for it (a turn 5 save, as saved and with `War_Declared` turned off by a
-playtest action) were stopped for low memory before they started; see "Next".
+The runs planned for it were stopped for low memory before they started; they ran in stage 10 (below).
+
+## Stage 10: the game's memory, and the gates in the game
+
+### Where the memory went
+
+Stage 9's runs sat at about 5.1 GB while playing, loaded saves at 5.8 GB and twice died at the 6 GB cap during the
+merge; stage 6 had reported 3.0 to 3.4 GB. The memory traces of every run since stage 6 show the same shape: 4 to 6 GB
+for the first minutes, then a drop of 1 to 2.5 GB at some later moment (a turn's start, or a minute after a save loaded),
+when both collectors happened to run. Stage 6's figure was taken after that drop; stage 9's runs were short and never
+reached it. So nothing new was leaking. The cost was the merge, which grew with the port (17 s in stage 9, 10 s in
+stage 6), and the garbage it left behind:
+
+- Each read of a game text through `VeinsDatabaseManager.jsonByName` copies it out of the game (the dialogue file is
+  137 MB of UTF-8, 275 MB as a string), and each write makes a new game string. The merge read and wrote file by file
+  and mod by mod: with Zille and the five test mods, `MergeTest --boundary` counts 777 reads (3.9 GB copied out) and 93
+  writes (2.2 GB of new game strings: the dialogue file six times). The kit files' checks (the scene orders, mostly) read
+  ConversationData 574 times, because the current-text lookup rebuilt its index on every call.
+- Afterwards neither collector looked again for a while. The .NET heap stood at 1.6 GB after the merge with about
+  0.1 GB of it live (offline), and the game's collector kept the replaced texts, and later its own texts, which the
+  game drops once it has parsed them (`DropConsumedJson`).
+
+Checked and not the cause: the Lua chunk cache (11,381 strings compiled in a whole council; a size cap or an LRU would
+make it worse, since MoonSharp keeps every compile whether or not the cache does), the game index and dialogue indexes
+(not rebuilt while the stamp holds, and not kept), the texts kept up to date (small, short-lived strings), and the
+playtest's screenshots and transcript (written as they come). The probes' .NET section stays at 80 to 100 MB of heap
+through a whole run.
+
+### The fix (runtime, for every mod)
+
+- **One working copy.** `DatabaseMerger` now works on a `MergeDb`: each game file is read once and kept as UTF-8, every
+  mod's files, conversation edits and lookups work on those bytes (`JsonMerge.MergeUtf8`, the edits' commit), and each
+  changed file goes back to the game once, at the end. A merge that changes nothing returns the same bytes, and the
+  vanilla and current lookups rebuild their index only when the file's bytes are new. The merged database is byte for
+  byte the same as before (MergeTest on the stage 8 and stage 9 exports, old and new runtime).
+- **Collect at the two moments the garbage is made** (`Memory.cs`): after the merge and after the game drops its texts,
+  a full .NET collection that compacts the large object heap, and one of the game's heap. They take 60 to 170 ms.
+
+Offline, same game data and mods (`MergeTest --boundary`):
+
+| | stage 9 | stage 10 |
+|---|---|---|
+| reads from the game | 777 (3.9 GB copied out) | 35 (407 MB) |
+| writes to the game | 93 (2.2 GB of new strings) | 30 (421 MB) |
+| .NET allocations during the merge | 10.9 GB | 3.9 GB |
+| peak memory of the merge test | 3.7 GB | 2.4 GB |
+
+In the game (MelonLoader, the stage 9 run repeated: the turn 6 save, played to the end of the council):
+
+| | stage 9 (runML) | stage 10 (M1) |
+|---|---|---|
+| merge | 17.0 s | 8.2 s |
+| process at the end of the merge | 5.5 GB (sampled just after; two runs died here at the cap) | 4.0 GB, 2.5 GB after the collection |
+| main menu | 5.1 to 5.7 GB | 3.1 to 3.3 GB |
+| loading the save (peak) | 5.8 GB | 3.5 GB |
+| playing the council | 5.1 to 5.2 GB | 2.6 to 2.9 GB |
+| .NET heap (probe) | | 84 to 97 MB (101 MB committed) |
+
+The two gate runs below (turn 5 save) stayed at 2.6 to 2.95 GB while playing, 3.3 GB loading the save.
+
+### KitLoader
+
+The same run on KitLoader (K1, interop already generated): merge 7.7 s, 3.9 GB at its end and 2.4 GB after the
+collection, 3.3 GB loading the save, 2.5 to 2.7 GB playing, .NET heap 79 to 91 MB (96 MB committed), 248 assemblies
+loaded (MelonLoader: 313). The transcript is line for line MelonLoader's, all 15 milestones pass, and mod images load
+(the two-argument `LoadImage`; no `MissingMethodException`). So KitLoader now runs about 0.1 to 0.2 GB below
+MelonLoader. Stage 9's extra 0.9 GB was its first start, which generated the interop assemblies in the game process
+(455 MB left after the generator unloaded) before the same heavy merge, and the collectors' timing. Il2CppInterop 1.6.0,
+tiered compilation and loading the 144 interop assemblies up front show no cost worth changing; the loader is
+unchanged. The first start still generates (about 3.6 GB at its peak, once).
+
+### The gates in the game
+
+Two runs from the war route's turn 5 save, to the start of step 4: A as saved, B with `Variable["ZilleWar.War_Declared"]
+= false` set at load. The playtest probe now has a "gates" part: for each mod gate, the rule as the game has it and
+whether it holds, the game's own part and the mod's part, and for a scene the game's own `IsEnabled`.
+
+| Gate | A: war declared | B: war turned off |
+|---|---|---|
+| Turn05_FPnT_WehlenNegotiations (scene) | not enabled, never offered | enabled, and the game offers it at step 1 |
+| Turn08_FPnT_ZilleNegotiations (scene) | not enabled | enabled |
+| Turn9_FPnT_ZilleReferendum (scene; the game's own rule holds) | not enabled | enabled |
+| Wehzek citizens report (instruction, step 2) | game part holds, row does not; stays false | set at step 2 |
+| Watchtower news (instruction, step 3) | game part holds, row does not; stays false | set at step 3 |
+
+In B the two variables are set at the steps the game's own rows name (2 and 3); the stage 8 run, without gates, had both
+set by turn 6. The other gated scenes follow their game rule in B (for the Sordland, Wehlen drugs, Derdia mediation,
+Pales annex and royal yacht scenes it is false on this save), and the resistance funding gates
+(`War_Zille_Liberated == false`) hold in both.
+Turn05_Decision_EastTradeReduced_Penalty can't show its gate on this save: its own rule is false (no trade warning).
+
+Runs: M1 4 min, K1 4 min, A and B 2.5 min each. Evidence (transcripts, probes, logs and memory traces) was kept
+outside the repository.
 
 ### Next
 
-- **The gates in the game.** Two runs from the turn 5 save of the war route: as saved (Turn05_FPnT_WehlenNegotiations
-  and Turn05_Decision_EastTradeReduced_Penalty don't come up; the Wehzek report and the Watchtower news aren't set),
-  and with `ZilleWar.War_Declared = false` set at load (all four come back). The playtest probe's `vars` should watch
-  `RiziaDLCSupport.Reports_Turn05_Zille_WehzekCitizensPriviliged` and `RiziaDLCSupport.News_Turn05_G_WatchtowerConcernedZille`.
 - Slice 6's open items: the phase coverage in the papers (extend the dispatch's reading of the phase), the game
   articles kept as of the day they ran (needs each record's "shown" item in the dialogue index), and the phase
   histories in the codex.

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Il2Cpp;
 using UnityEngine;
@@ -101,10 +102,79 @@ static class PlaytestProbe
         Part("texts", Texts);
         Part("fragments", Fragments);
         Part("war", War);
+        Part("gates", Gates);
         Part("mapPaints", () => { var o = new JsonObject(); foreach (var (k, v) in MapPaintBridge.Shown) o[k] = v; return o; });
         var path = Path.Combine(dir, $"probe-{++_n:D3}-{Safe(label)}.json");
         Files.WriteAtomic(path, doc.ToJsonString(Files.JsonIndented));
         return path;
+    }
+
+    /// <summary>The mods' game scene gates and game instruction gates ("$andRule"), as the running game has them: the
+    /// whole rule and whether it holds, the game's own part of it, and the mod's part.</summary>
+    static JsonNode Gates()
+    {
+        var o = new JsonObject();
+        var entities = VeinsRuntimeManager.Entities;
+        if (entities == null) return o;
+        bool? Holds(string rule)
+        {
+            if (string.IsNullOrWhiteSpace(rule)) return true;
+            try { return VeinsRuntimeManager.Lua.EvalBool(rule); } catch { return null; }
+        }
+        // AndRule writes "(game rule) && (mod rule)", or "(mod rule)" alone where the game had no rule ("" holds).
+        static string GamePart(string full, string modRule)
+        {
+            var tail = " && (" + modRule.Trim() + ")";
+            if (full != null && full.Trim() == "(" + modRule.Trim() + ")") return "";
+            if (full == null || !full.EndsWith(tail, StringComparison.Ordinal)) return null;
+            var g = full[..^tail.Length];
+            return g.StartsWith('(') && g.EndsWith(')') ? g[1..^1] : g;
+        }
+        foreach (var rec in Plugin.LastMerge)
+        {
+            if (rec.Error != null || rec.ModLeftOut) continue;
+            foreach (var item in rec.Items)
+            {
+                if (!item.TryGetProperty("$andRule", out var ar) || ar.ValueKind != JsonValueKind.Object) continue;
+                var name = item.TryGetProperty("NameInDatabase", out var nm) && nm.ValueKind == JsonValueKind.String ? nm.GetString() : null;
+                if (name == null) continue;
+                var e = entities.GetByNameInDatabase(name);
+                foreach (var p in ar.EnumerateObject())
+                {
+                    var v = p.Value;
+                    string modRule = v.ValueKind == JsonValueKind.String ? v.GetString() : v.ValueKind == JsonValueKind.Object && v.TryGetProperty("rule", out var r) ? r.GetString() : null;
+                    string where = v.ValueKind == JsonValueKind.Object && v.TryGetProperty("where", out var w) && w.ValueKind == JsonValueKind.Object
+                        && w.TryGetProperty("Instruction", out var wi) ? wi.GetString() : null;
+                    if (modRule == null) continue;
+                    var ci = e?.TryCast<ConditionalInstructionData>();
+                    if (ci != null)
+                    {
+                        var rows = new JsonArray();
+                        var list = ci.ConditionalInstructionProperties?.ConditionalInstructions;
+                        if (list != null)
+                            foreach (var row in list)
+                            {
+                                if (row == null || (where != null && !(row.Instruction ?? "").Contains(where, StringComparison.Ordinal))) continue;
+                                var game = GamePart(row.Condition, modRule);
+                                rows.Add(new JsonObject { ["instruction"] = row.Instruction, ["holds"] = Holds(row.Condition), ["gamePart"] = game, ["gamePartHolds"] = game == null ? null : Holds(game) });
+                            }
+                        o[$"{name} / {where ?? "every row"}"] = new JsonObject { ["kind"] = "instruction", ["modRule"] = modRule, ["modRuleHolds"] = Holds(modRule), ["rows"] = rows };
+                        continue;
+                    }
+                    string cond = e?.TryCast<ConversationData>()?.StoryFragmentCondition ?? e?.TryCast<DecisionData>()?.StoryFragmentCondition
+                        ?? e?.TryCast<NarrationData>()?.StoryFragmentCondition ?? e?.TryCast<BillData>()?.StoryFragmentCondition;
+                    bool? enabled = e?.TryCast<ConversationData>()?.IsEnabled ?? e?.TryCast<DecisionData>()?.IsEnabled ?? e?.TryCast<NarrationData>()?.IsEnabled ?? e?.TryCast<BillData>()?.IsEnabled;
+                    bool? done = e?.TryCast<ConversationData>()?.IsDone ?? e?.TryCast<DecisionData>()?.IsDone ?? e?.TryCast<NarrationData>()?.IsDone ?? e?.TryCast<BillData>()?.IsDone;
+                    var gp = GamePart(cond, modRule);
+                    o[name] = new JsonObject
+                    {
+                        ["kind"] = "scene", ["found"] = e != null, ["holds"] = Holds(cond), ["enabled"] = enabled, ["done"] = done,
+                        ["gamePartHolds"] = gp == null ? null : Holds(gp), ["modRule"] = modRule, ["modRuleHolds"] = Holds(modRule),
+                    };
+                }
+            }
+        }
+        return o;
     }
 
     static string Safe(string s) => new string((s ?? "").Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_').ToArray());

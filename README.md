@@ -478,6 +478,8 @@ cd runtime && dotnet build -c Release -t:Deploy        # game closed; MelonLoade
 cd runtime && dotnet build -c Release -t:Deploy -p:KitHost=KitLoader [-p:KitLoaderDir=<KitLoader>/KitLoader/core]
                                                        # the KitLoader build, into KitLoader/Mods/
 cd tests/MergeTest && dotnet run -- <game json dir> <mod dir> <out dir>   # check a merge without the game
+cd tests/MergeTest && dotnet run -- --boundary <game json dir> <StoryMods dir> <out dir>
+                                                       # ... and what it costs the game: texts copied out and back, memory
 cd tests/MergeTest && dotnet run -- --selftest                            # merge and edit cases on made-up data
 cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]
 cd tests/MergeTest && dotnet run -- --war-check <war-index.json> <mod>/kit/WarOperation.json   # build a mod's war boards offline

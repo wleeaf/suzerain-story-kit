@@ -308,6 +308,6 @@ public static class DialogueIndex
 
     static void Each(IDatabaseTexts db, string file, Action<JsonElement> f)
     {
-        if (db.Has(file)) FlowItems.Each(db.Get(file), f);
+        if (db.Has(file)) FlowItems.Each(MergeDb.Utf8Of(db, file), f);
     }
 }

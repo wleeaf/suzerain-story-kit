@@ -75,7 +75,11 @@ if (args.Length == 3 && args[0] == "--war-check")
     foreach (var x in kprob.Concat(wprob)) Console.WriteLine("PROBLEM " + x);
     return bad + kprob.Count;
 }
-if (args.Length != 3) { Console.Error.WriteLine("usage: MergeTest <game json dir> <mod dir | StoryMods dir> <out dir> | --selftest | --war-check <war-index.json> <kit/WarOperation.json>"); return 2; }
+// --boundary: every Get copies the text and every Set is counted, as crossing into the game's IL2CPP strings does, and
+// the merge's memory is reported (what the merge costs the game, not only the time).
+bool boundary = args.Length == 4 && args[0] == "--boundary";
+if (boundary) args = args[1..];
+if (args.Length != 3) { Console.Error.WriteLine("usage: MergeTest [--boundary] <game json dir> <mod dir | StoryMods dir> <out dir> | --selftest | --war-check <war-index.json> <kit/WarOperation.json>"); return 2; }
 
 var (gameDir, modDir, outDir) = (args[0], args[1], args[2]);
 var problems = new List<ModProblem>();
@@ -90,9 +94,22 @@ if (File.Exists(Path.Combine(modDir, "mod.json")))
 else mods = StoryMod.Discover(modDir, problems);
 foreach (var p in problems) Console.WriteLine($"PROBLEM {p.Mod}/{p.File}: {p.Message}");
 var db = new FolderDb(gameDir);
+var bdb = boundary ? new BoundaryDb(db) : null;
+if (boundary) foreach (var n in db.Names) db.Get(n);   // read up front, as the game has its texts before the merge
+long alloc0 = GC.GetTotalAllocatedBytes(true);
 var sw = System.Diagnostics.Stopwatch.StartNew();
-var recs = DatabaseMerger.Apply(db, mods, s => Console.WriteLine(s), s => Console.WriteLine("WARN " + s));
+var recs = DatabaseMerger.Apply((IDatabaseTexts)bdb ?? db, mods, s => Console.WriteLine(s), s => Console.WriteLine("WARN " + s));
 Console.WriteLine($"{recs.Count(r => r.Error == null)}/{recs.Count} file(s) merged in {sw.ElapsedMilliseconds} ms");
+if (boundary)
+{
+    var heapAfter = GC.GetTotalMemory(false) >> 20;
+    var info = GC.GetGCMemoryInfo();
+    GC.Collect(2, GCCollectionMode.Forced, true, true);
+    Console.WriteLine($"boundary: {bdb.Gets} reads ({bdb.GetChars * 2 >> 20} MB copied out), {bdb.Sets} writes ({bdb.SetChars * 2 >> 20} MB of new game strings)");
+    foreach (var (f, (g, s2)) in bdb.PerFile.OrderByDescending(kv => kv.Value.gets + kv.Value.sets).Take(8)) Console.WriteLine($"  {f}: {g} reads, {s2} writes");
+    Console.WriteLine($"managed: {(GC.GetTotalAllocatedBytes(true) - alloc0) >> 20} MB allocated, heap {heapAfter} MB at the end ({GC.GetTotalMemory(false) >> 20} MB live), " +
+        $"peak committed {info.TotalCommittedBytes >> 20} MB, gen2 GCs {GC.CollectionCount(2)}, peak RSS {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB");
+}
 Directory.CreateDirectory(outDir);
 foreach (var (name, text) in db.Changed) File.WriteAllText(Path.Combine(outDir, name + ".json"), text, new UTF8Encoding(false));
 return recs.Count(r => r.Error != null) + problems.Count;
@@ -108,6 +125,29 @@ sealed class FolderDb : IDatabaseTexts
     public bool Has(string file) => _texts.ContainsKey(file) || Names.Contains(file, StringComparer.Ordinal);
     public string Get(string file) => _texts.TryGetValue(file, out var t) ? t : _texts[file] = File.ReadAllText(Path.Combine(_dir, file + ".json"));
     public void Set(string file, string json) { _texts[file] = json; Changed[file] = json; }
+}
+
+/// <summary>The game's side of the merge: each read copies the text out, each write makes a new game string.</summary>
+sealed class BoundaryDb : IDatabaseTexts
+{
+    readonly FolderDb _db;
+    public long Gets, Sets, GetChars, SetChars;
+    public readonly Dictionary<string, (int gets, int sets)> PerFile = new(StringComparer.Ordinal);
+    public BoundaryDb(FolderDb db) => _db = db;
+    public IEnumerable<string> Names => _db.Names;
+    public bool Has(string file) => _db.Has(file);
+    public string Get(string file)
+    {
+        var t = _db.Get(file); Gets++; GetChars += t.Length;
+        PerFile[file] = PerFile.TryGetValue(file, out var c) ? (c.gets + 1, c.sets) : (1, 0);
+        return new string(t.AsSpan());
+    }
+    public void Set(string file, string json)
+    {
+        Sets++; SetChars += json.Length;
+        PerFile[file] = PerFile.TryGetValue(file, out var c) ? (c.gets, c.sets + 1) : (0, 1);
+        _db.Set(file, json);
+    }
 }
 
 /// <summary>The database as an in-memory dictionary, for the self-test.</summary>

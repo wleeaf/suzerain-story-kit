@@ -24,7 +24,18 @@ public interface IDatabaseTexts
 /// are read first, in the same all-or-nothing load, and kept for the bridges once the whole mod has loaded.</summary>
 public static class DatabaseMerger
 {
-    public static List<MergeRecord> Apply(IDatabaseTexts db, List<StoryMod> mods, Action<string> info, Action<string> warn)
+    public static List<MergeRecord> Apply(IDatabaseTexts game, List<StoryMod> mods, Action<string> info, Action<string> warn)
+    {
+        // Every mod works on one copy of each file, outside the game, and the game gets each changed file once at the
+        // end: reading a game text copies it and writing one makes a new game string, and the dialogue file is 270 MB
+        // as a string. Merging there file by file used to copy out about 4 GB and leave 2 GB of strings in the game.
+        var db = new MergeDb(game);
+        var records = ApplyTo(db, mods, info, warn);
+        db.Flush();
+        return records;
+    }
+
+    static List<MergeRecord> ApplyTo(MergeDb db, List<StoryMod> mods, Action<string> info, Action<string> warn)
     {
         var records = new List<MergeRecord>();
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -34,7 +45,7 @@ public static class DatabaseMerger
         Kit.Clear();
         foreach (var mod in mods)
         {
-            var before = new Dictionary<string, string>(StringComparer.Ordinal);   // file → its text before this mod
+            var before = new Dictionary<string, MergeDb.Snapshot>(StringComparer.Ordinal);   // file → its text before this mod
             var ownersBefore = new Dictionary<string, string>(owners, StringComparer.Ordinal);
             var mine = new List<MergeRecord>();
             string failed = null;
@@ -64,7 +75,7 @@ public static class DatabaseMerger
                     if (name == ConversationEdits.FileName)
                     {
                         using var edoc = JsonDocument.Parse(StoryMod.ReadText(path), StoryMod.JsonOptions);
-                        ConversationEdits.Apply(db, edoc.RootElement, rec, edits, (f, text) => { vanilla.Keep(f); before.TryAdd(f, db.Get(f)); db.Set(f, text); });
+                        ConversationEdits.Apply(db, edoc.RootElement, rec, edits, (f, bytes) => { vanilla.Keep(f); before.TryAdd(f, db.Save(f)); db.SetUtf8(f, bytes); });
                         if (rec.NotPlaced.Count > 0 || rec.Problems.Count > 0) warn(rec.ToString()); else info(rec.ToString());
                         continue;
                     }
@@ -86,10 +97,10 @@ public static class DatabaseMerger
                     if (raw.Contains("\"$valueFrom\"", StringComparison.Ordinal)) raw = ValueFrom(raw, vanilla, rec);
                     using var doc = JsonDocument.Parse(raw, StoryMod.JsonOptions);
                     vanilla.Keep(file);
-                    var text = db.Get(file);
-                    var merged = JsonMerge.Merge(text, doc.RootElement, rec, owners, k => vanilla.Item(file, k));
-                    before.TryAdd(file, text);
-                    db.Set(file, merged);
+                    var text = db.GetUtf8(file);
+                    var merged = JsonMerge.MergeUtf8(text, doc.RootElement, rec, owners, k => vanilla.Item(file, k));
+                    before.TryAdd(file, db.Save(file));
+                    db.SetUtf8(file, merged);
                     if (file == "_GameFlow") touchedFlow.Add(file);
                     if (rec.Problems.Count > 0 || rec.NotPlaced.Count > 0 || rec.Missing.Count > 0 || rec.NotExpected.Count > 0) warn(rec.ToString()); else info(rec.ToString());
                 }
@@ -102,7 +113,7 @@ public static class DatabaseMerger
             }
             if (failed != null)
             {
-                foreach (var (file, text) in before) db.Set(file, text);
+                foreach (var (file, snap) in before) db.Restore(file, snap);
                 owners.Clear(); foreach (var (k, v) in ownersBefore) owners[k] = v;
                 foreach (var r in mine)
                 {
@@ -166,31 +177,106 @@ public static class DatabaseMerger
     /// <summary>The game's own database files as they were before any mod changed them, looked up by key.</summary>
     sealed class Vanilla
     {
-        readonly IDatabaseTexts _db;
-        readonly Dictionary<string, string> _texts = new(StringComparer.Ordinal);
+        readonly MergeDb _db;
+        /// <summary>Each file's text before the first mod changed it (the merge replaces a file's bytes, never changes
+        /// them, so this is the same array, not a copy).</summary>
+        readonly Dictionary<string, byte[]> _bytes = new(StringComparer.Ordinal);
+        /// <summary>The key index of the last text read of each file, vanilla or current; rebuilt only when that text
+        /// is another one (the scene orders look up the same files hundreds of times).</summary>
         readonly Dictionary<string, (byte[] bytes, Dictionary<string, (int s, int e)> keys)> _index = new(StringComparer.Ordinal);
-        public Vanilla(IDatabaseTexts db) => _db = db;
-        /// <summary>Remembers a file's text before the first mod changes it (strings are immutable: no copy is made).</summary>
-        public void Keep(string file) { if (!_texts.ContainsKey(file) && _db.Has(file)) _texts[file] = _db.Get(file); }
+        public Vanilla(MergeDb db) => _db = db;
+        public void Keep(string file) { if (!_bytes.ContainsKey(file) && _db.Has(file)) _bytes[file] = _db.GetUtf8(file); }
         public JsonObject Item(string file, string fieldKey) => Find(file, fieldKey, vanilla: true);
         public JsonObject Current(string file, string fieldKey) => Find(file, fieldKey, vanilla: false);
         JsonObject Find(string file, string fieldKey, bool vanilla)
         {
-            string text;
-            if (vanilla) { Keep(file); if (!_texts.TryGetValue(file, out text)) return null; }
-            else { if (!_db.Has(file)) return null; text = _db.Get(file); }
-            var cacheKey = (vanilla ? "v\0" : "c\0") + file;
-            if (!vanilla) _index.Remove(cacheKey);
-            if (!_index.TryGetValue(cacheKey, out var ix))
-            {
-                var bytes = Encoding.UTF8.GetBytes(text.TrimStart('\uFEFF'));
-                var (_, _, elems) = JsonMerge.ScanItems(bytes, JsonMerge.KeyFieldsFor(file));
-                var keys = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
-                foreach (var el in elems) foreach (var k in el.keys) keys.TryAdd(k, (el.start, el.end));
-                _index[cacheKey] = ix = (bytes, keys);
-            }
-            if (!ix.keys.TryGetValue(fieldKey, out var at)) return null;
-            return JsonNode.Parse(Encoding.UTF8.GetString(ix.bytes, at.s, at.e - at.s)) as JsonObject;
+            byte[] bytes;
+            if (vanilla) { Keep(file); if (!_bytes.TryGetValue(file, out bytes)) return null; }
+            else { if (!_db.Has(file)) return null; bytes = _db.GetUtf8(file); }
+            var keys = Index(vanilla ? "v\0" + file : "c\0" + file, bytes, file);
+            if (!keys.TryGetValue(fieldKey, out var at)) return null;
+            return JsonNode.Parse(Encoding.UTF8.GetString(bytes, at.s, at.e - at.s)) as JsonObject;
+        }
+        Dictionary<string, (int s, int e)> Index(string slot, byte[] bytes, string file)
+        {
+            if (_index.TryGetValue(slot, out var ix) && ReferenceEquals(ix.bytes, bytes)) return ix.keys;
+            // The current text is often still the vanilla one: share its index.
+            var other = slot[0] == 'v' ? "c" + slot[1..] : "v" + slot[1..];
+            if (_index.TryGetValue(other, out var ox) && ReferenceEquals(ox.bytes, bytes)) { _index[slot] = ox; return ox.keys; }
+            var (_, _, elems) = JsonMerge.ScanItems(bytes, JsonMerge.KeyFieldsFor(file));
+            var keys = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
+            foreach (var el in elems) foreach (var k in el.keys) keys.TryAdd(k, (el.start, el.end));
+            _index[slot] = (bytes, keys);
+            return keys;
         }
     }
+}
+
+/// <summary>
+/// The merge's working copy of the game's database. Each file is read from the game once, kept as UTF-8 (what the
+/// merge reads and writes; half the size of a string), and written back once, by <see cref="Flush"/>, if a mod
+/// changed it. Texts are replaced, never changed in place, so a reference to an earlier text (the vanilla one, or a
+/// mod's rollback point) stays what it was.
+/// </summary>
+public sealed class MergeDb : IDatabaseTexts
+{
+    readonly IDatabaseTexts _game;
+    sealed class Entry { public string Text; public byte[] Utf8; public bool Changed; }
+    readonly Dictionary<string, Entry> _files = new(StringComparer.Ordinal);
+    List<string> _names;
+
+    public MergeDb(IDatabaseTexts game) => _game = game;
+    public IEnumerable<string> Names => _names ??= _game.Names.ToList();
+    public bool Has(string file) => _files.ContainsKey(file) || _game.Has(file);
+    Entry Of(string file)
+    {
+        if (!_files.TryGetValue(file, out var e)) _files[file] = e = new Entry { Text = _game.Get(file) };
+        return e;
+    }
+    public string Get(string file)
+    {
+        var e = Of(file);
+        return e.Text ??= Encoding.UTF8.GetString(e.Utf8);
+    }
+    /// <summary>The file as UTF-8, without a byte order mark. Callers must not change the array.</summary>
+    public byte[] GetUtf8(string file)
+    {
+        var e = Of(file);
+        if (e.Utf8 == null)
+        {
+            var text = e.Text.AsSpan().TrimStart('\uFEFF');
+            e.Utf8 = new byte[Encoding.UTF8.GetByteCount(text)];
+            Encoding.UTF8.GetBytes(text, e.Utf8);
+            // Only one form of a big file is kept; the text comes back from the bytes if something asks for it.
+            if (e.Text.Length > 1 << 20) e.Text = null;
+        }
+        return e.Utf8;
+    }
+    public void Set(string file, string json) { var e = Of(file); e.Text = json; e.Utf8 = null; e.Changed = true; }
+    public void SetUtf8(string file, byte[] utf8)
+    {
+        var e = Of(file);
+        if (ReferenceEquals(e.Utf8, utf8)) return;   // the merge changed nothing
+        e.Utf8 = utf8; e.Text = null; e.Changed = true;
+    }
+
+    public readonly record struct Snapshot(string Text, byte[] Utf8, bool Changed);
+    /// <summary>The file as it is now, to go back to (references, not copies).</summary>
+    public Snapshot Save(string file) { var e = Of(file); return new(e.Text, e.Utf8, e.Changed); }
+    public void Restore(string file, Snapshot s) { var e = Of(file); e.Text = s.Text; e.Utf8 = s.Utf8; e.Changed = s.Changed; }
+
+    /// <summary>Writes each changed file to the game, once, and lets go of the copies.</summary>
+    public void Flush()
+    {
+        foreach (var (file, e) in _files)
+        {
+            if (e.Changed) _game.Set(file, e.Text ?? Encoding.UTF8.GetString(e.Utf8));
+            e.Text = null; e.Utf8 = null;
+        }
+        _files.Clear();
+    }
+
+    /// <summary>A file as UTF-8 from any database: the working copy's own bytes, or encoded.</summary>
+    public static byte[] Utf8Of(IDatabaseTexts db, string file) =>
+        db is MergeDb m ? m.GetUtf8(file) : Encoding.UTF8.GetBytes(db.Get(file).TrimStart('\uFEFF'));
 }

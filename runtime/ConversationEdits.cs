@@ -65,7 +65,7 @@ public static class ConversationEdits
 
     /// <summary>Applies one mod's edits. Throws only when the file itself is unusable; each edit that cannot be applied
     /// is skipped and described in <paramref name="rec"/>.</summary>
-    public static void Apply(IDatabaseTexts db, JsonElement root, MergeRecord rec, Shared shared, Action<string, string> setFile)
+    public static void Apply(IDatabaseTexts db, JsonElement root, MergeRecord rec, Shared shared, Action<string, byte[]> setFile)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
             throw new FormatException("the file must be {\"items\": [edits]}");
@@ -429,7 +429,7 @@ public static class ConversationEdits
             var paths = store.DialoguePaths();
             foreach (var (file, group) in new[] { ("ConversationData", "ConversationProperties"), ("NarrationData", "NarrationProperties") })
                 if (db.Has(file))
-                    FlowItems.Each(db.Get(file), x =>
+                    FlowItems.Each(MergeDb.Utf8Of(db, file), x =>
                     {
                         var name = FlowItems.Str(x, "NameInDatabase"); if (name == null) return;
                         var c = new Conv { name = name, dialogue = x.TryGetProperty(group, out var g) ? FlowItems.Str(g, "Dialogue") ?? "" : "" };
@@ -443,7 +443,7 @@ public static class ConversationEdits
                 _convs.TryAdd(DialogueIndex.EpilogueName(pack), new Conv { name = DialogueIndex.EpilogueName(pack), dialogue = path, packs = { pack },
                     root = paths.byPath.TryGetValue(path, out var r) ? r : paths.byName.TryGetValue(path, out var r2) ? r2 : null });
             if (db.Has("CharacterData"))
-                FlowItems.Each(db.Get("CharacterData"), x =>
+                FlowItems.Each(MergeDb.Utf8Of(db, "CharacterData"), x =>
                 {
                     var id = FlowItems.Str(x, "Id"); if (id == null) return;
                     var packs = new List<string>();
@@ -504,7 +504,7 @@ public static class ConversationEdits
             foreach (var file in FlowItems.NodeFiles)
             {
                 if (!db.Has(file)) continue;
-                var bytes = Encoding.UTF8.GetBytes(db.Get(file).TrimStart('﻿'));
+                var bytes = MergeDb.Utf8Of(db, file);
                 var (s, en, elems) = JsonMerge.ScanItems(bytes, keys);
                 _files[file] = (bytes, s, en, elems);
                 for (int i = 0; i < elems.Count; i++)
@@ -675,39 +675,27 @@ public static class ConversationEdits
             return (byPath, byName);
         }
 
-        public void Commit(Action<string, string> setFile)
+        public void Commit(Action<string, byte[]> setFile)
         {
-            var byFile = new Dictionary<string, Dictionary<int, string>>(StringComparer.Ordinal);
+            var byFile = new Dictionary<string, Dictionary<int, byte[]>>(StringComparer.Ordinal);
             foreach (var id in _dirty)
             {
                 var at = _byId[id];
                 var n = JsonNode.Parse(_loaded[id].ToJsonString())!.AsObject();
                 n.Remove("$type");
-                (byFile.TryGetValue(at.file, out var d) ? d : byFile[at.file] = new())[at.index] = n.ToJsonString(Files.Json);
+                (byFile.TryGetValue(at.file, out var d) ? d : byFile[at.file] = new())[at.index] = Encoding.UTF8.GetBytes(n.ToJsonString(Files.Json));
             }
-            var adds = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var adds = new Dictionary<string, List<byte[]>>(StringComparer.Ordinal);
             foreach (var (type, node) in _added)
             {
                 var file = type + "Data";
-                (adds.TryGetValue(file, out var l) ? l : adds[file] = new()).Add(node.ToJsonString(Files.Json));
+                (adds.TryGetValue(file, out var l) ? l : adds[file] = new()).Add(Encoding.UTF8.GetBytes(node.ToJsonString(Files.Json)));
                 if (!byFile.ContainsKey(file)) byFile[file] = new();
             }
             foreach (var (file, repl) in byFile)
             {
                 if (!_files.TryGetValue(file, out var f)) throw new FormatException($"the game has no {file}");
-                using var ms = new MemoryStream(f.bytes.Length + 4096);
-                ms.Write(f.bytes, 0, f.start);
-                bool first = true;
-                void Sep() { if (!first) ms.WriteByte((byte)','); first = false; }
-                for (int i = 0; i < f.elems.Count; i++)
-                {
-                    Sep();
-                    if (repl.TryGetValue(i, out var r)) { var b = Encoding.UTF8.GetBytes(r); ms.Write(b, 0, b.Length); }
-                    else ms.Write(f.bytes, f.elems[i].start, f.elems[i].end - f.elems[i].start);
-                }
-                if (adds.TryGetValue(file, out var al)) foreach (var a in al) { Sep(); var b = Encoding.UTF8.GetBytes(a); ms.Write(b, 0, b.Length); }
-                ms.Write(f.bytes, f.end, f.bytes.Length - f.end);
-                setFile(file, Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
+                setFile(file, JsonMerge.Rebuild(f.bytes, f.start, f.end, f.elems, repl, adds.TryGetValue(file, out var al) ? al : new()));
             }
         }
     }
