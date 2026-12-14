@@ -256,6 +256,9 @@ const opTitle: string = K('ZilleCampaign', 'OperationTitle');
 const phaseTitle = (p: number): string => S('ZilleCampaign', 'PhaseTitle', p);
 const phase1 = phaseTitle(1);
 const lastObjective = K('WarCouncil', 'VarLastObjective');
+/** The aim a phase fought, kept when it ends: its report's versions read this, not the council's last aim, which the
+ *  next council changes while the report can still be read. */
+const phaseObjective = (p: number) => `ZilleWar.Council_Phase${p}Objective`;
 const phaseReports: { won: any; lost: any }[] = [];
 for (let p = 1; p <= 3; p++) {
   const pair = { won: null as any, lost: null as any };
@@ -266,9 +269,9 @@ for (let p = 1; p <= 3; p++) {
     const it = reportItem(title, main?.text ?? '');
     it.key = `ZilleWar_Report_Phase${p}_${outcome === 'won' ? 'Won' : 'Lost'}`; it.autoKey = false;
     const others = ds.filter(d => d !== main);
-    if (others.length) it.variants = { text: others.map(d => ({ id: '', rule: `${lastObjective} == "${d.objective}"`, text: d.text })) };
+    if (others.length) it.variants = { text: others.map(d => ({ id: '', rule: `${phaseObjective(p)} == "${d.objective}"`, text: d.text })) };
     pair[outcome] = it;
-    for (const d of ds) report.converted.push({ what: `after-action dispatch, phase ${p}, ${d.objective}, ${d.outcome}`, from: 'AfterAction.FullReport (AfterAction.cs:198-259), run on a set outcome', to: `report ${it.key}${d === main ? '' : ` (version for ${lastObjective} == "${d.objective}")`} (${d.assumed})`, route: 'automatic' });
+    for (const d of ds) report.converted.push({ what: `after-action dispatch, phase ${p}, ${d.objective}, ${d.outcome}`, from: 'AfterAction.FullReport (AfterAction.cs:198-259), run on a set outcome', to: `report ${it.key}${d === main ? '' : ` (version for ${phaseObjective(p)} == "${d.objective}")`} (${d.assumed})`, route: 'automatic' });
   }
   phaseReports.push(pair);
 }
@@ -311,7 +314,7 @@ op.phases = [1, 2, 3].map(p => ({
   ...newPhase(), title: phaseTitle(p), subtitle: `Objective: ${p === 1 ? aim : aimOf(SEQUENCE[p - 1])}`,
   placement: { mode: 'after', fragment: COUNCIL_KEYS[p - 1] }, token: K('ZilleOperation', 'TokenName'),
   condition: `${p === 1 ? `${declared} == true` : `${active} == true`} && ${ordered}`,
-  onEnd: `if ${lastWon} then\nEnableReport("${phaseReports[p - 1].won.key}");\nelse\nEnableReport("${phaseReports[p - 1].lost.key}");\nend`,
+  onEnd: `${phaseObjective(p)} = ${lastObjective};\nif ${lastWon} then\nEnableReport("${phaseReports[p - 1].won.key}");\nelse\nEnableReport("${phaseReports[p - 1].lost.key}");\nend`,
 }));
 const b = op.board;
 b.template = MAP_PREFIX + map.key;
@@ -476,6 +479,7 @@ const starts = new Map<string, string>([[K('ZilleCampaign', 'VarStrength'), Stri
 // kept when the council gives the order.
 const ownVars = new Map<string, 'Boolean' | 'Integer' | 'String'>();
 const own = (name: string, type: 'Boolean' | 'Integer' | 'String') => { ownVars.set(`ZilleWar.Council_${name}`, type); return `ZilleWar.Council_${name}`; };
+for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
 {
   const W = (n: string): string => K('WarCouncil', n);
   const ZILLE: string[] = [...K('AfterAction', 'ZilleCities')];
