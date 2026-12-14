@@ -5,13 +5,15 @@ Suzerain Modding Kit 2.4 and Pixel Crushers, so it does not run on 4.0. The port
 project that anyone can open and edit in the editor. The feature numbers (F1–F34) are those of
 [zille-inventory.md](zille-inventory.md).
 
-This page covers stages 1 and 2:
+This page covers stages 1 to 3:
 
 - the plan;
 - the importer, `tools/zille-import/`;
 - the first slice, proven in the game;
 - the kit gaps closed in stage 2 (shared sections, if/else in changes, text built from state, the project in
-  IndexedDB, facts) and the second slice.
+  IndexedDB, facts) and the second slice;
+- the kit gaps closed in stage 3 (facts that keep texts and numbers, conversations that come up again, landings) and
+  the third slice: the War Council and Phases II and III.
 
 ## The importer
 
@@ -117,14 +119,14 @@ Routes:
 |---|---|---|---|
 | F1 | Declaration and the roads to war | Conversations: the road to war after Konstantium, the balcony speech and the homecoming. Conversation edits: the AN branch, the King's reply flags and the declaration script. Memory items. | Automatic content; hand placement (C# `OnStep` offered the scenes). **Done: road to war and balcony in slice 1, the AN branch and the homecoming in slice 2.** |
 | F2 | War state, outcome words, relation lock | Memory items; a facts item that keeps the derived flags; foreign relation (relation lock) | Hand. The flags were recomputed in C# each step. **Done in slice 2** (outcome words come with Phase III). |
-| F3 | Campaign definition: one operation, three phases | War operation with three phases, objectives, a win rule, an ends-early rule and loss counters | Hand. The objective order is chosen at run time. **Phase I done.** |
+| F3 | Campaign definition: one operation, three phases | War operation with three phases, objectives, a win rule, an ends-early rule and loss counters | Hand. The objective order is chosen at run time: the council's facts pick the first aim not taken. **Done in slice 3.** |
 | F4 | Operation build on the war engine | War operation board: tile setups, supply lines, cities, layouts | Automatic. The mod's planning code runs in the importer. Phases II and III depend on the front, which the game's snapshot carries over (F7). |
 | F5 | Custom war map | War map with its picture and 134 tiles (outlines traced from the 3.1 masks, neighbours from `zille_tiles.json`) | Automatic. **Done.** |
 | F6 | Garrison and the strength meter | Board layouts, one per strength tier, picked by rules on `ZilleWar.War_Zille_Strength` | Automatic. **Done for Phase I.** |
-| F7 | Front carry-over between phases | The game's own resume of a multi-phase operation; Wehlen's landings as war events | Gap: no war event adds enemy units mid-war (small to medium). |
-| F8 | The War Council | Conversations | Mostly gap: about 400 sentences are assembled in C# from state at run time, not built with Talk (see big gaps). |
+| F7 | Front carry-over between phases | The game's own resume of a multi-phase operation; Wehlen's landings as war events | **Done in slice 3** (landings: gap 4, closed). |
+| F8 | The War Council | A conversation that comes up three times, and facts for what it talks about | **Done in slice 3.** Its texts were all written with Talk; the values they branch on are facts. |
 | F9 | Delegating to the General Staff (auto-resolve) | None | Gap (big): a phase cannot be resolved without opening the war map. |
-| F10 | After-action dispatch and result reports | Reports (win and lose) | Partial: the dispatch is written for fixed outcomes. Gap (big): text that changes with the phase played. **Two outcomes done for Phase I.** |
+| F10 | After-action dispatch and result reports | Reports (win and lose) | Partial: the dispatch is written for fixed outcomes. Gap (big): text that changes with the phase played. **Every phase: its aim taken or missed, a version per aim it can have (slice 3).** |
 | F11 | City capture and loss events | War events (capture) opening decisions with options and effects | Automatic, from the `CityEvents` tables. **Done in slice 2.** |
 | F12 | Supply war levers | Memory items, decisions and conversations, news, auto-run rules | Hand (rules); content automatic |
 | F13 | Calls and the call scheduler | Conversations placed per turn with rules; scene order | Hand. Priority-based choice of 0 to 4 calls becomes rules. |
@@ -208,15 +210,35 @@ Totals:
   playtest campaign at that turn, as the game's Load page does. `"lose"` makes the enemy take a tile, to test loss
   events.
 
+### Closed in stage 3
+
+- **Gap 1 for the War Council: state as text and numbers.** The council's 2,230 lines branch on about 45 values that
+  3.1 computed in C# as the council opened (`WarCouncil.Prepare`): lists of cities ("Zille and Nanta"), the last
+  phase's result, its dead, the plan's form. Its texts are already written out for every combination, so the council
+  needs the values, not new text. Facts now keep them: **a list of names** (the names whose rule holds, joined "A, B
+  and C"), **the first value whose rule holds** (a text or a number, with a fallback) and **a copy** of a sum while a
+  rule holds, besides yes/no. Lists and first-that-holds compile to one Lua row each. Versions per paragraph were not
+  needed: no sentence of the council is built at run time.
+- **Conversations that come up again.** A conversation can have more times ("It comes up again"): each is its own scene
+  (title, subtitle, moment, map place, rule) that opens the same lines. The council comes up on turns 4, 5 and 6.
+- **Gap 4, landings (F7).** A war operation's events can land units mid-war: units of a side, each with an optional
+  rule, at a phase and war turn or once a rule holds, next to the first of a list of tiles the side still holds, each
+  on the nearest free tile it holds (out of contact if asked). It happens once (a memory item of its own). The runtime
+  lands them after the game's own war events each turn (`WarFlowManager.EvaluateWarFlowEvents`); the placement is
+  game-independent and in `MergeTest --selftest`.
+- **Smaller.** A capture event can make changes without opening a scene; a phase can make changes when it ends (its
+  after-action report); the operation counts the land tiles the player holds (a war fact, starting at the board's
+  count); changes with an "if" that the runtime runs itself are written as Lua.
+
 ### Open
 
-1. **Assembled text, in full (F8, F10, F22, F23, F25).** Versions and values cover sentences chosen by rules. The War
-   Council and the dispatch join many such sentences into one text; whether versions per paragraph are enough is the
-   first question of slice 3.
+1. **Assembled text for the dispatch (F10, F22, F23, F25).** The War Council is covered (stage 3). The after-action
+   dispatch is still written for fixed outcomes: about 150 sentence templates joined from the map, the losses and the
+   orders.
 2. **Auto-resolve (F9).** There is no way to settle a war phase without the war map: no "resolve" outcome that books
-   losses and ownership.
+   losses and ownership. Slice 3 doesn't need it: every phase can be fought on the map, and the council's option to
+   give the Staff full authority is kept but still opens the map.
 3. **Map painting (F26).** The kit cannot paint part of a national-map region in another colour, or show a front band.
-4. **Mid-war enemy units (F7).** No war event lands enemy units on a tile.
 6. **Sequences.** The 3.1 mod used Pixel Crushers sequences for music and camera cues (`PlaySceneMusic`, 72 of them).
    The structurer reports them; there is no kit field. Links from a mod's own conversation into a game conversation are
    also missing; links from an edit's lines are done (gap 9). Slice 2 needs neither.
@@ -235,7 +257,7 @@ Totals:
 |---|---|---|
 | 1 | The road to war after Konstantium, the balcony speech, the King's reply at the AN, the Zille war map, Phase I with its garrison tiers and result reports | Done (stage 1) |
 | 2 | The AN route (F1 rest): the injected AN branch, the homecoming, war state flags (F2), city capture and loss events (F11) | Done (stage 2) |
-| 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Next. Gaps 9 and 5 are closed; first measure how much of the council's assembled text versions cover (open gap 1); gap 4 for the landings |
+| 3 | The War Council (F8) and Phases II and III (F3, F4, F6, F7) | Done (stage 3) |
 | 4 | Supply war, calls and attitudes (F12–F15, F30) | The calls now fit (gap 9); their music cues wait on gap 6 |
 | 5 | Decrees and lasting modifiers (F17–F19) | |
 | 6 | News, reports, codex and text overrides (F22–F25) | Text versions cover sentences chosen by rules |
@@ -379,3 +401,49 @@ Runs (each with a 6 GB cap):
 | 3 | 9 min | Same, one menu further |
 | 4 | 10 min | Everything above; the decision option order and the stale text version found |
 | 5 | 10 min | Both fixed; every check passes |
+
+## Slice 3 in detail
+
+**What the council's text needs.** The 3.1 War Council is one Talk conversation of 2,230 nodes. The structurer turns it
+into 59 sections and about 1,560 lines. Its only problems are 66 music cues with a "continue" pause (gap 6) and one
+comparison with nil (now compared with the item's starting value). Nothing in its text is joined at run time: where a
+line names cities, 3.1 wrote one line per combination ("Wehlen still holds all four cities", "We hold Zille and
+Nanta", ...) and chose between them with rules on about 45 values computed in C# (`WarCouncil.Prepare`). So the gap
+was those values, and the general feature that closes it is facts that keep texts and numbers (see "Closed in stage
+3"). The importer writes them as one facts item of 64 facts, in the order 3.1 computed them:
+
+| 3.1 value | Kind of fact |
+|---|---|
+| the turn, the phase, the meetings' kind, the aim (Harbor, Wall, Ports), its name now ("Isor" once Nanta is ours) | copy; first that holds |
+| the cities held and left ("Zille and Nanta"), the occupied Rizian towns, the ports left | lists of names |
+| the last phase: its aim, result ("won", "partial", "other", "missed"), the cities won and lost, extra cities taken, the ground | first that holds; lists; yes/no per city |
+| its dead and the loss tier | copies of the totals minus those at the phase's start; first that holds |
+| the old wall broken, Fort Moridia ours | yes/no kept by capture events on the 9 wall tiles and the fort's tile |
+| the war plan's form for the next aim and why it changed (`WarCouncil.Form`) | first that holds, on the unit totals |
+| the progress meeting's matter, in rotation | first that holds (`%` on the meetings) |
+
+What the next council compares with (the aim, the cities held, the land tiles held, the dead) is kept by the
+council's ending changes when the King gives the order. The standing naval orders lapse in its beginning changes.
+
+**The council's times.** One conversation, "Briefing on the Liberation of Zille", placed right after the balcony speech
+(turn 4); then "Operation: Northern Crown - Phase II Briefing" with the Wehlen negotiations (turn 5) and "Phase III
+Briefing" with the workers' strike (turn 6). Each is shown while the war is on and a city is left to take.
+
+**The phases.** Phase N comes up in the step after the N-th council, when the council gave the order this turn
+(`Council_OrderTurn` is the current turn). Phases II and III resume the board the phase before left, from the game's
+own save. Each phase ends with its after-action report: the won one if the aim the council chose was taken, else the
+lost one, each with a version for every aim the phase can have (Phase II fights Zille again if it held). The operation
+is won when all four cities are taken; liberated and defeated are facts of its result.
+
+**The landings.** Before Phases II and III (war turn 1), Wehzek units land next to the first port Wehlen holds (Nanta,
+Isor, Zille), on free ground out of contact: a tank while the garrison is strong, an infantry unit at the default tier
+or better, and up to two more by the strait orders (none while the fleet hunts in the strait, one while the Lespian
+patrols are thin and the submarines are in, two while nobody watches). Their changes record how many landed and where,
+for the next council.
+
+**Not ported in this slice** (all listed in the report): the board changes 3.1 made per phase from the orders (forts,
+barrages, breaches, drop zones, landing waters); the Staff fighting a phase (F9); the council's music; the dispatch
+that changes with the losses and orders (F10); holding at the first council (the phases are in a fixed order).
+
+Importer result: 4 conversations (the council with two more times), 80 items, 216 memory items; 0 compile errors,
+20 warnings (the board's "already holds the tile" notes and two question menus), 0 problems.

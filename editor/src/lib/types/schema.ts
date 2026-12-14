@@ -67,7 +67,8 @@ export interface ContentType {
   defaults: () => Record<string, any>;
   /** Memory items the editor makes for an item (its "published" flag, its amount, ...). `from` starts one with a text
    *  of the game's (the runtime's "$valueFrom"), so the mod never holds a copy of it. */
-  memory?: (item: Item, mod: Mod) => { name: string; type: VarType; value: string; description: string; from?: { file: string; name: string; field: string; expect?: string } }[];
+  /** `war`: the war index the mod is compiled against (else the one the editor has loaded). */
+  memory?: (item: Item, mod: Mod, war?: WarIndex | null) => { name: string; type: VarType; value: string; description: string; from?: { file: string; name: string; field: string; expect?: string } }[];
   check: (item: Item, ctx: Ctx) => void;
   compile: (item: Item, ctx: Ctx) => void;
   /** A short line for the overview list. */

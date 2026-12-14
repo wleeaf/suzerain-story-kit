@@ -127,6 +127,13 @@ static class SelfTest
     static string _root;
 
     static void Case(string name) { _case = name; Console.WriteLine("- " + name); }
+    /// <summary>The runtime's source folder, found upwards from the test's build folder.</summary>
+    static string RuntimeDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "runtime", "Plugin.cs"))) return Path.Combine(d.FullName, "runtime");
+        return null;
+    }
     static void Ok(bool cond, string what)
     {
         if (cond) _pass++;
@@ -958,6 +965,27 @@ static class SelfTest
             var r = WarKit.Resolve(mod, null, _ => true, null, new());
             var t = r.TileSetups[0].Tiles.ToDictionary(x => x.Tile);
             Ok(r.Tiles.Count == 2 && t["1"].Type == "Land" && t["1"].Owner == "Player" && t["S1"].Owner == "EmptySea", "defaults: land held by the player, empty sea");
+        }
+
+        Case("every game hook in the runtime is installed by the plugin");
+        {
+            // A [HarmonyPatch] class that no Patch(...) call names never runs, and nothing says so in the game.
+            var dir = RuntimeDir();
+            Ok(dir != null, "the runtime's source is found next to the tests");
+            if (dir != null)
+            {
+                var plugin = File.ReadAllText(Path.Combine(dir, "Plugin.cs"));
+                int hooks = 0;
+                foreach (var f in Directory.GetFiles(dir, "*.cs"))
+                    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f),
+                                 @"^\[HarmonyPatch[^\n]*\n(?:\[[^\n]*\n)*\s*(?:(?:public|internal|static|sealed)\s+)*class\s+(\w+)", System.Text.RegularExpressions.RegexOptions.Multiline))
+                    {
+                        hooks++;
+                        var name = m.Groups[1].Value;
+                        Ok(plugin.Contains($"typeof({name})"), $"{Path.GetFileName(f)}: {name} is a game hook that Plugin.cs never installs");
+                    }
+                Ok(hooks >= 30, $"found the runtime's game hooks ({hooks})");
+            }
         }
 
         Case("war landings: read, checked against the board, and placed on free tiles near the first port the side holds");

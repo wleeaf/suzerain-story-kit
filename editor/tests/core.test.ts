@@ -946,11 +946,13 @@ if (process.env.MODKIT_DX) {
       JSON.stringify(kl.units) === JSON.stringify([{ unit: 'LandUnit_Armor', when: 'RiziaDLC.Resources_Budget > 3' }, { unit: 'LandUnit_Infantry' }, { unit: 'NavalUnit_MilitaryShip' }]) &&
       kl.flag === 'BridgeMod.War_IronGate_Landed1' && kl.instruction.includes('-= 1'), 'a landing in the kit format: ' + JSON.stringify(kl));
     ok(lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_Landed1' && v.type === 'Boolean') &&
-      lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_TilesHeld' && v.type === 'Integer') && lo.kit.WarOperation.items[0].tilesHeld === 'BridgeMod.War_IronGate_TilesHeld',
-      'a landing has its own “landed” memory item, and the operation keeps the tiles held');
+      lo.files._Variables.items.some((v: any) => v.name === 'BridgeMod.War_IronGate_TilesHeld' && v.type === 'Integer' && v.value === '3') && lo.kit.WarOperation.items[0].tilesHeld === 'BridgeMod.War_IronGate_TilesHeld',
+      'a landing has its own “landed” memory item, and the operation keeps the tiles held, starting at the board’s (3 land tiles)');
     const kc = kev.find((e: any) => e.on === 'capture' && e.tile === '6');
     ok(kc && !('fragment' in kc) && kc.instruction.includes('+= 1'), 'a capture event can make changes without opening a scene: ' + JSON.stringify(kc));
     ok(lo.files.WarFragmentData.items[0].StoryFragmentProperties.OnStoryFragmentEndInstruction.endsWith('EnableReport("BridgeMod_WarWon");'), 'a phase’s own changes run when it ends');
+    const li = compile(warMod(m => wop(m).events.push({ ...land, instruction: 'if RiziaDLC.Resources_Budget > 3 then\nRiziaDLC.Resources_Budget -= 1;\nend' })), ix, null, wf).kit.WarOperation.items[0].events.find((e: any) => e.on === 'land');
+    ok(li?.instruction.startsWith('if Variable["RiziaDLC.Resources_Budget"] > 3 then'), 'changes with an “if” that the runtime runs are written as Lua: ' + li?.instruction);
     const lp = (f: (e: any) => void) => compile(warMod(m => { const e = structuredClone(land); f(e); wop(m).events.push(e); }), ix, null, wf).problems.map(p => p.text);
     ok(has(lp(e => { e.units = []; }), 'lands no units'), 'a landing without units is an error');
     ok(has(lp(e => { e.units[0].unit = 'City_Alpha'; }), 'which can’t land'), 'a city can’t land');

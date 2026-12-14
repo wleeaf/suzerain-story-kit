@@ -15,6 +15,9 @@
 // Slice 2: the declaration of war from the podium at the AN (an option added to the AN's menus, with its ~120 lines),
 // the homecoming that evening, the war's state as facts (F2) with Wehlen at war while it lasts, and the city capture
 // and loss events (F11): decisions over the war map with their news and reports.
+// Slice 3: the War Council (F8), held each war turn, with the state it talks about kept as facts; Phases II and III on
+// the same board, carried over from the phase before; Wehzek landings between phases (gap 4); an after-action report at
+// the end of every phase and the operation's verdict at its end.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -26,14 +29,14 @@ import type { Sel } from './zille31.ts';
 import { phaseOneBoard, TIERS, UNITS } from './board.ts';
 import { findScenes } from './scenes.ts';
 import { measure, summary, type Db31 } from './refs.ts';
-import { phaseOneDispatches } from './reports.ts';
+import { campaignDispatches, SEQUENCE } from './reports.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
-import { TypeRef } from './interp.ts';
+import { EnumVal, TypeRef } from './interp.ts';
 import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
 import { newItem, typeById } from '../../editor/src/lib/types/index.ts';
 import { unitVars } from '../../editor/src/lib/types/unittype.ts';
 import { newEdit } from '../../editor/src/lib/types/convedit.ts';
-import { newEvent, newPhase } from '../../editor/src/lib/types/warop.ts';
+import { newEvent, newPhase, warFacts } from '../../editor/src/lib/types/warop.ts';
 import { MAP_PREFIX, type MapTile } from '../../editor/src/lib/types/warmap.ts';
 import { compile } from '../../editor/src/lib/compile.ts';
 import { checkWar } from '../../editor/src/lib/warindex.ts';
@@ -240,8 +243,9 @@ if (db31) {
 }
 
 // ---------------------------------------------------------------- reports
-const mainLine = board.supplyLines.find(l => l.at(-1) === board.target) ?? board.supplyLines[0] ?? [];
-const disp = phaseOneDispatches(z, mainLine);
+// After every phase the General Staff's dispatch: a won and a lost report per phase, each with a version for every aim
+// the phase can have (it fights the first aim not yet taken). The operation's own verdict is shown at its end.
+const disp = campaignDispatches(z);
 report.problems.push(...disp.problems);
 const reportItem = (title: string, text: string) => {
   const it = Object.assign(newItem(mod, typeById('report')!, title), { text, kind: 'Default', token: K('ZilleOperation', 'TokenName'), show: 'change' });
@@ -249,20 +253,66 @@ const reportItem = (title: string, text: string) => {
   return it;
 };
 const opTitle: string = K('ZilleCampaign', 'OperationTitle');
-const phase1: string = S('ZilleCampaign', 'PhaseTitle', 1);
-const won = disp.dispatches.find(d => d.outcome === 'won'), lost = disp.dispatches.find(d => d.outcome === 'lost');
-const winReport = reportItem(`${phase1}: After-Action Report`, won?.text ?? '');
-winReport.key = 'ZilleWar_Report_Phase1_Won'; winReport.autoKey = false;
-const loseReport = reportItem(`${phase1}: After-Action Report `.trim() + ' (Zille Holds)', lost?.text ?? '');
-loseReport.key = 'ZilleWar_Report_Phase1_Lost'; loseReport.autoKey = false;
-for (const d of disp.dispatches) report.converted.push({ what: `after-action dispatch, ${d.outcome}`, from: 'AfterAction.FullReport (AfterAction.cs:198-259), run on a set outcome', to: `report ${d.outcome === 'won' ? winReport.key : loseReport.key} (${d.assumed})`, route: 'automatic' });
-report.notConverted.push({ what: 'the dispatch as it changes with the phase played', where: 'AfterAction.cs', why: 'the 3.1 dispatch is written at the phase’s end from the map, the losses, the War Council’s orders and earlier phases (about 150 sentence templates); a kit report holds one text, so two outcomes are kept (gap F10)' });
+const phaseTitle = (p: number): string => S('ZilleCampaign', 'PhaseTitle', p);
+const phase1 = phaseTitle(1);
+const lastObjective = K('WarCouncil', 'VarLastObjective');
+const phaseReports: { won: any; lost: any }[] = [];
+for (let p = 1; p <= 3; p++) {
+  const pair = { won: null as any, lost: null as any };
+  for (const outcome of ['won', 'lost'] as const) {
+    const ds = disp.dispatches.filter(d => d.phase === p && d.outcome === outcome);
+    const main = ds.find(d => d.objective === SEQUENCE[p - 1]) ?? ds.at(-1);
+    const title = p === 1 && outcome === 'lost' ? `${phase1}: After-Action Report (Zille Holds)` : `${phaseTitle(p)}: After-Action Report`;
+    const it = reportItem(title, main?.text ?? '');
+    it.key = `ZilleWar_Report_Phase${p}_${outcome === 'won' ? 'Won' : 'Lost'}`; it.autoKey = false;
+    const others = ds.filter(d => d !== main);
+    if (others.length) it.variants = { text: others.map(d => ({ id: '', rule: `${lastObjective} == "${d.objective}"`, text: d.text })) };
+    pair[outcome] = it;
+    for (const d of ds) report.converted.push({ what: `after-action dispatch, phase ${p}, ${d.objective}, ${d.outcome}`, from: 'AfterAction.FullReport (AfterAction.cs:198-259), run on a set outcome', to: `report ${it.key}${d === main ? '' : ` (version for ${lastObjective} == "${d.objective}")`} (${d.assumed})`, route: 'automatic' });
+  }
+  phaseReports.push(pair);
+}
+report.notConverted.push({ what: 'the dispatch as it changes with the phase played', where: 'AfterAction.cs', why: 'the 3.1 dispatch is written at the phase’s end from the map, the losses, the War Council’s orders and earlier phases (about 150 sentence templates); a kit report holds texts chosen by rule, so each phase keeps the dispatch for its aim taken or missed, with 4 Rizian and 9 Wehzek units lost (gap F10)' });
+// The operation's verdict (ZilleReports.Register), its texts read from the 3.1 code.
+const verdict: { title: string; text: string }[] = [];
+{
+  const keep = { ...z.interp.intercepts };
+  z.interp.intercepts['ZilleReports.Find'] = () => null;
+  z.interp.intercepts['ZilleReports.Add'] = () => null;
+  z.interp.intercepts['ZilleReports.Clone'] = a => { verdict.push({ title: a[3], text: a[4] }); return null; };
+  S('ZilleReports', 'Register', 'Operation_1_Result_Won', 'Operation_1_Result_Lost');
+  for (const k of ['ZilleReports.Find', 'ZilleReports.Add', 'ZilleReports.Clone']) if (!(k in keep)) delete z.interp.intercepts[k]; else z.interp.intercepts[k] = keep[k];
+}
+const winReport = reportItem(verdict[0]?.title ?? `${opTitle} Successful`, verdict[0]?.text ?? '');
+winReport.key = 'ZilleWar_Report_Operation_Won'; winReport.autoKey = false;
+const loseReport = reportItem(verdict[1]?.title ?? `${opTitle} Ends Short of Its Objectives`, verdict[1]?.text ?? '');
+loseReport.key = 'ZilleWar_Report_Operation_Lost'; loseReport.autoKey = false;
+report.converted.push({ what: 'the operation’s verdict, won and lost', from: 'ZilleReports.Register (ZilleReports.cs:15-30)', to: `reports ${winReport.key}, ${loseReport.key}`, route: 'automatic' });
+report.handMapped.push({ what: 'the verdict’s text', where: 'ZilleReports.SetDescription, ZilleCampaign.cs:514-519', why: '3.1 replaced the verdict’s text with the last phase’s dispatch; the port keeps the verdict’s own text, and the last phase’s dispatch comes as its own report' });
 
-// ---------------------------------------------------------------- the operation, Phase I
+// ---------------------------------------------------------------- the operation, Phases I to III
+// Each phase comes up in the step after its War Council, when the council gave the order this turn (3.1: phase = turn - 3,
+// opened once the council had met). Phases II and III resume the board as the phase before left it (the game keeps it in
+// the save); the Wehzek landings between phases are events of the operation.
 const op = newItem(mod, typeById('warop')!, opTitle);
 op.key = 'ZilleWar_Op_NorthernCrown'; op.autoKey = false;
 const declared = K('AnDeclaration', 'VarDeclared');
-op.phases = [{ ...newPhase(), title: phase1, subtitle: `Objective: ${aim}`, placement: { mode: 'after', fragment: 'ZilleWar_BalconyDeclaration' }, token: K('ZilleOperation', 'TokenName'), condition: declared }];
+const active = K('WarState', 'VarActive');
+const CUR = 'RiziaDLCSetup.CurrentTurn';
+const ordered = `${K('WarCouncil', 'VarOrderTurn')} == ${CUR}`;
+const COUNCIL_KEYS = ['ZilleWar_Council', 'ZilleWar_Council_2', 'ZilleWar_Council_3'];
+const aimOf = (o: string): string => z.interp.member(S('ZilleCampaign', 'Info', new EnumVal('Objective', o)), 'Target');
+const townsOf = (o: string): string[] => [...z.interp.member(S('ZilleCampaign', 'Info', new EnumVal('Objective', o)), 'Towns')];
+const captured = (town: string) => unitVars(mod, cityItems.get(town)).captured.name;
+const taken = (o: string) => townsOf(o).map(t => `${captured(t)} == true`).join(' && ');
+/** The aim fought in the phase just played (the council keeps it when it gives the order) was taken. */
+const lastWon = SEQUENCE.map(o => `(${lastObjective} == "${o}" && ${taken(o)})`).join(' || ');
+op.phases = [1, 2, 3].map(p => ({
+  ...newPhase(), title: phaseTitle(p), subtitle: `Objective: ${p === 1 ? aim : aimOf(SEQUENCE[p - 1])}`,
+  placement: { mode: 'after', fragment: COUNCIL_KEYS[p - 1] }, token: K('ZilleOperation', 'TokenName'),
+  condition: `${p === 1 ? `${declared} == true` : `${active} == true`} && ${ordered}`,
+  onEnd: `if ${lastWon} then\nEnableReport("${phaseReports[p - 1].won.key}");\nelse\nEnableReport("${phaseReports[p - 1].lost.key}");\nend`,
+}));
 const b = op.board;
 b.template = MAP_PREFIX + map.key;
 b.tiles = null;
@@ -274,31 +324,38 @@ for (const t of board.tiles) {
 }
 b.layouts = board.layouts.map((l, i, all) => ({ when: i === all.length - 1 ? '' : rewrite(l.when), units: l.units.map(u => ({ ...u })) }));
 b.cities = board.cities.map(c => ({ tile: c.tile, unit: cityItems.get(c.town).key, side: c.side }));
-const captured = (town: string) => unitVars(mod, cityItems.get(town)).captured.name;
-op.resultRule = aimTowns.map(t => `${captured(t)} == true`).join(' && ');
+const allTaken = SEQUENCE.map(taken).join(' && ');
+op.resultRule = allTaken;
 op.winReport = winReport.key; op.loseReport = loseReport.key;
 op.endsEarly = rewrite(`(${board.cities.filter(c => c.side === 'Enemy').map(c => `${S('ZilleOperation', 'CapturedVar', c.town)} == true`).join(' && ')}) || RiziaDLC.Army_Unit_GrandTotal_Deployed + RiziaDLC.Army_Unit_GrandTotal_Total <= 0`);
 op.resultVar = S('ZilleCampaign', 'ResultVar', 0);
 op.enemyDead = K('ZilleCampaign', 'VarEnemyDeadTotal');
 op.playerDead = K('ZilleCampaign', 'VarPlayerDeadTotal');
 mod.items.push(op);
+const facts3 = warFacts(mod, op);
 report.converted.push({ what: `${phase1}: ${b.layouts.length} garrison layouts by the strength meter (${TIERS.map(t => t.tier).join(', ')}), ${Object.keys(b.setup).length} tile setups, ${b.supplyLines.length} supply lines, ${b.cities.length} cities`, from: 'ZilleOperation.BuildNext / BuildWarOperation (ZilleOperation.cs:56-330), Plan, Garrison, run in the interpreter', to: `war operation ${op.key}`, route: 'automatic' });
-report.handMapped.push({ what: `when ${phase1} is offered`, where: 'WarCouncil.cs:540-560, ZilleOperation.cs:79', why: `the 3.1 mod built the phase when its turn came (phase = turn - 3) and the War Council had met; the port places it after the balcony speech, shown when ${declared}` });
+report.converted.push({ what: 'Phases II and III, on the board the phase before left', from: 'ZilleOperation.BuildNext with a snapshot to resume (ZilleOperation.cs:79-90), PhaseResume (PhaseResume.cs)', to: `phases 2 and 3 of ${op.key}`, route: 'automatic' });
+report.handMapped.push({ what: 'when each phase is offered', where: 'WarCouncil.cs:519-570, ZilleOperation.cs:79', why: `the 3.1 mod built the phase when its turn came (phase = turn - 3) once the War Council had given the order; the port places phase N in the step after the N-th council and shows it when ${ordered}` });
+report.handMapped.push({ what: 'the operation’s result', where: 'ZilleCampaign.cs:466-503', why: `won when all four cities are taken (${allTaken}); it ends early when they are, or when the army is gone` });
+report.handMapped.push({ what: 'the report at the end of each phase', where: 'ZilleCampaign.cs:514-519', why: `a change when the phase ends: the won report if the aim the council chose was taken (${lastWon}), else the lost one` });
 for (const n of [
-  { what: 'the War Council’s orders on the board (approach, navy, bombardment)', where: 'WarCouncil.cs, ZilleOperation.cs:200-245', why: 'the slice has no War Council yet; the board is the one for no orders (a direct assault), as 3.1 built it before the first council' },
-  { what: 'Phases II and III and the strength meter’s levers', where: 'ZilleCampaign.cs, SupplyWar.cs', why: 'later slices; Phase I reads the meter only to pick its garrison' },
+  { what: 'the War Council’s orders on the board (approach, navy, bombardment)', where: 'WarCouncil.cs, ZilleOperation.cs:200-245', why: 'every phase opens on the one board (Phases II and III resume it as it was left); the forts, barrages, breaches, drop zones and landing waters 3.1 rebuilt per phase from the orders are not on it. The orders do decide the Wehzek landings' },
+  { what: 'holding the line at the first council', where: 'WarCouncil.cs:1304', why: 'the phases are fixed in order; when the King holds at the first council, Phase I is skipped and the next council offers Phase II on a board with no phase to resume from (not tested)' },
+  { what: 'phases fought by the General Staff (F9)', where: 'AutoResolve.cs', why: 'the council’s option to give the Staff full authority is kept, but its phases are still fought on the map: the kit has no auto-resolve (gap 2)' },
+  { what: 'the liberation’s surrender of the last garrisons', where: 'ZilleCampaign.cs:473-497', why: 'the Rizian towns still occupied stay occupied after a liberation' },
 ]) report.notConverted.push(n);
 
 // ---------------------------------------------------------------- the war's state (F2)
 // 3.1 recomputed its derived flags at every step in C# (WarFlags.Sync) and kept Wehlen at war with a Harmony patch
 // (WarState). Here they are facts, kept up to date by the game after every scene and step, and a foreign relation.
 const declaredHow = K('AnDeclaration', 'VarDeclaredHow');
-const active = K('WarState', 'VarActive');
 {
   const pales = K('WarFlags', 'PalesWar');
   const capturedZille = captured('Zille');
   const facts = Object.assign(newItem(mod, typeById('facts')!, 'The state of the Zille war'), {
     facts: [
+      { flag: K('ZilleCampaign', 'VarLiberated'), mode: 'mirror', rule: `${facts3.over.name} == true && ${facts3.won.name} == true` },
+      { flag: K('ZilleCampaign', 'VarDefeated'), mode: 'mirror', rule: `${facts3.over.name} == true && ${facts3.won.name} == false` },
       { flag: active, mode: 'mirror', rule: `${declared} == true && ${K('ZilleCampaign', 'VarLiberated')} == false && ${K('ZilleCampaign', 'VarDefeated')} == false && ${K('WarFlow', 'VarCeasefire')} == false` },
       { flag: K('WarFlags', 'Over'), mode: 'mirror', rule: `${declared} == true && ${active} == false` },
       { flag: K('WarFlags', 'ZilleCityHeld'), mode: 'mirror', rule: `${declared} == true && ${capturedZille} == true` },
@@ -311,10 +368,10 @@ const active = K('WarState', 'VarActive');
   const rel = Object.assign(newItem(mod, typeById('relation')!, 'Wehlen at war while it lasts'), { country: 'Rizia_Country_Wehlen', levels: [{ rule: `${active} == true`, level: 'AtWar' }] });
   rel.key = 'ZilleWar_Relation_WehlenAtWar'; rel.autoKey = false;
   mod.items.push(rel);
-  report.converted.push({ what: `the war's state: ${facts.facts.length} facts (at war, over, Zille held, two wars, the AN protocol cleared)`, from: 'WarFlags.Sync (WarFlags.cs:55-86), run every step', to: `facts ${facts.key}`, route: 'automatic' });
+  report.converted.push({ what: `the war's state: ${facts.facts.length} facts (liberated, defeated, at war, over, Zille held, two wars, the AN protocol cleared)`, from: 'WarFlags.Sync (WarFlags.cs:55-86), run every step', to: `facts ${facts.key}`, route: 'automatic' });
   report.converted.push({ what: 'Wehlen at war while the war lasts', from: 'WarState.Apply and the Relations_Wehlen patch (WarState.cs:28-110)', to: `foreign relation ${rel.key}`, route: 'automatic' });
   report.handMapped.push({ what: 'the occupied Rizian towns (Mave Nortus, Dapalle, Balle, Jales)', where: 'WarFlags.cs:66-72', why: '3.1 read them off the war map every step; a fact can’t see who holds a tile, so the town’s loss and liberation events set and clear its flag' });
-  report.notConverted.push({ what: 'the liberated and defeated flags', where: 'ZilleCampaign.cs:498-503', why: 'set when the last phase is booked (Phase III, a later slice); the facts read them' });
+  report.handMapped.push({ what: 'the liberated and defeated flags', where: 'ZilleCampaign.cs:498-503', why: `3.1 set them when the last phase was booked; here they are facts of the operation’s own result (${facts3.over.name}, ${facts3.won.name})` });
 }
 
 // ---------------------------------------------------------------- city capture and loss events (F11)
@@ -409,6 +466,203 @@ const active = K('WarState', 'VarActive');
   report.handMapped.push({ what: 'each city story told once per playthrough', where: 'CityEvents.News and Dispatch (CityEvents.cs:80-97)', why: 'WorldSystems.Once; a kit news article or report is published once whatever asks for it again' });
 }
 
+const starts = new Map<string, string>([[K('ZilleCampaign', 'VarStrength'), String(K('ZilleCampaign', 'DefaultStrength'))]]);
+// ---------------------------------------------------------------- the War Council (F8)
+// 3.1 offered the council each war turn from C# and, as it opened, computed about 45 values from the campaign (WarCouncil.
+// Prepare): lists of cities, the last phase's result, losses, the plan's form. The council's 2,230 lines branch on those
+// values (its texts come in every combination, written out by 3.1). Here the council is one conversation that comes up
+// three times (turns 4, 5 and 6), and the values are facts kept up to date by the game: lists of names, the first value
+// whose rule holds, copies of sums. What a value needs from the phase just fought (the map, the losses, the aim) is
+// kept when the council gives the order.
+const ownVars = new Map<string, 'Boolean' | 'Integer' | 'String'>();
+const own = (name: string, type: 'Boolean' | 'Integer' | 'String') => { ownVars.set(`ZilleWar.Council_${name}`, type); return `ZilleWar.Council_${name}`; };
+{
+  const W = (n: string): string => K('WarCouncil', n);
+  const ZILLE: string[] = [...K('AfterAction', 'ZilleCities')];
+  const RIZIAN: string[] = [...K('WarCouncil', 'RizianCities')];
+  const id = (c: string) => c.replace(/ /g, '');
+  const occ = (t: string): string => S('WarFlags', 'Occupied', t);
+  const V = {
+    turn: W('VarTurn'), phase: W('VarPhase'), kind: W('VarKind'), objective: W('VarObjective'), coastal: W('VarCoastal'), waited: W('VarWaited'),
+    fought: W('VarFought'), nextAim: W('VarNextAim'), portsLeft: W('VarPortsLeft'), lastObjective: W('VarLastObjective'), lastWon: W('VarLastWon'),
+    lastPhase: W('VarLastPhase'), lossTier: W('VarLossTier'), lastAim: W('VarLastAim'), lastResult: W('VarLastResult'), lastPart: W('VarLastPart'),
+    extraList: W('VarExtraList'), lostZList: W('VarLostZList'), gainedAny: W('VarGainedAny'), lostAny: W('VarLostAny'), lastGround: W('VarLastGround'),
+    nextRetake: W('VarNextRetake'), landedAt: W('VarLandedAt'), heldList: W('VarHeldList'), leftList: W('VarLeftList'), occupied: W('VarOccupied'),
+    hq: W('VarHq'), zilleBack: W('VarZilleBack'), wallBroken: W('VarWallBroken'), moridia: W('VarMoridia'), ourDead: W('VarOurDead'), theirDead: W('VarTheirDead'),
+    setback: W('VarSetback'), setbackWhy: W('VarSetbackWhy'), extraTaken: W('VarExtraTaken'), form: W('VarForm'), adapt: W('VarAdapt'), lastAdapt: W('VarLastAdapt'),
+    matter: W('VarMatter'), meetings: W('VarMeetings'), heldTurn: W('VarHeldTurn'), orderTurn: W('VarOrderTurn'), approach: W('VarApproach'),
+    opAdapt: W('VarOpAdapt'), opForm: W('VarOpForm'), navy: W('VarNavy'), subsOut: W('VarSubsOut'), councilHeld: K('WarFlow', 'VarCouncilHeld'),
+  };
+  const lostVar = (t: string) => `ZilleWar.Council_Lost_${id(t)}`;
+  const lostNowVar = (c: string) => `ZilleWar.Council_LostNow_${id(c)}`;
+  const backVar = (c: string) => `ZilleWar.Council_Retaken_${id(c)}`;
+  // Kept when the council gives the order (the phase's start), read at the next council.
+  const startHeld = (c: string) => own(`StartHeld_${id(c)}`, 'Boolean');
+  const startLost = (t: string) => own(`StartLost_${id(t)}`, 'Boolean');
+  const gained = (c: string) => own(`Gained_${id(c)}`, 'Boolean');
+  const lostEver = (c: string) => own(`LostEver_${id(c)}`, 'Boolean');
+  ownVars.set(V.opAdapt, 'String'); ownVars.set(V.opForm, 'String');
+  const startTiles = own('StartTiles', 'Integer'), startOurDead = own('StartOurDead', 'Integer'), startTheirDead = own('StartTheirDead', 'Integer');
+  const inAim = (c: string, aim: string) => [`${aim} == "${c}"`, ...(['Isor', 'Nanta'].includes(c) ? [`${aim} == "${aimOf('Ports')}"`] : [])].join(' || ');
+  const any = (xs: string[]) => xs.length ? xs.map(x => `(${x})`).join(' || ') : 'false';
+  const fact = (flag: string, mode: string, o: Partial<{ rule: string; rows: { value: string; rule: string }[]; otherwise: string; value: string; join: string }>) =>
+    ({ flag, mode, rule: o.rule ?? '', rows: o.rows ?? [], otherwise: o.otherwise ?? '', value: o.value ?? '', join: o.join ?? 'and' });
+  const tiles = facts3.tilesHeld.name;
+  const unitsOf = (u: string) => `RiziaDLC.Army_Unit_${u}_Total`;
+  const left = (o: string) => `!(${taken(o)})`;
+  const meet = (n: number) => `((${V.meetings} >= ${V.fought} && ${V.meetings} % 3 == ${n}) || (${V.fought} > ${V.meetings} && ${V.fought} % 3 == ${n}))`;
+  // The old wall and Fort Moridia, read off the map: changes when their tiles change hands.
+  const tilesSpec = z.interp.statics.get('ZilleData.Tiles')!.v as any[];
+  const byName = new Map(tilesSpec.map((r: any) => [r.props.Name, r.props]));
+  const wallTiles = tilesSpec.map((r: any) => r.props).filter((x: any) => x.Region === 'zille' && x.Type === 'Land' &&
+    [...x.Neighbors].some((n: string) => byName.get(n)?.Region === 'rizia' && byName.get(n)?.Type === 'Land')).map((x: any) => x.Name as string);
+  const startOwner = new Map(board.tiles.map(t => [t.name, t.owner]));
+  const wallVar = (n: string) => own(`WallTile_${n}`, 'Boolean');
+  for (const n of wallTiles) for (const to of ['Player', 'Enemy']) op.events.push({ ...newEvent(), on: 'capture', tile: n, to, fragment: '', once: false, instruction: `${wallVar(n)} = ${to === 'Player'};` });
+  const moridia: string = S('ZilleCampaign', 'TownTile', 'Fort Moridia');
+  if (moridia) for (const to of ['Player', 'Enemy']) op.events.push({ ...newEvent(), on: 'capture', tile: moridia, to, fragment: '', once: false, instruction: `${V.moridia} = ${to === 'Player'};` });
+  starts.set(V.moridia, startOwner.get(moridia) === 'Player' || !moridia ? 'True' : 'False');
+  for (const n of wallTiles) starts.set(wallVar(n), startOwner.get(n) === 'Player' ? 'True' : 'False');
+  report.handMapped.push({ what: 'the old wall broken, Fort Moridia ours', where: 'WarCouncil.Prepare (WarCouncil.cs:451-456)', why: `3.1 read them off the map; here a change when each of the ${wallTiles.length} wall tiles (Zille ground touching Rizian ground) or Fort Moridia's tile (${moridia}) changes hands keeps a yes/no, and a fact joins the wall's` });
+
+  const rows: any[] = [
+    fact(V.turn, 'copy', { value: CUR }),
+    fact(V.phase, 'first', { rows: [{ value: '1', rule: `${CUR} <= 4` }, { value: '2', rule: `${CUR} == 5` }], otherwise: '3' }),
+    fact(V.fought, 'copy', { value: facts3.phases.name }),
+    fact(V.kind, 'first', { rows: [{ value: '1', rule: `${V.councilHeld} == false && ${V.fought} == 0` }], otherwise: '2' }),
+    fact(V.objective, 'first', { rows: [{ value: 'Harbor', rule: left('Harbor') }, { value: 'Wall', rule: left('Wall') }], otherwise: 'Ports' }),
+    fact(V.coastal, 'mirror', { rule: `${V.objective} != "Wall"` }),
+    fact(V.waited, 'mirror', { rule: `${V.heldTurn} > 0 && ${V.heldTurn} == ${CUR} - 1` }),
+    ...RIZIAN.map(t => fact(lostVar(t), 'mirror', { rule: `${occ(t)} == true` })),
+    fact(V.nextAim, 'first', { rows: [{ value: aimOf('Harbor'), rule: `${V.objective} == "Harbor"` }, { value: aimOf('Wall'), rule: `${V.objective} == "Wall"` },
+      { value: 'Nanta', rule: `${captured('Isor')} == true` }, { value: 'Isor', rule: `${captured('Nanta')} == true` }], otherwise: aimOf('Ports') }),
+    fact(V.portsLeft, 'list', { rows: townsOf('Ports').map(t => ({ value: t, rule: `${captured(t)} == false` })) }),
+    // The last phase: the cities won and lost since it began, the aim it had.
+    ...ZILLE.map(c => fact(gained(c), 'mirror', { rule: `${V.fought} > 0 && ${captured(c)} == true && ${startHeld(c)} == false` })),
+    ...RIZIAN.map(t => fact(gained(t), 'mirror', { rule: `${V.fought} > 0 && ${startLost(t)} == true && ${occ(t)} == false` })),
+    ...ZILLE.map(c => fact(lostNowVar(c), 'mirror', { rule: `${V.fought} > 0 && ${startHeld(c)} == true && ${captured(c)} == false` })),
+    ...RIZIAN.map(t => fact(lostNowVar(t), 'mirror', { rule: `${V.fought} > 0 && ${startLost(t)} == false && ${occ(t)} == true` })),
+    ...RIZIAN.map(t => fact(backVar(t), 'mirror', { rule: `${gained(t)} == true` })),
+    ...ZILLE.map(c => fact(lostEver(c), 'yes', { rule: `${lostNowVar(c)} == true` })),
+    fact(V.lastWon, 'mirror', { rule: `${V.fought} > 0 && (${lastWon})` }),
+    fact(V.lastPhase, 'copy', { value: V.fought }),
+    fact(V.ourDead, 'copy', { value: `${op.playerDead} - ${startOurDead}`, rule: `${V.fought} > 0` }),
+    fact(V.theirDead, 'copy', { value: `${op.enemyDead} - ${startTheirDead}`, rule: `${V.fought} > 0` }),
+    fact(V.lossTier, 'first', { rows: [{ value: '2', rule: `${V.ourDead} >= 6 || (${V.ourDead} >= 3 && ${V.ourDead} > ${V.theirDead})` }, { value: '1', rule: `${V.ourDead} >= 3 || ${V.ourDead} > ${V.theirDead}` }], otherwise: '0' }),
+    fact(V.gainedAny, 'mirror', { rule: any([...ZILLE, ...RIZIAN].map(c => `${gained(c)} == true`)) }),
+    fact(V.lostAny, 'mirror', { rule: any([...ZILLE, ...RIZIAN].map(c => `${lostNowVar(c)} == true`)) }),
+    fact(V.lastResult, 'first', { rows: [{ value: '', rule: `${V.fought} == 0` }, { value: 'won', rule: `${V.lastWon} == true` },
+      { value: 'partial', rule: any(ZILLE.map(c => `${gained(c)} == true && (${inAim(c, V.lastAim)})`)) }, { value: 'other', rule: `${V.gainedAny} == true` }], otherwise: 'missed' }),
+    fact(V.lastPart, 'list', { rows: ZILLE.map(c => ({ value: c, rule: `${gained(c)} == true && (${inAim(c, V.lastAim)})` })) }),
+    fact(V.extraList, 'list', { rows: ZILLE.map(c => ({ value: c, rule: `${gained(c)} == true && !(${inAim(c, V.lastAim)})` })) }),
+    fact(V.lostZList, 'list', { rows: ZILLE.map(c => ({ value: c, rule: `${lostNowVar(c)} == true` })) }),
+    fact(V.lastGround, 'first', { rows: [{ value: 'none', rule: `${V.fought} == 0` }, { value: 'lost', rule: `${tiles} < ${startTiles}` }, { value: 'none', rule: `${tiles} == ${startTiles}` }], otherwise: 'gained' }),
+    fact(V.nextRetake, 'mirror', { rule: `${V.fought} > 0 && (${any(SEQUENCE.flatMap(o => townsOf(o).map(t => `${V.objective} == "${o}" && ${lostEver(t)} == true && ${captured(t)} == false`)))})` }),
+    fact(V.landedAt, 'copy', { value: K('PhaseResume', 'VarLandedAt') }),
+    // The line as it stands.
+    fact(V.heldList, 'list', { rows: ZILLE.map(c => ({ value: c, rule: `${captured(c)} == true` })) }),
+    fact(V.leftList, 'list', { rows: ZILLE.map(c => ({ value: c, rule: `${captured(c)} == false` })) }),
+    fact(V.occupied, 'list', { rows: RIZIAN.map(t => ({ value: t, rule: `${lostVar(t)} == true` })) }),
+    fact(V.hq, 'first', { rows: ['Zille', 'Auremina', 'Nanta', 'Isor'].map(c => ({ value: c, rule: `${captured(c)} == false` })), otherwise: '' }),
+    fact(V.wallBroken, 'mirror', { rule: any(wallTiles.map(n => `${wallVar(n)} == true`)) }),
+    fact(V.zilleBack, 'mirror', { rule: `${V.fought} > 0 && ${lostEver('Zille')} == true && ${captured('Zille')} == false` }),
+    fact(V.setback, 'mirror', { rule: `${V.kind} != 1 && (${any(RIZIAN.map(t => `${lostVar(t)} == true`))} || ${V.lostZList} != "" || ${V.lossTier} == 2)` }),
+    fact(V.setbackWhy, 'first', { rows: [{ value: 'town', rule: any(RIZIAN.map(t => `${lostVar(t)} == true`)) }, { value: 'city', rule: `${V.lostZList} != ""` }], otherwise: 'men' }),
+    fact(V.extraTaken, 'mirror', { rule: `(${V.lastWon} == true || ${V.lastPart} != "") && ${V.extraList} != ""` }),
+    // The war plan in the form it takes for the next aim (WarCouncil.Form).
+    fact(V.form, 'first', { rows: [
+      { value: 'Direct', rule: `${V.approach} == "Armor" && ${V.objective} == "Wall"` },
+      { value: 'Direct', rule: `(${V.approach} == "Armor" && ${unitsOf('Tank')} < 2) || (${V.approach} == "Airborne" && ${unitsOf('Paratrooper')} < 1) || (${V.approach} == "Mountain" && ${unitsOf('Mountaineer')} < 1)` },
+      { value: 'Feint', rule: `${V.approach} == "Landing" && (${unitsOf('Marine')} < 1 || ${unitsOf('Ship')} < 1) && ${V.objective} == "Wall"` },
+      { value: 'Direct', rule: `${V.approach} == "Landing" && (${unitsOf('Marine')} < 1 || ${unitsOf('Ship')} < 1)` },
+      { value: 'Feint', rule: `${V.approach} == "Landing" && ${V.objective} == "Wall"` },
+      ...['Feint', 'Landing', 'Armor', 'Airborne', 'Mountain'].map(a => ({ value: a, rule: `${V.approach} == "${a}"` })),
+    ], otherwise: 'Direct' }),
+    fact(V.adapt, 'first', { rows: [
+      { value: 'hills', rule: `${V.approach} == "Armor" && ${V.objective} == "Wall"` },
+      { value: 'units', rule: `(${V.approach} == "Armor" && ${unitsOf('Tank')} < 2) || (${V.approach} == "Airborne" && ${unitsOf('Paratrooper')} < 1) || (${V.approach} == "Mountain" && ${unitsOf('Mountaineer')} < 1) || (${V.approach} == "Landing" && (${unitsOf('Marine')} < 1 || ${unitsOf('Ship')} < 1))` },
+      { value: 'inland', rule: `${V.approach} == "Landing" && ${V.objective} == "Wall"` },
+    ], otherwise: '' }),
+    fact(V.lastAdapt, 'copy', { value: V.opAdapt, rule: `${V.fought} > 0` }),
+    // One matter per progress meeting, in rotation (or rest, after a month on hold).
+    fact(V.matter, 'first', { rows: [{ value: 'Rest', rule: `${V.waited} == true` }, { value: 'Morale', rule: meet(1) }, { value: 'Supply', rule: meet(2) }], otherwise: 'Reinforce' }),
+  ];
+  // Each fact's item has the type its kind needs (some are never compared in 3.1, so their use doesn't say).
+  for (const f of rows) {
+    const t = f.mode === 'list' ? 'String' : f.mode === 'first' ? (f.rows.every((r: any) => /^\d+$/.test(r.value)) && /^\d*$/.test(f.otherwise) ? 'Integer' : 'String')
+      : f.mode === 'copy' ? ([V.landedAt, V.lastAdapt].includes(f.flag) ? 'String' : 'Integer') : 'Boolean';
+    ownVars.set(f.flag, t);
+  }
+  const councilFacts = Object.assign(newItem(mod, typeById('facts')!, 'What the War Council talks about'), { facts: rows });
+  councilFacts.key = 'ZilleWar_Facts_Council'; councilFacts.autoKey = false;
+  mod.items.push(councilFacts);
+
+  // The conversation, structured from the 3.1 nodes.
+  const conv = W('Conv');
+  const t = talk(conv);
+  if (!t) report.problems.push(`${conv}: not found in the 3.1 source`);
+  else {
+    const start = t.nodes.find(n => n.hooks.some(h => h.at.sel === 'start' && h.at.conv === conv)) ?? t.nodes[0];
+    const r = structure(t.nodes, start.name, rename, gameLink);
+    r.problems = r.problems.filter(p => !p.includes('compares with nil'));
+    const token = tokenName('RiziaCityPorteDrazon'), subtitle = 'Council Chambers, Palas Rezna';
+    const shown = `${active} == true && !(${allTaken})`;
+    // Standing naval orders lapse when the ships for them are gone (WarCouncil.LapseStandingOrders).
+    const ships = K('SupplyWar', 'Ships'), subs = K('SupplyWar', 'Subs');
+    const onBegin = [
+      `if (${V.navy} == "Strait" && ${ships} < 1) || (${V.navy} == "Coast" && ${ships} < 2) then`, `${V.navy} = "Home";`, 'end',
+      `if ${V.subsOut} == true && (${subs} < 1 || ${K('SupplyWar', 'VarSubsGrounded')} == true) then`, `${V.subsOut} = false;`, 'end',
+    ].join('\n');
+    // When the order is given, the phase starts from here: keep what the next council compares with.
+    const onEnd = [
+      `if ${V.orderTurn} == ${V.turn} then`,
+      `${V.lastObjective} = ${V.objective};`, `${V.lastAim} = ${V.nextAim};`,
+      ...ZILLE.map(c => `${startHeld(c)} = ${captured(c)};`), ...RIZIAN.map(t2 => `${startLost(t2)} = ${occ(t2)};`),
+      `${startTiles} = ${tiles};`, `${startOurDead} = ${op.playerDead};`, `${startTheirDead} = ${op.enemyDead};`,
+      `${V.opForm} = ${V.form};`, `${V.opAdapt} = ${V.adapt};`,
+      'end',
+    ].join('\n');
+    const c: Conversation = {
+      key: COUNCIL_KEYS[0], autoKey: false, title: 'Briefing on the Liberation of Zille', subtitle, type: 'SecurityAndOrder', token,
+      placement: { mode: 'after', fragment: 'ZilleWar_BalconyDeclaration' }, condition: `${declared} == true && ${shown}`, onBegin, onEnd,
+      body: r.body, sections: r.sections,
+      repeats: [
+        { key: COUNCIL_KEYS[1], title: `${phaseTitle(2)} Briefing`, subtitle, placement: { mode: 'with', fragment: 'Turn05_FPnT_WehlenNegotiations' }, token, condition: shown },
+        { key: COUNCIL_KEYS[2], title: `${phaseTitle(3)} Briefing`, subtitle, placement: { mode: 'with', fragment: 'Turn06_Decision_MalenyevistWorkersStrike' }, token, condition: shown },
+      ],
+    };
+    mod.conversations.push(c);
+    const music = r.problems.filter(p => p.includes('PlaySceneMusic(Security); WaitForMessage(Continue);')).length;
+    if (music) report.notConverted.push({ what: `${conv}: the council’s music and its “continue” pauses (${music} lines)`, why: 'a sequence (PlaySceneMusic(Security); WaitForMessage(Continue);) the kit has no field for; the council plays without its music cue' });
+    for (const p of r.problems.filter(p => !p.includes('PlaySceneMusic(Security); WaitForMessage(Continue);'))) report.notConverted.push({ what: `${conv}: a line or link`, why: p });
+    report.converted.push({ what: `the War Council (${t.nodes.length} nodes; ${r.sections.length} shared sections, ${r.actions} action options), coming up 3 times`, from: `${conv} (${t.file}:${t.line})`, to: `conversation ${c.key} with times ${COUNCIL_KEYS.slice(1).join(', ')}`, route: 'automatic' });
+    report.converted.push({ what: `what the council talks about: ${rows.length} facts (${rows.filter(f => f.mode === 'list').length} lists of names, ${rows.filter(f => f.mode === 'first').length} first-that-holds, ${rows.filter(f => f.mode === 'copy').length} copies, ${rows.filter(f => ['mirror', 'yes', 'no'].includes(f.mode)).length} yes/no)`, from: 'WarCouncil.Prepare (WarCouncil.cs:382-478), run at each council', to: `facts ${councilFacts.key}`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'when the council comes up', where: 'WarCouncil.OfferCouncil (WarCouncil.cs:310-337)', why: `3.1 offered it each war turn from C#; the port places it after the balcony speech (turn 4), with the Wehlen negotiations (turn 5) and with the workers' strike (turn 6), shown when ${shown}` });
+    report.handMapped.push({ what: 'the last phase as the council reads it', where: 'WarCouncil.Prepare, LastPhaseFacts (WarCouncil.cs:382-512)', why: `3.1 read the phase's record (cities won and lost, the aim, the map it started from); the port keeps the aim, the cities, the land tiles held and the losses when the council gives the order (its ending changes) and compares at the next council. The ground counts net tiles, so a phase that won and lost as many reads as "none"` });
+    report.handMapped.push({ what: 'the standing naval orders lapsing', where: 'WarCouncil.LapseStandingOrders (WarCouncil.cs:366-380)', why: 'changes when the council begins' });
+  }
+
+  // Wehzek landings between phases (PhaseResume.Reinforce): the strait's leak (none while our fleet hunts there, one
+  // while the Lespian patrols are thin, two while nobody watches; one fewer while our submarines are out) and the
+  // replacements the garrison's tier allows (two while strong, the first a tank; one at the default tier).
+  const strength = K('ZilleCampaign', 'VarStrength');
+  const lespia = K('SupplyWar', 'VarLespiaStrait'), thin = K('SupplyWar', 'VarStraitThin');
+  const strong = `${strength} >= 8 || ${strength} <= 0`, dflt = `${strength} >= 6 || ${strength} <= 0`;
+  const strait1 = `${V.navy} != "Strait" && (${lespia} == false || (${thin} == true && ${V.subsOut} == false))`;
+  const strait2 = `${V.navy} != "Strait" && ${lespia} == false && ${V.subsOut} == false`;
+  const landed: string = K('PhaseResume', 'VarLanded'), landedAt: string = K('PhaseResume', 'VarLandedAt');
+  const ports = ['Nanta', 'Isor', 'Zille'];
+  const units = [{ unit: UNITS.Tank, when: strong }, { unit: UNITS.Infantry, when: dflt }, { unit: UNITS.Infantry, when: strait1 }, { unit: UNITS.Infantry, when: strait2 }];
+  const instruction = [
+    `${landed} = 0;`, ...units.map(u => `if ${u.when} then\n${landed} += 1;\nend`),
+    ...ports.map((p, i) => `${i ? 'elseif' : 'if'} ${captured(p)} == false then\n${landedAt} = "${p}";`), `else\n${landedAt} = "";\nend`,
+    `if ${landed} == 0 then\n${landedAt} = "";\nend`,
+  ].join('\n');
+  for (const phase of [2, 3]) op.events.push({ ...newEvent(), on: 'land', phase, turn: 1, side: 'Enemy', when: '', units: units.map(u => ({ ...u })),
+    near: ports.map(p => ({ tile: S('ZilleCampaign', 'TownTile', p) })), quiet: true, instruction });
+  report.converted.push({ what: 'Wehzek landings before Phases II and III', from: 'PhaseResume.Reinforce (PhaseResume.cs:155-215), SupplyWar.StraitReinforcements (SupplyWarRoom.cs:30-40)', to: `two “units land” events of ${op.key} (phase 2 and 3, war turn 1), units by the strait orders and the garrison's tier, near the first port Wehlen holds (${ports.join(', ')})`, route: 'hand-mapped' });
+}
+
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }
 const votes: Votes = new Map();
@@ -420,13 +674,32 @@ votesFromExpressions(allText, votes);
 const madeByKit = new Set(mod.items.flatMap(it => typeById(it.type)?.memory?.(it, mod) ?? []).map(v => v.name));
 const ours = new Set<string>();
 for (const s of allText) for (const m of s.matchAll(/\bZilleWar\.[A-Za-z_][A-Za-z0-9_]*/g)) if (!madeByKit.has(m[0])) ours.add(m[0]);
-const starts = new Map<string, string>([[K('ZilleCampaign', 'VarStrength'), String(K('ZilleCampaign', 'DefaultStrength'))]]);
 ours.add(K('ZilleCampaign', 'VarStrength'));
 const registered = new Set(z.variables);
 const { vars, untyped } = makeVariables([...ours], votes, starts, n => registered.has(n) ? 'Zille War (3.1): registered by the mod.' : 'Zille War (3.1).');
+for (const v of vars) {
+  const t = ownVars.get(v.name);
+  if (t && v.type !== t) { v.type = t; v.value = starts.get(v.name) ?? (t === 'Boolean' ? 'False' : t === 'Integer' ? '0' : ''); }
+}
 mod.variables = vars;
-for (const n of untyped) report.notConverted.push({ what: `the type of ${n}`, why: 'never compared, set or read with a type in 3.1; kept as yes/no' });
-for (const n of ours) if (!registered.has(n)) report.problems.push(`${n} is used but the 3.1 mod never registered it`);
+// "Never set" (3.1 compared with nil): a memory item of the kit always has a value, its starting one.
+{
+  const types = new Map(vars.map(v => [v.name, v]));
+  let n = 0;
+  const fix = (x: any): any => {
+    if (typeof x === 'string') return x.replace(/([A-Za-z_]\w*\.[A-Za-z_]\w*) (==|!=) nil\b/g, (m, name, op) => {
+      const v = types.get(name); if (!v) return m; n++;
+      return `${name} ${op} ${v.type === 'String' ? JSON.stringify(v.value) : v.type === 'Integer' ? v.value : v.value === 'True' ? 'true' : 'false'}`;
+    });
+    if (Array.isArray(x)) return x.map(fix);
+    if (x && typeof x === 'object') { for (const k of Object.keys(x)) x[k] = fix(x[k]); return x; }
+    return x;
+  };
+  fix(mod.conversations);
+  if (n) report.handMapped.push({ what: `${n} comparisons with nil`, where: 'WarCouncil.cs:621 (ChoosePlan) and others', why: '3.1 asked whether a value was never set; a memory item of the kit starts at its starting value, so they compare with that' });
+}
+for (const n of untyped.filter(n => !ownVars.has(n))) report.notConverted.push({ what: `the type of ${n}`, why: 'never compared, set or read with a type in 3.1; kept as yes/no' });
+for (const n of ours) if (!registered.has(n) && !ownVars.has(n)) report.problems.push(`${n} is used but the 3.1 mod never registered it`);
 report.converted.push({ what: `${vars.length} memory items (of ${registered.size} the 3.1 mod registered)`, from: 'Variables.Register, types from use', to: 'memory items', route: 'automatic' });
 
 // ---------------------------------------------------------------- stable ids, compile check, output

@@ -5,7 +5,7 @@
 import { keyBody, modMigrators, modSet, uid, type Item, type Mod } from '../model.ts';
 import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } from './schema.ts';
 import { MAP_PREFIX, boardWar, type MapTile } from './warmap.ts';
-import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, unitLabel, type Board } from '../warindex.ts';
+import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, unitLabel, type Board, type WarIndex } from '../warindex.ts';
 import { withModUnits } from './unittype.ts';
 
 export const SIDES: [string, string][] = [['Player', 'the player'], ['Enemy', 'the enemy']];
@@ -34,6 +34,13 @@ export function warFacts(mod: { id: string }, it: { key: string; title: string }
 /** The yes/no memory item that says a landing of an operation has happened (one per "land" event, by its number
  *  among them), so it lands once even when a save is loaded. */
 export const landedFlag = (mod: { id: string }, it: { key: string }, n: number) => flagName(modSet(mod), 'War', `${keyBody(mod, it.key)}_Landed${n}`);
+/** The land tiles the player holds when the operation opens (the starting value of its "tiles we hold"). */
+function heldAtStart(it: Item, mod: Mod, war?: WarIndex | null): number {
+  const b = it.board as Board | undefined;
+  const w = b ? boardWar(war ?? getWar(), mod, b.template) : null;
+  if (!w || !b) return 0;
+  return boardTiles(w, b).filter(n => { const t = effectiveTile(w, b, n); return t.type === 'Land' && t.owner === 'Player'; }).length;
+}
 const landEvents = (it: Item) => ((it.events ?? []) as any[]).filter(e => e.on === 'land');
 /** The game's own war values the facts read. */
 export const CAPTURED_CITIES = 'RiziaDLC.War_CapturedCityCount';
@@ -192,8 +199,8 @@ export const warop: ContentType = {
       if (typeof e.instruction !== 'string') e.instruction = '';
     }
   },
-  memory: (it, mod) => [
-    ...Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : '0', description: f.description })),
+  memory: (it, mod, war) => [
+    ...Object.values(warFacts(mod, it)).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.name === warFacts(mod, it).tilesHeld.name ? String(heldAtStart(it, mod, war)) : '0', description: f.description })),
     ...landEvents(it).map((_, i) => ({ name: landedFlag(mod, it, i + 1), type: 'Boolean' as const, value: 'False', description: `Made by the editor: the ${i === 0 ? 'first' : `number ${i + 1}`} landing of “${it.title}” has happened.` })),
   ],
   opens: it => [it.winReport, it.loseReport, ...(it.events ?? []).map((e: any) => e.fragment)].filter((x: any) => typeof x === 'string' && x),

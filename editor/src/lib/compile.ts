@@ -120,6 +120,16 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       }
     };
     for (const f of Object.values(files)) walk(f.items);
+    // Kit files: changes the runtime runs itself (war events, landings) go through the same conversion.
+    const kitWalk = (o: any) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(kitWalk); return; }
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === 'string' && k === 'instruction' && changesHaveIf(v)) o[k] = toLua(v, isEnum);
+        else kitWalk(v);
+      }
+    };
+    for (const f of Object.values(kit)) kitWalk(f.items);
   };
   const kit: Record<string, { format: 1; items: any[] }> = {};
   const graphs: Record<string, FlowGraph> = {};
@@ -133,7 +143,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const player = playerOf(ix, mod.pack);
   const actor = actionPlayerOf(ix, mod.pack);
   // Memory items the editor makes for items (a news article's flag, a resource line's amount, ...).
-  const madeVars = mod.items.flatMap(it => { const ty = typeById(it.type); return ty ? [...(ty.memory?.(it, mod) ?? []), ...variantMemory(mod, it, ty)] : []; });
+  const madeVars = mod.items.flatMap(it => { const ty = typeById(it.type); return ty ? [...(ty.memory?.(it, mod, war) ?? []), ...variantMemory(mod, it, ty)] : []; });
   const knownVars = new Set([...ix.variables.map(v => v.name), ...mod.variables.map(v => v.name), ...madeVars.map(v => v.name)]);
   // A value set belongs to the story whose set name it starts with (longest match); others are shared.
   const setOwner = (set: string) => {
