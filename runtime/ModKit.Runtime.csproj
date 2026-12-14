@@ -25,11 +25,13 @@
     <DefineConstants Condition="'$(KitHost)' == 'MelonLoader'">$(DefineConstants);MELON</DefineConstants>
     <DefineConstants Condition="'$(KitHost)' == 'KitLoader'">$(DefineConstants);KITLOADER</DefineConstants>
     <!-- Reproducible: the same source gives the same DLL on any machine and at any commit (no local paths, no commit
-         hash), so a released and virus-scanned build can be rebuilt and checked byte for byte. -->
+         hash), so a released and virus-scanned build can be rebuilt and checked byte for byte. No PDB: a PDB records
+         the MVID of every referenced assembly, so the DLL would change with whichever interop set (MelonLoader's or
+         KitLoader's, generated on the player's machine) it was compiled against; without it both give the same bytes. -->
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
-    <DebugType>embedded</DebugType>
+    <DebugType>none</DebugType>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableSourceLink>false</EnableSourceLink>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>

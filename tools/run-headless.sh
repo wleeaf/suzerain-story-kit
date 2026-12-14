@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs Suzerain with no window, through Proton and gamescope's headless backend, so checks can run while the
-# computer is in use. Stops when the MelonLoader log matches STOP_ON, or after TIMEOUT seconds.
+# computer is in use. Stops when the loader's log matches STOP_ON, or after TIMEOUT seconds. The log is KitLoader.log
+# when KitLoader is installed (its version.dll), MelonLoader/Latest.log otherwise; LOG=... overrides.
 #   tools/run-headless.sh [STOP_ON regex] [TIMEOUT seconds]
 # Linux + Steam only. Steam must be running (the game checks ownership through it).
 #
@@ -16,7 +17,12 @@ STEAM=${STEAM:-$HOME/.local/share/Steam}
 GAME=${GAME:-$STEAM/steamapps/common/Suzerain}
 PROTON=${PROTON:-$STEAM/steamapps/common/Proton 11.0}
 RUNTIME=${RUNTIME:-$STEAM/steamapps/common/SteamLinuxRuntime_4}
-LOG=$GAME/MelonLoader/Latest.log
+# KitLoader's version.dll says so in its version resource (UTF-16).
+if [ -f "$GAME/version.dll" ] && LC_ALL=C grep -qaP 'K\x00i\x00t\x00L\x00o\x00a\x00d\x00e\x00r\x00' "$GAME/version.dll"; then
+  LOG=${LOG:-$GAME/KitLoader.log}
+else
+  LOG=${LOG:-$GAME/MelonLoader/Latest.log}
+fi
 SAVES=${SAVES:-$STEAM/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain}
 SNAPSHOTS=${SNAPSHOTS:-$HOME/.local/share/modkit/save-snapshots}
 KEEP_SNAPSHOTS=${KEEP_SNAPSHOTS:-10}
@@ -62,7 +68,7 @@ restore_saves() {
 export STEAM_COMPAT_DATA_PATH=$STEAM/steamapps/compatdata/1207650
 export STEAM_COMPAT_CLIENT_INSTALL_PATH=$STEAM
 export SteamAppId=1207650 SteamGameId=1207650
-export WINEDLLOVERRIDES="version=n,b"   # load MelonLoader's version.dll proxy
+export WINEDLLOVERRIDES="version=n,b"   # load the loader's version.dll proxy (MelonLoader or KitLoader)
 
 start=$(date +%s)
 cd "$GAME"
