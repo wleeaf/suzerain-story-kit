@@ -15,6 +15,14 @@ LOG=$GAME/MelonLoader/Latest.log
 pgrep -x steam >/dev/null || { echo "Steam is not running." >&2; exit 2; }
 pgrep -x Suzerain.exe >/dev/null && { echo "Suzerain is already running." >&2; exit 2; }
 
+# Memory: the game needs ~4.5 GB and can leak. Refuse to start without MIN_AVAIL_MB free, and run it in its own
+# scope capped at MEM_MAX RAM plus SWAP_MAX swap (a RAM-only cap let one run push 15 GB into swap).
+MIN_AVAIL_MB=${MIN_AVAIL_MB:-6656}
+MEM_MAX=${MEM_MAX:-6G}
+SWAP_MAX=${SWAP_MAX:-1G}
+avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+[ "$avail" -ge "$MIN_AVAIL_MB" ] || { echo "Only ${avail} MB available, need ${MIN_AVAIL_MB}." >&2; exit 3; }
+
 export STEAM_COMPAT_DATA_PATH=$STEAM/steamapps/compatdata/1207650
 export STEAM_COMPAT_CLIENT_INSTALL_PATH=$STEAM
 export SteamAppId=1207650 SteamGameId=1207650
@@ -22,7 +30,8 @@ export WINEDLLOVERRIDES="version=n,b"   # load MelonLoader's version.dll proxy
 
 start=$(date +%s)
 cd "$GAME"
-setsid gamescope --backend headless -W 1280 -H 720 -- \
+systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=$SWAP_MAX \
+  setsid gamescope --backend headless -W 1280 -H 720 -- \
   "$RUNTIME/_v2-entry-point" --verb=waitforexitandrun -- "$PROTON/proton" waitforexitandrun ./Suzerain.exe \
   >/tmp/suzerain-headless.out 2>&1 &
 pid=$!
