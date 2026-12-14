@@ -70,6 +70,9 @@ static class PlaytestProbe
         {
             ["label"] = label, ["time"] = DateTime.Now.ToString("HH:mm:ss"), ["turn"] = GameFlow.CurrentTurnNo, ["step"] = GameFlow.CurrentStepNo,
             ["state"] = state,
+            // the Lua chunk cache (LuaChunkCache) and the process's memory, to see a leak while a run plays
+            ["lua"] = $"{LuaChunkCache.Compiled} strings compiled, {LuaChunkCache.Hits} runs from the cache",
+            ["memoryMB"] = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024),
         };
         void Part(string key, Func<JsonNode> f)
         {

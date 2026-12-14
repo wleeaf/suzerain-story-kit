@@ -46,6 +46,7 @@ public class Plugin : MelonMod
         Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone));
         Patch(typeof(NewsPictureOnArticle), typeof(PlacesBeforeTokenSetup), typeof(WarMapBeforeTiles), typeof(WarMapCameraCentre), typeof(WarMapCameraDeploy));
         Patch(typeof(SaveKeepsQuotes), typeof(TextVersionsOnFormat), typeof(TurnStartFacts), typeof(TurnStartFactsAfterInstruction));
+        Patch(typeof(LuaChunkCache));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
         try { Playtest.Arm(ModsDir); } catch (Exception e) { Log.Error("Playtest: " + e.Message); }
         if (Playtest.Armed) Patch(typeof(PtLine1), typeof(PtLine2), typeof(PtLine3), typeof(PtChoice1), typeof(PtChoice2), typeof(PtChoice3), typeof(PtWarEndButton), typeof(PtFinish), typeof(PtFinishWar),

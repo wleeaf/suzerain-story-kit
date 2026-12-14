@@ -671,12 +671,128 @@ looks like the game's own count moving, but this run cannot tell.
 
 Runs: A 25 min, B 24 min. Evidence (transcripts, probes, screenshots, the Lua check) was kept outside the repository.
 
+## Auto-resolve in detail: the General Staff fights the phase (F9)
+
+3.1's council lets the King give the General Staff full authority (`ZilleWar.Plan_Delegated`); its phases are then
+fought off the map by `AutoResolve.cs`. The port keeps that council option as written and gives the war operation a
+"settled without the war map" rule, `ZilleWar.Plan_Delegated == true`.
+
+- **The model's inputs are facts.** A facts item, "What the General Staff weighs", keeps what `AutoResolve` read
+  from the game when the phase began: the plan's fit with the objective (the approach, the navy, the barrage, the
+  strait), the Staff's standing, the garrison's size from the tiles still to take, the reinforcements, the tanks and
+  the militia. Each is a fact built from the same 3.1 values the council reads.
+- **Forces.** The land forces table of `AutoResolve.Land` is read from the source: each unit type with its weight
+  (armour 1.5, mountaineers 1.2, the others 1). The paratroopers and marines have no war unit type in the port, so they
+  are left out. The boost is fit × standing / 10,000; the enemy's strength is the garrison model of 3.1.
+- **Outcomes.** There are nine, in 3.1's order of the strength ratio: decisive (1.55, or 1.4 with the two-city aim),
+  won (1.15 or 1.0), partial or advance (0.8), held (0.55), repulsed (0.4) and routed (lose a city). Each books the
+  3.1 losses for both sides (fleet losses as `ApplyLosses` did), takes tiles toward the phase's targets (the council's
+  objective tile) and ends the phase. The dispatch, the council's facts about the last phase and the war facts read
+  the phase as they read one fought on the map. The council also gets a fact for "the Staff ran the last phase", for
+  its "your delegation still stands" line.
+
+## Slice 6 in detail: news, reports, codex and text overrides (F22–F25)
+
+The importer's new part, `press.ts`, runs the mod's press code with the translator from slice 5. Where 3.1 printed a
+story built from the war's state, the port publishes an article or report whose text is made of parts, written once
+when it is published. A name or number 3.1 printed inside a sentence is shown from its memory item.
+
+| 3.1 source | In the port |
+|---|---|
+| `SupplyNews.cs`: the papers and the embassies on the supply war | 27 of 30 stories, each a routine the step after its call. Dossier and LespiaFuel read the game through a lambda, and SmolakAccepted reads the war map's tiles: not converted |
+| `WorldVoices.cs`: the war's calendar | 6 of 7 parts (16 routines). The editorials build a phase record (`new Phase`): not converted |
+| `ReactionsPress.cs` | The refugee boats and the occupation, each once, with the two-turn windows of their perception rows |
+| `NewsWire.LeverNews`, `SupplyWar.ReportNewLevers` | 12 of 12 lever stories |
+| `NewsWire.PublishDeclaration` | One routine, when the war is declared |
+| `NewsWire.PublishWarEnd`, `EndStatements` | 2 of 4 endings. "Divided" uses `Math.Min` on a game value and "ceasefire" counts phases: not converted |
+| `Vanilla.HideNews`, `HideReport` | 47 articles and 37 reports of the game hidden while the war contradicts them (a new text edit mode, "hide it") |
+| `WorldPress.OnStep`, `Rewrite` | 7 game articles rewritten while the war is declared (the AN announcement, Hegel at the AN, the Lespian evidence and others). The intelligence hub story keeps the war's state of the day it ran, as 3.1 did |
+| `WorldCodex.NewText` | 2 of 5 new entries (the Strait of Kreleck, the Bludish Freedom Front), unlocked at the declaration. The war's history, Auremina and Isor tell the phases one by one: not converted |
+| `WorldCodex.Edit` | 16 of 22 game entries amended while the war is declared. Zille, Nanta and the Rizian Navy replace a sentence of the game's text, and Zille territory tells the phases: not converted |
+
+Not converted, and why:
+
+- **The phase coverage** (`NewsWire.PublishOperationResult`, `OperationReports`: the four papers' and the embassies'
+  articles after each phase). They read the phase as the map fought it (`AfterAction`). The port already reads that
+  for the dispatch (slice 4b), so the next step is to extend the same reading to the papers.
+- **The game's articles 3.1 rewrote with the war's state of the day they ran** (`SweepEarlyKit.News`, `AppendNews`,
+  about 43, among them the 16 Pales incident stories). A kit text edit is either kept up to date or written once by a
+  rule. Writing these once needs the game's own "shown" item of each record as the rule, which the dialogue index
+  doesn't list yet.
+- **Decision, decree, policy, situation and journal texts rewritten in a war game** (`SweepEarlyKit.Decision`,
+  `SweepMiddle.Text`, `SweepLateKit`). They belong to the vanilla reactions (slice 8).
+- **The pictures of the new codex entries.** A kit codex entry shows the mod's own picture, and the game's pictures are
+  not copied.
+
+Also in stage 6:
+
+- The editor's plain text box is no longer shown above a text made of parts.
+- A fact kept at yes while one rule holds and at no while another holds is no longer reported as "kept by two facts".
+
+### A memory leak in the game's Lua, found by the first run
+
+The first stage 6 run grew to about 21 GB (6 GB of RAM and 15 GB of swap) in 31 minutes; the coordinator stopped it.
+Stage 5's runs had already reached 8 to 9 GB. The game evaluates every condition and instruction with MoonSharp's
+`Script.DoString`. That call compiles the string into the script's one shared bytecode list and keeps its source
+text, and neither is ever freed. Conditional instructions are checked after every step and every story fragment, so
+the same strings are compiled again and again. Slice 6's texts that are kept up to date (the codex entries and the
+rewritten articles) run an instruction of several kilobytes on every check, which made the growth much faster.
+
+The fix is in the runtime and covers every mod, and the game's own checks as well. `LuaChunkCache` keeps the compiled
+chunk of each string and calls it again, which is what `DoString` does after it compiles. Each string is compiled once.
+A string that brings its own global table, or one longer than 64 KB (the save's variable dump), still goes through
+the game's own path. The cache is cleared when the game makes a new script. Probes now record the process's memory
+and the cache's counts.
+
+## Stage 6 in the game
+
+Three headless runs from the playtest save of turn 4. Each signs "Call Up the Brenas Reserve Divisions" at the first
+council and gives the General Staff full authority. At the second council each takes the war room back ("Clear the
+table. I'll run this phase myself."), so a phase fought on the map follows a settled one. The first run was stopped
+at 31 minutes by the memory leak described below. The second (22 minutes) ran to the end of the third council. The
+third (15 minutes, after the fix) ran to the opening of Phase II.
+
+| Check | What the run showed |
+|---|---|
+| The council gives the Staff full authority | "The General Staff has my full authority. Fight this phase as you see fit, and bring me the ledger when it's over." `Plan_Delegated` is yes |
+| Phase I settled, no war map | "settled without the map (on a fresh board): ours 11.2 x 0.83 vs 20.19 (luck 1) = 0.46 -> repulsed; tiles [75-,84-,86-]; dead ours 3, theirs 2" |
+| Losses and ownership | Tiles held 54 to 51; phase facts: 0 taken, 3 lost, 3 of ours and 2 of theirs lost; the totals of the dead, 3 and 2; "the last phase was settled" yes |
+| The dispatch | The Phase I report ("Zille Holds"): "The King had left the conduct of the phase to the General Staff, and the Staff, which fought it under his full authority, will have to answer for the result ... Rizian casualties are put at 2,578 men" |
+| The next council | Council 2 opens at turn 5 on the Staff's line: "The General Staff ran the last phase under your seal, Your Majesty. Do we keep the reins for this one ...?" The last result is "missed" |
+| A map phase after a settled one | Phase II opens on the war map, and "the last phase was settled" goes back to no. Its dispatch opens "For the second time, Zille has held ... the objective the opening phase had failed to take" |
+| Settled again | At council 3 the King delegates again (`Plan_Delegated` yes) |
+| Articles rewritten | The Herald's "Zille Waits for Liberation" in place of the game's announcement story (photographed) |
+| The war's news | The declaration, GRACE, the markets and the embargo (turn 4); "Smolak's Ceasefire Offer Rejected", "Lespian Navy Closes the Strait of Kreleck", "Valgsland Denounces Lespian Piracy" (turn 5); city stories after Phase II; "Hegel Threatens Rizia over Wehzek Miners" and "A Submarine Fails to Return" (turn 6). Pages photographed |
+| Articles hidden | The game's Rumburg articles are not in the turn 4 Geopolitico while the war holds |
+| Codex | The Strait of Kreleck and the Bludish Freedom Front, each with its war paragraph (photographed); the game's Wehlen entry opens (the appended paragraph is below the fold) |
+| Memory | After the fix: 3.0 to 3.4 GB for the whole run, with no swap. By the turn 5 probe, 24,558 strings had been compiled and 1.1 million runs had come from the cache |
+
+House Sazon's +1 at turn 6 (from stage 5): the decree's row still holds. In stage 5's run A, and in this stage's
+second run, the turn 5 gang war decision was answered with "Choke their funding", and the game's recount takes one
+point off House Sazon for that (`HouseOpinions_DecisionsFour`). The two cancel. It is the game's own count, not the
+port.
+
+Open from these runs:
+
+- **A settled phase's ground is not carried onto the next phase's war map.** Phase II opened with 54 tiles held after
+  Phase I's settlement left 51. The settlement writes the board to the game's war save, but the war flow clears that
+  save when no operation is in progress (`WarFlowManager.Setup`). Even with the operation marked in progress (tried in
+  the third run), the next phase was set up from the operation's own board. A map phase carries its ground some other
+  way, which needs to be found.
+- `War: phase facts: NullReferenceException` once when a map phase ends (also in stage 5); the phase facts were still
+  right.
+- The tiles held read 0 between phases after a map phase (also in stage 5).
+
+Runs: 31 min (stopped by the leak), 22 min and 15 min. Evidence (transcripts, probes, screenshots, the game log and a
+memory trace) was kept outside the repository.
+
 ### Next
 
-- **Auto-resolve (gap 2, F9)**: settling a phase without the war map when the King delegates: a resolve outcome that
-  books losses, moves the front and takes or loses cities from a model of strength, plan fit and the garrison, then
-  ends the phase as the map does (so the dispatch, the council and the war facts follow).
-- Slice 5's open items: a decree's text and cost with versions (war-only texts, costs that follow the energy price), a
-  kit edit for a game scene or report gated by a rule, the decree panel's "new decree" notice, HUD line conditions in
-  the game index so a hidden line's condition can be checked.
-- Slice 6: the decree press notes and the rest of the news.
+- **Slice 7: the treaty, the endings, the victory scenes and the national map (F20, F21, F26).** Needs gap 3, map
+  painting: part of a national-map region in another colour, and a front band.
+- Slice 6's open items: the phase coverage in the papers (extend the dispatch's reading of the phase), the game
+  articles kept as of the day they ran (needs each record's "shown" item in the dialogue index), and the phase
+  histories in the codex.
+- A settled phase's ground carried onto the next phase's war map (above).
+- Slice 5's open items: a decree's text and cost with versions, the decree panel's "new decree" notice, and HUD line
+  conditions in the game index.
