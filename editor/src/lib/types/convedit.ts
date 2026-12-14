@@ -7,15 +7,18 @@ import { dxConversation, dxGraph, dxNodes, type DxFile } from '../dialogue.ts';
 import { applyEdits, type EditOp } from '../edits.ts';
 import type { ContentType, Ctx } from './schema.ts';
 
-export type ConvEditOp = 'after' | 'option' | 'menuoption' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene';
+export type ConvEditOp = 'after' | 'before' | 'option' | 'menuoption' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene';
 export interface ConvEdit {
   id: string;
   op: ConvEditOp;
   /** The game node it is attached to, and that node's fingerprint when the edit was written. */
   anchor: string;
   expect: string;
-  /** What the anchor is: a line, a player's option (a line in a menu), or something else. */
-  anchorKind: 'line' | 'option' | 'other';
+  /** What the anchor is: a line, a player's option (a line in a menu), a condition of the game's ("only if"), a step that
+   *  passes the flow on (changes the game makes, or a hub), or something else (a jump). */
+  anchorKind: 'line' | 'option' | 'condition' | 'step' | 'other';
+  /** On a condition: lines or changes added where it holds (0) or where it doesn't (1). */
+  pin: number;
   /** "Show only if", "Hide only if", "Replace only if", "Continue there only if" (empty: always). */
   rule: string;
   /** Lines to add (after, scene). */
@@ -38,20 +41,21 @@ export interface ConvEdit {
 }
 
 export const EDIT_LABELS: Record<ConvEditOp, string> = {
-  after: 'Add lines after this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
+  after: 'Add lines after this', before: 'Add lines before this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
   changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
 };
-/** The actions offered for a line or option. */
+/** The actions offered for a line, an option, a condition or a step of the game. */
 export function actionsFor(kind: ConvEdit['anchorKind'], menuAfter = false): ConvEditOp[] {
   const ops: ConvEditOp[] = kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
-    : kind === 'line' ? ['after', 'only', 'text', 'changes', 'hide', 'goto', 'scene'] : [];
+    : kind === 'line' ? ['after', 'before', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
+    : kind === 'condition' ? ['after', 'before', 'changes'] : kind === 'step' ? ['after', 'before', 'changes'] : [];
   if (menuAfter && ops.length) ops.splice(kind === 'option' ? 2 : 1, 0, 'menuoption');
   return ops;
 }
 
 export function newEdit(op: ConvEditOp, anchor: string, expect: string, anchorKind: ConvEdit['anchorKind']): ConvEdit {
   return {
-    id: uid(), op, anchor, expect, anchorKind, rule: '', body: op === 'after' || op === 'scene' ? [{ t: 'line', id: uid(), speaker: '', text: '' }] : [],
+    id: uid(), op, anchor, expect, anchorKind, pin: 0, rule: '', body: op === 'after' || op === 'before' || op === 'scene' ? [{ t: 'line', id: uid(), speaker: '', text: '' }] : [],
     option: newOption(), text: '', menu: '', code: '', then: op === 'menuoption' ? 'end' : 'same', target: '', targetExpect: '',
     sections: [], also: [],
   };
@@ -73,13 +77,20 @@ export function fillEdit(e: any) {
 /** The kind of a game node for edits. */
 export function kindOf(dx: DxFile | null, root: string, id: string): ConvEdit['anchorKind'] {
   const n = dx ? dxNodes(dx, root).get(id) : undefined;
-  return !n ? 'other' : n.k === 'line' ? (n.r ? 'option' : 'line') : 'other';
+  return n ? kindOfNode(n) : 'other';
+}
+export function kindOfNode(n: { k: string; r?: 1 }): ConvEdit['anchorKind'] {
+  return n.k === 'line' ? (n.r ? 'option' : 'line') : n.k === 'if' ? 'condition' : n.k === 'do' || n.k === 'hub' || n.k === 'jump' ? 'step' : 'other';
 }
 
 /** Compiles an item's edits into ops (and checks them). Returns the ops, in order. */
 export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
   const ops: EditOp[] = [];
   const conv = item.conversation as string;
+  // "These edits apply only while": every edit of the item is guarded by the rule, so while it doesn't hold the
+  // conversation plays as the game wrote it (a war mod's lines stay out of a peace game).
+  const only = typeof item.only === 'string' ? item.only.trim() : '';
+  const both = (a: string, b: string) => !a ? b : !b ? a : `(${a}) && (${b})`;
   (item.edits as ConvEdit[]).forEach((e, i) => {
     const where = `Edit ${i + 1} (${EDIT_LABELS[e.op]?.replace('…', '') ?? e.op})`;
     const err = (t: string) => report && ctx.err(`${where}: ${t}`);
@@ -97,7 +108,8 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     const op: EditOp = { id: `${item.key}/${i + 1}`, op: 'insertAfter', conversation: conv, anchor: e.anchor, expect: e.expect };
     // What follows the added lines: the game's own continuation ($next), the end, or the line picked ($to). An option
     // added to the menu after a line has no continuation of its own: it ends, or goes on at the line picked.
-    const next = () => (e.op === 'menuoption' ? (e.then === 'goto' ? ['$to'] : [end()]) : e.then === 'end' ? [end()] : ['$next']);
+    // Added before a node: what runs off the end goes on at the node itself.
+    const next = () => (e.op === 'menuoption' ? (e.then === 'goto' ? ['$to'] : [end()]) : e.then === 'end' ? [end()] : e.op === 'before' ? ['$anchor'] : ['$next']);
     // Lines of the game the added steps continue at ("Continue at" a line): checked by the runtime like the anchor.
     const links = new Map<string, string>();
     const game = (nid: string, expect: string) => {
@@ -112,13 +124,27 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
       op.to = { id: e.target, expect: e.targetExpect };
     }
     const entryOf = (entries: string[], path: string) => entries.length === 1 ? entries[0] : mk('FlowHub', ctx.id(path), [entries], { DisplayName: 'Start' }, 0);
-    const lineOnly = () => { if (e.anchorKind === 'other') err('it can only be attached to a line or an option.'); };
+    const lineOnly = () => { if (e.anchorKind !== 'line' && e.anchorKind !== 'option') err('it can only be attached to a line or an option.'); };
+    /** Lines and changes go after a line, an option, a condition (where it holds or where it doesn't) or a step. */
+    const flowOnly = () => { if (e.anchorKind === 'other') err('it can only be attached to a line, an option, a condition or a step of the game.'); };
+    const pinOf = () => e.anchorKind === 'condition' && e.pin === 1 ? 1 : 0;
+    /** The entry, behind the item's "only while" rule: while it doesn't hold, the game's own continuation plays. */
+    const guard = (entry: string, otherwise = '$next') => only ? mk('FlowCondition', ctx.id(P + '/only'), [[entry], [otherwise]], { DisplayName: only.slice(0, 40), Expression: only }, 0) : entry;
     switch (e.op) {
       case 'after': {
-        lineOnly();
+        flowOnly();
         if (e.body.length === 0) err('it adds no lines. Add a line, or remove the edit.');
         op.op = 'insertAfter';
-        op.entry = entryOf(seq(e.body, next(), 1, P), P + '/start');
+        if (pinOf()) op.pin = 1;
+        op.entry = guard(entryOf(seq(e.body, next(), 1, P), P + '/start'));
+        break;
+      }
+      case 'before': {
+        // The game's links to the anchor go to the added lines, which then go on at the anchor.
+        if (e.anchorKind === 'option' || e.anchorKind === 'other') err('lines can be added before a line, a condition or a step of the game, not before an option.');
+        if (e.body.length === 0) err('it adds no lines. Add a line, or remove the edit.');
+        op.op = 'gate';
+        op.entry = guard(entryOf(seq(e.body, next(), 1, P), P + '/start'), '$anchor');
         break;
       }
       case 'scene': {
@@ -133,19 +159,21 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         if (first) first.IsStartNode = true;
         parent = undefined;
         mk('FlowFragment', scene, [['$next']], { DisplayName: `${item.title || 'Mod'}: scene ${i + 1}` }, 0);
-        op.entry = scene;
+        op.entry = guard(scene);
         break;
       }
       case 'menuoption':
       case 'option': {
         if (e.op === 'option' && e.anchorKind !== 'option') err('options can only be added beside another option of a menu.');
-        if (e.op === 'menuoption') lineOnly();
+        if (e.op === 'menuoption') flowOnly();
         op.op = 'addOption';
         if (e.op === 'menuoption') {
           op.after = true;
+          if (pinOf()) op.pin = 1;
           if (e.also.length) op.also = e.also.map(a => ({ id: a.id, expect: a.expect }));
         }
-        const entries = seq([{ t: 'choice', id: 'c', options: [e.option] }], next(), 1, P);
+        const option = only ? { ...e.option, cond: both(only, e.option.cond.trim()) } : e.option;
+        const entries = seq([{ t: 'choice', id: 'c', options: [option] }], next(), 1, P);
         const opt = nodes.find(n => n.Id === ctx.id(`${P}/c/${e.option.id}`));
         if (opt) { opt.Speaker = e.option.action ? '$action' : '$player'; opt.$option = true; }
         op.entry = entries[0];
@@ -157,7 +185,9 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         if (e.op === 'only' && !e.rule.trim()) err('it has no rule. Say when the line shows.');
         ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
         op.op = e.op === 'only' ? 'gate' : 'hide';
-        const expr = e.op === 'only' ? e.rule.trim() : e.rule.trim() ? `!(${e.rule.trim()})` : 'false';
+        const r = e.rule.trim();
+        const expr = e.op === 'only' ? (only ? `!(${only}) || (${r})` : r)
+          : only ? (r ? `!(${only}) || !(${r})` : `!(${only})`) : r ? `!(${r})` : 'false';
         op.entry = mk('FlowCondition', ctx.id(P + '/if'), [['$anchor'], e.anchorKind === 'option' ? [] : ['$next']], { DisplayName: expr.slice(0, 40), Expression: expr }, 0);
         break;
       }
@@ -166,11 +196,12 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         if (!e.text.trim() && !e.menu.trim()) err('it has no new text.');
         if (e.menu.trim() && e.anchorKind !== 'option') err('only an option has a button text.');
         op.op = 'replaceText';
-        if (e.rule.trim()) {
+        const rule = both(only, e.rule.trim());
+        if (rule) {
           ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
           const copy = ctx.id(P + '/text');
           nodes.push({ $type: 'FlowDialogueFragment', $copyOf: '$anchor', Id: copy, ...(e.text.trim() ? { Text: e.text } : {}), ...(e.menu.trim() ? { MenuText: e.menu } : {}), OutputPins: [{ NextNodeIds: ['$next'] }] });
-          op.entry = mk('FlowCondition', ctx.id(P + '/if'), [[copy], ['$anchor']], { DisplayName: e.rule.trim().slice(0, 40), Expression: e.rule.trim() }, 0);
+          op.entry = mk('FlowCondition', ctx.id(P + '/if'), [[copy], ['$anchor']], { DisplayName: rule.slice(0, 40), Expression: rule }, 0);
         } else {
           if (e.text.trim()) op.text = e.text;
           if (e.menu.trim()) op.menuText = e.menu;
@@ -178,11 +209,12 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         break;
       }
       case 'changes': {
-        lineOnly();
+        flowOnly();
+        if (pinOf()) op.pin = 1;
         if (!e.code.trim()) err('it has no changes.');
         ctx.checkExpr(`${where}: the changes`, e.code, 'instruction');
         op.op = 'addChanges';
-        op.entry = mk('FlowInstruction', ctx.id(P + '/do'), [['$next']], { DisplayName: e.code.trim().slice(0, 40), Expression: e.code.trim() }, 0);
+        op.entry = guard(mk('FlowInstruction', ctx.id(P + '/do'), [['$next']], { DisplayName: e.code.trim().slice(0, 40), Expression: e.code.trim() }, 0));
         break;
       }
       case 'goto': {
@@ -190,9 +222,10 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         if (!e.target) err('no line to continue at is picked. Click “Pick the line”.');
         op.op = 'redirect';
         op.to = { id: e.target, expect: e.targetExpect };
-        if (e.rule.trim()) {
+        const rule = both(only, e.rule.trim());
+        if (rule) {
           ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
-          op.entry = mk('FlowCondition', ctx.id(P + '/if'), [['$to'], ['$next']], { DisplayName: e.rule.trim().slice(0, 40), Expression: e.rule.trim() }, 0);
+          op.entry = mk('FlowCondition', ctx.id(P + '/if'), [['$to'], ['$next']], { DisplayName: rule.slice(0, 40), Expression: rule }, 0);
         }
         break;
       }
@@ -217,12 +250,13 @@ export const convedit: ContentType = {
   parts: [
     { title: 'The conversation and your edits', fields: [
       { key: 'edits', kind: 'convedits', label: 'Your edits', hint: 'Click a line of the conversation, then what to do with it.' },
+      { key: 'only', kind: 'rule', label: 'These edits apply only while', hint: 'Every edit above waits on this rule: while it doesn’t hold, the conversation plays as the game wrote it. A war mod keeps its lines out of a peace game this way.', empty: 'Always' },
     ] },
   ],
-  defaults: () => ({ conversation: '', edits: [] as ConvEdit[] }),
-  summary: it => `${it.conversation || 'no conversation picked'} · ${it.edits.length} edit${it.edits.length === 1 ? '' : 's'}`,
+  defaults: () => ({ conversation: '', edits: [] as ConvEdit[], only: '' }),
+  summary: it => `${it.conversation || 'no conversation picked'} · ${it.edits.length} edit${it.edits.length === 1 ? '' : 's'}${(it.only ?? '').trim() ? ' · only while a rule holds' : ''}`,
 
-  migrate: it => { it.edits = (Array.isArray(it.edits) ? it.edits : []).filter((e: any) => e && typeof e === 'object'); it.edits.forEach(fillEdit); },
+  migrate: it => { it.edits = (Array.isArray(it.edits) ? it.edits : []).filter((e: any) => e && typeof e === 'object'); it.edits.forEach(fillEdit); if (typeof it.only !== 'string') it.only = ''; },
 
   check(it, ctx) {
     if (!it.conversation) { ctx.err('Pick the game conversation to edit.'); return; }
@@ -231,6 +265,7 @@ export const convedit: ContentType = {
     if (!conv) ctx.err(`${ctx.storyName} has no conversation “${it.conversation}” in your game.`);
     else if (!conv.root) ctx.err(`The game has no script for “${conv.title || it.conversation}”.`);
     if (it.edits.length === 0) ctx.warn('It has no edits yet. Click a line of the conversation to add one.');
+    ctx.checkExpr('These edits apply only while', it.only ?? '', 'condition');
   },
 
   compile(it, ctx) {

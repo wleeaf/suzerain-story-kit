@@ -13,12 +13,14 @@ import { ROMUS, ROMUS_ACTION, type Sel, type TNode } from './zille31.ts';
 export interface StructResult { body: Block[]; sections: Section[]; problems: string[]; copies: number; actions: number;
   /** Sequencer cues turned into changes (music), and those that need none in 4.0 (a wait for Continue). */
   cues: number; cuesDropped: number }
-/** Resolves a link into the game's own conversation to a line of it (id and fingerprint), or null. */
-export type GameLink = (s: Sel) => { id: string; expect: string } | null;
+/** Resolves a link into the game's own conversation to a line of it (id and fingerprint), 'end' for its end, or null. */
+export type GameLink = (s: Sel) => { id: string; expect: string } | 'end' | null;
 
 const EXIT = '$exit';
 
-export function structure(nodes: TNode[], start: string, vars: Map<string, string>, gameLink?: GameLink): StructResult {
+/** `endAtExit`: a node with no link at all ends the conversation with an explicit "end" (in an edit of a game
+ *  conversation, running off the end of the added lines would go on with the game's continuation instead). */
+export function structure(nodes: TNode[], start: string, vars: Map<string, string>, gameLink?: GameLink, opts: { endAtExit?: boolean } = {}): StructResult {
   const byName = new Map(nodes.map(n => [n.name, n]));
   const problems: string[] = [];
   const note = (n: TNode | undefined, what: string) => problems.push(n ? `${n.name} (${n.file}:${n.line}): ${what}` : what);
@@ -109,16 +111,28 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
   const children = (n: TNode, stops: Set<string>, loops: Set<string>, depth: number): Block[] => {
     const kids = n.next.filter(s => s.sel === 'name' && byName.has(s.name)).map(s => byName.get((s as any).name)!);
     // Links into the game's own conversation: "Continue at" the game line when it resolves (an edit), else reported.
-    const outside = n.next.filter(s => !(s.sel === 'name' && byName.has(s.name)));
+    const outside = n.next.filter(s => !(s.sel === 'name' && byName.has(s.name)) && gameLink?.(s) !== 'end');
+    // only links to the game conversation's end: the conversation ends
+    if (!outside.length && kids.length === 0 && n.next.length) return [{ t: 'end', id: uid() }];
     if (outside.length && kids.length === 0) {
-      const links = outside.map(s => ({ s, line: gameLink?.(s) ?? null }));
+      const links = outside.map(s => { const l = gameLink?.(s); return { s, line: l && l !== 'end' ? l : null }; });
       for (const l of links) if (!l.line) note(n, `links into the game's own content (${selText(l.s)}), which blocks cannot do`);
-      const first = links.find(l => l.line);
-      if (links.length > 1 && first) note(n, `several links into the game's own content; the first is kept (${selText(first.s)})`);
-      return first ? [{ t: 'goto', id: uid(), to: first.line!.id, expect: first.line!.expect }] : [{ t: 'end', id: uid() }];
+      // several lines of the game (a menu of its options, most often): "Continue at" all of them
+      const lines = links.flatMap(l => l.line ? [l.line] : []);
+      const [first, ...more] = lines;
+      return first ? [{ t: 'goto', id: uid(), to: first.id, expect: first.expect, ...(more.length ? { more } : {}) }] : [{ t: 'end', id: uid() }];
     }
-    for (const s of outside) note(n, `links into the game's own content (${selText(s)}) beside its own nodes, which blocks cannot do`);
-    if (kids.length === 0) return [];
+    // Links into the game beside our own nodes: the game's options join a menu of ours, or the game's line is what
+    // follows when none of our lines' rules holds. Anything else can't be said in blocks.
+    let gameOpts: { id: string; expect: string }[] = [], gameElse: Block[] = [];
+    if (outside.length) {
+      const lines = outside.map(s => { const l = gameLink?.(s); return l && l !== 'end' ? l : null; });
+      const kidsPlayers = kids.every(isPlayer), kidsRuled = kids.every(c => !isPlayer(c) && c.cond.trim());
+      if (lines.every(l => l) && kidsPlayers) gameOpts = lines as { id: string; expect: string }[];
+      else if (lines.every(l => l) && kidsRuled) { const [f, ...more] = lines as { id: string; expect: string }[]; gameElse = [{ t: 'goto', id: uid(), to: f.id, expect: f.expect, ...(more.length ? { more } : {}) }]; }
+      else for (const s of outside) note(n, `links into the game's own content (${selText(s)}) beside its own nodes, which blocks cannot do`);
+    }
+    if (kids.length === 0) return opts.endAtExit && outside.length === 0 ? [{ t: 'end', id: uid() }] : [];
     // Where the branches meet. A player's line that is itself the meeting point is an option of the menu here, so the
     // branches meet after it instead (else it would be written twice: as the option and after the menu).
     let join = ipdom(n.name);
@@ -129,8 +143,8 @@ export function structure(nodes: TNode[], start: string, vars: Map<string, strin
     const innerLoops = backTo ? new Set([...loops, n.name]) : loops;
     const npcs = kids.filter(c => !isPlayer(c)), players = kids.filter(isPlayer);
     let menu: Block[] = [];
-    if (players.length) menu = [menuBlock(n, players, inner, innerLoops, backTo, depth)];
-    else if (npcs.every(c => c.cond.trim())) menu = [];
+    if (players.length) { const mb = menuBlock(n, players, inner, innerLoops, backTo, depth); if (gameOpts.length && mb.t === 'choice') mb.game = gameOpts; menu = [mb]; }
+    else if (npcs.every(c => c.cond.trim())) menu = gameElse;
     // first valid non-player child, else the menu
     let chain: Block[] = menu;
     let unconditional: TNode | undefined;

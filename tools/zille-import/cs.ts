@@ -163,7 +163,7 @@ export type Stmt =
   | { t: 'break'; pos: number } | { t: 'continue'; pos: number }
   | { t: 'fn'; name: string; params: Param[]; body: Expr | Stmt[]; pos: number; type: string }
   | { t: 'try'; body: Stmt[]; fin: Stmt[] | null; pos: number }
-  | { t: 'switch'; e: Expr; cases: { pats: (Pattern | 'default')[]; body: Stmt[] }[]; pos: number }
+  | { t: 'switch'; e: Expr; cases: { pats: (Pattern | 'default')[]; guards?: (Expr | undefined)[]; body: Stmt[] }[]; pos: number }
   | { t: 'throw'; e: Expr | null; pos: number }
   | { t: 'nop'; pos: number }
   | { t: 'yield'; e: Expr; pos: number };
@@ -521,18 +521,19 @@ export class Parser {
     }
     if (this.is('switch')) {
       this.p++; this.need('('); const e = this.expr(); this.need(')'); this.need('{');
-      const cases: { pats: (Pattern | 'default')[]; body: Stmt[] }[] = [];
+      const cases: { pats: (Pattern | 'default')[]; guards: (Expr | undefined)[]; body: Stmt[] }[] = [];
       while (!this.is('}')) {
-        const pats: (Pattern | 'default')[] = [];
+        const pats: (Pattern | 'default')[] = [], guards: (Expr | undefined)[] = [];
         while (this.is('case') || this.is('default')) {
-          if (this.eat('default')) { this.need(':'); pats.push('default'); continue; }
+          if (this.eat('default')) { this.need(':'); pats.push('default'); guards.push(undefined); continue; }
           this.p++; pats.push(this.pattern());
-          if (this.is('when')) { this.p++; this.conditional(); }
+          // "case X when rule:" (the case holds only while the rule does)
+          guards.push(this.is('when') ? (this.p++, this.conditional()) : undefined);
           this.need(':');
         }
         const body: Stmt[] = [];
         while (!this.is('case') && !this.is('default') && !this.is('}')) body.push(this.stmt());
-        cases.push({ pats, body });
+        cases.push({ pats, guards, body });
       }
       this.need('}');
       return { t: 'switch', e, cases, pos };

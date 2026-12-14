@@ -45,8 +45,9 @@ import { findScenes } from './scenes.ts';
 import { measure, summary, type Db31 } from './refs.ts';
 import { dispatchParts, SEQUENCE } from './dispatch.ts';
 import { portPress } from './press.ts';
-import { portDecrees } from './decrees.ts';
+import { portDecrees, DECREE_FILES } from './decrees.ts';
 import { portLate } from './late.ts';
+import { portVanilla, type VanillaStats } from './vanilla.ts';
 import { votesFromExpressions, votesFromSource, makeVariables, type Votes } from './vars.ts';
 import { EnumVal, TypeRef } from './interp.ts';
 import { type Block, type Conversation, type Mod, type Section, eachBlock, newMod, newOption } from '../../editor/src/lib/model.ts';
@@ -641,6 +642,15 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
   const startTiles = own('StartTiles', 'Integer'), startOurDead = own('StartOurDead', 'Integer'), startTheirDead = own('StartTheirDead', 'Integer');
   const inAim = (c: string, aim: string) => [`${aim} == "${c}"`, ...(['Isor', 'Nanta'].includes(c) ? [`${aim} == "${aimOf('Ports')}"`] : [])].join(' || ');
   const any = (xs: string[]) => xs.length ? xs.map(x => `(${x})`).join(' || ') : 'false';
+  // Each phase's result as 3.1 kept it for the game's own conversations (ZilleCampaign.ResultVar(k), PartialVar(k), set
+  // when the phase ended): won when its aim was taken; partial when not, but a city of the aim was won in the phase.
+  for (let p = 1; p <= 3; p++) {
+    const wonV: string = S('ZilleCampaign', 'ResultVar', p), partV: string = S('ZilleCampaign', 'PartialVar', p);
+    ownVars.set(wonV, 'Boolean'); ownVars.set(partV, 'Boolean');
+    const part = SEQUENCE.map(o => `(${lastObjective} == "${o}" && (${any(townsOf(o).map(t => `${captured(t)} == true && ${startHeld(t)} == false`))}))`).join(' || ');
+    op.phases[p - 1].onEnd += `\nif ${lastWon} then\n${wonV} = true;\n${partV} = false;\nelse\n${wonV} = false;\nif ${part} then\n${partV} = true;\nelse\n${partV} = false;\nend\nend`;
+  }
+  report.handMapped.push({ what: 'each phase’s result for the game’s own conversations', where: 'ZilleCampaign.OnPhaseResult (ZilleCampaign.cs:458, 515)', why: 'set by the phase’s ending changes: won when the aim the council chose was taken, partial when a city of the aim was won in the phase but not all' });
   const fact = (flag: string, mode: string, o: Partial<{ rule: string; rows: { value: string; rule: string }[]; otherwise: string; value: string; join: string }>) =>
     ({ flag, mode, rule: o.rule ?? '', rows: o.rows ?? [], otherwise: o.otherwise ?? '', value: o.value ?? '', join: o.join ?? 'and' });
   const tiles = facts3.tilesHeld.name;
@@ -1083,11 +1093,24 @@ const slice5 = { z, mod, ix, dx, report, rewrite, ownVars, turn: CUR, gameEntry:
   const n = ref?.node ? dxNodes.get(ref.node) : undefined;
   return ref && n && (ref.match === 'articy' || ref.match === 'text') ? n : null;
 } };
+/** Progress on stderr: each stage's time and the memory in use (the import runs near Node's heap limit). */
+const T0 = Date.now();
+const stage = (what: string) => console.error(`[import] ${what}: ${((Date.now() - T0) / 1000).toFixed(0)} s, heap ${(process.memoryUsage().heapUsed / 2 ** 20).toFixed(0)} MB`);
+stage('read');
 const s5 = portDecrees(slice5);
+stage('decrees');
 // Slice 6: news, reports, codex and the game's texts in a war game.
 if (!process.env.NO_PRESS) portPress(slice5, s5);
 // Slice 7: the treaty, the victory scenes, the war's end and the national map.
+stage('press');
 portLate(slice5, s5, { op, captured, rename, gameLink, tokenName, scenes, cur: CUR, declared, active, mapDir: MAPDIR, here: HERE, repo: REPO });
+// Slice 8: the war's lines inside the game's own conversations (F16, F27), every edit only while the war is declared.
+let vanillaStats: VanillaStats | null = null;
+if (refs && db31) {
+  const AN = 'Rizia/Turn 4/FPnT_ANSouthMerkopa';
+  vanillaStats = portVanilla({ z, mod, ix, dx, war, refs, db31, report, rename, only: `${declared} == true`,
+    skipTalk: (file, conv) => conv === AN && file === 'AnDeclaration.cs', skipOp: v => v.file === 'AnDiagnostics.cs' || (v.op === 'Require' && DECREE_FILES.test(v.file)) });
+} else report.notConverted.push({ what: 'the war’s lines in the game’s conversations (slice 8)', why: 'db31.json was not given, so 3.1 entry ids cannot be found on 4.0' });
 
 // ---------------------------------------------------------------- memory items
 function rewrite(s: string) { let o = s; for (const [a, c] of rename) o = o.split(a).join(c); return o; }
@@ -1122,15 +1145,23 @@ mod.variables = vars;
     return x;
   };
   fix(mod.conversations);
+  fix(mod.items.filter(i => i.type === 'convedit'));
   if (n) report.handMapped.push({ what: `${n} comparisons with nil`, where: 'WarCouncil.cs:621 (ChoosePlan) and others', why: '3.1 asked whether a value was never set; a memory item of the kit starts at its starting value, so they compare with that' });
 }
 for (const n of untyped.filter(n => !ownVars.has(n))) report.notConverted.push({ what: `the type of ${n}`, why: 'never compared, set or read with a type in 3.1; kept as yes/no' });
-for (const n of ours) if (!registered.has(n) && !ownVars.has(n)) report.problems.push(`${n} is used but the 3.1 mod never registered it`);
+{
+  // 3.1 read these in Lua without registering them (nil until set, and not kept in its saves): here they are memory items
+  // with a starting value, so a save keeps them.
+  const unreg = [...ours].filter(n => !registered.has(n) && !ownVars.has(n));
+  if (unreg.length) report.handMapped.push({ what: `${unreg.length} memory items the 3.1 mod used without registering them: ${unreg.join(', ')}`, where: 'LateT8.cs (the AN session’s vote) and others', why: '3.1’s Lua treated them as nil until set (and its saves didn’t keep them); here they start at 0, no or nothing, which is what its rules assumed' });
+}
 report.converted.push({ what: `${vars.length} memory items (of ${registered.size} the 3.1 mod registered)`, from: 'Variables.Register, types from use', to: 'memory items', route: 'automatic' });
 
 // ---------------------------------------------------------------- stable ids, compile check, output
 stableIds(mod);
+stage('late and vanilla');
 const out = compile(mod, ix, dx, war);
+stage('compiled');
 report.compile.errors = out.errors;
 report.compile.warnings = out.problems.filter(p => p.level !== 'error').map(p => p.text);
 report.coverage = {
@@ -1140,6 +1171,7 @@ report.coverage = {
     actionOptions: count(mod.conversations, 'action'), items: Object.fromEntries([...new Set(mod.items.map(i => i.type))].map(t => [t, mod.items.filter(i => i.type === t).length])),
     variables: mod.variables.length, dataFiles: Object.keys(out.files).length, kitFiles: Object.keys(out.kit ?? {}).length,
   },
+  vanilla: vanillaStats,
   skippedBySource: [...groupBy(z.skips.map(s => s.what.replace(/\(.*$/, '').trim()))].sort((a, b) => b[1] - a[1]),
 };
 writeFileSync(join(OUT, 'project.modkit.json'), JSON.stringify(mod, null, 1));

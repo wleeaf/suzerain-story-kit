@@ -22,7 +22,7 @@ import { newEdit } from '../../editor/src/lib/types/convedit.ts';
 import type { Item, Mod } from '../../editor/src/lib/model.ts';
 import type { GameIndex } from '../../editor/src/lib/gameindex.ts';
 import { recountOf } from '../../editor/src/lib/types/lasting.ts';
-import { Tr, NoTr, Sym, Paras, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
+import { Tr, NoTr, Sym, Paras, Cat, piecesToParts, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
 import { EnumVal, Instance, Rec, Tuple, TypeRef } from './interp.ts';
 import type { Zille31 } from './zille31.ts';
 
@@ -111,13 +111,22 @@ export function portDecrees(c: Slice5) {
   const textOf = (text: any, flag: string): { props: Record<string, any>; sig: string } => {
     const cases = chainOf(text);
     const plain = (v: any) => { if (v instanceof Sym) tr.fail('an article built from a value read from the game'); return v; };
-    if (cases.length === 1 && !(cases[0].v instanceof Paras)) return { props: { text: plain(cases[0].v) ?? '' }, sig: String(cases[0].v) };
+    if (cases.length === 1 && !(cases[0].v instanceof Paras) && !(cases[0].v instanceof Cat)) return { props: { text: plain(cases[0].v) ?? '' }, sig: String(cases[0].v) };
     const parts: TextPart[] = [];
     let n = 0;
     const id = () => `p${++n}`;
     for (const cs of cases) {
       const paras = cs.v instanceof Paras ? cs.v.items : [cs.v];
       for (const para of paras) {
+        // a paragraph joined from pieces (Tr.segments): a part per piece, the first one starting the paragraph
+        if (tr.segments) {
+          const ps = piecesToParts(para, x => tr.shown(x) ?? tr.fail('an article built from a value read from the game'));
+          ps.forEach((rows, i) => {
+            const choices = rows.map(r => ({ id: id(), rule: rw(and(cs.when, r.rule)), text: r.text })).filter(x => x.rule !== 'false');
+            if (choices.length) parts.push({ id: id(), para: i === 0, choices });
+          });
+          continue;
+        }
         const choices = chainOf(para).map(pc => ({ id: id(), rule: rw(and(cs.when, pc.when)), text: String(plain(pc.v) ?? '') })).filter(x => x.rule !== 'false' && x.text);
         if (choices.length) parts.push({ id: id(), para: true, choices });
       }
@@ -643,7 +652,7 @@ export function portDecrees(c: Slice5) {
     // (game articles and reports hidden while a rule holds: slice 6, press.ts)
     ['Gate', 'a game scene gated by a rule'], ['Require', 'a rule added to a game line'], ['GateInstruction', 'a game instruction gated by a rule'],
   ]);
-  const sliceFiles = /^(WarDecrees|RoyalDecrees|ActionPointDecrees|VanillaDecrees|WorldModifiers|WorldEmbargo|SupplyModifiers)/;
+  const sliceFiles = DECREE_FILES;
   // a rule added to a game option (Lua "~= true"): the option hidden while the memory item is yes
   const requires = z.vanilla.filter(v => v.op === 'Require' && sliceFiles.test(v.file));
   const requireEdits = new Map<string, Item & { edits: any[] }>();
@@ -673,9 +682,11 @@ export function portDecrees(c: Slice5) {
 }
 
 // ---------------------------------------------------------------- helpers
+/** The 3.1 files whose edits of the game's records slice 5 ports (their rules on game lines are its, not slice 8's). */
+export const DECREE_FILES = /^(WarDecrees|RoyalDecrees|ActionPointDecrees|VanillaDecrees|WorldModifiers|WorldEmbargo|SupplyModifiers)/;
 export const paras = (args: any[]) => {
   const xs = args.flat();
-  return xs.some(x => x instanceof Sym || x instanceof Paras) ? new Paras(xs.flatMap(x => x instanceof Paras ? x.items : [x])) : xs.join('\n\n');
+  return xs.some(x => x instanceof Sym || x instanceof Paras || x instanceof Cat) ? new Paras(xs.flatMap(x => x instanceof Paras ? x.items : [x])) : xs.join('\n\n');
 };
 const bool = (e: string) => Object.assign(new Sym('b'), { e });
 const num = (e: string) => Object.assign(new Sym('n'), { e });

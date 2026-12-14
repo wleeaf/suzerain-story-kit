@@ -271,9 +271,12 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           if (!b.to) { err('A “Continue at” step names no section. Pick the section the conversation goes on at.'); return next; }
           // A line of the game (it carries the fingerprint it was picked with).
           if (b.expect !== undefined) {
-            const why = scope?.game ? scope.game(b.to, b.expect) : 'Only an edit of a game conversation can continue at a line of the game.';
-            if (why) { err(`A “Continue at” step: ${why}`); return next; }
-            return [b.to];
+            const lines = [{ id: b.to, expect: b.expect }, ...(b.more ?? [])];
+            for (const l of lines) {
+              const why = scope?.game ? scope.game(l.id, l.expect) : 'Only an edit of a game conversation can continue at a line of the game.';
+              if (why) { err(`A “Continue at” step: ${why}`); return next; }
+            }
+            return [...new Set(lines.map(l => l.id))];
           }
           err('A “Continue at” step names a section that no longer exists. Pick another section.');
           return next;
@@ -284,7 +287,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           return [mk('FlowCondition', id(path), [yes, no], { DisplayName: b.cond.slice(0, 40), Expression: b.cond }, depth)];
         }
         case 'choice': {
-          if (b.options.length === 0) err('A choice has no options.');
+          if (b.options.length === 0 && !(b.game ?? []).length) err('A choice has no options.');
           if (!player) err(`The game data has no player character for this story, so choices can't be shown.`);
           if (b.repeat && !b.options.some(o => o.leave)) err('A question menu needs at least one option that leaves it, or the player gets stuck in it.');
           else if (b.repeat && !b.options.some(o => o.leave && !o.once && !o.cond.trim()))
@@ -310,6 +313,11 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
             const frag = mk('FlowDialogueFragment', id(op), [after], { Text: o.text.trim() || o.menu, MenuText: o.menu, StageDirections: '', Speaker: (o.action && actor ? actor : player)?.id ?? '' }, depth);
             entries.push(cond ? mk('FlowCondition', id(op + '/if'), [[frag], []], { DisplayName: cond.slice(0, 40), Expression: cond }, depth) : frag);
           });
+          // The game's own options that join the menu (an edit of a game conversation): listed after the mod's.
+          for (const g of b.game ?? []) {
+            const why = scope?.game ? scope.game(g.id, g.expect) : 'Only an edit of a game conversation can put the game’s options in a menu.';
+            if (why) err(`A choice: ${why}`); else if (!entries.includes(g.id)) entries.push(g.id);
+          }
           if (!b.repeat) return entries;
           mk('FlowHub', hub, [entries], { DisplayName: 'Menu' }, depth);
           return [hub];

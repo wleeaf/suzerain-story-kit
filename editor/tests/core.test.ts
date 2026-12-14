@@ -807,6 +807,44 @@ const it = (m: Mod, key: string) => m.items.find(i => i.key === key)!;
     ok(compile(editMod([badLink]), ix, dxf).errors.some(e => e.includes('line it links to')), 'a game line the game changed is an error');
   }
 
+  // Edits that wait on the item's "only while" rule; lines before a condition; lines where a condition fails; a menu
+  // of new options that also keeps a game option; a step that goes on at one of two game lines.
+  {
+    const K1 = (op: ConvEdit['op'], more: Partial<ConvEdit> = {}): ConvEdit => ({ ...newEdit(op, 'K1', nodeOf('K1').f, 'condition'), ...more });
+    const only = 'TestMod.Met == true';
+    const withOnly = (edits: ConvEdit[]) => { const m = editMod(edits); (m.items[0] as any).only = only; return m; };
+    const es = [
+      at('after', 'L1', { id: 'a', body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'Added.' }] }),
+      K1('before', { id: 'bf', body: [{ t: 'line', id: 'b2', speaker: 'Hugo Toras', text: 'Before the rule.' }] }),
+      K1('after', { id: 'af', pin: 1, body: [{ t: 'line', id: 'b3', speaker: 'Hugo Toras', text: 'Where it fails.' }] }),
+      at('only', 'L3', { id: 'g', rule: 'TestMod.Count > 1' }),
+      at('hide', 'L4', { id: 'h', rule: '' }),
+      at('after', 'L3', { id: 'm', body: [{ t: 'choice', id: 'c', options: [{ id: 'q', menu: 'New.', text: '', cond: '', effects: '', once: false, body: [] }], game: [{ id: 'L4', expect: nodeOf('L4').f }] }] }),
+      at('after', 'L4', { id: 'go', body: [{ t: 'goto', id: 'gg', to: 'L5', expect: nodeOf('L5').f, more: [{ id: 'L3', expect: nodeOf('L3').f }] }] }),
+    ];
+    const oc = compile(withOnly(es), ix, dxf);
+    ok(oc.errors.length === 0, 'edits behind an "only while" rule compile: ' + oc.errors.join(' / '));
+    const [a, bf, af, g, h, m, go] = oc.files._ConversationEdits.items;
+    const entry = (o: any) => o.nodes.find((n: any) => n.Id === o.entry);
+    ok(entry(a).$type === 'FlowCondition' && entry(a).Expression === only && entry(a).OutputPins[1].NextNodeIds[0] === '$next', 'added lines wait on the rule; the game\'s own continuation plays otherwise');
+    ok(bf.op === 'gate' && entry(bf).OutputPins[1].NextNodeIds[0] === '$anchor' && bf.nodes.find((n: any) => n.Text === 'Before the rule.').OutputPins[0].NextNodeIds[0] === '$anchor', 'lines before a condition: the game\'s links go to them, and they go on at the condition');
+    ok(af.op === 'insertAfter' && af.pin === 1, 'lines where a condition fails go after its second pin');
+    ok(entry(g).Expression === `!(${only}) || (TestMod.Count > 1)` && entry(h).Expression === `!(${only})`, 'a rule on a game line holds only while the item\'s rule holds');
+    const menuStart = m.nodes.find((n: any) => n.$type === 'FlowHub' || (n.OutputPins[0].NextNodeIds.includes('L4') && n.$type !== 'FlowCondition'));
+    ok(!!menuStart && JSON.stringify(m.links) === JSON.stringify([{ id: 'L4', expect: nodeOf('L4').f }]), 'a game line joins the new menu and is checked like the anchor: ' + JSON.stringify(m.links));
+    ok(JSON.stringify(go.links.map((l: any) => l.id).sort()) === '["L3","L5"]' && go.nodes.some((n: any) => n.OutputPins.some((p: any) => p.NextNodeIds.join() === 'L5,L3')), 'a step goes on at two game lines');
+    const bad = compile(withOnly([at('before', 'O1', { body: [{ t: 'line', id: 'x', speaker: 'Hugo Toras', text: 'x' }] })]), ix, dxf).errors;
+    ok(bad.some(e => e.includes('not before an option')), 'lines can\'t be added before an option: ' + bad.join(' / '));
+    const pv = new GamePreview(structuredClone(oc.graphs['edit:EditTest_Conv']), [...mod.variables, { name: 'TestMod.Met', type: 'Boolean', value: 'True', description: '' }], id => id);
+    const st: any[] = [];
+    for (let i = 0; i < 6 && !st.some(x => x.k === 'choices'); i++) st.push(...pv.advance());
+    ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Added.|Question?' && st.some(x => x.k === 'choices'), 'the preview plays them in order: ' + JSON.stringify(st.filter(x => x.k === 'line').map((x: any) => x.text)));
+    const off = new GamePreview(structuredClone(oc.graphs['edit:EditTest_Conv']), [...mod.variables, { name: 'TestMod.Met', type: 'Boolean', value: 'False', description: '' }], id => id);
+    const so: any[] = [];
+    for (let i = 0; i < 6 && !so.some(x => x.k === 'choices'); i++) so.push(...off.advance());
+    ok(so.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Question?', 'while the rule fails, the game\'s conversation plays as written: ' + JSON.stringify(so.filter(x => x.k === 'line').map((x: any) => x.text)));
+  }
+
   // A line the game changed since the edit was written, a line it no longer has, and a player of another story.
   const stale = editMod([at('text', 'L4', { text: 'x', expect: 'deadbeef' }), at('changes', 'L2', { code: 'TestMod.Count += 1;', anchor: 'NOPE' })]);
   const sp = compile(stale, ix, dxf).errors;

@@ -256,7 +256,7 @@ export class Interp {
       }
       case 'switch': {
         const v = this.eval(s.e, env, self, cls);
-        let hit = s.cases.findIndex(c => c.pats.some(p => p !== 'default' && this.match(v, p, env, self, cls)));
+        let hit = s.cases.findIndex(c => c.pats.some((p, i) => p !== 'default' && this.match(v, p, env, self, cls) && (!c.guards?.[i] || this.truthy(this.eval(c.guards[i]!, env, self, cls)))));
         if (hit < 0) hit = s.cases.findIndex(c => c.pats.includes('default'));
         if (hit < 0) return;
         try { this.execBlock(s.cases[hit].body, new Env(env), self, cls, res); }

@@ -22,6 +22,10 @@
     b.to = s.id;
   }
   function pickGame(b: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { b.to = id; b.expect = expect; }); }
+  /** Another line of the game beside the first ("Continue at" several: the game picks among them, a menu for options). */
+  function pickMore(b: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { if (id !== b.to && !(b.more ?? []).some(m => m.id === id)) b.more = [...(b.more ?? []), { id, expect }]; }); }
+  /** An option of the game that joins a menu of the edit. */
+  function pickGameOption(b: Extract<Block, { t: 'choice' }>) { game?.pick((id, expect) => { if (!(b.game ?? []).some(m => m.id === id)) b.game = [...(b.game ?? []), { id, expect }]; }); }
 
   const speakers = $derived.by(() => {
     const ix = app.index;
@@ -155,6 +159,13 @@
             </div>
           {/each}
         </div>
+        {#if game}
+          <div class="gameopts">
+            {#each b.game ?? [] as g, gi (g.id)}<span class="target">The game’s option: {game.label(g.id)} <button class="ghost small" aria-label="Remove" onclick={() => b.game!.splice(gi, 1)}>✕</button></span>{/each}
+            <button class="ghost small" onclick={() => pickGameOption(b)}>+ An option of the game’s</button>
+            {#if (b.game ?? []).length}<small class="note">The game’s options are offered after yours, with their own rules, and go on as the game has them.</small>{/if}
+          </div>
+        {/if}
         <button class="small addopt" onclick={() => b.options.push(newOption())}>+ Add an option</button>
         <p class="note">{b.repeat ? 'After each answer, the player comes back to this menu. An option that leaves goes on to the steps below.' : 'After any option, the conversation goes on with the steps below this choice.'}</p>
 
@@ -179,7 +190,13 @@
             {#if game}<option value="$game">A line of the game’s script…</option>{/if}
           </select>
         </div>
-        <p class="note">{b.expect !== undefined ? 'The conversation goes on at that line of the game and doesn’t come back here.' : 'The conversation goes on in that section (written once, below the script) and doesn’t come back here.'}</p>
+        {#if b.expect !== undefined && game}
+          <div class="gameopts">
+            {#each b.more ?? [] as m, mi (m.id)}<span class="target">and {game.label(m.id)} <button class="ghost small" aria-label="Remove" onclick={() => b.more!.splice(mi, 1)}>✕</button></span>{/each}
+            <button class="ghost small" onclick={() => pickMore(b)}>+ Another line of the game beside it</button>
+          </div>
+        {/if}
+        <p class="note">{b.expect !== undefined ? ((b.more ?? []).length ? 'The conversation goes on at these lines of the game, as the game itself would: a menu when they are options. It doesn’t come back here.' : 'The conversation goes on at that line of the game and doesn’t come back here.') : 'The conversation goes on in that section (written once, below the script) and doesn’t come back here.'}</p>
 
       {:else}
         <p class="note">The conversation ends here, even if more steps follow below.</p>
@@ -209,6 +226,8 @@
   .k-set { --k: var(--k-set); --k-soft: #1f6b4010; }
   .k-end { --k: var(--k-end); --k-soft: #b3261e10; }
   .k-goto { --k: var(--k-choice); --k-soft: #2f4f9a12; }
+  .gameopts { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; margin: .3rem 0; }
+  .gameopts .target { font-family: var(--type); font-size: .85rem; }
   .goto { display: grid; grid-template-columns: auto minmax(0, 22rem); gap: .6rem; align-items: center; }
   .goto .cap { font: 700 .7rem/1 var(--caps); letter-spacing: .12em; text-transform: uppercase; color: var(--k-choice); }
 

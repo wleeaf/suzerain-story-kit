@@ -11,13 +11,17 @@ export interface Variable {
 
 export type Block =
   | { t: 'line'; id: string; speaker: string; text: string; stage?: string; /** a heading only the prologue and epilogue show ("1958|Porte Drazon") */ menu?: string }
-  | { t: 'choice'; id: string; options: ChoiceOption[]; repeat?: boolean }
+  /** `game`: in an edit of a game conversation, options of the game (or the game's conditions in front of them) that
+   *  join this menu, each with its fingerprint. */
+  | { t: 'choice'; id: string; options: ChoiceOption[]; repeat?: boolean; game?: { id: string; expect: string }[] }
   | { t: 'if'; id: string; cond: string; then: Block[]; else: Block[] }
   | { t: 'set'; id: string; code: string }
   | { t: 'end'; id: string }
   /** "Continue at": the conversation goes on at a shared section (`to` is the section's id) and does not come back.
-   *  In an edit of a game conversation, `to` may also be a line of the game (its id, with its fingerprint `expect`). */
-  | { t: 'goto'; id: string; to: string; expect?: string };
+   *  In an edit of a game conversation, `to` may also be a line of the game (its id, with its fingerprint `expect`), and
+   *  `more` further lines of the game beside it: the game picks among them as among its own (a menu, when they are
+   *  options). */
+  | { t: 'goto'; id: string; to: string; expect?: string; more?: { id: string; expect: string }[] };
 
 /**
  * A named part of a conversation that several places continue at ("Continue at: <section>"), written once. Branches that

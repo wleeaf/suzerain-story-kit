@@ -15,6 +15,7 @@ import { warFacts } from '../../editor/src/lib/types/warop.ts';
 import { pngSize, toBase64 } from '../../editor/src/lib/images.ts';
 import { structure, type GameLink } from './structure.ts';
 import { TypeRef } from './interp.ts';
+import { Sym } from './csx.ts';
 import type { Slice5, portDecrees } from './decrees.ts';
 import type { Scene } from './scenes.ts';
 
@@ -41,7 +42,7 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
   const it = z.interp;
   const K = (cls: string, name: string) => it.member(new TypeRef(cls), name);
   const S = (cls: string, m: string, ...a: any[]) => it.runStatic(cls, m, a);
-  const { tr, own, at, attempt } = s5;
+  const { tr, own, at, attempt, hooks } = s5;
   const CUR = x.cur;
   const add = (type: string, title: string, key: string, props: Record<string, any>): Item => {
     const i = Object.assign(newItem(mod, typeById(type)!, title), props);
@@ -74,6 +75,8 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
   const T = (n: string): string => K('ZilleTreaty', n);
   const term = (key: string): string => S('ZilleTreaty', 'Term', key);
   const kind = own(T('VarKind'), 'String'), signed = own(T('VarSigned'), 'Boolean'), leverage = own(T('VarLeverage'), 'Integer');
+  /** A city Rizia's troops left under a recognition (3.1 kept the names in ZilleTreaty.VarWithdrawn). */
+  const withdrawnOf = (town: string): string => own(`ZilleWar.Treaty_Withdrawn_${town.replace(/[^A-Za-z]/g, '')}`, 'Boolean');
   own(T('VarLeverageAtDraft'), 'Integer');
   const panelKey = new Map<string, string>();
   {
@@ -160,18 +163,18 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
     // ApplyMap: Auremina to Rizia, Mave Nortus freed, and a recognition withdraws Rizia's troops from the Zille cities.
     const occ = (t: string): string => S('WarFlags', 'Occupied', t);
     const withdrawn: string = own(T('VarWithdrawn'), 'String');
-    const recog = zilleCities.filter(t => t !== 'Zille');
+    void withdrawn;
     const changes = [
       `if ${term('Aure')} == true then`, `${x.captured('Auremina')} = true;`, 'end',
       `if (${term('Mave')} == true && (${kind} == "recognized" || ${kind} == "terms")) || ${term('MaveBack')} == true then`, `${occ('Mave Nortus')} = false;`, 'end',
       `if ${kind} == "recognized" then`,
-      ...zilleCities.map(t => `if ${x.captured(t)} == true then\n${x.captured(t)} = false;\nend`),
+      ...zilleCities.map(t => `if ${x.captured(t)} == true then\n${withdrawnOf(t)} = true;\n${x.captured(t)} = false;\nend`),
       'end',
     ].join('\n');
     const applied: string = own(T('VarMapApplied'), 'Boolean');
     const r = routine('ZilleWar_Routine_TreatyMap', 'The signed treaty redraws the map', 'once', `${signed} == true && ${applied} == false`, `${applied} = true;\n${changes}`);
     report.converted.push({ what: 'what the signed treaty does to the map: Auremina to Rizia, Mave Nortus freed, Rizia’s troops out of the Zille cities after a recognition; and the threat made at the table, for the perception rows', from: `ZilleTreaty.OnStep, ApplyMap (${at('ZilleTreaty', 'ApplyMap')})`, to: `routines ${r.key}, ZilleWar_Routine_TreatyThreatGas, ZilleWar_Routine_TreatyThreatArmed`, route: 'hand-mapped' });
-    report.notConverted.push({ what: `the list of cities withdrawn after a recognition (${withdrawn})`, where: at('ZilleTreaty', 'Withdrawn'), why: `3.1 kept their names for later texts; nothing in the port reads it yet (${recog.join(', ')} are the candidates)` });
+    report.handMapped.push({ what: 'the cities Rizia’s troops leave after a recognition', where: at('ZilleTreaty', 'ApplyMap'), why: `3.1 kept their names in one text (${T('VarWithdrawn')}); the port keeps a yes/no per city (${zilleCities.map(withdrawnOf).join(', ')}), which the papers on the treaty read` });
   }
 
   // The papers on the signing, per kind of treaty (ZilleTreaty.Publish), once.
@@ -179,6 +182,35 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
     const done: string = own(T('VarNewsDone'), 'Boolean');
     let ok = 0;
     const KINDS = ['renounced', 'border', 'accord', 'recognized', 'terms'];
+    // Each article joins sentences chosen by the terms (string.Join of the optional ones, "…" + (a ? x : y)): the
+    // translator keeps them as pieces, and each paragraph becomes a few parts, written once when it is published.
+    // The places it names are read as 3.1 read them, from the map after the treaty changed it.
+    const list = (items: { when: string; v: string }[]) => Object.assign(new Sym('list'), { items });
+    const cap = (t: string) => `${x.captured(t)} == true`;
+    const wordRows: any[] = [];
+    const wordsMade = new Map<string, string>();
+    const words = (rows: { value: string; rule: string }[], items: { when: string; v: string }[]) => {
+      const sig = JSON.stringify(rows);
+      let name = wordsMade.get(sig);
+      if (!name) {
+        name = own(`ZilleWar.Words_Treaty${wordRows.length + 1}`, 'String');
+        wordRows.push({ flag: name, mode: 'list', rule: '', rows, otherwise: '', value: '', join: 'and' });
+        wordsMade.set(sig, name);
+      }
+      return Object.assign(new Sym('s'), { e: name, items });
+    };
+    const wehzekItems = ['Auremina', 'Isor', 'Nanta'].map(t => ({ v: t, when: t === 'Auremina' ? `!(${cap(t)}) && ${term('Aure')} == false` : `!(${cap(t)})` }));
+    const calls: Record<string, (a: any[], t: any) => any> = {
+      'ZilleTreaty.Withdrawn': () => list(zilleCities.map(t => ({ v: t, when: `${withdrawnOf(t)} == true` }))),
+      'ZilleTreaty.WehzekTowns': () => words(wehzekItems.map(i => ({ value: i.v, rule: i.when })), wehzekItems),
+      'Front.Join': ([l]: any[]) => l instanceof Sym && l.k === 'list' ? words(l.items.map((i: any) => ({ value: String(i.v), rule: i.when })), l.items) : tr.fail('Front.Join of something other than a list'),
+    };
+    const leaves: Record<string, () => any> = { 'Front.Held': () => list(zilleCities.map(t => ({ v: t, when: cap(t) }))) };
+    const keep = { calls: Object.fromEntries(Object.keys(calls).map(k => [k, hooks.calls![k]])), leaves: Object.fromEntries(Object.keys(leaves).map(k => [k, hooks.leaves?.[k]])) };
+    Object.assign(hooks.calls!, calls);
+    hooks.leaves = { ...(hooks.leaves ?? {}), ...leaves };
+    const wasShown = tr.placeholders;
+    tr.segments = true; tr.placeholders = true;
     for (const k of KINDS) {
       const r = attempt(`the papers on the treaty (${k})`, at('ZilleTreaty', 'Publish'), () => {
         tr.where = at('ZilleTreaty', 'Publish');
@@ -188,6 +220,10 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
       });
       if (r) ok++;
     }
+    tr.segments = false; tr.placeholders = wasShown;
+    for (const [k, v] of Object.entries(keep.calls)) if (v) hooks.calls![k] = v; else delete hooks.calls![k];
+    for (const [k, v] of Object.entries(keep.leaves)) if (v) hooks.leaves![k] = v; else delete hooks.leaves![k];
+    if (wordRows.length) add('facts', 'The places the papers on the treaty name', 'ZilleWar_Facts_TreatyWords', { facts: wordRows });
     report.converted.push({ what: `the papers on the signed treaty: ${ok} of its ${KINDS.length} kinds`, from: `ZilleTreaty.Publish (${at('ZilleTreaty', 'Publish')})`, to: 'routines ZilleWar_Routine_TreatyNews_*', route: 'automatic' });
   }
 

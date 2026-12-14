@@ -36,6 +36,10 @@ const isSym = (v: any): v is Sym => v instanceof Sym;
 /** Paragraphs of a text, some of which change with the game (3.1 NewsWire.P): kept apart, so the text can be made of
  *  parts, one per paragraph, instead of one whole text per combination. Only an article's or report's text takes them. */
 export class Paras { items: any[]; constructor(items: any[]) { this.items = items; } }
+/** A text joined from pieces, some of which change with the game ("…" + (a ? x : y) + string.Join(" ", optional
+ *  sentences)): kept as its pieces, so a paragraph becomes a few parts that each pick their own choice, instead of one
+ *  choice per combination (25 optional sentences would make 2^25). Made only while Tr.segments is on. */
+export class Cat { segs: any[]; constructor(segs: any[]) { this.segs = segs; } }
 export class ClassRef { name: string; constructor(name: string) { this.name = name; } }
 class Lam { params: string[]; body: Expr | Stmt[]; sc: Scope; constructor(params: string[], body: Expr | Stmt[], sc: Scope) { this.params = params; this.body = body; this.sc = sc; } }
 class MethodRef { c: ClassInfo; ms: Member[]; self: any; constructor(c: ClassInfo, ms: Member[], self: any) { this.c = c; this.ms = ms; this.self = self; } }
@@ -243,6 +247,8 @@ export class Tr {
   constructor(it: Interp, hooks: Hooks) { this.it = it; this.h = hooks; }
   /** Texts may show a memory item's value: "{Set.Name}", which the game fills in when it shows the text (news, reports). */
   placeholders = false;
+  /** Texts joined from pieces that change with the game are kept as pieces (Cat), for a text made of parts. */
+  segments = false;
   /** A value read from the game, as a text shows it: a text or number kept in a memory item; null when it can't be shown. */
   shown(x: any): string | null {
     if (this.placeholders && x instanceof Sym && x.k === 'list' && this.h.listText && x.items.every(i => typeof i.v === 'string')) return `{${this.h.listText(x.items)}}`;
@@ -250,6 +256,8 @@ export class Tr {
   }
   rw = (s: string) => this.h.rewrite ? this.h.rewrite(s) : s;
   fail(what: string): never { throw new NoTr(what, this.where); }
+  /** A value as text, or a failure the report can show (a class, a function) instead of a crash. */
+  str(v: any): string { try { return this.it.str(v); } catch (err) { this.fail(`${(err as Error).message} in a text${v instanceof ClassRef ? ` (${v.name})` : ''}`); } }
   at(m: { file: string }, pos: number) { this.where = `${m.file}:${this.it.lineOf.get(m.file)?.(pos) ?? 0}`; }
 
   // ---------------------------------------------------------------- entry points
@@ -389,7 +397,10 @@ export class Tr {
     if (dflt) out = body(dflt.body);
     for (const c of [...s.cases].reverse()) {
       if (c === dflt) continue;
-      const conds = c.pats.map(p => ({ t: 'is', a: s.e, pat: p }) as Expr);
+      const conds = c.pats.map((p, i) => {
+        const is = { t: 'is', a: s.e, pat: p } as Expr, g = c.guards?.[i];
+        return g ? { t: 'bin', op: '&&', a: is, b: g } as Expr : is;
+      });
       const cond = conds.reduce((a, b) => ({ t: 'bin', op: '||', a, b }) as Expr);
       out = { t: 'if', c: cond, a: body(c.body), b: out, pos: s.pos };
     }
@@ -548,12 +559,19 @@ export class Tr {
         if (!c && BUILTIN_TYPES.test(recv.name)) {
           // string.Join, Math.Clamp: computed when nothing in them is read from the game
           const a = args();
+          // string.Join of optional sentences (a list read from the game, or choices): the pieces of a text
+          if (/^(string|String)$/.test(recv.name) && e.f.name === 'Join' && a[0] === ' ' && this.segments) {
+            const xs = (a.length === 2 && (Array.isArray(a[1]) || a[1] instanceof Sym) ? (Array.isArray(a[1]) ? a[1] : [a[1]]) : a.slice(1)).flat();
+            if (xs.some(x => hasPieces(x) || (x instanceof Sym && x.k === 'list')))
+              // the separator stays a piece of its own, so sentences that meet at it are never joined into one
+              return new Cat(xs.flatMap(x => x instanceof Sym && x.k === 'list' ? x.items.map(i => choice([{ when: i.when, v: i.v }], '')) : [x]).flatMap((x, i) => i ? [' ', x] : [x]));
+          }
           // string.Join of texts some of which are shown from memory items (see "shown")
           if (/^(string|String)$/.test(recv.name) && e.f.name === 'Join' && typeof a[0] === 'string' && this.placeholders) {
             const xs = (a.length === 2 && Array.isArray(a[1]) ? a[1] : a.slice(1)).flat();
             return lift(xs, ys => {
               if (ys.some(y => y instanceof Sym && !this.shown(y))) this.fail('text built from a value read from the game');
-              return ys.map(y => y instanceof Sym ? this.shown(y)! : typeof y === 'string' ? y : this.it.str(y)).join(a[0]);
+              return ys.map(y => y instanceof Sym ? this.shown(y)! : typeof y === 'string' ? y : this.str(y)).join(a[0]);
             });
           }
           if (a.some(x => x instanceof Sym)) this.fail(`${recv.name}.${e.f.name} of a value read from the game`);
@@ -581,6 +599,8 @@ export class Tr {
       if (name === 'Select' && a.length === 1) return Object.assign(new Sym('list'), { items: recv.items.map(x => ({ when: x.when, v: this.callValue(a[0], [x.v]) })) });
       this.fail(`${name} on a list read from the game`);
     }
+    // a list in words that keeps its items: " and " in it means two or more
+    if (recv instanceof Sym && recv.k === 's' && recv.items.length && name === 'Contains' && a[0] === ' and ') return B(countRule(recv.items.map(i => i.when), '>=', 2));
     if (recv instanceof Sym || a.some(x => x instanceof Sym)) this.fail(`${name} on a value read from the game`);
     if (Array.isArray(recv) && name === 'Where') {
       const items = recv.map(v => ({ v, when: asRuleOr(this.callValue(a[0], [v]), this) }));
@@ -638,10 +658,11 @@ export class Tr {
       case 'lit': return (e as any).real ? Number(e.v) : e.v && typeof e.v === 'object' && 'char' in e.v ? e.v.char : e.v;
       case 'istr': {
         const parts = e.parts.map(p => typeof p === 'string' ? p : this.ev(p, sc));
+        if (this.segments && parts.some(hasPieces) && parts.every(isText)) return new Cat(parts);
         return lift(parts, xs => {
           if (xs.some(x => x instanceof Paras)) this.fail('paragraphs that change with the game, inside a text');
           if (xs.some(x => x instanceof Sym && !this.shown(x))) this.fail('text built from a value read from the game');
-          return xs.map(x => x instanceof Sym ? this.shown(x)! : typeof x === 'string' ? x : this.it.str(x)).join('');
+          return xs.map(x => x instanceof Sym ? this.shown(x)! : typeof x === 'string' ? x : this.str(x)).join('');
         });
       }
       case 'id': {
@@ -672,8 +693,11 @@ export class Tr {
           }
           return new ClassRef(`${o.name}.${e.name}`);
         }
+        if (o instanceof Cat && e.name === 'Length') return Object.assign(new Sym('count'), { items: o.segs.map(x => ({ when: nonEmpty(x) })).filter(i => i.when !== 'false') });
         if (o instanceof Sym) {
           if (o.k === 'list' && e.name === 'Count') return Object.assign(new Sym('count'), { items: o.items });
+          // a list in words ("Isor and Nanta") that keeps its items: its length is whether any holds
+          if (o.k === 's' && e.name === 'Length' && o.items.length) return Object.assign(new Sym('count'), { items: o.items });
           // the length of a text read from the game: only against nothing ("empty", "not empty")
           if (o.k === 's' && e.name === 'Length') return Object.assign(new Sym('count'), { items: [{ when: `${o.e} != ""` }] });
           this.fail(`.${e.name} of a value read from the game`);
@@ -760,6 +784,8 @@ export class Tr {
 
   /** a op b, for values that may be read from the game. */
   bin(op: string, a: any, b: any): any {
+    if (this.segments && op === '+' && isText(a) && isText(b) && (hasPieces(a) || hasPieces(b))) return new Cat([a, b]);
+    if (op === '+' && (a instanceof Cat || b instanceof Cat)) this.fail('a text of pieces in a sum');
     return lift([a, b], ([x, y]) => {
       if (x instanceof Paras || y instanceof Paras) this.fail('paragraphs that change with the game, used in a sum or a comparison');
       if (x instanceof Number) x = x.valueOf();
@@ -769,7 +795,7 @@ export class Tr {
           case '==': return this.it.eq(x, y);
           case '!=': return !this.it.eq(x, y);
           case '<': return x < y; case '>': return x > y; case '<=': return x <= y; case '>=': return x >= y;
-          case '+': return typeof x === 'string' || typeof y === 'string' ? this.it.str(x) + this.it.str(y) : x + y;
+          case '+': return typeof x === 'string' || typeof y === 'string' ? this.str(x) + this.str(y) : x + y;
           case '-': return x - y; case '*': return x * y;
           case '/': return Math.trunc(x / y); case '%': return x % y;
           case '&': return x && y; case '|': return x || y;
@@ -781,8 +807,15 @@ export class Tr {
       if (cnt) {
         const n = cnt === x ? y : x, o2 = cnt === x ? op : FLIP_SIDES[op];
         const any = or(...cnt.items.map(i => i.when));
+        if (op === '+' || op === '-') {
+          // a count plus a number: one more item that always counts (3.1: "Front.Held.Count + (treaty gives Auremina ? 1 : 0)")
+          if (cnt === x && typeof n === 'number' && n >= 0 && n <= 3 && op === '+') return Object.assign(new Sym('count'), { items: [...cnt.items, ...Array.from({ length: n }, () => ({ when: 'true' }))] });
+          this.fail(`a count ${op} ${n}`);
+        }
         if (n === 0 && (o2 === '==' || o2 === '<=')) return B(not(any));
         if ((n === 0 && (o2 === '>' || o2 === '!=')) || (n === 1 && o2 === '>=')) return B(any);
+        // a short list: the rule is every way of picking items whose number compares so
+        if (typeof n === 'number' && cnt.items.length <= 6) return B(countRule(cnt.items.map(i => i.when), o2, n));
         this.fail(`a count compared with ${n}`);
       }
       const kOf = (v: any) => v instanceof Sym ? v.k : typeof v === 'string' || v == null ? 's' : typeof v === 'boolean' ? 'b' : 'n';
@@ -802,7 +835,7 @@ export class Tr {
         return B(`${ex(x)} ${op} ${ex(y)}`);
       }
       if (op === '+' && (typeof x === 'string' || typeof y === 'string') && (this.shown(x) || this.shown(y))) {
-        const tx = (v: any) => v instanceof Sym ? this.shown(v) ?? this.fail('text built from a value read from the game') : this.it.str(v);
+        const tx = (v: any) => v instanceof Sym ? this.shown(v) ?? this.fail('text built from a value read from the game') : this.str(v);
         return tx(x) + tx(y);
       }
       if (['+', '-', '*'].includes(op)) {
@@ -915,5 +948,84 @@ export function chainLines(cases: { when: string; lines: string[] }[]): string[]
     else out.push(`${i === 0 ? 'if' : 'elseif'} ${c.when} then`, ...c.lines);
   });
   out.push('end');
+  return out;
+}
+
+// ---------------------------------------------------------------- texts of pieces (Cat)
+/** A value that is text: a string, nothing, a text of pieces, or a choice between such. */
+function isText(v: any): boolean {
+  if (v == null || typeof v === 'string' || v instanceof Cat) return true;
+  if (v instanceof Sym && v.k === 'c') return v.cases.every(c => isText(c.v)) && isText(v.other);
+  return v instanceof Sym && (v.k === 's' || v.k === 'list');
+}
+function hasPieces(v: any): boolean { return v instanceof Cat || (v instanceof Sym && v.k === 'c' && isText(v)); }
+/** The rule that a piece is not empty. */
+function nonEmpty(v: any): string {
+  if (v == null || (typeof v === 'string' && !v.trim())) return 'false';
+  if (typeof v === 'string') return 'true';
+  if (v instanceof Cat) return or(...v.segs.map(nonEmpty));
+  if (v instanceof Sym && v.k === 'c') return or(...casesOf(v).map(c => and(c.when, nonEmpty(c.v))));
+  if (v instanceof Sym && v.k === 's') return v.items.length ? or(...v.items.map(i => i.when)) : `${v.e} != ""`;
+  return 'true';
+}
+/** "count op n" over items that each count while their rule holds: every way of picking them that compares so. */
+export function countRule(whens: string[], op: string, n: number): string {
+  const ok = (k: number) => op === '==' ? k === n : op === '!=' ? k !== n : op === '<' ? k < n : op === '<=' ? k <= n : op === '>' ? k > n : k >= n;
+  const ways: string[] = [];
+  for (let m = 0; m < 1 << whens.length; m++) {
+    const k = whens.reduce((a, _, i) => a + ((m >> i) & 1), 0);
+    if (!ok(k)) continue;
+    ways.push(and(...whens.map((w, i) => (m >> i) & 1 ? w : not(w))));
+  }
+  return or(...ways);
+}
+export interface PartOut { rule: string; text: string }
+/**
+ * The parts of one paragraph whose text is joined from pieces: a part per piece, each its choices (the first whose rule
+ * holds). Parts run on with a space in the game, so pieces are joined where a space falls; two pieces that meet without
+ * one ("the province" + "; prisoners…") are made one piece first, with a choice per combination.
+ */
+export function piecesToParts(v: any, show: (x: any) => string): PartOut[][] {
+  const texts = (x: any): string[] => x == null ? [''] : typeof x === 'string' ? [x] : x instanceof Sym && x.k === 'c' ? [...x.cases.flatMap(c => texts(c.v)), ...texts(x.other)]
+    : x instanceof Cat ? [norm(x.segs).map(s => texts(s)[0]).join(' ')] : [show(x)];
+  const tight = (a: any, b: any) => texts(a).some(t => t !== '' && !/\s$/.test(t)) && texts(b).some(t => t !== '' && !/^\s/.test(t));
+  const deep = (x: any) => x instanceof Sym && x.k === 'c' && [...x.cases.map(c => c.v), x.other].some(y => y instanceof Cat || deep(y));
+  // Two pieces with no space between them become one. A choice whose cases are texts of pieces takes its neighbour
+  // into each case (a choice, never a text of pieces, so the pieces around it don't flatten back into the same pair).
+  const glue = (a: any, b: any): any => {
+    if (deep(a)) return choice(a.cases.map((c: any) => ({ when: c.when, v: new Cat([c.v, b]) })), new Cat([a.other, b]));
+    if (deep(b)) return choice(b.cases.map((c: any) => ({ when: c.when, v: new Cat([a, c.v]) })), new Cat([a, b.other]));
+    return lift([a, b], ([x, y]) => (x == null ? '' : typeof x === 'string' ? x : show(x)) + (y == null ? '' : typeof y === 'string' ? y : show(y)));
+  };
+  let budget = 20000;
+  function norm(segs: any[]): any[] {
+    if (--budget < 0) throw new NoTr('a text of too many pieces that meet without a space', '');
+    let xs = segs.flatMap(x => x instanceof Cat ? norm(x.segs) : [x]).filter(x => !(x == null || x === ''));
+    // texts that never change are one piece ("…is " + "Zille city, its harbor " + …, a literal split over lines)
+    xs = xs.reduce((acc: any[], x) => (typeof x === 'string' && typeof acc.at(-1) === 'string' ? acc.push(acc.pop() + x) : acc.push(x), acc), []);
+    for (let i = 0; i + 1 < xs.length;) {
+      if (tight(xs[i], xs[i + 1])) { xs.splice(i, 2, glue(xs[i], xs[i + 1])); i = Math.max(0, i - 1); }
+      else i++;
+    }
+    return xs;
+  }
+  const out: PartOut[][] = [];
+  const walk = (x: any, when: string) => {
+    if (when === 'false' || x == null || x === '') return;
+    if (x instanceof Cat) { for (const s of norm(x.segs)) walk(s, when); return; }
+    if (x instanceof Sym && x.k === 'c') {
+      const pieces = [...x.cases.map(c => c.v), x.other].some(y => y instanceof Cat || (y instanceof Sym && y.k === 'c'));
+      // a case that holds exactly when its pieces say something ("extras.Length > 0 ? extras : …") adds nothing to their rules
+      if (pieces) { for (const c of casesOf(x)) walk(c.v, c.when === nonEmpty(c.v) ? when : and(when, c.when)); return; }
+      // one part: its choices in order; an empty choice before others is kept by giving each an exclusive rule
+      const chain = chainOf(x), exclusive = chain.slice(0, -1).some(c => !texts(c.v)[0].trim());
+      const rows = (exclusive ? casesOf(x) : chain).map(c => ({ rule: and(when, c.when), text: texts(c.v)[0].trim() })).filter(r => r.text && r.rule !== 'false');
+      if (rows.length) out.push(rows);
+      return;
+    }
+    const t = (typeof x === 'string' ? x : show(x)).trim();
+    if (t) out.push([{ rule: when, text: t }]);
+  };
+  walk(v, 'true');
   return out;
 }

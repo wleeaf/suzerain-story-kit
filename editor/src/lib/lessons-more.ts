@@ -554,12 +554,13 @@ export const MORE_LESSONS: Lesson[] = [
   {
     id: 'convedit',
     title: 'Change the game’s own conversations',
-    minutes: 6,
-    summary: 'Add lines, options and scenes to a game conversation, or show, hide and replace its lines.',
+    minutes: 7,
+    summary: 'Add lines, options and scenes to a game conversation, or show, hide and replace its lines, only while your rule holds if you like.',
     body: [
       { p: 'A **game conversation edit** changes one of the game’s conversations without copying it. You see the conversation as a script; click a line to attach an edit to it.' },
       { terms: [
-        ['Add lines after', 'New lines play right after the line.'],
+        ['Add lines after', 'New lines play right after the line. After an “Only if” step, pick where: where it holds, or where it doesn’t.'],
+        ['Add lines before', 'New lines play just before the line, the “Only if” step or the step, then the game goes on with it.'],
         ['Add an option', 'A new answer in the same menu.'],
         ['Add a scene', 'A whole new scene, with its own lines and choices, after the line.'],
         ['Only if / hide', 'The line plays only while a rule is true, or is skipped while it is true.'],
@@ -571,6 +572,9 @@ export const MORE_LESSONS: Lesson[] = [
         'Click a line, choose an edit, and write it.',
       ] },
       { tip: 'Each edit remembers the line it is attached to. If a game update changes that line, the game skips your edit and the load report says so, instead of breaking the scene.' },
+      { h: 'Only in your story' },
+      { p: 'Under **These edits apply only while**, give one rule for all the edits of the change, such as “the war was declared”. While it doesn’t hold, the conversation plays exactly as the game wrote it. A war mod keeps a peace game untouched this way.' },
+      { p: 'Your added lines can **continue at** a line of the game, or at one of several (the game takes the first whose rule holds). A menu you add can also offer one of the game’s own options beside yours: click **+ An option of the game’s**.' },
       { h: 'Test it in the game' },
       { steps: PLAY('Play to that conversation: your lines and options are in it.') },
     ],

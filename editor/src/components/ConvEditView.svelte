@@ -13,7 +13,7 @@
   import { scriptRows, type Row } from '../lib/script.ts';
   import { describeCondition, describeChanges, ACTIONS, CUES } from '../lib/rules.ts';
   import { friendly } from '../lib/vars.svelte.ts';
-  import { EDIT_LABELS, actionsFor, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
+  import { EDIT_LABELS, actionsFor, kindOfNode, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
   const dx = $derived(dxFor(app.mod.pack));
@@ -54,7 +54,7 @@
   /** "Continue at" a line of the game, for the steps an edit adds. */
   const gameLines = (e: ConvEdit): GameLines => ({
     pick: done => pick(e, 'Click the line of the game the steps should continue at.', done),
-    label: id => `Line ${lineNo(id) ?? '?'}: “${short(nodes?.get(id)?.m || nodes?.get(id)?.t)}”`,
+    label: id => nodes?.get(id)?.k === 'if' ? `what follows “Only if ${short(rule(nodes.get(id)!.x ?? ''))}” (line ${lineNo(id) ?? '?'})` : `Line ${lineNo(id) ?? '?'}: “${short(nodes?.get(id)?.m || nodes?.get(id)?.t)}”`,
   });
   /** Whether only options follow a line (so an option can be added to the menu after it). */
   const menuAfter = (r: Row) => { const i = rows.indexOf(r); return rows[i + 1]?.kind === 'menu' && rows[i + 1].depth === r.depth; };
@@ -70,7 +70,8 @@
     if (item.autoKey !== false && dxConversation(dx, name)) item.title = `Changes to ${dxConversation(dx, name)!.title || name}`;
   }
   function clickRow(r: Row) {
-    if (!r.id || (r.kind !== 'line' && r.kind !== 'option')) return;
+    if (!r.id || (r.kind !== 'line' && r.kind !== 'option' && r.kind !== 'if' && r.kind !== 'do')) return;
+    if (picking && r.kind !== 'line' && r.kind !== 'option' && r.kind !== 'if') { note = 'Pick a line, an option or a condition of the game.'; return; }
     if (picking) {
       const e = (item.edits as ConvEdit[]).find(x => x.id === picking!.edit);
       const a = e && gameGraph?.nodes[e.anchor], t = gameGraph?.nodes[r.id];
@@ -84,7 +85,7 @@
   function act(op: ConvEditOp, r: Row) {
     const n = nodes?.get(r.id);
     if (!n) { note = 'Edits can only be attached to the game’s own lines. Switch to “The game’s script”.'; return; }
-    const e = newEdit(op, r.id, n.f, n.r ? 'option' : 'line');
+    const e = newEdit(op, r.id, n.f, kindOfNode(n));
     if (e.body[0]?.t === 'line') e.body[0].speaker = '';
     item.edits.push(e);
     open[e.id] = true;
@@ -162,8 +163,14 @@
                 </div>
               {/if}
             {:else if r.kind === 'menu'}<span class="meta">Menu</span>
+            {:else if r.kind === 'if' && r.id && nodes?.get(r.id)}
+              <button class="line meta-line" onclick={() => clickRow(r)} aria-expanded={selected === r.id}><span class="meta">Only if {rule(r.code ?? '')}</span>{#if marks}<span class="mark" title="Edits attached here">✎ {marks.join(', ')}</span>{/if}</button>
+              {#if selected === r.id && !picking}<div class="acts" role="group" aria-label="What to do with this condition">{#each actionsFor('condition', menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}</div>{/if}
             {:else if r.kind === 'if'}<span class="meta">Only if {rule(r.code ?? '')}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
             {:else if r.kind === 'else'}<span class="meta">Otherwise</span>
+            {:else if r.kind === 'do' && r.id && nodes?.get(r.id)}
+              <button class="line meta-line" onclick={() => clickRow(r)} aria-expanded={selected === r.id}><span class="meta chg">{changes(r.code ?? '')}</span>{#if marks}<span class="mark" title="Edits attached here">✎ {marks.join(', ')}</span>{/if}</button>
+              {#if selected === r.id && !picking}<div class="acts" role="group" aria-label="What to do with this step">{#each actionsFor('step', menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}</div>{/if}
             {:else if r.kind === 'do'}<span class="meta chg">{changes(r.code ?? '')}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
             {:else if r.kind === 'end'}<span class="meta">The conversation ends.</span>
             {:else if r.kind === 'scene'}<span class="meta">Scene{r.text ? `: ${r.text}` : ''}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
@@ -198,7 +205,10 @@
         {/if}
         {#if open[e.id]}
           <div class="ebody srows">
-            {#if e.op === 'after' || e.op === 'scene'}
+            {#if (e.op === 'after' || e.op === 'changes' || e.op === 'menuoption') && e.anchorKind === 'condition'}
+              <label class="srow"><span class="slab">Where</span><div class="sctl"><select bind:value={e.pin}><option value={0}>where the condition holds</option><option value={1}>where it doesn’t hold</option></select></div></label>
+            {/if}
+            {#if e.op === 'after' || e.op === 'scene' || e.op === 'before'}
               <div class="blocks"><BlockList bind:blocks={e.body} sections={e.sections} game={gameLines(e)} /></div>
             {:else if e.op === 'option' || e.op === 'menuoption'}
               {#if e.op === 'menuoption'}
@@ -230,9 +240,9 @@
                 <button class="small" onclick={() => pick(e, 'Click the line the conversation should continue at.', (id, f) => { e.target = id; e.targetExpect = f; })}>Pick the line</button></div></div>
               <div class="srow"><span class="slab">Only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Always" /></div><small class="shint">Otherwise the conversation goes on as the game has it.</small></div></div>
             {/if}
-            {#if e.op === 'after' || e.op === 'scene' || e.op === 'option' || e.op === 'menuoption'}
+            {#if e.op === 'after' || e.op === 'scene' || e.op === 'option' || e.op === 'menuoption' || e.op === 'before'}
               <div class="srow"><span class="slab">Then</span><div class="sctl">
-                <select bind:value={e.then}>{#if e.op !== 'menuoption'}<option value="same">go on as the game does</option>{/if}<option value="end">end the conversation</option><option value="goto">continue at another line</option></select>
+                <select bind:value={e.then}>{#if e.op !== 'menuoption'}<option value="same">{e.op === 'before' ? 'go on at this line of the game' : 'go on as the game does'}</option>{/if}<option value="end">end the conversation</option>{#if e.op !== 'before'}<option value="goto">continue at another line</option>{/if}</select>
                 {#if e.then === 'goto'}<span class="target">{e.target ? `Line ${lineNo(e.target) ?? '?'}` : 'No line picked'}</span><button class="small" onclick={() => pick(e, 'Click the line the conversation should continue at.', (id, f) => { e.target = id; e.targetExpect = f; })}>Pick the line</button>{/if}
               </div></div>
               <SectionList bind:sections={e.sections} lists={[e.body, e.option.body]} game={gameLines(e)} label="Shared sections of edit {i + 1}" />
@@ -257,6 +267,7 @@
   }
   .script.picking .line { cursor: crosshair; }
   .row { padding-left: calc(var(--d) * 1.1rem); }
+  .line.meta-line { grid-template-columns: 1fr auto; }
   .line { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 2.4rem 6.5rem 1fr auto auto; gap: .5rem; width: 100%; padding: .18rem .3rem; cursor: pointer; border-radius: 2px; }
   .line:hover { background: #f6e04f40; }
   .line:focus-visible { outline: 2px solid var(--focus); }

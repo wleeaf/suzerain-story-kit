@@ -25,6 +25,9 @@ node --experimental-strip-types tools/zille-import/import.ts <zille-war repo> <o
      [--index game-index.json] [--dialogue dialogue-index-StoryPack_Rizia.json] [--war war-index.json] [--db31 db31.json]
 ```
 
+It takes 4 to 7 minutes and about 1 GB of heap; run it under a memory cap (`systemd-run --user --scope -p MemoryMax=2G`).
+It prints each stage's time and heap on stderr.
+
 The importer writes three things:
 
 - `project.modkit.json`, the file the editor opens;
@@ -73,6 +76,7 @@ block trees), with a 2 GB cap and no game running, **all 19 fit**: 395 MB reside
 | `board.ts` | Builds the Phase I board. |
 | `dispatch.ts` | Reads the after-action dispatch's sentences from the 3.1 methods for every combination they branch on, and writes each phase's report as a text made of parts with the facts its values come from. |
 | `vars.ts` | Infers the memory item types. |
+| `vanilla.ts` | Ports 3.1's patches to the game's own conversations as game conversation edits, one item per 3.1 conversation, every edit behind the item's "only while the war was declared" rule (slice 8). It checks every edit against the game by compiling them, and lists the ones that don't fit with the reason. |
 | `map.py` | Composes the war map picture and traces the tiles. |
 
 The importer needs one private input, `db31.json` (`db31.py`). It is a compact form of the 3.1 game's dialogue database and
@@ -302,6 +306,15 @@ Totals:
   game had destroyed the war map's tiles. They are now counted when the end-phase button is pressed, while the board is
   still live, and never from a board that is gone.
 
+### Closed in stage 8
+
+- **Game conversation edits that wait on a rule** ("These edits apply only while"), lines added **before** a game node,
+  edits on the game's **conditions** (where they hold or where they don't) and **steps**, "continue at" **several** game
+  lines, and the game's own options in a new menu. With these, all of 3.1's patches to the game's conversations fit
+  (slice 8).
+- **Texts made of parts from sentences chosen by rules** (the translator keeps a joined text as its pieces): the
+  treaty's news.
+
 ### Open
 
 6. **Links from a mod's own conversation into a game conversation.** Links from an edit's lines are done (gap 9). The
@@ -326,8 +339,8 @@ Totals:
 | 4b | The dispatch that changes with play (F10, the open part of gap 1) | Done (stage 5) |
 | 5 | Decrees and lasting modifiers (F17–F19), Alvarez's call after the war | Done (stage 5) |
 | 6 | News, reports, codex and text overrides (F22–F25), and auto-resolve (F9) | Done (stage 6), except the phase coverage and the press 3.1 kept as of the day it ran (see slice 6 in detail) |
-| 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Done (stage 7), except the treaty's news, the world map's isles, the end-of-game rows and the election count (see slice 7 in detail) |
-| 8 | The vanilla conversation patches (F16, F27) | Mostly automatic; can run in parallel with slices 3–7 |
+| 7 | The treaty, endings, victory scenes and the national map (F20, F21, F26) | Done (stage 7); the treaty's news and the election count in stage 8. Open: the world map's isles, the end-of-game rows (see slice 7 in detail) |
+| 8 | The vanilla conversation patches (F16, F27) | Done (stage 8): 1,474 edits in 103 items, all automatic. Open: 3.1's scene and instruction gates |
 
 ## Slice 1 in detail
 
@@ -850,7 +863,7 @@ Three runs, headless, with the editor's export of the port installed. Run A play
 | The treaty | B | The ceasefire the King asked for, then the armistice talks at turn 7 step 9: the hub, the Mave Nortus panel (5 pages, the leverage bar moving with each term), the recount, Smolak's refusal and the King walking away. `Treaty_Kind` "none", the refusal kept |
 | The homecoming | B | The turn 7 step 10 scene after a divided war: no parade, the walk to the harbour, the old square's sign back on the wall. `Victory_ParadeOffered` set, the war's-end opinion applied once |
 
-Found and fixed by the runs:
+Found and fixed after the first runs:
 
 - The paint's first picture showed the whole layer. The copy of the layer was given its own material before it was
   first switched on, and showing it put the layer's own material back. The paint's material now goes on after the copy
@@ -861,12 +874,129 @@ Found and fixed by the runs:
 Runs: 21 min (A), 9 min (B), 2 and 2 min (C, before and after the fix). The game used 3 to 4.4 GB while playing; loading
 a save peaks higher for a few seconds. Evidence was kept outside the repository.
 
+## Slice 8 in detail: the game's own conversations (F16, F27)
+
+3.1 changed 103 of its conversations, as its dialogue database split them, from C#: lines and options hung off the game's lines (`Talk` injections with
+hooks), rules added to the game's lines (`Vanilla.Require`), changes run after them (`Vanilla.AppendScript`), and a line
+of the game swapped for its own (`Talk.Variant`, a `Require` and a hook from the same line). The importer's new part,
+`vanilla.ts`, ports all of them as game conversation edits: one item per 3.1 conversation, 103 items. They edit 59 of 4.0's
+conversations: 4.0 holds several of 3.1's in one (the seven epilogues are one conversation now). The AN declaration's
+branch (slice 2) is left out, as are the AN diagnostics and the rules slice 5 already ports with the decrees (the
+Turn 4 House of Delegates' two, which the first import wrote twice).
+
+Every item has the war's rule under **These edits apply only while** (`ZilleWar.War_Declared == true`), so a peace
+game plays every one of these conversations as the game wrote it (the peace-game rule).
+
+What 3.1 did, and how much of it applies on 4.0:
+
+| 3.1 | Count | In the port | Applies on 4.0 |
+|---|---:|---|---:|
+| Nodes hung off the game's lines (line hooks: taken instead of the game's line while their rule holds) | 1,791 hooks | 606 "add lines after / before" edits, each an if-chain of the hooks at one place, with shared sections and "continue at" the game's lines | 606 of 606 |
+| Options added to the game's menus (option hooks) | 332 hooks | 289 "add an option to the menus after these lines" edits | 289 of 289 |
+| A line of the game swapped for 3.1's while a rule holds (`Talk.Variant`) | 129 | "replace the text" with a rule | 129 of 129 |
+| Rules added to the game's lines (`Vanilla.Require`) | 986 | 430 "only if" edits (the rest are the swaps above); a rule on a condition of the game becomes lines before it that end the conversation while the rule fails | 430 of 430 |
+| Changes after a game line (`Vanilla.AppendScript`) | 20 | "add changes", or a change block before the line | 20 of 20 |
+| **Edits** | | **1,474**, 3,412 of 3.1's nodes | **all** |
+
+All 1,474 edits apply automatically: none needed mapping by hand. The importer checks them by compiling them against the
+dialogue index; an edit that doesn't fit would be listed in the report with its reason, and none is. The rules in them
+have two kinds of notes in the report: 19 compared with `nil` (now compared with the item's starting value) and 10 read
+the war strength meter, whose starting value is 8.
+
+A node 3.1 reached from several of the game's lines is written once per place it hangs off (about 1.6 copies each):
+the 4.0 edits can't share a section across places.
+
+**New in the kit for this slice** (the form, the compiler, the runtime's ops, a test and the lesson):
+
+- **"These edits apply only while"**: one rule for every edit of a game conversation edit. Added lines and changes wait
+  on it; a rule on a line holds only with it; a replaced text and a "continue at" only while it holds. While it
+  doesn't, the conversation plays as the game wrote it.
+- **Add lines before** a line, a condition or a step of the game. The game's links to it go to the new lines, which go
+  on at it.
+- **Edits on the game's conditions and steps.** A condition of the game ("Only if …") takes lines and changes after it,
+  where it holds or where it doesn't; a step (a change, a hub or a jump) takes lines and changes after or before it. The
+  script view makes them clickable.
+- **Continue at one of several lines of the game** (the game takes the first whose rule holds), and **a game option in a
+  new menu**: a menu of added options can also offer the game's own options at that place.
+
+How 3.1's places became 4.0's: a 3.1 entry is found by its articy id. A 4.0 condition was three 3.1 entries with one
+articy id, the condition and its two outcomes, so a hook on the condition becomes "before" it and a hook on an outcome
+"after it, where it holds" or "where it doesn't". A conversation's start pin is the first node of its container
+("before" it); an end pin is the end of the conversation.
+
+**The Turn 6 election counts the war.** 3.1 added to the House of Delegates tally at the start of its calculation
+(`VictoryParade.cs:52`): +3 to the RNC after a liberation, +1 with Zille city held, +2 to the RPP after a lost war
+(+1 if the King asked for the ceasefire). A second change (`SweepEarlyT6Home`) moves the middle and lower class votes
+the same way. Both are now edits of `Turn06_A_CouncilMeeting`: a change block before the calculation's first condition,
+and changes after the class votes, behind the war's rule. The game adds up the tally with `+=` and compares at the end,
+so the order is the game's.
+
+**The treaty's news.** 3.1 builds each article from sentences the terms choose: `string.Join(" ", new[] { On("Gold") ?
+"…" : null, … }.Where(x => x != null))`, `"…" + (a ? x : y) + repText`, and the places from the map after the treaty. The
+translator now keeps such a text as its pieces, and the importer writes each paragraph as a text made of parts, one part
+per piece, written once when the article is published. Pieces that meet without a space ("the province" + "; prisoners
+…") become one part with a choice per combination. The places are list facts (the Wehzek towns left, the cities Rizia's
+troops leave after a recognition). All 5 kinds are converted: 13 articles (12 made of 3 to 28 parts, one plain) and
+the 2 threat articles, from 0 in stage 7. The cities Rizia leaves after a recognition are kept per city by the map
+routine, which runs before the news, as 3.1 did.
+
+Fixed on the way:
+
+- **A switch case's `when`** (`case "border" when Liberated:`) was dropped by the C# parser, so the border article was
+  always the liberated one. The parser keeps it now, and the interpreter and the translator read it.
+- **Each phase's result for the game's conversations** (`War_Zille_Operation{1,2,3}_Won` and `_Partial`): 3.1 set them
+  when a phase ended, and the game conversation patches read them. The phases' ending changes set them now: won when the
+  aim the council chose was taken, partial when a city of the aim was won but not all.
+- 11 memory items 3.1 used without registering them (the AN session's votes): they are memory items with a starting value.
+
+Importer result (all slices): 13 conversations, 1,102 items, 902 memory items; 0 compile errors, 22 warnings, 66 not
+converted, 1 problem (a decree row of the game's that this game index doesn't recount, as in stage 7).
+
+## Stage 8 in the game
+
+Seven runs, headless, with the port exported into the game by the editor's compiler. Runs D, F, G and H start from the
+same turn 6 save of the war route, with the same driver and the same answers; runs E, E2 and E3 from the turn 7 save
+after the ceasefire.
+
+- **D**, the war route as saved: Phase II under way.
+- **F**, the same, with the war's rule turned off by a playtest action (`War_Declared = false`): a probe of the gate.
+- **G**, the same, with the operation set to won and over (a playtest action): the election after a liberation.
+- **E**, turn 7: the game's conversations after the ceasefire, then the treaty talks, steered to a signature.
+- **E2** and **E3**, turn 7 again: the treaty with more terms ticked (the Mave Nortus clause among them); E3 opens
+  Mave Nortus' panel before and after.
+- **H**, turn 6: the council meeting alone, after the fix below.
+
+| What | Run | What it showed |
+|---|---|---|
+| The edits in the game | all | `zille-war → conversation edits: 1486/1486 applied` in every load report (the port's 1,476 and slice 5's 10), no errors in the log. The final import leaves out 2 duplicates (1,484) |
+| The war in the game's conversations | D | 27 of the port's lines in three of the game's conversations: 10 at the football match (Titus doubling the gate checks, the minute's silence for the fallen in Zille, the collection boxes for Zille's families, Rusty's call-up papers), 4 at the council meeting (the King's opening quip, Hugo on the RPP reading the casualty lists, Elena's fuel figures), 13 at the religious briefing (the Dastnurist sanctuaries, with a menu of three new answers). The screenshot shows Titus' line under the game's own |
+| The gate | F | The same three conversations as the game wrote them: none of the 27 lines, the game's own quip and the game's polio speech. Everything else in the transcript is the same, line for line, apart from the war's own calls, which wait on the same rule |
+| The election, the war fought | D, F | RNC 3, RPP 7 in both: the RPP wins the House. 3.1 counted nothing while the war was fought, and neither does the port |
+| The election after a liberation | G | RNC 10, RPP 5: the RNC wins. On top of D's tally: +3 for the liberation, and the middle and lower classes each moving one vote from the RPP and two to the RNC, as 3.1 wrote it. Hugo: "The Rizian National Coalition had an excellent showing… Thank Zille for the lion's share", then the liberation lines (screenshot) |
+| The war after the ceasefire | E | 19 of the port's lines in turn 7's own conversations: 18 at the House of Delegates (the RPP's excess profits tax on the war industries, the King's answer, Azaro's purse) and an option at the Derdia talks ("Once we reclaim the rest of Zille…") |
+| A signed treaty | E | The Mave Nortus talks played through the terms panel (five pages), Smolak's refusal, "Show me which lines are choking you", the cut clauses and the reading. Signed: `Treaty_Signed`, kind `border`, `Treaty_Trimmed`, `Treaty_MapApplied` all true; the Wehzek towns left as a list fact ("Auremina, Isor and Nanta"). Then the homecoming without a parade |
+| The treaty's news | E, E2 | The Royal Herald leads with "A Border at Last Through Zille", written from the terms: in E the border and the line through the province; in E2, which kept the Mave Nortus clause, one more sentence, "Wehlen's soldiers also vacate Mave Nortus." (screenshots) |
+| The treaty's map change | E2, E3 | With the Mave Nortus clause signed, `MaveNortus_Occupied` turns false and the city's panel loses its "Under Occupation" flag (screenshots before and after, in E3) |
+| A swapped option, said | H | The council's opening quip: the button and the King's line are both the port's ("Good day, everyone. Unless it comes off the front…"); in D the King still said the game's line |
+
+Found and fixed after the first runs:
+
+- **Rules written twice.** The Turn 4 House of Delegates' two rules from 3.1's decree file were ported by slice 5 and
+  again by slice 8; slice 8 now leaves the decree files' rules to slice 5.
+- **A swapped option said the game's line.** 3.1's option (a button with no menu text of its own) showed and said the
+  same words; the port replaced only the button. Both are replaced now (run H).
+
+Runs: D 10 min, F 9 min, G 7 min, E 14 min, E2 5 min, E3 5 min, H 4 min. The game used 3 to 3.7 GB while playing; loading a save peaks near 5.9 GB for
+a minute. Evidence was kept outside the repository.
+
 ### Next
 
-- **Slice 8: the vanilla conversation patches (F16, F27)**, with the Turn 6 election's count of the war.
-- The treaty's news: a text built from a list of sentences chosen by rules (the translator's `string.Join`).
+- 3.1's gates on the game's scenes (`Vanilla.Gate`, 15) and instructions (`Vanilla.GateInstruction`, 18): a game record
+  edit for a story fragment's and a conditional instruction's condition (runtime work).
 - Slice 6's open items: the phase coverage in the papers (extend the dispatch's reading of the phase), the game
   articles kept as of the day they ran (needs each record's "shown" item in the dialogue index), and the phase
   histories in the codex.
+- Stage 7's open items: the world map's isles, the end-of-game summary rows and the compass title (F21), the map place
+  badges in the game, the credits line, the phase-by-phase public opinion.
 - Slice 5's open items: a decree's text and cost with versions, the decree panel's "new decree" notice, and HUD line
   conditions in the game index.
