@@ -70,8 +70,8 @@ can no longer leak saves into the player's game through Steam Cloud (same sectio
 
 Built from modkit f91f04b, zille-war d601226 (adds the fresh-user feedback fixes: menu line in the top-left corner, README points to the website, mod scenes hold the end-turn button, a Music field, the Main menu look type with the Zille War's badge, war-index.json written at the first start, live tab sync, browsable pickers, the news preview, reopening a mod from its zip; before that, on adc1eee: c6fe129, the newspaper lists the turn's newest article on top, the game's
 own too; da37b24, map paint pictures kept across map loads; 88dbc4d, war map masks and pictures made in the background,
-so starting an operation no longer stalls; the redesigned editor). The Zille War zip now has kit/MainMenuLook.json and needs this runtime or later. Loader 487b880, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
-game's files (`cd9a520abf00…`). Built twice: same bytes (both zips and both `.sha256` lists).
+so starting an operation no longer stalls; the redesigned editor). The Zille War zip now has kit/MainMenuLook.json and needs this runtime or later. Loader 487b880; game index 4.0.0.1.218; war index from the
+game's files (`cd9a520abf00…`). Built once for this round; the runtime dll is byte-identical to the one the game agent built from the same commit.
 
 | file | size | sha256 |
 |---|---|---|
@@ -113,7 +113,7 @@ the front tiles were out of reach and the war was blocked), the mod map's camera
 picture, and the main menu now shows the kit and its story mods. Details: `docs/zille-port.md`, "After 2.0.0".
 
 Built from modkit 3b2cd76, loader 2e93c1b, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
-game's files (`cd9a520abf00…`). Built twice: same bytes (both zips and both `.sha256` lists).
+game's files (`cd9a520abf00…`). Built once for this round; the runtime dll is byte-identical to the one the game agent built from the same commit.
 
 | file | size | sha256 |
 |---|---|---|
