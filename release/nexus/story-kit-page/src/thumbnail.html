@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Story Kit: main image</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  body { width: 1920px; height: 1080px; }
+  .ground { width: 1920px; height: 1080px; }
+  .bgart.r { right: -330px; top: -150px; }
+  .content { display: flex; align-items: center; height: 100%; padding: 0 0 0 128px; gap: 0; }
+  .text { flex: 1; min-width: 0; padding-right: 40px; }
+  .kicker { font-size: 34px; color: #bfe3dd; margin: 0 0 26px; }
+  h1 { font-size: 178px; line-height: .9; font-weight: 820; letter-spacing: -.035em; margin: 0; color: #fff; }
+  h1 .kit { color: var(--cream); }
+  .sub { font-size: 50px; line-height: 1.2; font-weight: 500; margin: 40px 0 0; color: #e8f4f2; max-width: 980px; }
+  .tags { display: flex; gap: 18px; margin-top: 54px; font-size: 32px; }
+  .pill { color: #fff; }
+  .stamp { position: absolute; right: 150px; top: 50%; transform: translateY(-50%) rotate(-8deg); filter: drop-shadow(0 26px 40px rgba(0,0,0,.35)); }
+  .card { position: absolute; right: 120px; bottom: 96px; }
+</style></head>
+<body>
+<div class="ground">
+  <div class="bgart r" id="bg"></div>
+  <div class="stamp" id="seal"></div>
+  <div class="content">
+    <div class="text">
+      <p class="kicker">Free fan tool for Suzerain 4.0</p>
+      <h1>Suzerain<br><span class="kit">Story Kit</span></h1>
+      <p class="sub">Play story mods.<br>Write your own, in your browser.</p>
+      <div class="tags"><span class="pill">Mod loader</span><span class="pill">Story editor</span><span class="pill">Open source</span></div>
+    </div>
+  </div>
+</div>
+<script type="module">
+  import { bigSeal, rosette } from './kit.js';
+  document.getElementById('bg').innerHTML = rosette({ size: 1400, opacity: .07, width: .3 });
+  document.getElementById('seal').innerHTML = bigSeal({ size: 600, ink: '#11645c', paper: '#f3ead0', star: '#bf2a24' });
+  document.fonts.ready.then(() => document.body.dataset.ready = '1');
+</script>
+</body></html>

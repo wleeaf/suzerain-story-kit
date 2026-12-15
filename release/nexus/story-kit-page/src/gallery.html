@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Story Kit: gallery image</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  body { width: 1920px; height: 1080px; }
+  .ground { width: 1920px; height: 1080px; }
+  .bgart.r { right: -520px; top: -700px; }
+  .content { height: 100%; display: flex; flex-direction: column; }
+  /* the caption band: seal, number, title and one line */
+  .band { height: 150px; flex: none; display: flex; align-items: center; gap: 26px; padding: 0 128px; }
+  .num { font-family: var(--script); font-weight: 700; font-size: 26px; color: var(--cream); border: 2px solid rgba(243,234,208,.6); border-radius: 6px; padding: 4px 10px 2px; }
+  .titles { min-width: 0; }
+  h1 { font-size: 50px; line-height: 1.05; font-weight: 780; letter-spacing: -.02em; margin: 0; }
+  .sub { font-size: 25px; font-weight: 450; margin: 8px 0 0; color: #d7ece8; }
+  .where { margin-left: auto; font-size: 20px; color: #bfe3dd; text-align: right; flex: none; }
+  .where b { display: block; color: #fff; font-weight: 650; font-size: 22px; }
+  /* the screenshot */
+  .shot { flex: none; margin: 0 auto; width: 1664px; height: 902px; border-radius: 10px 10px 0 0; overflow: hidden; position: relative;
+          box-shadow: 0 -2px 0 rgba(255,255,255,.08), 0 30px 60px rgba(0,0,0,.45); background: #fff; margin-top: 28px; }
+  .shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: var(--pos, 50% 0%); }
+  /* a browser's bar for the website's shots */
+  .shot.web { padding-top: 38px; background: #e9eeec; }
+  .shot.web::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 38px; background: #e9eeec; border-bottom: 1px solid #d3d9d6; }
+  .shot.web .url { position: absolute; top: 7px; left: 50%; transform: translateX(-50%); height: 24px; width: 520px; border-radius: 12px; background: #fff;
+                   font-size: 14px; line-height: 24px; text-align: center; color: #56615c; border: 1px solid #d3d9d6; }
+  .shot.web .dots { position: absolute; top: 13px; left: 16px; display: flex; gap: 8px; }
+  .shot.web .dots i { width: 12px; height: 12px; border-radius: 50%; background: #c5ceca; display: block; }
+  .shot.web img { height: calc(100% - 0px); }
+  /* an optional magnifier: a part of the shot shown larger, with a ring */
+  .zoom { position: absolute; border-radius: 50%; overflow: hidden; border: 6px solid var(--cream); box-shadow: 0 20px 50px rgba(0,0,0,.5); background-repeat: no-repeat; }
+  .zoomrect { position: absolute; border: 5px solid var(--cream); border-radius: 8px; box-shadow: 0 22px 50px rgba(0,0,0,.6); background-repeat: no-repeat; }
+  .note { position: absolute; background: var(--cream-2); color: var(--text); border-radius: 8px; padding: 14px 20px; font-size: 24px; font-weight: 600; box-shadow: 0 16px 36px rgba(0,0,0,.35); border-left: 6px solid var(--accent); max-width: 560px; line-height: 1.3; }
+</style></head>
+<body>
+<div class="ground">
+  <div class="bgart r" id="bg"></div>
+  <div class="content">
+    <div class="band">
+      <div id="seal"></div>
+      <span class="num" id="num"></span>
+      <div class="titles"><h1 id="title"></h1><p class="sub" id="sub"></p></div>
+      <div class="where" id="where"></div>
+    </div>
+    <div class="shot" id="shot"></div>
+  </div>
+</div>
+<script type="module">
+  import { smallSeal, rosette } from './kit.js';
+  const id = new URLSearchParams(location.search).get('id');
+  const all = await (await fetch('gallery.json')).json();
+  const g = all.find(x => x.id === id), n = all.indexOf(g) + 1;
+  document.getElementById('bg').innerHTML = rosette({ size: 1500, opacity: .06, width: .3 });
+  document.getElementById('seal').innerHTML = smallSeal(76);
+  document.getElementById('num').textContent = String(n).padStart(2, '0');
+  document.getElementById('title').textContent = g.title;
+  document.getElementById('sub').textContent = g.sub;
+  document.getElementById('where').innerHTML = g.web ? `<b>storykit.wleeaf.dev</b>the website` : `<b>In the game</b>${g.where ?? 'with the Story Kit'}`;
+  const shot = document.getElementById('shot');
+  if (g.pos) shot.style.setProperty('--pos', g.pos);
+  if (g.web) { shot.classList.add('web'); shot.innerHTML = `<span class="dots"><i></i><i></i><i></i></span><span class="url">storykit.wleeaf.dev/${g.web}</span>`; }
+  const img = new Image(); img.src = 'shots/' + g.shot; shot.append(img);
+  // crop: show the shot at its own size (1:1), from this top-left corner, instead of scaled to fit
+  if (g.crop) { img.style.objectFit = 'none'; img.style.objectPosition = `${-g.crop[0]}px ${-g.crop[1]}px`; }
+  for (const z of g.zoom ?? []) {
+    // z: [x, y, r] of the source image (px), shown as a circle at [cx, cy] of the shot box with radius R and factor f
+    const [x, y, r, cx, cy, R] = z, f = R / r, el = document.createElement('div');
+    el.className = 'zoom'; Object.assign(el.style, { left: cx - R + 'px', top: cy - R + 'px', width: 2 * R + 'px', height: 2 * R + 'px' });
+    el.style.backgroundImage = `url(shots/${g.shot})`;
+    await img.decode();
+    el.style.backgroundSize = `${img.naturalWidth * f}px ${img.naturalHeight * f}px`;
+    el.style.backgroundPosition = `${-(x * f - R)}px ${-(y * f - R)}px`;
+    shot.append(el);
+  }
+  // zoomRect: [sx, sy, sw, sh, dx, dy, f]: the source rectangle (px of the shot), shown f times larger at dx, dy of the box
+  if (g.zoomRect) {
+    await img.decode();
+    const [sx, sy, sw, sh, dx, dy, f] = g.zoomRect, el = document.createElement('div');
+    el.className = 'zoomrect'; Object.assign(el.style, { left: dx + 'px', top: dy + 'px', width: sw * f + 'px', height: sh * f + 'px',
+      backgroundImage: `url(shots/${g.shot})`, backgroundSize: `${img.naturalWidth * f}px ${img.naturalHeight * f}px`, backgroundPosition: `${-sx * f}px ${-sy * f}px` });
+    shot.append(el);
+  }
+  for (const t of g.notes ?? []) { const el = document.createElement('div'); el.className = 'note'; el.textContent = t.text; Object.assign(el.style, t.style); shot.append(el); }
+  await img.decode(); await document.fonts.ready;
+  document.body.dataset.ready = '1';
+</script>
+</body></html>

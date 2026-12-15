@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Preview: Suzerain Story Kit on Nexus Mods (local mock-up)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* A rough stand-in for a Nexus Mods mod page in its dark theme, to judge the images and the description.
+     Not Nexus's own code or assets: layout and colours are approximations. */
+  :root { --bg: #101113; --panel: #1b1c1f; --panel-2: #232428; --line: #2f3136; --text: #d7d9dc; --muted: #9a9ea5; --link: #e0904a; --head: #ffffff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  a { color: var(--link); }
+  .mock { background: #2a1d0f; color: #f3c98f; text-align: center; font-size: 13px; padding: 6px; border-bottom: 1px solid #4a3215; }
+  .topbar { height: 56px; background: #17181a; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 28px; padding: 0 28px; color: var(--muted); font-size: 14px; }
+  .topbar b { color: #fff; letter-spacing: .02em; }
+  .topbar .search { margin-left: auto; width: 320px; height: 32px; border-radius: 4px; background: #222327; border: 1px solid var(--line); }
+  .crumbs { max-width: 1340px; margin: 0 auto; padding: 14px 24px 0; font-size: 13px; color: var(--muted); }
+  .hero { max-width: 1340px; margin: 10px auto 0; padding: 0 24px; }
+  .hero .banner { display: block; width: 100%; aspect-ratio: 1300 / 372; object-fit: cover; border-radius: 6px; }
+  .titlebar { max-width: 1340px; margin: 0 auto; padding: 18px 24px 0; display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+  .titlebar h1 { margin: 0; color: var(--head); font-size: 30px; line-height: 1.15; }
+  .titlebar .by { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .titlebar .actions { margin-left: auto; display: flex; gap: 10px; }
+  .btn { display: inline-block; padding: 9px 16px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); color: #fff; font-weight: 600; font-size: 14px; text-decoration: none; }
+  .btn.dl { background: #c76f2a; border-color: #c76f2a; }
+  .stats { max-width: 1340px; margin: 14px auto 0; padding: 0 24px; display: flex; gap: 28px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .stats b { display: block; color: #fff; font-size: 15px; }
+  .layout { max-width: 1340px; margin: 18px auto 60px; padding: 0 24px; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 0; }
+  .tabs span { padding: 10px 16px; color: var(--muted); font-weight: 600; font-size: 14px; }
+  .tabs span.on { color: #fff; border-bottom: 3px solid var(--link); }
+  .tabs span i { font-style: normal; background: var(--panel-2); border-radius: 10px; padding: 0 7px; margin-left: 6px; font-size: 12px; }
+  .media { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; margin: 18px 0; }
+  .media .big { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: #000; cursor: zoom-in; }
+  .media .cap { margin: 10px 2px 2px; color: var(--muted); font-size: 14px; min-height: 1.6em; }
+  .media .cap b { color: #fff; }
+  .strip { display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
+  .strip img { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 3px; border: 2px solid transparent; cursor: pointer; flex: none; opacity: .8; }
+  .strip img.on, .strip img:hover { border-color: var(--link); opacity: 1; }
+  .desc { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 22px 26px; }
+  .desc h2.about { margin: 0 0 14px; font-size: 18px; color: #fff; }
+  .side .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; margin-bottom: 18px; font-size: 14px; }
+  .side h3 { margin: 0 0 10px; font-size: 15px; color: #fff; }
+  .side dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+  .side dt { color: var(--muted); }
+  .side dd { margin: 0; color: #fff; }
+  .side .thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; display: block; }
+  .side .tile { background: #15161a; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .side .tile div { padding: 10px 12px; }
+  .side .tile b { color: #fff; display: block; }
+  .side .tile small { color: var(--muted); }
+  .tags span { display: inline-block; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 1px 10px; margin: 0 6px 6px 0; font-size: 12.5px; }
+  /* BBCode output */
+  .bb img { max-width: 100%; height: auto; display: inline-block; }
+  .bb .center { text-align: center; }
+  .bb ul, .bb ol { margin: .4em 0 .9em; padding-left: 1.6em; }
+  .bb li { margin: .25em 0; }
+  .bb pre { background: #0d0e10; border: 1px solid var(--line); padding: 10px 12px; border-radius: 4px; overflow-x: auto; font: 13px/1.5 Consolas, "DejaVu Sans Mono", monospace; color: #e7e7e7; white-space: pre; }
+  .bb hr { border: none; border-top: 1px solid var(--line); margin: 22px 0; }
+  .bb details { background: #15161a; border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; margin: 10px 0; }
+  .bb summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .bb .s1 { font-size: 10px; } .bb .s2 { font-size: 13px; } .bb .s3 { font-size: 16px; } .bb .s4 { font-size: 18px; } .bb .s5 { font-size: 24px; } .bb .s6 { font-size: 32px; }
+  .bb .mono { font-family: "Courier New", monospace; }
+  .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; padding: 30px; z-index: 9; cursor: zoom-out; }
+  .lightbox.on { display: flex; }
+  .lightbox img { max-width: 100%; max-height: 100%; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+</style></head>
+<body>
+<div class="mock">Local preview of the Nexus Mods page, not the real site. Layout and colours are approximate; the images and the description are the real ones.</div>
+<div class="topbar"><b>MOD SITE</b><span>Games</span><span>Mods</span><span>Collections</span><span>Media</span><span>Community</span><span class="search"></span></div>
+<div class="crumbs">Suzerain › Mods › __CATEGORY__</div>
+<div class="hero"><img class="banner" src="images/header-2600x744.jpg" alt="Header image"></div>
+<div class="titlebar">
+  <div><h1>__NAME__</h1><div class="by">Created by __AUTHOR__ · Uploaded by __AUTHOR__</div></div>
+  <div class="actions"><span class="btn">Track</span><span class="btn">Endorse</span><span class="btn dl">Manual download</span></div>
+</div>
+<div class="stats"><span><b>__VERSION__</b>Version</span><span><b>__SIZE__</b>Download size</span><span><b>—</b>Endorsements</span><span><b>—</b>Unique DLs</span><span><b>__DATE__</b>Last updated</span></div>
+<div class="layout">
+  <main>
+    <div class="tabs"><span class="on">Description</span><span>Files<i>1</i></span><span>Images<i>__NIMG__</i></span><span>Posts<i>0</i></span><span>Bugs<i>0</i></span><span>Logs</span><span>Stats</span></div>
+    <div class="media">
+      <img class="big" id="big" alt="">
+      <p class="cap" id="cap"></p>
+      <div class="strip" id="strip"></div>
+    </div>
+    <div class="desc"><h2 class="about">About this mod</h2><p style="margin-top:-6px;color:var(--muted)">__SUMMARY__</p><hr style="border:none;border-top:1px solid var(--line);margin:16px 0 20px">
+      <div class="bb" id="bb"></div></div>
+  </main>
+  <aside class="side">
+    <div class="box"><h3>As a tile in mod lists</h3><div class="tile"><img class="thumb" src="images/main-image-1920x1080.jpg" alt=""><div><b>__NAME__</b><small>__CATEGORY__ · by __AUTHOR__</small><p style="margin:.5em 0 0;color:var(--muted);font-size:13px">__SUMMARY__</p></div></div></div>
+    <div class="box"><h3>Requirements</h3><p style="margin:0;color:var(--muted)">No requirements.<br>Mods requiring this file: The Zille War 2.0.0.</p></div>
+    <div class="box"><h3>Tags</h3><div class="tags">__TAGS__</div></div>
+    <div class="box"><h3>File</h3><dl><dt>Name</dt><dd>__FILE__</dd><dt>Version</dt><dd>__VERSION__</dd><dt>Size</dt><dd>__SIZE__</dd><dt>Source</dt><dd><a href="https://github.com/wleeaf/suzerain-story-kit">GitHub</a></dd></dl></div>
+  </aside>
+</div>
+<div class="lightbox" id="lb"><img id="lbimg" alt=""></div>
+<script>
+const GALLERY = __GALLERY__;
+const BBCODE = __BBCODE__;
+const IMG = __IMGMAP__;
+// a small BBCode renderer for the tags Nexus supports and this description uses
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function bb(src) {
+  src = src.replace(/\{IMG:([a-z0-9-]+)\}/g, (_, k) => IMG[k] || ('missing-' + k)).replace(/\{URL:([a-z0-9-]+)\}/g, '#todo-$1');
+  const codes = [];
+  src = src.replace(/\[code\]([\s\S]*?)\[\/code\]/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  let h = esc(src);
+  const rep = [
+    [/\[b\]([\s\S]*?)\[\/b\]/g, '<b>$1</b>'], [/\[i\]([\s\S]*?)\[\/i\]/g, '<i>$1</i>'], [/\[u\]([\s\S]*?)\[\/u\]/g, '<u>$1</u>'],
+    [/\[size=(\d)\]([\s\S]*?)\[\/size\]/g, '<span class="s$1">$2</span>'], [/\[color=([#a-z0-9]+)\]([\s\S]*?)\[\/color\]/g, '<span style="color:$1">$2</span>'],
+    [/\[font=[^\]]+\]([\s\S]*?)\[\/font\]/g, '<span class="mono">$1</span>'],
+    [/\[center\]\n?([\s\S]*?)\[\/center\]\n?/g, '<div class="center">$1</div>'],
+    [/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/g, '<a href="$1">$2</a>'], [/\[url\]([\s\S]*?)\[\/url\]/g, '<a href="$1">$1</a>'],
+    [/\[img\]([\s\S]*?)\[\/img\]/g, '<img src="$1" alt="">'],
+    [/\[spoiler\]\n?([\s\S]*?)\[\/spoiler\]\n?/g, '<details><summary>Spoiler: show</summary>$1</details>'],
+    [/\[line\]\n?/g, '<hr>'],
+  ];
+  for (let pass = 0; pass < 3; pass++) for (const [re, to] of rep) h = h.replace(re, to);
+  // lists (nested): [list] / [list=1], items [*]
+  for (let pass = 0; pass < 4; pass++) h = h.replace(/\[list(=1)?\]\n?((?:(?!\[list)[\s\S])*?)\[\/list\]\n?/g, (_, n, body) => {
+    const items = body.split('[*]').slice(1).map(x => `<li>${x.trim()}</li>`).join('');
+    return n ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
+  });
+  h = h.replace(/\u0000(\d+)\u0000\n?/g, (_, i) => `<pre>${esc(codes[+i])}</pre>`);
+  return h.replace(/\n/g, '<br>').replace(/(<\/(ul|ol|div|pre|details|summary)>|<hr>)<br>/g, '$1').replace(/<br>(<(ul|ol|li|\/li|\/ul|\/ol))/g, '$1');
+}
+document.getElementById('bb').innerHTML = bb(BBCODE);
+const big = document.getElementById('big'), cap = document.getElementById('cap'), strip = document.getElementById('strip');
+function show(i) {
+  const g = GALLERY[i]; big.src = g.src; cap.innerHTML = `<b>${esc(g.title)}</b> · ${esc(g.caption)}`;
+  [...strip.children].forEach((el, j) => el.classList.toggle('on', i === j));
+}
+GALLERY.forEach((g, i) => { const t = new Image(); t.src = g.src; t.alt = g.title; t.onclick = () => show(i); strip.append(t); });
+show(0);
+const lb = document.getElementById('lb');
+big.onclick = () => { document.getElementById('lbimg').src = big.src; lb.classList.add('on'); };
+lb.onclick = () => lb.classList.remove('on');
+</script>
+</body></html>

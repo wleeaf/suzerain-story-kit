@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Story Kit: section header</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  body { width: 900px; height: 110px; background: transparent; }
+  .ground { width: 900px; height: 110px; border-radius: 10px; }
+  .bgart.rib { right: 0; top: 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); }
+  .content { display: flex; align-items: center; height: 100%; padding: 0 30px 0 22px; gap: 20px; }
+  .kicker { font-size: 13px; color: #bfe3dd; margin: 0 0 3px; }
+  h2 { font-size: 38px; line-height: 1; font-weight: 790; letter-spacing: -.02em; margin: 0; white-space: nowrap; }
+  .rule { flex: 1; height: 2px; background: linear-gradient(90deg, rgba(243,234,208,.55), rgba(243,234,208,0)); margin-left: 10px; align-self: center; }
+</style></head>
+<body>
+<div class="ground">
+  <div class="bgart rib" id="rib"></div>
+  <div class="content">
+    <div id="seal"></div>
+    <div><p class="kicker" id="kicker"></p><h2 id="title"></h2></div>
+    <div class="rule"></div>
+  </div>
+</div>
+<script type="module">
+  import { smallSeal, ribbon } from './kit.js';
+  const id = new URLSearchParams(location.search).get('id');
+  const s = (await (await fetch('sections.json')).json()).find(x => x.id === id);
+  document.getElementById('rib').innerHTML = ribbon({ w: 560, h: 110, n: 5, K: 8, amp: .34, opacity: .13, width: .8 });
+  document.getElementById('seal').innerHTML = smallSeal(62);
+  document.getElementById('title').textContent = s.title;
+  document.getElementById('kicker').textContent = s.kicker;
+  await document.fonts.ready; document.body.dataset.ready = '1';
+</script>
+</body></html>

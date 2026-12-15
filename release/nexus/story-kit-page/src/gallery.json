@@ -1,0 +1,71 @@
+[
+ {
+  "id": "01-write-a-conversation",
+  "web": "#/write",
+  "shot": "web-write.png",
+  "title": "Write a conversation, play it on the spot",
+  "sub": "Lines, choices and what they change. Try it plays the scene as the game does."
+ },
+ {
+  "id": "02-in-the-game",
+  "shot": "game-conversation.png",
+  "crop": [
+   133,
+   0
+  ],
+  "where": "The Zille War 2.0.0",
+  "title": "A story mod, played by the game itself",
+  "sub": "The Zille War's declaration at the Alliance of Nations, in the game's own dialogue panel."
+ },
+ {
+  "id": "03-main-menu",
+  "shot": "game-menu.png",
+  "where": "Suzerain 4.0 with the kit",
+  "title": "The main menu says what's loaded",
+  "sub": "The kit and every story mod, with their versions, in the top-left corner.",
+  "zoomRect": [
+   20,
+   18,
+   545,
+   52,
+   24,
+   470,
+   1.75
+  ]
+ },
+ {
+  "id": "04-war-map",
+  "shot": "game-war-map.png",
+  "where": "The Zille War 2.0.0",
+  "title": "Wars on a map of their own",
+  "sub": "Operation Northern Crown, phase 1, on The Zille War's own war map."
+ },
+ {
+  "id": "05-news",
+  "shot": "game-news.png",
+  "where": "The Zille War 2.0.0",
+  "title": "Mod news in the game's papers",
+  "sub": "The Royal Herald prints the declaration of war, beside the game's own articles."
+ },
+ {
+  "id": "06-pickers",
+  "web": "#/write",
+  "shot": "web-picker-when.png",
+  "title": "Pick from your own game",
+  "sub": "Characters, places, turns and values: browse them or type to search."
+ },
+ {
+  "id": "07-learn",
+  "web": "#/learn",
+  "shot": "web-learn.png",
+  "title": "Learn by making a mod",
+  "sub": "50 short lessons, from naming your mod to seeing it in the game."
+ },
+ {
+  "id": "08-set-up",
+  "web": "#/setup",
+  "shot": "web-setup.png",
+  "title": "Set up, step by step",
+  "sub": "Install guide for Windows, Linux and Steam Deck, checked with you as you go."
+ }
+]

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Preview: Suzerain Story Kit on Nexus Mods (local mock-up)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* A rough stand-in for a Nexus Mods mod page in its dark theme, to judge the images and the description.
+     Not Nexus's own code or assets: layout and colours are approximations. */
+  :root { --bg: #101113; --panel: #1b1c1f; --panel-2: #232428; --line: #2f3136; --text: #d7d9dc; --muted: #9a9ea5; --link: #e0904a; --head: #ffffff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  a { color: var(--link); }
+  .mock { background: #2a1d0f; color: #f3c98f; text-align: center; font-size: 13px; padding: 6px; border-bottom: 1px solid #4a3215; }
+  .topbar { height: 56px; background: #17181a; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 28px; padding: 0 28px; color: var(--muted); font-size: 14px; }
+  .topbar b { color: #fff; letter-spacing: .02em; }
+  .topbar .search { margin-left: auto; width: 320px; height: 32px; border-radius: 4px; background: #222327; border: 1px solid var(--line); }
+  .crumbs { max-width: 1340px; margin: 0 auto; padding: 14px 24px 0; font-size: 13px; color: var(--muted); }
+  .hero { max-width: 1340px; margin: 10px auto 0; padding: 0 24px; }
+  .hero .banner { display: block; width: 100%; aspect-ratio: 1300 / 372; object-fit: cover; border-radius: 6px; }
+  .titlebar { max-width: 1340px; margin: 0 auto; padding: 18px 24px 0; display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+  .titlebar h1 { margin: 0; color: var(--head); font-size: 30px; line-height: 1.15; }
+  .titlebar .by { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .titlebar .actions { margin-left: auto; display: flex; gap: 10px; }
+  .btn { display: inline-block; padding: 9px 16px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); color: #fff; font-weight: 600; font-size: 14px; text-decoration: none; }
+  .btn.dl { background: #c76f2a; border-color: #c76f2a; }
+  .stats { max-width: 1340px; margin: 14px auto 0; padding: 0 24px; display: flex; gap: 28px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .stats b { display: block; color: #fff; font-size: 15px; }
+  .layout { max-width: 1340px; margin: 18px auto 60px; padding: 0 24px; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 0; }
+  .tabs span { padding: 10px 16px; color: var(--muted); font-weight: 600; font-size: 14px; }
+  .tabs span.on { color: #fff; border-bottom: 3px solid var(--link); }
+  .tabs span i { font-style: normal; background: var(--panel-2); border-radius: 10px; padding: 0 7px; margin-left: 6px; font-size: 12px; }
+  .media { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; margin: 18px 0; }
+  .media .big { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: #000; cursor: zoom-in; }
+  .media .cap { margin: 10px 2px 2px; color: var(--muted); font-size: 14px; min-height: 1.6em; }
+  .media .cap b { color: #fff; }
+  .strip { display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
+  .strip img { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 3px; border: 2px solid transparent; cursor: pointer; flex: none; opacity: .8; }
+  .strip img.on, .strip img:hover { border-color: var(--link); opacity: 1; }
+  .desc { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 22px 26px; }
+  .desc h2.about { margin: 0 0 14px; font-size: 18px; color: #fff; }
+  .side .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; margin-bottom: 18px; font-size: 14px; }
+  .side h3 { margin: 0 0 10px; font-size: 15px; color: #fff; }
+  .side dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+  .side dt { color: var(--muted); }
+  .side dd { margin: 0; color: #fff; }
+  .side .thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; display: block; }
+  .side .tile { background: #15161a; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .side .tile div { padding: 10px 12px; }
+  .side .tile b { color: #fff; display: block; }
+  .side .tile small { color: var(--muted); }
+  .tags span { display: inline-block; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 1px 10px; margin: 0 6px 6px 0; font-size: 12.5px; }
+  /* BBCode output */
+  .bb img { max-width: 100%; height: auto; display: inline-block; }
+  .bb .center { text-align: center; }
+  .bb ul, .bb ol { margin: .4em 0 .9em; padding-left: 1.6em; }
+  .bb li { margin: .25em 0; }
+  .bb pre { background: #0d0e10; border: 1px solid var(--line); padding: 10px 12px; border-radius: 4px; overflow-x: auto; font: 13px/1.5 Consolas, "DejaVu Sans Mono", monospace; color: #e7e7e7; white-space: pre; }
+  .bb hr { border: none; border-top: 1px solid var(--line); margin: 22px 0; }
+  .bb details { background: #15161a; border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; margin: 10px 0; }
+  .bb summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .bb .s1 { font-size: 10px; } .bb .s2 { font-size: 13px; } .bb .s3 { font-size: 16px; } .bb .s4 { font-size: 18px; } .bb .s5 { font-size: 24px; } .bb .s6 { font-size: 32px; }
+  .bb .mono { font-family: "Courier New", monospace; }
+  .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; padding: 30px; z-index: 9; cursor: zoom-out; }
+  .lightbox.on { display: flex; }
+  .lightbox img { max-width: 100%; max-height: 100%; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+</style></head>
+<body>
+<div class="mock">Local preview of the Nexus Mods page, not the real site. Layout and colours are approximate; the images and the description are the real ones.</div>
+<div class="topbar"><b>MOD SITE</b><span>Games</span><span>Mods</span><span>Collections</span><span>Media</span><span>Community</span><span class="search"></span></div>
+<div class="crumbs">Suzerain › Mods › Utilities</div>
+<div class="hero"><img class="banner" src="images/header-2600x744.jpg" alt="Header image"></div>
+<div class="titlebar">
+  <div><h1>Suzerain Story Kit</h1><div class="by">Created by wleeaf · Uploaded by wleeaf</div></div>
+  <div class="actions"><span class="btn">Track</span><span class="btn">Endorse</span><span class="btn dl">Manual download</span></div>
+</div>
+<div class="stats"><span><b>0.1.0</b>Version</span><span><b>35.4 MB</b>Download size</span><span><b>—</b>Endorsements</span><span><b>—</b>Unique DLs</span><span><b>on upload</b>Last updated</span></div>
+<div class="layout">
+  <main>
+    <div class="tabs"><span class="on">Description</span><span>Files<i>1</i></span><span>Images<i>9</i></span><span>Posts<i>0</i></span><span>Bugs<i>0</i></span><span>Logs</span><span>Stats</span></div>
+    <div class="media">
+      <img class="big" id="big" alt="">
+      <p class="cap" id="cap"></p>
+      <div class="strip" id="strip"></div>
+    </div>
+    <div class="desc"><h2 class="about">About this mod</h2><p style="margin-top:-6px;color:var(--muted)">Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and ModKit Runtime) that you install once in the game folder, plus a free story editor website. Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with Torpor Games.</p><hr style="border:none;border-top:1px solid var(--line);margin:16px 0 20px">
+      <div class="bb" id="bb"></div></div>
+  </main>
+  <aside class="side">
+    <div class="box"><h3>As a tile in mod lists</h3><div class="tile"><img class="thumb" src="images/main-image-1920x1080.jpg" alt=""><div><b>Suzerain Story Kit</b><small>Utilities · by wleeaf</small><p style="margin:.5em 0 0;color:var(--muted);font-size:13px">Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and ModKit Runtime) that you install once in the game folder, plus a free story editor website. Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with Torpor Games.</p></div></div></div>
+    <div class="box"><h3>Requirements</h3><p style="margin:0;color:var(--muted)">No requirements.<br>Mods requiring this file: The Zille War 2.0.0.</p></div>
+    <div class="box"><h3>Tags</h3><div class="tags"><span>Utilities</span><span>Modders Resources</span><span>Framework</span><span>Story</span><span>Quests</span><span>Linux</span><span>Steam Deck</span><span>Open Source</span></div></div>
+    <div class="box"><h3>File</h3><dl><dt>Name</dt><dd>Suzerain-Story-Kit-0.1.0.zip</dd><dt>Version</dt><dd>0.1.0</dd><dt>Size</dt><dd>35.4 MB</dd><dt>Source</dt><dd><a href="https://github.com/wleeaf/suzerain-story-kit">GitHub</a></dd></dl></div>
+  </aside>
+</div>
+<div class="lightbox" id="lb"><img id="lbimg" alt=""></div>
+<script>
+const GALLERY = [{"src": "images/main-image-1920x1080.jpg", "title": "Main image", "caption": "Suzerain Story Kit"}, {"src": "images/gallery/01-write-a-conversation.jpg", "title": "Write a conversation, play it on the spot", "caption": "Lines, choices and what they change. Try it plays the scene as the game does."}, {"src": "images/gallery/02-in-the-game.jpg", "title": "A story mod, played by the game itself", "caption": "The Zille War's declaration at the Alliance of Nations, in the game's own dialogue panel."}, {"src": "images/gallery/03-main-menu.jpg", "title": "The main menu says what's loaded", "caption": "The kit and every story mod, with their versions, in the top-left corner."}, {"src": "images/gallery/04-war-map.jpg", "title": "Wars on a map of their own", "caption": "Operation Northern Crown, phase 1, on The Zille War's own war map."}, {"src": "images/gallery/05-news.jpg", "title": "Mod news in the game's papers", "caption": "The Royal Herald prints the declaration of war, beside the game's own articles."}, {"src": "images/gallery/06-pickers.jpg", "title": "Pick from your own game", "caption": "Characters, places, turns and values: browse them or type to search."}, {"src": "images/gallery/07-learn.jpg", "title": "Learn by making a mod", "caption": "50 short lessons, from naming your mod to seeing it in the game."}, {"src": "images/gallery/08-set-up.jpg", "title": "Set up, step by step", "caption": "Install guide for Windows, Linux and Steam Deck, checked with you as you go."}];
+const BBCODE = "[center][size=5][b]Story mods for Suzerain 4.0[/b][/size]\n[size=3]A loader that plays them, and a free website that writes them.[/size]\n[size=2][i]Free, open source and fan-made. Not affiliated with Torpor Games.[/i][/size][/center]\n\n[img]{IMG:header-what-it-is}[/img]\nThe Suzerain Story Kit lets Suzerain 4.0 load [b]story mods[/b]: new conversations, decisions, news, decrees, wars and endings that the game plays as if they were its own.\n[list]\n[*][b]One small install.[/b] KitLoader and ModKit Runtime go into the game folder once. Every story mod is then a separate download that you extract next to them.\n[*][b]A story editor in your browser.[/b] [url=https://storykit.wleeaf.dev]storykit.wleeaf.dev[/url] is a free website for writing story mods without programming, with 50 short lessons.\n[*][b]Open and offline.[/b] MIT-licensed, with public source code. It never goes online and ships none of the game's files.\n[/list]\n\n[img]{IMG:header-for-players}[/img]\n[list]\n[*][b]Install the kit once[/b] (see Install below). Then extract each story mod's zip into the same game folder. Its files land in [font=Courier New]StoryMods[/font].\n[*][b]See what is loaded.[/b] The main menu shows a small line in the top-left corner, for example [i]Suzerain Story Kit 0.1.0 \u00b7 The Zille War 2.0.0[/i]. If a mod fails to load, a second line says so.\n[*][b]Switch mods off without uninstalling.[/b] To turn off one mod, move its folder out of [font=Courier New]StoryMods[/font]. To turn off all of them, create an empty file named [font=Courier New]disabled[/font] in the [font=Courier New]KitLoader[/font] folder, or add [font=Courier New]--kitloader-off[/font] to the launch options.\n[*][b]Your saves are never touched.[/b] If you start a campaign with a story mod, keep playing it with that mod installed.\n[/list]\n[b]The first story mod:[/b] [url={URL:zille-war-nexus}]The Zille War 2.0.0[/url] for Kingdom of Rizia. King Romus can take Zille back by force: a declaration of war, a war map of its own, War Councils, treaties, and endings where Zille is liberated, divided or lost.\n[center][img]{IMG:gallery-03-main-menu}[/img][/center]\n\n[img]{IMG:header-for-modders}[/img]\n[url=https://storykit.wleeaf.dev]storykit.wleeaf.dev[/url] is the Story Kit's editor. It runs entirely in your browser: there's nothing to install, and your work stays on your computer until you download it.\n[list]\n[*][b]Write with forms, not code.[/b] Conversations with lines, choices and rules; news articles and newspapers; decisions and choice panels; decrees, bills and policies; reports, codex entries and endings; map places and map paint; wars with their own map, operations and units; and changes to the game's own conversations, texts and decrees.\n[*][b]Pick from your own game.[/b] Once you start the game with the kit, the editor can read a list of your game's characters, places, turns and values. Every box that asks for one of them lets you browse or search the list.\n[*][b]Try it on the spot.[/b] Play a conversation in the browser and see each value it changes. A problems list shows what would stop the game from using a part of your mod.\n[*][b]Then play it in the game.[/b] Download your mod as a zip, or let the editor save it straight into [font=Courier New]StoryMods[/font] in browsers that allow it, such as Chrome and Edge. Any released mod opens in the editor again from its zip.\n[*][b]Learn as you go.[/b] 50 short lessons take you from naming your mod to seeing it in the game. Most of them end with a finished example that is added to your mod.\n[/list]\nWhen you publish a story mod, list the Suzerain Story Kit as a requirement.\n[center][img]{IMG:gallery-01-write-a-conversation}[/img][/center]\n\n[img]{IMG:header-install}[/img]\n[b]The easiest way is the step-by-step [url=https://storykit.wleeaf.dev/#/setup]Set up guide[/url] on the website.[/b] It covers Windows, Linux and Steam Deck, and checks each step with you. The short version:\n\n[b]Windows[/b]\n[list=1]\n[*]Close the game. [b]If you have MelonLoader or Zille War 3.1 installed, remove them first.[/b] The README in the zip lists what to delete. Your Zille War 3.1 saves carry over.\n[*]In Steam, right-click Suzerain > Manage > Browse local files.\n[*]Extract everything in the zip into that folder. [font=Courier New]version.dll[/font] should end up next to [font=Courier New]Suzerain.exe[/font], with the [font=Courier New]KitLoader[/font] and [font=Courier New]StoryMods[/font] folders beside it.\n[*]Extract each story mod's zip into the same folder.\n[*]Start the game. The first start takes one to two minutes longer while KitLoader prepares itself from your own copy of the game. This happens once, and once more after a game update.\n[/list]\n[b]Linux and Steam Deck (Proton)[/b]\nDo the same steps. Before you start the game, open Steam, right-click Suzerain > Properties > General > Launch Options, and enter:\n[code]WINEDLLOVERRIDES=\"version=n,b\" %command%[/code]\nWithout it, Proton ignores [font=Courier New]version.dll[/font] and the game starts without mods. On Steam Deck, install in Desktop Mode, then play in Game Mode.\n\n[b]Is it working?[/b] The main menu shows [i]Suzerain Story Kit 0.1.0[/i] in the top-left corner. [font=Courier New]KitLoader.log[/font] in the game folder says \"Mods are running.\", and [font=Courier New]StoryMods\\load-report.json[/font] says what each story mod loaded. If something goes wrong, KitLoader writes the reason to its log and the game starts without mods.\n\n[spoiler]\n[b]Uninstall[/b]\nClose the game. Delete these from the game folder: [font=Courier New]version.dll[/font], the [font=Courier New]KitLoader[/font] folder, the [font=Courier New]StoryMods[/font] folder (your story mods are in it), [font=Courier New]KitLoader.log[/font], [font=Courier New]KitLoader.prev.log[/font], and the README files. On Linux or Steam Deck, also clear the launch option. Your saves are kept.\n[/spoiler]\n\n[img]{IMG:header-requirements}[/img]\n[list]\n[*][b]Suzerain on Steam, game version 4.0[/b] (tested with 4.0.0.1.218).\n[*][b]Windows 10 or 11 (64-bit)[/b], or [b]Linux and Steam Deck[/b] through Proton.\n[*][b]Not available on macOS[/b]: the Mac version of Suzerain can't load KitLoader. Consoles and mobile can't load mods.\n[*][b]Manual install only[/b] (no Vortex).\n[*][b]DLC:[/b] the kit doesn't need any, but a story mod might. For example, The Zille War needs Kingdom of Rizia.\n[*][b]Other mod loaders:[/b] remove MelonLoader and the old Zille War 3.1 first. The kit replaces both.\n[/list]\n\n[img]{IMG:header-safety}[/img]\n[list]\n[*][b]Open source.[/b] The source code is public: [url=https://github.com/wleeaf/suzerain-story-kit]the Story Kit[/url] (runtime and editor) and [url=https://github.com/wleeaf/suzerain-kitloader]KitLoader[/url]. Both build reproducibly, so anyone can check that the same source gives the same files, byte for byte.\n[*][b]Small native part.[/b] The only native file is [font=Courier New]version.dll[/font], 66 KB of plain C. It forwards the system's own version.dll and starts .NET inside the game. That's the usual way mod loaders get into a game.\n[*][b]Nothing goes online,[/b] and nothing is installed outside the game folder. KitLoader brings its own .NET runtime in [font=Courier New]KitLoader\\dotnet[/font].\n[*][b]No game files shipped.[/b] The code KitLoader needs to talk to the game is generated on your machine from your own copy at the first start.\n[*][b]Never touches the store,[/b] DLC ownership, purchases or ads.\n[*][b]VirusTotal:[/b] no engine flags anything.\n[list]\n[*]Suzerain-Story-Kit-0.1.0.zip: 0 / 64 ([url=https://www.virustotal.com/gui/file/351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d]report[/url])\n[*]version.dll: 0 / 69 ([url=https://www.virustotal.com/gui/file/a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3]report[/url])\n[*]KitLoader\\Mods\\ModKit.Runtime.dll: 0 / 69 ([url=https://www.virustotal.com/gui/file/751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319]report[/url])\n[/list]\n[/list]\n[spoiler]\n[b]SHA-256 hashes[/b]\n[code]Suzerain-Story-Kit-0.1.0.zip       351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d\nversion.dll                        a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3\nKitLoader\\Mods\\ModKit.Runtime.dll  751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319[/code]\nThe SHA-256 of every file in the zip: [url={URL:sha256-list}]Suzerain-Story-Kit-0.1.0.sha256[/url].\n[/spoiler]\n\n[img]{IMG:header-faq}[/img]\n[b]Is this official?[/b]\nNo. It's a free fan project, not made, endorsed or supported by Torpor Games.\n\n[b]Do I need it?[/b]\nOnly for story mods made with the Story Kit, such as The Zille War 2.0.0. With no story mods in [font=Courier New]StoryMods[/font], the game plays its own story as usual.\n\n[b]I had The Zille War 1.5.0 on Suzerain 3.1. What now?[/b]\nRemove MelonLoader and the old mod (the README in the zip explains how), then install the kit and The Zille War 2.0.0. Saves from the old version carry over. When the old uninstaller offers to delete the \"moddingkit\" save folder, keep it.\n\n[b]My antivirus removed version.dll.[/b]\nMod loaders use a proxy DLL, and some antivirus programs distrust that. The files are scanned clean (see Safety) and the source code is public. If there's no [font=Courier New]KitLoader.log[/font] after you start the game, check your antivirus quarantine.\n\n[b]What happens after a game update?[/b]\nAt the next start, KitLoader prepares itself again (one to two minutes, once). If something no longer fits, it writes the reason to [font=Courier New]KitLoader.log[/font] and the game starts without mods.\n\n[b]Does the website upload my work?[/b]\nNo. The editor runs in your browser and keeps your mod there. Download your mod now and then: the zip is your backup.\n\n[b]Where do I report a problem?[/b]\nIn the Bugs tab or the Posts tab. Please attach [font=Courier New]KitLoader.log[/font] and [font=Courier New]StoryMods\\load-report.json[/font].\n\n[img]{IMG:header-credits}[/img]\n[list]\n[*][b]KitLoader and ModKit Runtime:[/b] MIT licence (in the zip: [font=Courier New]KitLoader\\licenses\\KitLoader-LICENSE.txt[/font] and [font=Courier New]ModKit-LICENSE.txt[/font]).\n[*][b]KitLoader stands on open-source work:[/b] Il2CppInterop (BepInEx, LGPL-3.0), HarmonyX, MonoMod, Cpp2IL, AsmResolver, Mono.Cecil, Iced, MinHook (BSD-2-Clause) and the .NET runtime. Their licences and sources are listed in [font=Courier New]KitLoader\\licenses[/font].\n[*][b]The website[/b] uses the Libre Franklin and Courier Prime typefaces (SIL Open Font License).\n[*][b]Story mods[/b] come with their own terms. See each one's README.\n[*][b]Thanks[/b] to Torpor Games for Suzerain, and to the r/suzerain players who played The Zille War and sent detailed feedback.\n[/list]\n\n[line]\n[center][size=2]This is a free fan project. It is not made, endorsed or supported by Torpor Games. Suzerain and its characters belong to Torpor Games. The kit contains none of the game's files. If anyone asks you to pay for it, it didn't come from us.[/size][/center]\n";
+const IMG = {"header-what-it-is": "images/sections/header-what-it-is.png", "header-for-players": "images/sections/header-for-players.png", "header-for-modders": "images/sections/header-for-modders.png", "header-install": "images/sections/header-install.png", "header-requirements": "images/sections/header-requirements.png", "header-safety": "images/sections/header-safety.png", "header-faq": "images/sections/header-faq.png", "header-credits": "images/sections/header-credits.png", "gallery-01-write-a-conversation": "images/gallery/01-write-a-conversation.jpg", "gallery-02-in-the-game": "images/gallery/02-in-the-game.jpg", "gallery-03-main-menu": "images/gallery/03-main-menu.jpg", "gallery-04-war-map": "images/gallery/04-war-map.jpg", "gallery-05-news": "images/gallery/05-news.jpg", "gallery-06-pickers": "images/gallery/06-pickers.jpg", "gallery-07-learn": "images/gallery/07-learn.jpg", "gallery-08-set-up": "images/gallery/08-set-up.jpg"};
+// a small BBCode renderer for the tags Nexus supports and this description uses
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function bb(src) {
+  src = src.replace(/\{IMG:([a-z0-9-]+)\}/g, (_, k) => IMG[k] || ('missing-' + k)).replace(/\{URL:([a-z0-9-]+)\}/g, '#todo-$1');
+  const codes = [];
+  src = src.replace(/\[code\]([\s\S]*?)\[\/code\]/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  let h = esc(src);
+  const rep = [
+    [/\[b\]([\s\S]*?)\[\/b\]/g, '<b>$1</b>'], [/\[i\]([\s\S]*?)\[\/i\]/g, '<i>$1</i>'], [/\[u\]([\s\S]*?)\[\/u\]/g, '<u>$1</u>'],
+    [/\[size=(\d)\]([\s\S]*?)\[\/size\]/g, '<span class="s$1">$2</span>'], [/\[color=([#a-z0-9]+)\]([\s\S]*?)\[\/color\]/g, '<span style="color:$1">$2</span>'],
+    [/\[font=[^\]]+\]([\s\S]*?)\[\/font\]/g, '<span class="mono">$1</span>'],
+    [/\[center\]\n?([\s\S]*?)\[\/center\]\n?/g, '<div class="center">$1</div>'],
+    [/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/g, '<a href="$1">$2</a>'], [/\[url\]([\s\S]*?)\[\/url\]/g, '<a href="$1">$1</a>'],
+    [/\[img\]([\s\S]*?)\[\/img\]/g, '<img src="$1" alt="">'],
+    [/\[spoiler\]\n?([\s\S]*?)\[\/spoiler\]\n?/g, '<details><summary>Spoiler: show</summary>$1</details>'],
+    [/\[line\]\n?/g, '<hr>'],
+  ];
+  for (let pass = 0; pass < 3; pass++) for (const [re, to] of rep) h = h.replace(re, to);
+  // lists (nested): [list] / [list=1], items [*]
+  for (let pass = 0; pass < 4; pass++) h = h.replace(/\[list(=1)?\]\n?((?:(?!\[list)[\s\S])*?)\[\/list\]\n?/g, (_, n, body) => {
+    const items = body.split('[*]').slice(1).map(x => `<li>${x.trim()}</li>`).join('');
+    return n ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
+  });
+  h = h.replace(/\u0000(\d+)\u0000\n?/g, (_, i) => `<pre>${esc(codes[+i])}</pre>`);
+  return h.replace(/\n/g, '<br>').replace(/(<\/(ul|ol|div|pre|details|summary)>|<hr>)<br>/g, '$1').replace(/<br>(<(ul|ol|li|\/li|\/ul|\/ol))/g, '$1');
+}
+document.getElementById('bb').innerHTML = bb(BBCODE);
+const big = document.getElementById('big'), cap = document.getElementById('cap'), strip = document.getElementById('strip');
+function show(i) {
+  const g = GALLERY[i]; big.src = g.src; cap.innerHTML = `<b>${esc(g.title)}</b> · ${esc(g.caption)}`;
+  [...strip.children].forEach((el, j) => el.classList.toggle('on', i === j));
+}
+GALLERY.forEach((g, i) => { const t = new Image(); t.src = g.src; t.alt = g.title; t.onclick = () => show(i); strip.append(t); });
+show(0);
+const lb = document.getElementById('lb');
+big.onclick = () => { document.getElementById('lbimg').src = big.src; lb.classList.add('on'); };
+lb.onclick = () => lb.classList.remove('on');
+</script>
+</body></html>

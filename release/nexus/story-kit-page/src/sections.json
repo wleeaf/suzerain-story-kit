@@ -1,0 +1,10 @@
+[
+ {"id": "header-what-it-is", "title": "What it is", "kicker": "In short"},
+ {"id": "header-for-players", "title": "For players", "kicker": "Play story mods"},
+ {"id": "header-for-modders", "title": "For modders", "kicker": "Write story mods"},
+ {"id": "header-install", "title": "Install", "kicker": "Windows, Linux, Steam Deck"},
+ {"id": "header-requirements", "title": "Requirements", "kicker": "Compatibility"},
+ {"id": "header-safety", "title": "Safety", "kicker": "Open source, no network"},
+ {"id": "header-faq", "title": "FAQ", "kicker": "Questions"},
+ {"id": "header-credits", "title": "Credits and licences", "kicker": "Thanks"}
+]

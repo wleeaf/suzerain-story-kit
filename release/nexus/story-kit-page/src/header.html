@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Story Kit: header</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  body { width: 1300px; height: 372px; }
+  .ground { width: 1300px; height: 372px; }
+  .bgart.r { left: -260px; top: -420px; }
+  .bgart.rib { left: 0; bottom: 18px; }
+  .content { display: flex; align-items: center; height: 100%; padding: 0 64px 0 70px; gap: 34px; }
+  .stamp { transform: rotate(-8deg); filter: drop-shadow(0 14px 22px rgba(0,0,0,.35)); }
+  .text { flex: 1; min-width: 0; }
+  .kicker { font-size: 15px; color: #bfe3dd; margin: 0 0 10px; }
+  h1 { white-space: nowrap; font-size: 60px; line-height: .95; font-weight: 820; letter-spacing: -.03em; margin: 0; }
+  h1 .kit { color: var(--cream); }
+  .sub { font-size: 20px; font-weight: 500; margin: 14px 0 0; color: #e8f4f2; }
+  .sheet { width: 318px; background: var(--cream-2); color: var(--text); border-radius: 6px; padding: 18px 22px 16px; transform: rotate(2.2deg);
+           box-shadow: 0 18px 34px rgba(0,0,0,.35); font-family: var(--script); font-size: 14.5px; line-height: 1.42; }
+  .sheet .cap { font-family: var(--body); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 7px; margin-bottom: 10px; }
+  .sheet .who { font-weight: 700; letter-spacing: .04em; }
+  .sheet p { margin: 0 0 8px; }
+  .sheet .opt { display: flex; gap: 8px; align-items: baseline; margin: 4px 0 0; }
+  .sheet .box { width: 13px; height: 13px; border: 1.5px solid var(--text); flex: none; transform: translateY(2px); }
+  .sheet .box.on { background: var(--accent); border-color: var(--accent); }
+  .sheet .fx { font-family: var(--body); font-size: 13px; font-weight: 600; color: var(--accent); margin-top: 8px; }
+</style></head>
+<body>
+<div class="ground">
+  <div class="bgart r" id="bg"></div>
+  <div class="content">
+    <div class="stamp" id="seal"></div>
+    <div class="text">
+      <p class="kicker">Free fan tool for Suzerain 4.0</p>
+      <h1>Suzerain <span class="kit">Story Kit</span></h1>
+      <p class="sub">The loader that plays story mods,<br>and the website that writes them.</p>
+    </div>
+    <div class="sheet">
+      <div class="cap">Your mod, in the game</div>
+      <p><span class="who">HUGO TORAS:</span><br>“Romus. The treasury is thin. My family could lend the Crown some money.”</p>
+      <div class="opt"><span class="box on"></span><span>A. “Yes, Uncle. We need it.”</span></div>
+      <div class="opt"><span class="box"></span><span>B. “No. The Crown manages alone.”</span></div>
+      <div class="fx">+++ Budget: 8 → 13</div>
+    </div>
+  </div>
+</div>
+<script type="module">
+  import { bigSeal, rosette } from './kit.js';
+  document.getElementById('bg').innerHTML = rosette({ size: 1100, opacity: .07, width: .3 });
+  document.getElementById('seal').innerHTML = bigSeal({ size: 250, ink: '#11645c', paper: '#f3ead0', star: '#bf2a24' });
+  document.fonts.ready.then(() => document.body.dataset.ready = '1');
+</script>
+</body></html>

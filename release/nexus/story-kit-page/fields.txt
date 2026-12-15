@@ -1,0 +1,142 @@
+NEXUS MODS PAGE: SUZERAIN STORY KIT
+===================================
+Every field of the page, ready to copy. Not uploaded. Built from src/fields.json, src/gallery.json and
+description.bbcode by src/build-page.py; edit those, then run it again.
+
+Name:              Suzerain Story Kit
+Author:            wleeaf  (TODO: the Nexus account that uploads it)
+Version:           0.1.0
+Category:          Utilities
+                   Pick Utilities if Suzerain's category list has it; otherwise Modders Resources, then Miscellaneous.
+                   Nexus's list for the game wasn't checked (it needs a login).
+Language:          English
+Install method:    Manual (no Vortex)
+Adult content:     No
+
+Summary (294 of 350 characters):
+  Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and
+  ModKit Runtime) that you install once in the game folder, plus a free story editor website.
+  Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with
+  Torpor Games.
+
+Tags:              Utilities, Modders Resources, Framework, Story, Quests, Linux, Steam Deck, Open Source
+                   Nexus offers a fixed tag list per game: pick those that exist, in this order of preference.
+
+AI content:        None. The images are real screenshots and HTML/CSS renders (src/); no AI-generated media, so no "AI
+                   Media" tag.
+
+FILE
+----
+Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, 37,122,932 bytes)
+File name:         Suzerain Story Kit 0.1.0
+Category:          Main files
+Version:           0.1.0
+Description (205 chars): KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into
+                   the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch
+                   option in the description.
+SHA-256:           351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+
+CHANGELOG
+---------
+0.1.0:
+  - First release.
+  - KitLoader 0.1.0: the kit's own open-source mod loader for Suzerain 4.0, with its own .NET runtime.
+    Nothing is installed outside the game folder, and it never goes online.
+  - ModKit Runtime 0.1.0: loads story mods from StoryMods into the game's own story: conversations,
+    decisions, news, decrees, codex entries, maps, wars and endings.
+  - The main menu shows the kit and the loaded story mods in the top-left corner; StoryMods\load-
+    report.json says what each mod loaded.
+  - Saves from The Zille War 1.5.0 (Suzerain 3.1) carry over into The Zille War 2.0.0.
+
+REQUIREMENTS
+------------
+nexus:             None
+off_site:          None
+dlc:               None (a story mod may need one: The Zille War needs Kingdom of Rizia)
+note:              After The Zille War 2.0.0 is uploaded, it lists this page as a requirement ("Install the Story Kit
+                   first.").
+
+PERMISSIONS AND CREDITS
+-----------------------
+credits:                 KitLoader and ModKit Runtime by the Suzerain Story Kit contributors. Built with Il2CppInterop
+                         (BepInEx), HarmonyX, MonoMod, Cpp2IL, AsmResolver, Mono.Cecil, Iced,
+                         MinHook and the .NET runtime.
+upload:                  Yes, with credit (the MIT licence asks to keep its notice with the files)
+modification:            Yes
+conversion:              Yes
+asset_use:               Yes
+asset_use_in_paid_files: Yes under the MIT licence (the user decides whether to tick it)
+donation_points:         The user decides
+custom_text:             KitLoader and ModKit Runtime are open source under the MIT licence: use, change and share them,
+                         keeping the licence notice. The third-party components in
+                         KitLoader\licenses keep their own licences (MIT, BSD-2-Clause, and LGPL-3.0
+                         for Il2CppInterop). Story mods made with the kit have their own terms.
+
+SOURCE / MIRRORS
+----------------
+  https://github.com/wleeaf/suzerain-story-kit
+  https://github.com/wleeaf/suzerain-kitloader
+  Website: https://storykit.wleeaf.dev
+
+VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC)
+----------
+  Suzerain-Story-Kit-0.1.0.zip: 0 / 64
+    https://www.virustotal.com/gui/file/351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+  version.dll: 0 / 69
+    https://www.virustotal.com/gui/file/a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3
+  KitLoader\Mods\ModKit.Runtime.dll: 0 / 69
+    https://www.virustotal.com/gui/file/751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319
+
+IMAGES, IN UPLOAD ORDER (images/)
+---------------------------------
+  Header image:  header-2600x744.jpg (header-1300x372.jpg if Nexus asks for the smaller size)
+  Main image:    main-image-1920x1080.jpg, set as the primary image (thumbnail). Caption: "Suzerain Story Kit"
+   1. gallery/01-write-a-conversation.jpg
+      Title:   Write a conversation, play it on the spot
+      Caption: Lines, choices and what they change. Try it plays the scene as the game does.
+   2. gallery/02-in-the-game.jpg
+      Title:   A story mod, played by the game itself
+      Caption: The Zille War's declaration at the Alliance of Nations, in the game's own dialogue panel.
+   3. gallery/03-main-menu.jpg
+      Title:   The main menu says what's loaded
+      Caption: The kit and every story mod, with their versions, in the top-left corner.
+   4. gallery/04-war-map.jpg
+      Title:   Wars on a map of their own
+      Caption: Operation Northern Crown, phase 1, on The Zille War's own war map.
+   5. gallery/05-news.jpg
+      Title:   Mod news in the game's papers
+      Caption: The Royal Herald prints the declaration of war, beside the game's own articles.
+   6. gallery/06-pickers.jpg
+      Title:   Pick from your own game
+      Caption: Characters, places, turns and values: browse them or type to search.
+   7. gallery/07-learn.jpg
+      Title:   Learn by making a mod
+      Caption: 50 short lessons, from naming your mod to seeing it in the game.
+   8. gallery/08-set-up.jpg
+      Title:   Set up, step by step
+      Caption: Install guide for Windows, Linux and Steam Deck, checked with you as you go.
+
+  Description images (upload them to the mod's gallery too, or to Nexus's image share, then replace
+  each {IMG:name} in description.bbcode with the image's URL):
+    {IMG:header-what-it-is}  ->  images/sections/header-what-it-is.png
+    {IMG:header-for-players}  ->  images/sections/header-for-players.png
+    {IMG:header-for-modders}  ->  images/sections/header-for-modders.png
+    {IMG:header-install}  ->  images/sections/header-install.png
+    {IMG:header-requirements}  ->  images/sections/header-requirements.png
+    {IMG:header-safety}  ->  images/sections/header-safety.png
+    {IMG:header-faq}  ->  images/sections/header-faq.png
+    {IMG:header-credits}  ->  images/sections/header-credits.png
+    {IMG:gallery-01-write-a-conversation}  ->  images/gallery/01-write-a-conversation.jpg
+    {IMG:gallery-02-in-the-game}  ->  images/gallery/02-in-the-game.jpg
+    {IMG:gallery-03-main-menu}  ->  images/gallery/03-main-menu.jpg
+    {IMG:gallery-04-war-map}  ->  images/gallery/04-war-map.jpg
+    {IMG:gallery-05-news}  ->  images/gallery/05-news.jpg
+    {IMG:gallery-06-pickers}  ->  images/gallery/06-pickers.jpg
+    {IMG:gallery-07-learn}  ->  images/gallery/07-learn.jpg
+    {IMG:gallery-08-set-up}  ->  images/gallery/08-set-up.jpg
+
+OTHER PLACEHOLDERS IN THE DESCRIPTION
+-------------------------------------
+  {URL:zille-war-nexus}  the Zille War's Nexus page (the existing 1.5.0 page, where 2.0.0 goes)
+  {URL:sha256-list}      where Suzerain-Story-Kit-0.1.0.sha256 is published (a GitHub release of the kit,
+                         or attach it as a second file); or drop that sentence
