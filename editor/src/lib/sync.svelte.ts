@@ -8,6 +8,7 @@
 import { flushSync, untrack } from 'svelte';
 import { app, build, dx, givenGid, reloadProject, saveMode, saveNow, storeProject, tabIds, warNow } from './state.svelte.ts';
 import { applyOp, newTabId, withExtras } from './tabsync.ts';
+import { renameCollisions } from './autonames.ts';
 import type { PageOp } from './build.worker.ts';
 import { route } from './router.svelte.ts';
 import { goNow } from './write.svelte.ts';
@@ -231,6 +232,9 @@ function applyRemote(n: number, ops: PageOp[]) {
   }
   flushSync();
   post({ t: 'end', n });
+  // two tabs that added at the same moment may have made the same name: renamed the same way in every tab (an edit of
+  // this tab's, sent as any other)
+  renameCollisions(app.mod, el => tabIds.of.get(el));
 }
 
 // Closing or hiding the tab with a change the worker hasn't saved yet would lose it: save it from here, at once.

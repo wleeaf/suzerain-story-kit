@@ -1,5 +1,8 @@
 // node --experimental-strip-types tests/tabsync.test.ts — the sync between tabs (src/lib/tabsync.ts), two or three
 // tabs simulated as the worker and the page do it: each page's state, its worker's copy, the edits between them.
+import { renameCollisions } from '../src/lib/autonames.ts';
+import { newMod, newConversation, keyFor } from '../src/lib/model.ts';
+import { newItem, typeById } from '../src/lib/types/index.ts';
 import { TabSync, diff, setAt, getAt, movedKeys, withExtras, between, firstPlaces, equal, applyOp, type Op } from '../src/lib/tabsync.ts';
 
 let fails = 0, passes = 0;
@@ -279,6 +282,30 @@ for (const startSeed of [7, 11, 23, 42, 99]) {
   const ids = new Set(tabs[0].page['c:x'].body.map((b: any) => b.id));
   ok(added.every(id => ids.has(id) || removed.has(id)), 'random edits: every added line is there unless a tab removed it');
   ok(ids.size === tabs[0].page['c:x'].body.length, 'random edits: no line doubled');
+}
+
+// names the editor made twice (two tabs adding at the same moment): renamed the same way in every tab
+{
+  const mod = newMod('StoryPack_Rizia');
+  const conv = (title: string, autoKey = true) => ({ ...newConversation(keyFor(mod, title)), title, autoKey });
+  const a = conv('New conversation'), b = conv('New conversation 2'), c = conv('New conversation 2'), typed = conv('Hugo visits', false), typed2 = conv('Hugo visits', false);
+  const news = typeById('news')!, n1 = newItem(mod, news), n2 = { ...structuredClone(n1), id: 'other' };
+  const gid = new Map<object, string>([[a, 'g1'], [b, 'tabA.1'], [c, 'tabB.1'], [typed, 'g2'], [typed2, 'g3'], [n1, 'tabA.2'], [n2, 'tabB.2']]);
+  // two tabs whose merged lists hold the same elements (copies), maybe in another order
+  const m1 = { ...mod, conversations: [a, b, c, typed, typed2], items: [n1, n2] } as any;
+  const m2 = structuredClone({ ...m1, conversations: [a, c, b, typed, typed2], items: [n2, n1] });
+  const g2 = new Map<object, string>();
+  m2.conversations.forEach((x: any, i: number) => g2.set(x, gid.get([a, c, b, typed, typed2][i])!));
+  m2.items.forEach((x: any, i: number) => g2.set(x, gid.get([n2, n1][i])!));
+  renameCollisions(m1, el => gid.get(el)); renameCollisions(m2, el => g2.get(el));
+  const byGid = (m: any, g: Map<object, string>) => Object.fromEntries([...m.conversations, ...m.items].map((x: any) => [g.get(x), [x.title, x.key]]));
+  ok(equal(byGid(m1, gid), byGid(m2, g2)), 'auto names: both tabs rename the same element the same way');
+  ok(c.title === 'New conversation 3' && b.title === 'New conversation 2' && c.key !== b.key, 'auto names: the larger id counts on: ' + c.title);
+  ok(n1.key !== n2.key && n2.title !== n1.title, 'auto names: items too: ' + n2.title);
+  ok(typed.key === typed2.key && typed2.title === 'Hugo visits', 'auto names: names the writer typed are left');
+  const d = conv('My own title'); const e = conv('My own title'); const g3 = new Map<object, string>([[d, 'a'], [e, 'b']]);
+  renameCollisions({ ...mod, conversations: [d, e], items: [] } as any, el => g3.get(el));
+  ok(e.title === 'My own title' && e.key !== d.key, 'auto names: a typed title stays, only its internal name is numbered');
 }
 
 // an older edit that arrives late doesn't undo a newer one
