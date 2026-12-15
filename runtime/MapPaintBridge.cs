@@ -30,6 +30,11 @@ static class MapPaintBridge
         public bool Moved;        // moved by the paint's offset
     }
     static readonly Dictionary<string, Drawn> _drawn = new(StringComparer.Ordinal);
+    /// <summary>Each paint's last picture and what it shows, kept across map loads: the map scene is loaded again at
+    /// every switch between the national and the world map (and back from the war table), and the copy goes with it,
+    /// but the picture stays right until what is painted changes. Made again at every map show, it cost about 130 ms
+    /// a paint (a 2048x2048 picture worked out and uploaded) on every switch.</summary>
+    static readonly Dictionary<string, (string key, Texture2D tex)> _pictures = new(StringComparer.Ordinal);
     static readonly Dictionary<string, (byte[] px, int w, int h)> _layers = new(StringComparer.Ordinal);
     static readonly Dictionary<string, (byte[] px, int w, int h)> _regions = new(StringComparer.Ordinal);
     static readonly HashSet<string> _told = new(StringComparer.Ordinal);
@@ -73,7 +78,12 @@ static class MapPaintBridge
             if (template == null && n == spec.Layer) template = l;
         }
         _drawn.TryGetValue(spec.Name, out var d);
-        if (d != null && d.Clone == null) { d = null; _drawn.Remove(spec.Name); }   // the map scene was loaded again
+        if (d != null && d.Clone == null)
+        {
+            // the map scene was loaded again: the copy is gone; its materials were the kit's own (its picture is kept)
+            if (d.Mats != null) foreach (var m in d.Mats) if (m != null) UnityEngine.Object.Destroy(m);
+            d = null; _drawn.Remove(spec.Name);
+        }
         if (template == null)
         {
             // The game's layers are only those of the map shown now (the war table has none of the national map's). The
@@ -116,8 +126,15 @@ static class MapPaintBridge
         }
         if (d.Key != key || d.Tex == null)
         {
-            var tex = Compose(template, spec, painted, band);
+            bool kept = _pictures.TryGetValue(spec.Name, out var have) && have.key == key && have.tex != null;
+            var tex = kept ? have.tex : Compose(template, spec, painted, band);
             if (tex == null) return;
+            if (!kept)
+            {
+                tex.hideFlags = HideFlags.DontUnloadUnusedAsset;   // kept for the next map load, not taken by an unload of unused assets
+                if (have.tex != null && have.tex != tex) UnityEngine.Object.Destroy(have.tex);
+                _pictures[spec.Name] = (key, tex);
+            }
             if (d.Mats == null)
             {
                 var rs = d.Clone.GetComponentsInChildren<Renderer>(true);
@@ -127,11 +144,13 @@ static class MapPaintBridge
             }
             foreach (var mat in d.Mats)
                 if (mat != null) foreach (var prop in TextureProps) if (mat.HasProperty(prop)) mat.SetTexture(prop, tex);
-            if (d.Tex != null) UnityEngine.Object.Destroy(d.Tex);
             d.Tex = tex;
             d.Key = key;
-            var names = spec.Parts.Where(p => painted.Contains(p.Index)).Select(p => p.Name.Length > 0 ? p.Name : p.Index.ToString());
-            Log($"{spec.Mod}: {spec.Name} drawn on {spec.Layer} ({why}): {painted.Count} of {spec.Parts.Count} part(s) painted ({string.Join(", ", names)}){(band ? ", with the band" : "")}; {LastStats}.");
+            if (!kept)
+            {
+                var names = spec.Parts.Where(p => painted.Contains(p.Index)).Select(p => p.Name.Length > 0 ? p.Name : p.Index.ToString());
+                Log($"{spec.Mod}: {spec.Name} drawn on {spec.Layer} ({why}): {painted.Count} of {spec.Parts.Count} part(s) painted ({string.Join(", ", names)}){(band ? ", with the band" : "")}; {LastStats}.");
+            }
         }
         if (!d.Moved && (spec.OffsetX != 0 || spec.OffsetY != 0) && _regionSize.TryGetValue(spec.Regions, out var rs0))
         {
