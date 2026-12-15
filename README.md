@@ -1,15 +1,36 @@
-# Suzerain mod kit (working name)
+# Suzerain Story Kit
 
-An open modding kit for Suzerain 4.0 and later:
+An open modding kit for Suzerain 4.0 and later. Players install it once to play story mods; writers make mods in the
+editor at **https://storykit.wleeaf.dev**, which also has the player's setup guide and the download.
 
-1. **Runtime** (`runtime/`): one code mod for KitLoader (our own loader; the two ship together as the Suzerain Story Kit), that loads data mods from `<game>/StoryMods` into the game's own
+1. **Runtime** (`runtime/`): one code mod for [KitLoader](https://github.com/wleeaf/suzerain-kitloader) (our own loader; the two ship together as the Suzerain Story Kit), that loads data mods from `<game>/StoryMods` into the game's own
    database (Veins), so the game treats mod content as its own. No game files are shipped, and nothing touches the
    store, ads or purchases.
 2. **Mod format**: versioned JSON in the same shape as the game's own database files.
 3. **Editor** (`editor/`): a static, client-side website for writing mods, playing conversations in the browser, and
    exporting straight into the game's `StoryMods` folder.
 
-A fan project, not affiliated with Torpor Games.
+A fan project, not affiliated with or endorsed by Torpor Games. Suzerain, its story, art and data belong to Torpor
+Games. This repository holds no game files and no game data: the runtime and the editor read what they need from the
+player's own copy of the game.
+
+Also here: `tools/` (the war index, the importer that ports [The Zille War](https://github.com/wleeaf/suzerain-the-zille-war)
+to the kit, reverse-engineering helpers that hold no game code), `docs/` (notes on how the game stores and runs its
+story, and the release log), `release/` (the player zips and the site deploy), `tests/` and `examples/`.
+
+## Build from source
+
+You need Node.js 22.6 or newer and the .NET SDK 8 or newer (the projects target net6.0 and roll forward). These steps
+need no game:
+
+```
+cd editor && npm ci && npm test && npm run build   # the editor's tests and the static site (editor/dist); npm run dev for a local server
+cd tests/MergeTest && dotnet run -- --selftest      # the runtime's merge, edit and kit-file logic, on made-up data
+```
+
+Everything else needs Suzerain 4.0 with KitLoader installed in the game folder: building the runtime (it compiles
+against the interop assemblies KitLoader generates from the game; see [Build](#build)), the editor tests that compile
+against the game's index, `tools/war-index.py`, `tools/run-headless.sh` and `release/build.sh`.
 
 ## A mod
 
