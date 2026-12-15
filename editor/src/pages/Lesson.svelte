@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { app, markLesson } from '../lib/state.svelte.ts';
-  import { LESSONS, md, type Lesson } from '../lib/lessons.ts';
+  import { app, markLesson, saveSetup } from '../lib/state.svelte.ts';
+  import { LESSONS, md, lessonSteps, type Lesson } from '../lib/lessons.ts';
   import { go } from '../lib/router.svelte.ts';
+  import { follow } from '../lib/guide.svelte.ts';
   import Scene from '../components/Scene.svelte';
   let { id }: { id: string } = $props();
   const i = $derived(LESSONS.findIndex(l => l.id === id));
@@ -33,6 +34,11 @@
     added = (items[0] ?? convs[0])?.title ?? '';
     go(items.length ? `/write/item/${items[0].id}` : convs.length ? `/write/${first}` : '/write');
   }
+  /** Steps the writer can follow beside the editor. */
+  const doable = $derived(lesson ? lessonSteps(lesson, app.setup.os).length > 0 : false);
+  function followAlong() { if (!lesson) return; follow(lesson.id); go('/write'); }
+  const winSteps = $derived(app.setup.os === 'windows');
+  function setOs(v: 'windows' | 'linux') { app.setup.os = v; saveSetup(); }
   function finish() { if (lesson) markLesson(lesson.id); go(next ? `/learn/${next.id}` : '/write'); }
 </script>
 
@@ -45,14 +51,30 @@
   <p class="meta">Lesson {i + 1} of {LESSONS.length} · {lesson.minutes} min{#if app.lessonsDone.includes(lesson.id)} · <span class="pill good">Read</span>{/if}</p>
   <h1>{lesson.title}</h1>
   <p class="lead">{lesson.summary}</p>
+  {#if doable}
+    <div class="follow">
+      <button class="primary small" onclick={followAlong}>Follow along in Write</button>
+      <a href="#/write" target="_blank" rel="noopener">Open Write in a new tab</a>
+      <span class="hint">Write opens with this lesson’s steps in a bar at the top, one at a time.</span>
+    </div>
+  {/if}
 
   <div class="text">
   {#each lesson.body as b}
-    {#if 'p' in b}<p>{@html md(b.p)}</p>
+    {#if 'p' in b}<p>{@html md(b.p, app.mod)}</p>
     {:else if 'h' in b}<h2>{b.h}</h2>
-    {:else if 'steps' in b}<ol class="steps">{#each b.steps as s}<li>{@html md(s)}</li>{/each}</ol>
-    {:else if 'tip' in b}<div class="callout tip">{@html md(b.tip)}</div>
-    {:else if 'warn' in b}<div class="callout warn">{@html md(b.warn)}</div>
+    {:else if 'steps' in b}<ol class="steps">{#each b.steps as s}<li>{@html md(s, app.mod)}</li>{/each}</ol>
+    {:else if 'list' in b}<ol class="steps">{#each b.list as s}<li>{@html md(s, app.mod)}</li>{/each}</ol>
+    {:else if 'platform' in b}
+      <div class="plat" role="group" aria-label="My computer runs">
+        <span>My computer runs</span>
+        <button class:sel={winSteps} aria-pressed={winSteps} onclick={() => setOs('windows')}>Windows</button>
+        <button class:sel={!winSteps} aria-pressed={!winSteps} onclick={() => setOs('linux')}>Linux or Steam Deck</button>
+      </div>
+      <ol class="steps">{#each winSteps ? b.platform.windows : b.platform.linux as s}<li>{@html md(s, app.mod)}</li>{/each}</ol>
+    {:else if 'see' in b}<div class="callout good"><b>You should see:</b> {@html md(b.see, app.mod)}</div>
+    {:else if 'tip' in b}<div class="callout tip">{@html md(b.tip, app.mod)}</div>
+    {:else if 'warn' in b}<div class="callout warn">{@html md(b.warn, app.mod)}</div>
     {:else if 'scene' in b}<div class="pasted"><Scene lines={b.scene} /></div>
     {:else if 'terms' in b}<dl>{#each b.terms as [t, d]}<dt>{@html md(t)}</dt><dd>{@html md(d)}</dd>{/each}</dl>
     {/if}
@@ -62,7 +84,7 @@
   {#if lesson.tryIt}
     <div class="try">
       <h3>Try it</h3>
-      <p>Adds this lesson’s example to your mod and opens it. Look at it in the preview on the right, then change anything you like.</p>
+      <p>Adds this lesson’s finished example to your mod and opens it in Write. Play it in the panel on the right, then change anything you like.</p>
       <button class="primary" onclick={tryIt} disabled={!app.index}>{lesson.tryIt.label}</button>
       {#if !app.index}<p class="hint">Connect your game first, in <a href="#/setup">Set up</a>.</p>{/if}
     </div>
@@ -79,6 +101,13 @@
 
 <style>
   .lesson { max-width: 50rem; }
+  .follow { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin: 1rem 0 .4rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+  .follow a { font-weight: 600; }
+  .follow .hint { flex-basis: 100%; margin: 0; font-size: .88rem; }
+  .plat { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: 1rem 0 .2rem; }
+  .plat span { font-weight: 650; margin-right: .3rem; }
+  .plat button { min-height: 2.1rem; }
+  .plat .sel, .plat .sel:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .back { font-weight: 600; }
   .dots { display: flex; flex-wrap: wrap; gap: .25rem; }

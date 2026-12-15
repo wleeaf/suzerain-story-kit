@@ -2,26 +2,36 @@
   import { app } from '../lib/state.svelte.ts';
   import { LESSONS } from '../lib/lessons.ts';
   const read = $derived(LESSONS.filter(l => app.lessonsDone.includes(l.id)).length);
+  const PARTS = [
+    { title: 'Your first mod, step by step', sub: 'From naming your mod to seeing it in the game. Do these in order.', list: LESSONS.map((l, i) => ({ l, i })).filter(x => x.l.path) },
+    { title: 'More things to make', sub: 'Each lesson teaches one thing. Pick what your mod needs.', list: LESSONS.map((l, i) => ({ l, i })).filter(x => !x.l.path) },
+  ];
 </script>
 <div class="page">
   <h1>Lessons</h1>
-  <p class="lead">Each lesson teaches one thing in a few minutes. Most end with a <b>Try it</b> button that adds a working example to your mod, so you can play it and change it.</p>
+  <p class="lead">Start with the first part: it walks you through a whole small mod, from naming it to seeing it in the game. Every step says where to click. Most lessons end with a <b>Try it</b> button that adds a finished example to your mod.</p>
   {#if !app.index}<div class="callout warn"><b>Set up first.</b> The examples need your game connected. <a href="#/setup">Go to Set up</a>.</div>{/if}
   <p class="tally"><b>{read} of {LESSONS.length}</b> read</p>
-  <ol class="lessons">
-    {#each LESSONS as l, i}
-      {@const done = app.lessonsDone.includes(l.id)}
-      <li>
-        <a class="lesson" class:done href="#/learn/{l.id}">
-          <span class="n" aria-hidden="true">{done ? '✓' : i + 1}</span>
-          <span class="txt"><b>{l.title}</b><span>{l.summary}</span></span>
-          <span class="min">{l.minutes} min{#if done}<span class="pill good">Read</span>{/if}</span>
-        </a>
-      </li>
-    {/each}
-  </ol>
+  {#each PARTS as part}
+    <h2 class="part">{part.title}</h2>
+    <p class="psub">{part.sub}</p>
+    <ol class="lessons">
+      {#each part.list as { l, i }}
+        {@const done = app.lessonsDone.includes(l.id)}
+        <li>
+          <a class="lesson" class:done href="#/learn/{l.id}">
+            <span class="n" aria-hidden="true">{done ? '✓' : i + 1}</span>
+            <span class="txt"><b>{l.title}</b><span>{l.summary}</span></span>
+            <span class="min">{l.minutes} min{#if done}<span class="pill good">Read</span>{/if}</span>
+          </a>
+        </li>
+      {/each}
+    </ol>
+  {/each}
 </div>
 <style>
+  h2.part { margin: 2rem 0 .2rem; }
+  .psub { margin: 0 0 .8rem; color: var(--muted); }
   .tally { margin: 1.4rem 0 .6rem; color: var(--muted); }
   .lessons { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   li + li { border-top: 1px solid var(--line-2); }

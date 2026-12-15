@@ -1,5 +1,8 @@
-// The lessons. Text uses **bold** and `code`; scenes are small mock-ups of how something looks in the game.
+// The lessons. Text uses **bold** and `code`, and {mod} / {zip} for the open mod's folder and zip names; scenes are
+// small mock-ups of how something looks in the game. The first lessons (`path`) walk a newcomer through making a
+// whole mod, from naming it to seeing it in the game; the others teach one thing each.
 import { type Conversation, type Item, type Mod, type Block, keyFor, newConversation, uid, modSet } from './model.ts';
+import { newItem, typeById } from './types/index.ts';
 import { MORE_LESSONS } from './lessons-more.ts';
 
 export type SceneLine = { who: string; text: string } | { choices: string[]; picked?: number } | { note: string };
@@ -7,16 +10,24 @@ export type LBlock =
   | { p: string }
   | { h: string }
   | { steps: string[] }
+  /** A numbered list that isn't something to do (the steps a following lesson leaves out). */
+  | { list: string[] }
   | { tip: string }
   | { warn: string }
   | { scene: SceneLine[] }
-  | { terms: [string, string][] };
+  | { terms: [string, string][] }
+  /** What the writer should see now, after the steps above. */
+  | { see: string }
+  /** Steps that differ by the writer's computer; the lesson shows the ones for the system chosen in Set up. */
+  | { platform: { windows: string[]; linux: string[] } };
 
 export interface Lesson {
   id: string;
   title: string;
   minutes: number;
   summary: string;
+  /** One of the lessons of “Your first mod, step by step”. */
+  path?: boolean;
   body: LBlock[];
   /** Adds a finished example of the lesson to the mod: a conversation (`make`), or conversations and items (`build`,
    *  which may also add memory items to the mod). The first thing made is opened. */
@@ -45,98 +56,271 @@ function memory(mod: Mod, short: string, type: 'Boolean' | 'Integer', descriptio
   return name;
 }
 
+/** The example of the first lessons: Hugo offers a loan from his family. `budget` adds +5 Budget to the first answer,
+ *  `news` an article it publishes. */
+function loan(mod: Mod, title: string, budget: boolean, news?: Item): Conversation {
+  const effects = [budget ? 'RiziaDLC.Resources_Budget += 5;' : '', news ? `EnableNews("${news.key}");` : ''].filter(Boolean).join('\n');
+  const c = conv(mod, title, [
+    line(NARRATOR, 'Hugo was waiting in the library, a glass of brandy in his hand.'),
+    line(HUGO, '“Romus. The treasury is thin. My family could lend the Crown some money.”'),
+    { t: 'choice', id: uid(), options: [
+      { id: uid(), menu: '“Yes, Uncle. We need it.”', text: '', cond: '', effects, body: [line(HUGO, '“Good. I will arrange it.”')] },
+      { id: uid(), menu: '“No. The Crown manages alone.”', text: '', cond: '', effects: '', body: [line(HUGO, '“As you wish. The offer stands.”')] },
+    ] },
+    line(NARRATOR, 'He poured himself another glass.'),
+  ]);
+  c.subtitle = 'Palas Rezna';
+  c.type = 'EconomyAndTax';
+  return c;
+}
+/** A news article of the mod, not added to it yet. */
+function article(mod: Mod, title: string, text: string): Item {
+  return Object.assign(newItem(mod, typeById('news')!, title), { text, newspaper: 'Newspaper_RoyalHerald', publish: 'change' });
+}
+
 export const LESSONS: Lesson[] = [
   {
     id: 'basics',
+    path: true,
     title: 'How story mods work',
     minutes: 3,
-    summary: 'What a mod is, where it lives, and the few words you need.',
+    summary: 'What a mod is, where it lives, and the path the next lessons take.',
     body: [
-      { p: 'Suzerain tells its story through **conversations**, **decisions**, **news** and more. A story mod adds new pieces to that story, and can change the game’s own. With this kit you can add conversations, decisions, bills, decrees, news, reports, codex entries, places on the map, wars and endings. The first lessons teach conversations; then there is one lesson for each kind of content.' },
-      { p: 'Your mod is just a **folder**. You make it here, download it, and put it in the game’s `StoryMods` folder. Every time the game starts, the Story Kit runtime reads that folder and adds your pieces to the story, as if they had always been there.' },
+      { p: 'Suzerain tells its story through **conversations**, **decisions**, **news** and more. A story mod adds new pieces to that story, and can change the game’s own.' },
+      { p: 'Your mod is just a **folder**. You make it here, download it, and put it in the game’s `StoryMods` folder. Every time the game starts, the Story Kit reads that folder and adds your pieces to the story, as if they had always been there.' },
       { tip: '**Nothing in the game itself is changed.** To remove a mod, delete its folder from `StoryMods`. The game is back to normal the next time it starts.' },
+      { h: 'What the next lessons do' },
+      { p: 'They walk you through a whole small mod, in order: Hugo Toras offers the king a loan, the player answers, the Budget goes up and a newspaper reports it. You will:' },
+      { list: [
+        'Set up the kit and name your mod.',
+        'Add a conversation that comes up on the map in turn 1.',
+        'Make one answer change the Budget.',
+        'Publish a news article when the player picks it.',
+        'Check for problems and download the mod.',
+        'Put it in the game’s `StoryMods` folder.',
+        'Start the game, find your conversation and see the result.',
+        'Change it and install it again.',
+      ] },
+      { tip: 'You can keep a lesson in view while you work: on any lesson, click **Follow along in Write**. Write opens with the lesson’s steps in a bar at the top, one step at a time.' },
       { h: 'Words you will see' },
       { terms: [
         ['Conversation', 'A scene where characters talk and the player picks answers. Players open it from the map.'],
         ['Line', 'One thing a character says.'],
         ['Choice', 'A moment where the player picks what to say or do.'],
-        ['Memory', 'Things your story remembers, like “the player trusted Hugo” (yes or no) or “favours owed” (a number).'],
-        ['Rule', 'A test like “only if Budget is at least 3”. Rules decide what the player can see.'],
         ['Turn and step', 'The game moves forward in turns. Each turn has a few steps, and each step opens a few things on the map.'],
-        ['Map place', 'Where a conversation’s icon sits on the map, such as a city or a building.'],
+        ['Map place', 'Where a conversation’s icon sits on the map, such as a city.'],
+        ['Memory', 'Things the story remembers, like Budget, or “the player trusted Hugo”.'],
+        ['Rule', 'A test like “only if Budget is at least 3”. Rules decide what the player can see.'],
       ] },
-      { p: 'The next lesson writes your first conversation. It takes about five minutes.' },
+    ],
+  },
+  {
+    id: 'start',
+    path: true,
+    title: 'Set up and name your mod',
+    minutes: 3,
+    summary: 'Connect the game once, then start a mod and give it a name.',
+    body: [
+      { h: 'Set up, once' },
+      { p: 'The editor needs the Story Kit installed in your game, and the game connected here: that is how it knows the characters, places and turns. Do the three steps on **Set up** in the left sidebar; it takes about ten minutes.' },
+      { see: 'In the left sidebar, under the page names, a green box says **Game connected**.' },
+      { h: 'Name your mod' },
+      { steps: [
+        'Click **Write** in the left sidebar.',
+        'Under **Name your mod**, type a name, for example “Hugo’s Loan”.',
+        'Leave **Story** on **Rizia**. The lessons happen in Rizia.',
+      ] },
+      { see: 'The left sidebar shows your mod’s name under **Your mod**. Below **Name**, the editor shows the folder name it made from it, like `hugos-loan`: that is your mod’s folder in `StoryMods`.' },
+      { p: 'Your work saves in this browser by itself as you type. You never need a save button.' },
     ],
   },
   {
     id: 'first',
-    title: 'Write your first conversation',
-    minutes: 5,
-    summary: 'Create a conversation, choose who speaks, and play it right here.',
+    path: true,
+    title: 'Add a conversation that comes up in the game',
+    minutes: 8,
+    summary: 'Write a conversation, say when and where it opens, who speaks, and what the player can answer.',
     body: [
-      { p: 'A conversation is a list of **lines**. Each line has a **speaker** and the words they say. Lines play from top to bottom.' },
+      { p: 'A conversation needs three things to come up in the game: **when** it opens (a step of a turn), **where** (its icon’s place on the map), and **what happens** in it (lines and choices).' },
       { scene: [
         { who: 'Narrator', text: 'Hugo was waiting in the library, a glass of brandy in his hand.' },
-        { who: 'Hugo Toras', text: '“Romus. Sit with me a moment.”' },
+        { who: 'Hugo Toras', text: '“Romus. The treasury is thin. My family could lend the Crown some money.”' },
+        { choices: ['“Yes, Uncle. We need it.”', '“No. The Crown manages alone.”'] },
       ] },
-      { h: 'Do it yourself' },
+      { h: 'Make it' },
       { steps: [
-        'Open **Write** in the top bar and click **New conversation**.',
-        'Type a **title**. Players see it when they open the conversation.',
-        'In the first line, click the **speaker** box and type “Hugo”. Pick **Hugo Toras** from the list.',
-        'Type what he says in the big box next to it.',
-        'Click **Add a line** to add more. Use **Narrator** for descriptions of what happens.',
-        'Click **Play** in the right panel to read it back, the way the game will show it.',
+        'In the left sidebar, under **Story**, click **+ New conversation**. The form opens in the middle; on the right, a panel with **Play** and the problems.',
+        'In **1. Title of the conversation**, type “A Loan from the Family”. In **2. Subtitle**, type “Palas Rezna”. Players see both on the map.',
       ] },
-      { tip: 'Put spoken words in quotation marks, “like this”, and leave descriptions without them. That’s how the game writes its own lines.' },
-      { p: 'Your work saves automatically in this browser as you type.' },
+      { h: 'When and where' },
+      { steps: [
+        'Under **Part A: When and where**, next to **3. It opens**, click **Choose when**. Leave **at the same time as**.',
+        'Click the box next to it and type `turn 1`. Pick **Political Overview with the Grand Vizier** (Turn 1, step 3). Your conversation opens in the same step, early in a new campaign.',
+        'In **4. On the map at**, type “Porte” and pick **Porte Drazon**, the capital. Your conversation’s icon appears there.',
+        'In **5. Kind**, pick **Economy and taxes**. It sets the icon and its colour.',
+      ] },
+      { h: 'Who speaks' },
+      { steps: [
+        'Under **Part B: What happens**, **Music** says **Usual for its kind**: the game’s usual track for this kind of scene. Leave it.',
+        'The first line is ready below it. Click **Who speaks?**, type “Narrator” and pick it. In **What do they say?**, type “Hugo was waiting in the library, a glass of brandy in his hand.”',
+        'Click **+ Add a line**. Pick **Hugo Toras** as the speaker and type his words, in quotation marks: “Romus. The treasury is thin. My family could lend the Crown some money.”',
+      ] },
+      { h: 'The choice' },
+      { steps: [
+        'Click **+ Add a choice**. It starts with two options, **A** and **B**.',
+        'In option A, type “Yes, Uncle. We need it.” In option B, type “No. The Crown manages alone.”',
+        'Under each option, at **If picked:**, click **+ Add a line** and write Hugo’s reply.',
+        'On the right, click **▶ Play** and read your conversation the way the game shows it. Click **Continue…** to go on, and pick an option.',
+      ] },
+      { see: 'The right panel plays your lines and shows your two options. Under **Problems in this conversation** it says **No problems found.**' },
+      { tip: 'Lines you add **below the whole choice** play after either option, so the conversation comes back together. When the player picks an option, their character says it out loud; to say something else, open **More options** and fill in **Your character says**.' },
+    ],
+    tryIt: { label: 'Add this conversation to my mod', make: mod => loan(mod, 'A Loan from the Family', false) },
+  },
+  {
+    id: 'effect',
+    path: true,
+    title: 'Make a choice change something',
+    minutes: 4,
+    summary: 'When the player picks an answer, raise the Budget, like the game’s own choices do.',
+    body: [
+      { p: 'Each option can **change** something when the player picks it. In Rizia, the three numbers at the top of the game screen are **Authority** (the crown), **Budget** (the ticket) and **Energy** (the lightning). Your mod can change any of them.' },
+      { h: 'Make it' },
+      { steps: [
+        'Open your conversation: click its title in the left sidebar, under **Story › Conversations**.',
+        'On option A (“Yes, Uncle. We need it.”), click **More options**.',
+        'Under **When picked, change memory**, click **+ Add a change**.',
+        'Click the first box, type “Budget” and pick **Budget**, “shown at the top of the screen”.',
+        'Leave **goes up by**, and type `5` in the number box.',
+      ] },
+      { see: 'The option shows the row **Budget · goes up by · 5**. Play it on the right and pick that option: the preview shows a line like **+++ Resources Budget: 8 → 13**.' },
+      { warn: 'A big change can break the balance of the story. The game’s own choices usually give or take 1 to 3.' },
+      { tip: 'To show the cost or the gain, put it in the option text, like “Yes, Uncle. We need it. (+5 Budget)”. To offer an option only to some players, add a rule under **Show this option only if**, for example **Budget is at least 2**.' },
+    ],
+    tryIt: { label: 'Add this conversation to my mod', make: mod => loan(mod, 'A Loan for the Treasury', true) },
+  },
+  {
+    id: 'firstnews',
+    path: true,
+    title: 'Publish a news article as a result',
+    minutes: 5,
+    summary: 'Write an article and have the player’s answer publish it in the Royal Herald.',
+    body: [
+      { p: 'A **news article** is printed in one of the story’s newspapers. The player reads it in the game’s news panel. An article of your mod comes out when something publishes it, here the player’s answer.' },
+      { h: 'Write the article' },
+      { steps: [
+        'In the left sidebar, click **Press** to open it, then **+ New news article**.',
+        'In **1. Headline**, type “Toras Family Lends to the Crown”.',
+        'In **2. Text**, write the article. A blank line starts a new paragraph.',
+        'In **3. Newspaper**, pick **Royal Herald**.',
+        'Leave **5. Published** on **By a change elsewhere (“Publish news article”)**.',
+      ] },
+      { see: 'The right panel shows a preview of the article. Its problems say that no change publishes it yet: the next steps do that.' },
+      { h: 'Publish it from the answer' },
+      { steps: [
+        'Click your conversation in the left sidebar, under **Story › Conversations**.',
+        'On option A, under **When picked, change memory** (in **More options**), open the list **+ Add an action…** and pick **Publish news article**.',
+        'Click **Pick which one** and pick your article.',
+      ] },
+      { see: 'Option A has two rows now: **Budget goes up by 5**, and **Publish news article ▸** with your headline. The article’s problem is gone.' },
     ],
     tryIt: {
-      label: 'Add this example to my mod',
-      make: mod => conv(mod, 'A Quiet Word', [
-        line(NARRATOR, 'Hugo was waiting in the library, a glass of brandy in his hand.'),
-        line(HUGO, '“Romus. Sit with me a moment.”'),
-        line(HUGO, '“The coronation went well. Now the real work begins.”'),
-      ]),
+      label: 'Add this conversation and its article',
+      build: mod => {
+        const news = article(mod, 'Toras Family Lends to the Crown', 'The Toras family has lent money to the Crown.\n\nThe Grand Vizier calls it an act of loyalty. Others ask what the family wants in return.');
+        return { conversations: [loan({ ...mod, items: [...mod.items, news] }, 'A Loan in the News', true, news)], items: [news] };
+      },
     },
   },
   {
-    id: 'choices',
-    title: 'Let the player answer',
-    minutes: 5,
-    summary: 'Add a choice, write the options, and give each one its own reply.',
+    id: 'check',
+    path: true,
+    title: 'Check for problems and download',
+    minutes: 3,
+    summary: 'Read the problems list, fix what is red, and download your mod as a zip.',
     body: [
-      { p: 'A **choice** stops the conversation and shows the player a few options. The text of each option is what the player clicks.' },
-      { scene: [
-        { who: 'Hugo Toras', text: '“Do you trust me, Romus?”' },
-        { choices: ['“With my life, Uncle.”', '“I trust no one.”'] },
-      ] },
-      { h: 'Do it yourself' },
+      { h: 'Check' },
       { steps: [
-        'Below a line, click **Add a choice**. It starts with two options.',
-        'Write the text of each option.',
-        'Under an option, click **Add a line** to write what happens if the player picks it. For example, Hugo’s reply.',
-        'Lines you add **below the whole choice** play after any option, so the conversation can come back together.',
+        'In the left sidebar, click **Your mod** (the box with your mod’s name). The overview of your mod opens.',
+        'Scroll to **Part C: Problems**. Red items (●) must be fixed: the game skips those parts. Yellow ones (▲) are worth a look but don’t block anything.',
+        'Click the name in front of a problem to open that part of your mod and fix it.',
       ] },
-      { scene: [
-        { who: 'Hugo Toras', text: '“Do you trust me, Romus?”' },
-        { choices: ['“With my life, Uncle.”', '“I trust no one.”'], picked: 0 },
-        { who: 'You', text: '“With my life, Uncle.”' },
-        { who: 'Hugo Toras', text: '“Then we will get along.”' },
+      { see: 'The list says **No problems found.**, or shows only yellow items. **Test in game** in the left sidebar shows a red number while there are red problems.' },
+      { h: 'Download' },
+      { steps: [
+        'Under **Part D: Download**, click **Download {zip}**.',
       ] },
-      { tip: 'When the player picks an option, their character says it out loud. To have them say something different from the option text, open **More options** and fill in “Your character says”.' },
+      { see: 'Your browser saves `{zip}` in your Downloads folder.' },
+      { tip: 'The zip also holds `project.modkit.json`, your project. On another computer, open it with **Open a project file…** at the bottom of the overview.' },
     ],
-    tryIt: {
-      label: 'Add this example to my mod',
-      make: mod => conv(mod, 'A Question of Trust', [
-        line(HUGO, '“Do you trust me, Romus?”'),
-        { t: 'choice', id: uid(), options: [
-          { id: uid(), menu: '“With my life, Uncle.”', text: '', cond: '', effects: '', body: [line(HUGO, '“Then we will get along.”')] },
-          { id: uid(), menu: '“I trust no one.”', text: '', cond: '', effects: '', body: [line(HUGO, '“A wise answer. Your father would have said the same.”')] },
-        ] },
-        line(NARRATOR, 'He poured himself another glass.'),
-      ]),
-    },
+  },
+  {
+    id: 'install',
+    path: true,
+    title: 'Put it in the StoryMods folder',
+    minutes: 4,
+    summary: 'Extract the zip into the game’s StoryMods folder, the right way for your computer.',
+    body: [
+      { p: 'The Story Kit made a `StoryMods` folder in the game folder when you set it up. Your mod goes inside it, as a folder of its own.' },
+      { platform: {
+        windows: [
+          'In Steam, open your **Library**, right-click **Suzerain**, then choose **Manage** → **Browse local files**. The game folder opens, usually `C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain`.',
+          'In your Downloads folder, right-click `{zip}` → **Extract All…** → **Browse…**.',
+          'Go into the game folder, click **StoryMods**, then **Select Folder** → **Extract**.',
+        ],
+        linux: [
+          'Open a terminal and paste this (with Steam from Flathub, or a game on another drive, change the path to that game folder):\n`unzip -o ~/Downloads/{zip} -d ~/.local/share/Steam/steamapps/common/Suzerain/StoryMods`',
+          'Or with your file manager: open the zip and extract it into `~/.local/share/Steam/steamapps/common/Suzerain/StoryMods`. Press **Ctrl+H** to see the hidden `.local` folder. On a Steam Deck, do this in **Desktop Mode**.',
+        ],
+      } },
+      { see: 'The file `StoryMods/{mod}/mod.json` exists: inside `StoryMods` there is a folder `{mod}`, and `mod.json` is directly in it.' },
+      { warn: 'Some unzip tools add a second folder: `StoryMods/{mod}/{mod}/mod.json`. Then the game doesn’t find your mod. Move the inner folder up one level.' },
+      { tip: 'In Chrome or Edge, **Test in game** → **Save into StoryMods** does all of this for you: it asks once for the `StoryMods` folder and writes your mod into it.' },
+    ],
+  },
+  {
+    id: 'play',
+    path: true,
+    title: 'Start the game and find your conversation',
+    minutes: 6,
+    summary: 'Start a new Rizia campaign, play to turn 1, step 3, open your conversation and see what it changed.',
+    body: [
+      { steps: [
+        'Start Suzerain from Steam. The Story Kit reads `StoryMods` each time the game starts.',
+        'On the main menu, in the top-left corner, a small label says **Suzerain Story Kit**, followed by the story mods that loaded. Your mod’s name is there.',
+        'Choose **New Game**, then **Rizia**.',
+        'Play through the coronation and the first steps of turn 1. When the **Political Overview with the Grand Vizier** is on the map (step 3), your conversation’s icon is on **Porte Drazon**.',
+        'Click your icon and play your conversation. Pick “Yes, Uncle. We need it.”',
+      ] },
+      { see: 'The **Budget** at the top of the game screen goes up by 5. Open the game’s news panel: “Toras Family Lends to the Crown” is in the **Royal Herald**.' },
+      { h: 'It isn’t there?' },
+      { steps: [
+        'Your mod’s name isn’t on the main menu label: the folder isn’t right. Check that `StoryMods/{mod}/mod.json` exists (previous lesson).',
+        'The name is there but no icon: did you start a **new** campaign of **Rizia**? A save from after turn 1, step 3 has already passed it.',
+        'Still nothing: open **Test in game** in the left sidebar. Step 4 reads the game’s load report and says in plain words what went wrong.',
+      ] },
+    ],
+  },
+  {
+    id: 'change',
+    path: true,
+    title: 'Change it and install it again',
+    minutes: 3,
+    summary: 'Edit your mod, download it again, replace the old folder, and play the new version.',
+    body: [
+      { p: 'The game reads your mod only when it starts. After each change, install the new version and start the game again.' },
+      { steps: [
+        'In **Write**, change something, for example Hugo’s reply or the Budget change.',
+        'Quit the game.',
+        'Delete the old `{zip}` from your Downloads folder, so the new one gets the same name (otherwise your browser adds a number, like `(1)`).',
+        'Click **Your mod** in the left sidebar and, under **Part D: Download**, click **Download {zip}** again.',
+        'In the game folder, delete the old `StoryMods/{mod}` folder, then extract the new zip into `StoryMods` the same way as before.',
+        'Start the game and begin a new campaign of Rizia, or load a save from before turn 1, step 3.',
+      ] },
+      { see: 'Your conversation plays with the change.' },
+      { tip: 'Sharing your mod later? Raise **Version** in the overview first, for example to 0.2.0, so players can tell the versions apart.' },
+      { p: 'That is the whole path. The next lessons each teach one more thing: memory of your own, rules, more ways to place a scene, and every other kind of content.' },
+    ],
   },
   {
     id: 'memory',
@@ -152,12 +336,12 @@ export const LESSONS: Lesson[] = [
       { p: 'Memory is saved with the player’s game, so it lasts until the end of the campaign.' },
       { h: 'Do it yourself' },
       { steps: [
-        'In **Write**, open **Story memory** at the bottom of the list on the left and click **+ Add a yes/no item** (or **+ Add a number**).',
+        'In the left sidebar, click **Story memory**, at the bottom of your mod’s list. Click **+ Add a yes/no item** (or **+ Add a number**).',
         'Give it a short name without spaces, like `TrustedHugo`.',
         'Go back to your conversation. On an option, open **More options**.',
-        'Under **When picked, change memory**, click **Add a change**, pick `TrustedHugo` and set it to **yes**.',
+        'Under **When picked, change memory**, click **+ Add a change**, pick `TrustedHugo` and set it to **yes**.',
       ] },
-      { tip: 'Start values: yes/no items start as **no**, numbers start at **0**, unless you change it on the Memory page.' },
+      { tip: 'Start values: yes/no items start as **no**, numbers start at **0**, unless you change it under **Story memory**.' },
     ],
     tryIt: {
       label: 'Add this example to my mod',
@@ -192,7 +376,8 @@ export const LESSONS: Lesson[] = [
       { p: 'On any option, open **More options** and add a rule under **Show this option only if**. Players who don’t pass the rule never see that option.' },
       { h: 'Testing a rule' },
       { p: 'In the **Play** panel, click **Starting values** to choose what memory holds before you play. Set `TrustedHugo` to yes, play, then set it to no and play again.' },
-      { tip: 'You can combine tests: “Budget is at least 3 **and** TrustedHugo is yes”. Use **Add a test** inside a rule.' },
+      { tip: 'You can combine tests: “Budget is at least 3 **and** TrustedHugo is yes”. Use **+ Add a test** inside a rule.' },
+      { tip: 'Rules can test the game’s own values too: about 17,000 of them, mostly yes/no flags that record what happened in its story, such as the decisions you made. Type words like “Accepted”, “Decision” or a character’s name in the box to find them.' },
     ],
     tryIt: {
       label: 'Add this example to my mod',
@@ -205,43 +390,6 @@ export const LESSONS: Lesson[] = [
           line(HUGO, '“The council meets tomorrow. Be ready.”'),
         ]);
       },
-    },
-  },
-  {
-    id: 'world',
-    title: 'Use the game’s own numbers',
-    minutes: 6,
-    summary: 'Read and change Authority, Budget and more, like the game’s own events do.',
-    body: [
-      { p: 'Your mod can read and change the game’s own state, not just your memory items. In Rizia, the three numbers at the top of the screen are:' },
-      { terms: [
-        ['`RiziaDLC.Resources_Authority`', 'Authority, the crown icon.'],
-        ['`RiziaDLC.Resources_Budget`', 'Budget, the ticket icon.'],
-        ['`RiziaDLC.Resources_Energy`', 'Energy, the lightning icon.'],
-      ] },
-      { p: 'Pick them the same way you pick memory items: start typing “Budget” in a rule or change, and the list shows matching game values with their descriptions.' },
-      { h: 'A choice that costs something' },
-      { steps: [
-        'Add an option such as “Pay for the festival”.',
-        'Under **Show this option only if**, add the test: `Resources_Budget` **is at least** 2.',
-        'Under **When picked, change memory**, add: `Resources_Budget` **subtract** 2.',
-      ] },
-      { scene: [
-        { who: 'Hugo Toras', text: '“The people expect a festival.”' },
-        { choices: ['“Then they shall have one.”  (costs 2 Budget)', '“The treasury comes first.”'] },
-      ] },
-      { warn: 'Change the game’s numbers with care. A big change can break the balance of the story. Look at how much the game’s own choices give and take: usually 1 to 3.' },
-      { tip: 'The game has about 17,000 values. Most are yes/no flags that record what happened in its story, such as which decisions you made. Search for words like “Accepted”, “Decision” or a character’s name.' },
-    ],
-    tryIt: {
-      label: 'Add this example to my mod',
-      make: mod => conv(mod, 'A Festival for Porte Drazon', [
-        line(HUGO, '“The people expect a festival, Romus. It would cost us.”'),
-        { t: 'choice', id: uid(), options: [
-          { id: uid(), menu: '“Then they shall have one.”', text: '', cond: 'RiziaDLC.Resources_Budget >= 2', effects: 'RiziaDLC.Resources_Budget -= 2;\nRiziaDLC.Resources_Authority += 1;', body: [line(HUGO, '“They will cheer your name.”')] },
-          { id: uid(), menu: '“The treasury comes first.”', text: '', cond: '', effects: '', body: [line(HUGO, '“Prudent. Not popular, but prudent.”')] },
-        ] },
-      ]),
     },
   },
   {
@@ -298,30 +446,13 @@ export const LESSONS: Lesson[] = [
     },
   },
   {
-    id: 'testing',
-    title: 'Play it in the game',
-    minutes: 5,
-    summary: 'Download your mod, put it in the right folder, and check that it loaded.',
-    body: [
-      { p: 'The **Test in game** page walks you through it. In short:' },
-      { steps: [
-        'Fix anything listed under **Problems** in the editor (red items first).',
-        'Download your mod as a zip.',
-        'Unzip it into `Suzerain/StoryMods`, so you get `StoryMods/your-mod/mod.json`.',
-        'Start the game and begin a **new campaign** of the story you wrote for.',
-        'Play to the turn where you placed your conversation and look for its icon on the map.',
-      ] },
-      { p: 'Each time the game starts, it writes `StoryMods/load-report.json`. The **Test in game** page can read that file and tell you in plain words whether your mod loaded and what went wrong.' },
-    ],
-  },
-  {
     id: 'limits',
     title: 'What you can make today',
     minutes: 2,
     summary: 'What the kit supports, and what it can’t do.',
     body: [
       { h: 'You can' },
-      { steps: [
+      { list: [
         'Write conversations with any character and the Narrator, with choices, question menus, memory and rules.',
         'Add decisions, bills, choice panels, decrees, news articles, newspapers, reports and letters.',
         'Add codex entries, situations and policies, resource lines and lasting changes.',
@@ -333,7 +464,7 @@ export const LESSONS: Lesson[] = [
         'Use your own pictures.',
       ] },
       { h: 'Not yet' },
-      { steps: [
+      { list: [
         'New characters with portraits and voices.',
         'Whole new stories with their own map.',
         'New kinds of panels or buttons the game doesn’t have.',
@@ -344,16 +475,32 @@ export const LESSONS: Lesson[] = [
   },
 ];
 
-// The lessons for every other kind of content come after the conversation lessons, before testing and limits.
+// The lessons for every other kind of content come after the conversation lessons, before the limits.
 {
-  const at = LESSONS.findIndex(l => l.id === 'testing');
+  const at = LESSONS.findIndex(l => l.id === 'limits');
   LESSONS.splice(at, 0, ...MORE_LESSONS);
 }
 
 export const lessonById = (id: string) => LESSONS.find(l => l.id === id);
 
-/** A tiny formatter for lesson text: escapes HTML, then **bold** and `code`. */
-export function md(s: string): string {
+/** A tiny formatter for lesson text: escapes HTML, then **bold**, `code` and line breaks. {mod} and {zip} become the
+ *  open mod's folder name and the name of its zip, when a mod is given. */
+export function md(s: string, mod?: { id: string; version: string }): string {
+  if (mod) s = s.replace(/\{mod\}/g, mod.id).replace(/\{zip\}/g, `${mod.id}-${mod.version}.zip`);
   const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return esc.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+  return esc.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>').replace(/\n/g, '<br />');
+}
+
+/** A lesson's steps one by one, for following it beside the editor: every numbered step with the heading it is
+ *  under, and each "what you should see" after the step before it. Platform steps are those of `os`. */
+export function lessonSteps(l: Lesson, os: 'windows' | 'linux' | 'mac'): { head: string; text: string; see?: string }[] {
+  const out: { head: string; text: string; see?: string }[] = [];
+  let head = '';
+  for (const b of l.body) {
+    if ('h' in b) head = b.h;
+    else if ('steps' in b) out.push(...b.steps.map(text => ({ head, text })));
+    else if ('platform' in b) out.push(...(os === 'windows' ? b.platform.windows : b.platform.linux).map(text => ({ head, text })));
+    else if ('see' in b && out.length) out[out.length - 1].see = b.see;
+  }
+  return out;
 }

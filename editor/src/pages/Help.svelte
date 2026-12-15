@@ -12,7 +12,7 @@
     <section><h3>Read or change Authority, Budget or Energy?</h3>
       <p>Pick them by name in any rule or change; the story’s key numbers come first in the list. A change of 1 to 3 is what the game’s own choices usually give or take.</p></section>
     <section><h3>Change a line of one of the game’s conversations?</h3>
-      <p>Under <b>Game conversation edits</b>, click <b>+ New game conversation edit</b>. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
+      <p>In the left sidebar, under <b>Game edits › Game conversation edits</b>, click <b>+ New game conversation edit</b>. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
     <section><h3>Add an answer to one of the game’s menus?</h3>
       <p>In a game conversation edit, click one of the menu’s answers (▸ You), or the line just before the menu, then <b>Add an option</b>. Write its button text and what follows. <a href="#/learn/convedit">Lesson</a></p></section>
     <section><h3>Find a character, place or game value?</h3>
@@ -52,7 +52,7 @@
     <section><h3>Where is my work saved?</h3>
       <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2). The zip includes <code>project.modkit.json</code>, which you can open again from the Write page.</p></section>
     <section><h3>Can I work on two mods?</h3>
-      <p>One at a time. Download the current one, then start a new mod from the Write page. Open the old one again with its project file.</p></section>
+      <p>One at a time. Download the current one, then click <b>Start a new mod</b> at the bottom of your mod’s overview in Write. Open the old one again with its project file.</p></section>
     <section><h3>The game updated and my lists look wrong.</h3>
       <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 3.</p></section>
     <section><h3>My conversation doesn’t appear.</h3>

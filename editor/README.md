@@ -2,14 +2,16 @@
 
 A client-side editor for Suzerain story mods. It runs entirely in the browser: no server, no uploads.
 
-- Guides a new writer through setup (the Suzerain Story Kit: KitLoader and the runtime, then connecting the game), ten lessons with
-  examples they can add and play, writing, and testing in the game.
+- Guides a new writer through setup (the Suzerain Story Kit: KitLoader and the runtime, then connecting the game), lessons (first a
+  step-by-step path through a whole small mod, from naming it to seeing it in the game, then one per kind of content)
+  with examples they can add and play, followed beside the editor in a bar at the top of Write (`src/lib/guide.svelte.ts`), writing, and testing in the game.
 - Reads `StoryMods/game-index.json`, which the runtime writes from the player's own game.
 - Edits conversations (lines, choices, branches, variable changes), variables, and where a conversation sits in the turn schedule.
 - Changes the game's own conversations, texts and decrees, from the dialogue indexes the runtime writes
   (`dialogue-index-<story>.json`): the game's script is shown read-only, the writer picks a line and an action, and
   the edits are checked and played on the game's graph with the same engine the runtime uses (`src/lib/edits.ts`).
-- Starts a new writer from "What do you want to make?" on the Write overview; Help has "How do I…" answers.
+- Starts a new writer on a simple first screen (name the mod, add a first conversation) until the mod has something in
+  it, then "What do you want to make?" on the Write overview; Help has "How do I…" answers.
 - Pickers instead of game IDs: the turn and the stats at the top of the screen come first in every value list,
   "Decree signed: …" in rules (it adds a memory item and a game decree edit that sets it, `src/lib/signed.ts`), events
   found by turn ("turn 3"), and a game line found by its words across all conversations of the story.

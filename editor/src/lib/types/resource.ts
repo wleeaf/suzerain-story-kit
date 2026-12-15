@@ -28,7 +28,7 @@ function amountOf(it: any, ctx: { set: string; mod: any }): string {
 
 export const resource: ContentType = {
   id: 'resource', label: 'resource line', plural: 'Resource lines', icon: '±', formNo: '4L', formName: 'Standing order',
-  help: 'A resource line changes a resource, like Budget or Authority, at the end of every turn while its rule is true. It is listed under the resource on the top bar.',
+  help: 'A resource line changes a resource, like Budget or Authority, at the end of every turn while its rule is true. It is listed under the resource on the game’s top bar.',
   title: { label: 'Name, for you', hint: 'Only shown in this editor.', placeholder: 'e.g. Bridge tolls', fresh: 'New resource line' },
   keyWord: 'Modifier',
   parts: [
@@ -38,7 +38,7 @@ export const resource: ContentType = {
       { key: 'gameRule', kind: 'preview', label: 'The game’s own rule for it', hint: 'From your game index. Your rule is added to it, never copied.', show: hides, empty: 'Pick a line (or connect a game index from a newer runtime to see its rule).',
         rows: (it, ix, mod) => { const e = ix ? ofStory(ix, 'HUDPeriodicStatModifierData', mod.pack).find(x => x.name === it.gameLine) : undefined; return e?.rule === undefined ? [] : [{ text: e.rule.trim() || 'None: the game always counts it.' }]; } },
       { key: 'hideWhile', kind: 'rule', label: 'Hidden while', hint: 'While this rule is true the game’s line is not shown and doesn’t count. Otherwise it follows its own rule.', empty: 'Pick a rule', show: hides },
-      { key: 'stat', kind: 'pick', source: sources.stats, label: 'Resource', hint: 'The resource on the top bar it changes.', placeholder: 'Pick a resource, e.g. Budget', show: it => !hides(it) },
+      { key: 'stat', kind: 'pick', source: sources.stats, label: 'Resource', hint: 'The resource on the game’s top bar it changes.', placeholder: 'Pick a resource, e.g. Budget', show: it => !hides(it) },
       { key: 'amountFrom', kind: 'select', options: AMOUNT_FROM, label: 'Amount', hint: 'A fixed number, or the value of a number memory item that facts or changes keep up to date.', show: it => !hides(it) },
       { key: 'amount', kind: 'number', label: 'Changes by', hint: 'Each turn. A negative number takes away (upkeep).', placeholder: 'e.g. 1 or -2', show: it => !hides(it) && it.amountFrom !== 'memory' },
       { key: 'amountVar', kind: 'memory', varType: 'Integer', label: 'Changes by the value of', hint: 'A number memory item: each turn the resource changes by its value then (negative takes away).', show: it => !hides(it) && it.amountFrom === 'memory',
@@ -79,7 +79,7 @@ export const resource: ContentType = {
       else ctx.checkExpr('The amount', `${name} == 0`, 'condition');   // another story's value
     } else if (it.amount === null || it.amount === '' || !Number.isInteger(Number(it.amount))) ctx.err('“Changes by” must be a whole number, like 2 or -1.');
     else if (Number(it.amount) === 0) ctx.warn('It changes the resource by 0, so it does nothing.');
-    if (!it.reason.trim()) ctx.warn('It has no “shown as” line, so the top bar lists it without a reason.');
+    if (!it.reason.trim()) ctx.warn('It has no “shown as” line, so the game’s top bar lists it without a reason.');
     ctx.checkExpr('The “while” rule', it.rule, 'condition');
   },
 
