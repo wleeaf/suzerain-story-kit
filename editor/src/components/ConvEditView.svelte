@@ -159,7 +159,7 @@
 
 <div class="band ce">
   {#if !dx}
-    <div class="callout warn"><b>The dialogue index isn’t connected.</b> The editor needs it to show the game’s conversations. Start the game once with the runtime, then connect it on the <a href="#/setup">Set up</a> page (step 4).</div>
+    <div class="callout warn"><b>The dialogue index isn’t connected.</b> The editor needs it to show the game’s conversations. Start the game once with the runtime, then connect it on the <a href="#/setup">Set up</a> page (step 3).</div>
   {:else}
     <div class="srow">
       <span class="slab"><i aria-hidden="true">2.</i>Conversation</span>

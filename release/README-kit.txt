@@ -7,9 +7,9 @@ files, and it never touches the store, DLC ownership, purchases or ads. It is
 free: if anyone asks you to pay for it, it did not come from us.
 
 WHAT IS IN THIS ZIP
-- version.dll and the KitLoader folder: KitLoader 0.1.0, a small open-source
-  mod loader for Suzerain (MIT licence). It takes the place of MelonLoader.
-  It brings its own .NET runtime (KitLoader\dotnet), so nothing is installed
+- version.dll and the KitLoader folder: KitLoader 0.1.0, the kit's own small
+  open-source mod loader for Suzerain (MIT licence). It brings its own .NET
+  runtime (KitLoader\dotnet), so nothing is installed
   on your system and nothing is downloaded.
 - KitLoader\Mods\ModKit.Runtime.dll: ModKit Runtime 0.1.0, which loads the
   story mods into the game's own story database.
@@ -23,9 +23,8 @@ REQUIREMENTS
 - A story mod may need a DLC; The Zille War needs Kingdom of Rizia.
 
 INSTALL (WINDOWS)
-1. Close the game. If MelonLoader is installed (for example from The Zille
-   War 1.5.0 for Suzerain 3.1), remove it first: see "COMING FROM MELONLOADER"
-   below. Only one loader can be installed, because both load as version.dll.
+1. Close the game. If you have MelonLoader or Zille War 3.1 installed, remove
+   them first: see "IF YOU HAVE MELONLOADER OR ZILLE WAR 3.1" below.
 2. In Steam, right-click Suzerain > Manage > Browse local files.
 3. Extract everything in this zip into that folder. Afterwards version.dll
    sits next to Suzerain.exe, with the KitLoader and StoryMods folders beside it.
@@ -39,7 +38,6 @@ Do steps 1 to 5 above. Before starting the game, in Steam right-click
 Suzerain > Properties > General > Launch Options and paste:
     WINEDLLOVERRIDES="version=n,b" %command%
 Without it, Proton ignores version.dll and the game starts without mods.
-If you used MelonLoader before, this launch option is already there; keep it.
 On Steam Deck, do the install in Desktop Mode, then play in Game Mode.
 
 CHECKING THAT IT WORKS
@@ -59,28 +57,21 @@ game starts without mods. KitLoader.prev.log is the run before.
   antivirus removed it, or (Linux / Steam Deck) the launch option is missing.
 - Please report problems with KitLoader.log and StoryMods\load-report.json.
 
-COMING FROM MELONLOADER (AND THE ZILLE WAR 1.5.0 FOR SUZERAIN 3.1)
-The old Zille War ran on MelonLoader with the Suzerain Modding Kit 2.4. Neither
-works on Suzerain 4.0. The new Zille War is a story mod for this kit.
-1. Close the game.
-2. If the game folder has "Uninstall The Zille War.bat" (Windows) or
-   "uninstall-the-zille-war.sh" (Linux / Steam Deck), run it. It removes the
-   old mod, the Suzerain Modding Kit and MelonLoader, and leaves your saves
-   alone. When it says you can delete the "moddingkit" save folder: don't.
-   Or delete these by hand, those that exist, from the game folder:
-     version.dll
-     dobby.dll
-     the MelonLoader folder
-     the UserLibs folder
-     Mods\ZilleWar.dll and Mods\SuzerainModdingKit.dll
-     UserData\ZilleWar, UserData\Loader.cfg, UserData\MelonPreferences.cfg,
-       UserData\MelonStartScreen.cfg
-     LICENSES\MelonLoader-LICENSE.md, LICENSES\SuzerainModdingKit-LICENSE.txt
-     "README - The Zille War.txt"
-   Other MelonLoader mods in Mods or Plugins don't run under KitLoader; those
-   folders can stay, they do nothing without MelonLoader.
-3. Install this kit and the new Zille War as described above. On Linux and
-   Steam Deck the launch option stays as it was.
+IF YOU HAVE MELONLOADER OR ZILLE WAR 3.1
+If you have MelonLoader or Zille War 3.1 (The Zille War 1.5.0 for Suzerain
+3.1) installed, remove them first. Neither works on Suzerain 4.0; the new
+Zille War is a story mod for this kit, and your old saves carry over (see
+YOUR SAVES). With the game closed:
+- If the game folder has "Uninstall The Zille War.bat" (Windows) or
+  "uninstall-the-zille-war.sh" (Linux / Steam Deck), run it. When it says
+  you can delete the "moddingkit" save folder: don't.
+- Otherwise delete these from the game folder, those that exist:
+    version.dll, dobby.dll
+    the MelonLoader, Mods, Plugins, UserData and UserLibs folders
+    LICENSES\MelonLoader-LICENSE.md, LICENSES\SuzerainModdingKit-LICENSE.txt
+    "README - The Zille War.txt"
+Then install this kit as above. The Linux / Steam Deck launch option is the
+same one.
 
 YOUR SAVES
 Saves are never touched by installing or uninstalling. Back them up before
@@ -110,7 +101,10 @@ On Linux / Steam Deck, clear the launch option if no other mod needs it.
 Saves are kept. A game played with a story mod should be continued with it.
 
 LICENCES AND SOURCES
-KitLoader: MIT licence. Its licence and those of the libraries it uses
+KitLoader and ModKit Runtime: MIT licence (KitLoader\licenses\
+KitLoader-LICENSE.txt and ModKit-LICENSE.txt). Story mods come with their
+own terms: see each one's README.
+KitLoader: Its licence and those of the libraries it uses
 (Il2CppInterop, HarmonyX, MonoMod, Cpp2IL, MinHook and others) are in
 KitLoader\licenses; the .NET runtime's licence and notices are in
 KitLoader\dotnet. KitLoader and ModKit Runtime build reproducibly: the same

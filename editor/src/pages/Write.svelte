@@ -291,7 +291,7 @@
           <button class="primary" onclick={downloadNow} disabled={!build.out}>Download {app.mod.id}-{app.mod.version}.zip</button>
           <a class="btn" href="#/test">How to install and test it</a>
         </div>
-        {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 4): the editor needs it to build the mod.'}</p>{/if}
+        {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>{/if}
         <p>Your work also saves in this browser by itself. The zip holds a project file, <code>project.modkit.json</code>, that you can open here again on any computer.</p>
         <div class="row">
           <label class="btn">Open a project file…<input type="file" accept=".json" class="vh" onchange={openProject} /></label>
@@ -307,7 +307,7 @@
     <aside class="side">
       <h4><span>Try it</span><small aria-hidden="true">The game’s conversation with your edits</small></h4>
       {#if build.out?.graphs[`edit:${item.key}`]}<PreviewPanel convKey={`edit:${item.key}`} />
-      {:else}<p class="side-none">{dxFor(app.mod.pack) ? 'Pick a conversation to play it here, with your edits.' : 'Connect the dialogue index (Set up, step 4), then pick a conversation to play it here.'}</p>{/if}
+      {:else}<p class="side-none">{dxFor(app.mod.pack) ? 'Pick a conversation to play it here, with your edits.' : 'Connect the dialogue index (Set up, step 3), then pick a conversation to play it here.'}</p>{/if}
       <h4><span>Problems in these edits</span></h4>
       <div class="probs"><Problems item={item.id} compact /></div>
     </aside>

@@ -149,7 +149,7 @@ export const decreeedit: ContentType = {
         ctx.checkExpr(`The rule of grade ${j + 1} of ${who.character}`, r.rule, 'condition');
       });
     }
-    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 4) to check this change against your game.`); return; }
+    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 3) to check this change against your game.`); return; }
     const rec = gameRecord(ctx.dx, it.decree);
     if (!rec) { ctx.err(`Your game has no decree “${nameOf(it.decree)}” in ${ctx.storyName}.`); return; }
     const gameBlocks = (rec.fields[`${P}.ErrorValidationDatas`] as { ErrorCondition: string }[] | undefined) ?? [];
@@ -209,7 +209,7 @@ export const decreeedit: ContentType = {
     const changedBlocks = ((it.changedBlocks ?? []) as ChangedBlock[]).filter(b => String(b.from ?? '').trim() && String(b.rule ?? '').trim());
     if (changedBlocks.length) {
       const game = (gameRecord(ctx.dx, it.decree)?.fields[`${P}.ErrorValidationDatas`] as { ErrorMessage: string; ErrorCondition: string }[] | undefined);
-      if (!game) ctx.err('Connect the dialogue index (Set up, step 4) so the editor knows the reasons the decree is blocked.');
+      if (!game) ctx.err('Connect the dialogue index (Set up, step 3) so the editor knows the reasons the decree is blocked.');
       else set('ErrorValidationDatas', game.map(g => {
         const b = changedBlocks.find(x => String(x.from).trim() === String(g.ErrorCondition ?? '').trim());
         return b ? { ...g, ErrorCondition: String(b.rule).trim() } : g;
@@ -244,7 +244,7 @@ export const decreeedit: ContentType = {
       ...graded.map(g => ({ councillor: g.councillor, conds: g.rows.map(r => ({ Approval: Number(r.approval) || 0, Condition: String(r.rule ?? '').trim() })) })),
     ];
     if (!reactions.length) return;
-    if (!ctx.dx) { ctx.err('Connect the dialogue index (Set up, step 4) so the editor knows the decree’s reactions.'); return; }
+    if (!ctx.dx) { ctx.err('Connect the dialogue index (Set up, step 3) so the editor knows the decree’s reactions.'); return; }
     const game = gameReactions(ctx.dx, it.decree);
     let list = game.map(g => g.name), listChanged = false;
     for (const { councillor, conds } of reactions) {

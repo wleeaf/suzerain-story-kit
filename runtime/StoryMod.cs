@@ -11,7 +11,7 @@ public sealed class ModProblem
     public ModProblem(string mod, string file, string message) { Mod = mod; File = file; Message = message; }
 }
 
-/// <summary>One mod folder: mod.json plus data/*.json (and kit/*.json). Kept free of game and MelonLoader types so the offline
+/// <summary>One mod folder: mod.json plus data/*.json (and kit/*.json). Kept free of game and loader types so the offline
 /// MergeTest can run discovery too.</summary>
 public class StoryMod
 {

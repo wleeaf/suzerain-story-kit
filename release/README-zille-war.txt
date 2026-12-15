@@ -1,4 +1,4 @@
-SUZERAIN: THE ZILLE WAR (WLEEAF EDITION), STORY KIT VERSION
+SUZERAIN: THE ZILLE WAR (WLEEAF EDITION) 2.0.0
 A story mod for Suzerain: Kingdom of Rizia (game version 4.0).
 
 On Turn 4 King Romus can declare war on Wehlen and take Zille back by force:
@@ -9,20 +9,22 @@ the press, the codex, treaties, and endings in which Zille is liberated,
 divided or lost. If you keep to the talks, the war never starts.
 
 This is the same story as The Zille War 1.5.0 for Suzerain 3.1, rebuilt as a
-story mod for the Suzerain Story Kit, because Suzerain 4.0 no longer runs the
-old MelonLoader mod.
+story mod for the Suzerain Story Kit, because the old version does not run on
+Suzerain 4.0. Version 2.0.0 is the first Story Kit version.
 
 This is a free fan mod. It is not made, endorsed or supported by Torpor Games,
 and it contains none of the game's files.
 
 REQUIREMENTS
 - Suzerain 4.0 on Steam, with the Kingdom of Rizia DLC.
-- The Suzerain Story Kit 0.1.0 (a separate download), installed in the game
-  folder. Its README explains the install for Windows, Linux and Steam Deck,
-  and how to move over from MelonLoader.
+- The Suzerain Story Kit 0.1.0 (a separate download, required), installed in
+  the game folder. Its README explains the install for Windows, Linux and
+  Steam Deck (launch option WINEDLLOVERRIDES="version=n,b" %command%).
 
 INSTALL
-1. Install the Suzerain Story Kit first.
+1. If you have MelonLoader or Zille War 3.1 installed, remove them first (the
+   Story Kit's README lists what to delete). Then install the Suzerain Story
+   Kit.
 2. Extract this zip into the game folder (Steam: right-click Suzerain >
    Manage > Browse local files). The mod lands in StoryMods\zille-war.
 3. Start the game. KitLoader.log in the game folder lists "zille-war" among
@@ -46,9 +48,22 @@ DECLARING THE WAR
   a talk with Laurento, Lucita and Hugo at Palas Rezna. Keep to the talks, or
   prepare a declaration and give it in a speech from the palace balcony.
 
+UPDATING
+- From Zille War 3.1 (1.5.0 for Suzerain 3.1): remove it and MelonLoader
+  first (step 1 of INSTALL), then install as above. Your saves carry over.
+- From a later Story Kit version of this mod: delete StoryMods\zille-war,
+  then extract the new zip.
+
 UNINSTALL
 Close the game and delete the StoryMods\zille-war folder and this file.
 Your saves are kept; a game played with the mod should be continued with it.
+
+RIGHTS
+The Zille War's story text, art and data are the author's. The mod is free
+to play; they are not licensed for reuse in other mods or projects. (The
+Suzerain Story Kit that runs it is open source under the MIT licence; that
+licence does not cover this mod.) Suzerain and its characters belong to
+Torpor Games.
 
 BUGS AND FEEDBACK
 Please report them with what happened, the turn, KitLoader.log and

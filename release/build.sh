@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the player release from committed sources (see docs/release.md):
-#   dist/Suzerain-Story-Kit-<kit>.zip            KitLoader + ModKit Runtime (KitLoader build) + an empty StoryMods folder
+#   dist/Suzerain-Story-Kit-<kit>.zip            KitLoader + ModKit Runtime + an empty StoryMods folder
 #   dist/Suzerain-The-Zille-War-<mod>.zip        the Zille War story mod (StoryMods/zille-war), from zille-war's kit-port
 # Both extract into the game folder. Each zip, its unpacked folder and a .sha256 of every file land in dist/.
 # Same inputs give the same zips byte for byte: the sources come from git (KIT_REF, ZILLE_REF), binaries are built
@@ -17,8 +17,8 @@
 #                             war table has opened, from that war's state): the build makes it from the game's files with
 #                             tools/war-index.py, in a venv of pinned packages (WAR_INDEX_VENV, ~/.cache/modkit/war-index-venv,
 #                             made on first use from tools/war-index-requirements.txt)
-#        IL2CPP_DIR           the game's interop assemblies to compile against ($GAME/MelonLoader/Il2CppAssemblies or
-#                             $GAME/KitLoader/Interop; either gives the same binaries)
+#        IL2CPP_DIR           the game's interop assemblies to compile against ($GAME/KitLoader/Interop: KitLoader
+#                             generates them at its first start; any machine's set gives the same binaries)
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 SUZ="$(dirname "$KIT")"
@@ -28,12 +28,11 @@ ZILLE="${ZILLE:-$SUZ/zille-war}"
 ZILLE_REF="${ZILLE_REF:-kit-port}"
 GAME="${GAME:-$HOME/.local/share/Steam/steamapps/common/Suzerain}"
 INDEX_DIR="${INDEX_DIR:-$GAME/StoryMods}"
-if [ -z "${IL2CPP_DIR:-}" ]; then
-  for d in "$GAME/MelonLoader/Il2CppAssemblies" "$GAME/KitLoader/Interop"; do
-    [ -f "$d/Assembly-CSharp.dll" ] && { IL2CPP_DIR="$d"; break; }
-  done
-fi
-[ -n "${IL2CPP_DIR:-}" ] || { echo "No interop assemblies found; set IL2CPP_DIR." >&2; exit 2; }
+IL2CPP_DIR="${IL2CPP_DIR:-$GAME/KitLoader/Interop}"
+[ -f "$IL2CPP_DIR/Assembly-CSharp.dll" ] || { echo "No interop assemblies in $IL2CPP_DIR. KitLoader generates them from the game:
+install the Suzerain Story Kit (or KitLoader) in $GAME and start the game once, or without starting it:
+  dotnet \"$GAME/KitLoader/core/KitLoader.Core.dll\" --generate \"$GAME\"
+Or set IL2CPP_DIR to a folder with KitLoader's interop set." >&2; exit 2; }
 export IL2CPP_DIR
 DIST="$KIT/dist"
 VENV="${WAR_INDEX_VENV:-$HOME/.cache/modkit/war-index-venv}"
@@ -49,7 +48,7 @@ max() { printf '%s\n' "$@" | sort -n | tail -1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-git -C "$KIT" archive "$KIT_REF" runtime editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
+git -C "$KIT" archive "$KIT_REF" LICENSE runtime editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
 mkdir -p "$DIST"
 
 # 0. The game indexes the mod is compiled against: the two the runtime writes at every start, and the war index made here
@@ -75,10 +74,10 @@ LPKG="$(env -u SOURCE_DATE_EPOCH "$LOADER/tools/package.sh" version | sed -n 1p)
 [ -f "$LPKG/version.dll" ] || die "KitLoader package not found ($LPKG)."
 LOADER_EPOCH="$(epoch "$LOADER" HEAD "${LOADER_INPUTS[@]}")"
 
-# 2. ModKit Runtime for KitLoader, from the committed source.
-"${CAP[@]}" dotnet build "$WORK/runtime" -c Release -m:4 --nologo -v q -p:KitHost=KitLoader \
+# 2. ModKit Runtime, from the committed source, against the KitLoader package just built.
+"${CAP[@]}" dotnet build "$WORK/runtime" -c Release -m:4 --nologo -v q \
   -p:KitLoaderDir="$LPKG/KitLoader/core" -p:Il2CppDir="$IL2CPP_DIR" >/dev/null
-RUNTIME="$WORK/runtime/bin/KitLoader/Release/net6.0/ModKit.Runtime.dll"
+RUNTIME="$WORK/runtime/bin/Release/net6.0/ModKit.Runtime.dll"
 KIT_VER="$(sed -n 's/.*const string Version = "\(.*\)";.*/\1/p' "$WORK/runtime/Plugin.cs")"
 
 # 3. The kit zip.
@@ -87,9 +86,10 @@ rm -rf "$K" "$K.zip" && mkdir -p "$K/StoryMods"
 cp "$LPKG/version.dll" "$K/"
 cp -r "$LPKG/KitLoader" "$K/"
 mkdir -p "$K/KitLoader/Mods" && cp "$RUNTIME" "$K/KitLoader/Mods/"
+cp "$WORK/LICENSE" "$K/KitLoader/licenses/ModKit-LICENSE.txt"
 cp "$WORK/release/README-kit.txt" "$K/README - Suzerain Story Kit.txt"
 cp "$WORK/release/README-StoryMods.txt" "$K/StoryMods/README.txt"
-SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" runtime release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
+SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE runtime release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
   python3 "$LOADER/tools/zip_reproducible.py" "$K" "$K.zip"
 
 # 4. The Zille War: compile the editor project as the editor does, then zip.

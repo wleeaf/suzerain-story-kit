@@ -2,7 +2,7 @@
 
 An open modding kit for Suzerain 4.0 and later:
 
-1. **Runtime** (`runtime/`): one code mod, for MelonLoader or for KitLoader (our own loader), that loads data mods from `<game>/StoryMods` into the game's own
+1. **Runtime** (`runtime/`): one code mod for KitLoader (our own loader; the two ship together as the Suzerain Story Kit), that loads data mods from `<game>/StoryMods` into the game's own
    database (Veins), so the game treats mod content as its own. No game files are shipped, and nothing touches the
    store, ads or purchases.
 2. **Mod format**: versioned JSON in the same shape as the game's own database files.
@@ -527,17 +527,19 @@ top of `runtime/Playtest.cs`.
 
 ## Build
 
-The runtime talks to its loader through `runtime/Host/IKitHost.cs` (name, log, game folder, Harmony, native hooks).
-`Host/MelonHost.cs` (`MelonEntry : MelonMod`) and `Host/LoaderHost.cs` (`LoaderEntry : KitMod`) adapt the two
-loaders; `-p:KitHost=MelonLoader` (the default) or `-p:KitHost=KitLoader` picks one at build time, each into its own
-`bin/<KitHost>/`. Both builds call the kit at the same moments (start, first frame, every frame) and read the same
-`StoryMods` folder, so a story mod is the same file on either loader. Both loaders generate the game's interop
-assemblies with the same options, so either set compiles either build.
+The runtime is a KitLoader mod: `runtime/Host/LoaderHost.cs` (`LoaderEntry : KitMod`) forwards KitLoader's callbacks
+(start, first frame, every frame), and the rest of the kit talks to the loader only through `runtime/Host/IKitHost.cs`
+(name, log, game folder, Harmony, native hooks). MelonLoader is not supported (retired 2026-12-15).
+
+Building needs KitLoader in the game folder (the Suzerain Story Kit, or `loader/tools/game-test.sh install`): its
+libraries (`KitLoader/core`, or `-p:KitLoaderDir=<package>/KitLoader/core`) and the interop assemblies it generates
+from the game at its first start (`KitLoader/Interop`, or `-p:Il2CppDir=...`). Before the game has been started with
+KitLoader, generate them with `dotnet <game>/KitLoader/core/KitLoader.Core.dll --generate <game>`; the build stops
+with that advice when they are missing. `tools/InteropCheck` checks that a build calls only members KitLoader's set has.
 
 ```
-cd runtime && dotnet build -c Release -t:Deploy        # game closed; MelonLoader build into Mods/; -p:Il2CppDir=... for other game assemblies
-cd runtime && dotnet build -c Release -t:Deploy -p:KitHost=KitLoader [-p:KitLoaderDir=<KitLoader>/KitLoader/core]
-                                                       # the KitLoader build, into KitLoader/Mods/
+cd runtime && dotnet build -c Release -t:Deploy        # game closed; into KitLoader/Mods/ (bin/Release/net6.0/ModKit.Runtime.dll)
+dotnet run --project tools/InteropCheck -- runtime/bin/Release/net6.0/ModKit.Runtime.dll <game>/KitLoader/Interop
 cd tests/MergeTest && dotnet run -- <game json dir> <mod dir> <out dir>   # check a merge without the game
 cd tests/MergeTest && dotnet run -- --boundary <game json dir> <StoryMods dir> <out dir>
                                                        # ... and what it costs the game: texts copied out and back, memory
@@ -545,6 +547,13 @@ cd tests/MergeTest && dotnet run -- --selftest                            # merg
 cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]
 cd tests/MergeTest && dotnet run -- --war-check <war-index.json> <mod>/kit/WarOperation.json   # build a mod's war boards offline
 tools/war-index.py <game folder> <out>                 # the war index from the game files (packages: tools/war-index-requirements.txt)
-tools/run-headless.sh                                  # run the game with no window until the load report
+tools/run-headless.sh                                  # run the game (on KitLoader) with no window until the load report
 cd editor && npm install && npm run dev                # the editor; npm run build for the static site
 ```
+
+## Licence
+
+The kit's code is MIT-licensed (`LICENSE`): the runtime, the editor, the tools and the release scripts. The Story Kit
+zip carries it as `KitLoader/licenses/ModKit-LICENSE.txt`, next to KitLoader's own. Story mods made with the kit are
+their authors' and come with their own terms; The Zille War's story text, art and data are its author's (free to
+play, not licensed for reuse).

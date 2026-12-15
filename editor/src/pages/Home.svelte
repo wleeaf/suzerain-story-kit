@@ -50,7 +50,7 @@
         <span class="cap">Box 1 · Yellow copy</span>
         <span class="num" aria-hidden="true">1</span>
         <h3>Set up</h3>
-        <p>Install two small things in the game folder and connect this editor. About ten minutes, once.</p>
+        <p>Install the Suzerain Story Kit in the game folder and connect this editor. About ten minutes, once.</p>
         <span class="foot"><span class="pill" class:good={ready}>{ready ? '✓ Done' : 'Start here'}</span><span class="go" aria-hidden="true">→</span></span>
         {#if ready}<span class="done"><Stamp text="Completed" tone="red" rot={-8} size={.85} /></span>{/if}
       </a>

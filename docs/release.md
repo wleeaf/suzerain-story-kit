@@ -1,7 +1,8 @@
 # Player release
 
 What players download, how it is built, and how it was checked. The first release is the Story Kit 0.1.0 with
-The Zille War as its first story mod.
+The Zille War 2.0.0 as its first story mod. The kit runs on KitLoader only: MelonLoader is retired (2026-12-15) and
+nothing is released for it.
 
 ## Layout
 
@@ -11,27 +12,29 @@ story mod ship and update on their own:
 ```
 Suzerain-Story-Kit-<kit version>.zip            the kit: loader, runtime, an empty StoryMods folder
   version.dll                                   KitLoader's proxy (the only file next to Suzerain.exe)
-  KitLoader/                                    KitLoader's package, unchanged (core/, gen/, dotnet/, licenses/, README.txt)
-  KitLoader/Mods/ModKit.Runtime.dll             ModKit Runtime, KitLoader build
+  KitLoader/                                    KitLoader's package (core/, gen/, dotnet/, licenses/, README.txt)
+  KitLoader/Mods/ModKit.Runtime.dll             ModKit Runtime
+  KitLoader/licenses/ModKit-LICENSE.txt         the kit's MIT licence (modkit LICENSE), next to KitLoader's
   StoryMods/README.txt                          where story mods go
-  README - Suzerain Story Kit.txt               install, uninstall, moving from MelonLoader, disclaimer
+  README - Suzerain Story Kit.txt               install, uninstall, removing MelonLoader / Zille War 3.1 first, disclaimer
 
 Suzerain-The-Zille-War-<mod version>.zip        one story mod
   StoryMods/zille-war/                          mod.json, data/, kit/, images/, project.modkit.json
   README - The Zille War.txt
 ```
 
-- **One loader variant**: only `version.dll`. Proton players already have `WINEDLLOVERRIDES="version=n,b" %command%`
-  from MelonLoader, and a second variant (winhttp.dll) would be one more thing to get wrong.
+- **One loader variant**: only `version.dll`, with the Proton launch option `WINEDLLOVERRIDES="version=n,b" %command%`
+  (the one players of the 3.1 mod already have); a second variant (winhttp.dll) would be one more thing to get wrong.
 - **What a story mod zip holds** is exactly what the editor writes into `StoryMods/<id>/`, the editor project
   included, so anyone can open the released mod in the editor.
 - **Never shipped**: game files, interop assemblies, and the indexes the runtime writes from the player's game
   (`game-index.json`, `dialogue-index-*.json`, `war-index.json`, `load-report.json`). The Zille War's compiled files
   carry fingerprints and ids of the game's content, never its text (a sample of 3,000 of the game's dialogue lines
   over 80 characters: none appears in the mod's files).
-- **Player guides**: `release/README-kit.txt` (Windows, Linux / Steam Deck with the Proton launch option, coming from
-  MelonLoader and The Zille War 1.5.0 for Suzerain 3.1, saves, switching off, uninstall, the fan-project disclaimer)
-  and `release/README-zille-war.txt`. Plain text with Windows paths, as players read them before extracting.
+- **Player guides**: `release/README-kit.txt` (Windows, Linux / Steam Deck with the Proton launch option, one
+  migration note: "if you have MelonLoader or Zille War 3.1 installed, remove them first", saves, switching off,
+  uninstall, licences, the fan-project disclaimer) and `release/README-zille-war.txt` (the Story Kit as a requirement,
+  upgrading from 3.1, the story's rights). Nexus page drafts: `release/nexus/`. Plain text with Windows paths, as players read them before extracting.
 - **Saves from 3.1** carry over through the mod's "Older saves" item, which reads SuzerainModdingKit's
   `moddingkit/<save>.json` files beside the saves. The guide tells players to keep that folder (the old uninstaller
   said it could go).
@@ -45,11 +48,11 @@ release/build.sh            # needs the game closed; writes dist/
 | input | from |
 |---|---|
 | KitLoader package | the loader repo's own `tools/package.sh version` (its tree must be clean in what the package is built from) |
-| ModKit Runtime | `runtime/` at `KIT_REF` (default HEAD) via `git archive`, `-p:KitHost=KitLoader` |
+| ModKit Runtime | `runtime/` at `KIT_REF` (default HEAD) via `git archive`, against the KitLoader package just built |
 | The Zille War | `kit-port/project.modkit.json` at zille-war's `ZILLE_REF` (default `kit-port`), compiled by `release/export-mod.ts` with the editor's compiler (`editor/src/lib` at `KIT_REF`), exactly as the editor writes a mod |
 | game index and dialogue index | `INDEX_DIR` (default `<game>/StoryMods`): the runtime writes them at every start with the kit; they pin the game version the mod is compiled for (4.0.0.1.218). Missing: the build stops and says which file and how to get it |
 | war index | made by the build from the game's own files with `tools/war-index.py`, in a venv of pinned packages (`tools/war-index-requirements.txt`, set up on first use in `~/.cache/modkit/war-index-venv`). Not the runtime's `war-index.json`: the game writes that only once a Pales war table has opened, and its tiles' defences are that war's |
-| interop to compile against | `IL2CPP_DIR`: MelonLoader's or KitLoader's set of the game (same generator options) |
+| interop to compile against | `IL2CPP_DIR`, default `<game>/KitLoader/Interop` (KitLoader generates it at its first start, or `dotnet <game>/KitLoader/core/KitLoader.Core.dll --generate <game>`); missing: the build stops and says so |
 
 Committed sources only (uncommitted editor work never reaches a release). The runtime builds deterministically
 (no local paths, no commit hash: see the csproj). Zip entries are sorted, with fixed permissions and the time of the

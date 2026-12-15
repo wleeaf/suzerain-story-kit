@@ -231,8 +231,8 @@
       {/if}
       <h3>Other things to check</h3>
       <ul>
-        <li>Is <code>ModKit.Runtime.dll</code> where your loader reads it: <code>Mods</code> for MelonLoader, <code>KitLoader/Mods</code> for KitLoader? Each loader needs its own build of it. (<a href="#/setup">Set up</a>, step 2)</li>
-        <li>No load report at all? The loader didn’t start the runtime. Its log says why: <code>MelonLoader/Latest.log</code> or <code>KitLoader.log</code> in the game folder.</li>
+        <li>Is the Suzerain Story Kit installed: <code>version.dll</code> next to <code>Suzerain.exe</code>, and <code>ModKit.Runtime.dll</code> in <code>KitLoader/Mods</code>? On Linux or Steam Deck, is the launch option set? (<a href="#/setup">Set up</a>, step 1)</li>
+        <li>No load report at all? KitLoader didn’t start the runtime. <code>KitLoader.log</code> in the game folder says why.</li>
         <li>Did you play to the right turn, in a campaign of {story}?</li>
         <li>Does it have a rule (“Only available if”, “Publish when”, …) that was false at that point?</li>
         <li>Changed one of the game’s lines? If a game update changed that line, the game skips your edit and the load report says so.</li>
@@ -244,7 +244,7 @@
     <div class="n"><small aria-hidden="true">Part</small>5</div>
     <div class="body">
       <h2>Share it</h2>
-      <p>Send the zip to anyone. They need a mod loader and the runtime (steps 1 and 2 of <a href="#/setup">Set up</a>), then they unzip it into <code>StoryMods</code> exactly like you did. The zip is the same for both loaders: a player on MelonLoader and one on KitLoader install the same file.</p>
+      <p>Send the zip to anyone. They need the Suzerain Story Kit (step 1 of <a href="#/setup">Set up</a>, or “Suzerain Story Kit” on Nexus Mods), then they unzip your mod into <code>StoryMods</code> exactly like you did. If you publish it, list the Story Kit as a requirement.</p>
       <p>To remove a mod, delete its folder from <code>StoryMods</code>.</p>
     </div>
   </section>

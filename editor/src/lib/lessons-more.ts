@@ -502,7 +502,7 @@ export const MORE_LESSONS: Lesson[] = [
         'Give each line an answer the player clicks to go on, such as “You smiled at the thought.” The epilogue has no **Continue** button, so without one the editor uses “Continue.”',
         'Add a summary line or two.',
       ] },
-      { warn: 'Epilogue lines need the **dialogue index** of the story (Set up, step 4), because they are added to the game’s own epilogue.' },
+      { warn: 'Epilogue lines need the **dialogue index** of the story (Set up, step 3), because they are added to the game’s own epilogue.' },
       { h: 'Test it in the game' },
       { steps: PLAY('Play to the end of the story with the rule true. Your lines come in the epilogue, and on the summary page that follows.') },
     ],
@@ -651,7 +651,7 @@ export const MORE_LESSONS: Lesson[] = [
         ['Replace the text', 'The line says something else.'],
       ] },
       { steps: [
-        'Connect the dialogue index first (Set up, step 4).',
+        'Connect the dialogue index first (Set up, step 3).',
         'Under **Game edits › Game conversation edits**, click **+ New game conversation edit** and pick a conversation by its title. Remember a line but not its conversation? Type a few of its words under **Or find a line**.',
         'Click a line, choose an edit, and write it.',
       ] },

@@ -91,7 +91,7 @@ export const ending: ContentType = {
  *  then back to the game's epilogue (or to its end, "instead"). */
 function epilogueEdit(it: any, ctx: Ctx) {
   const name = epilogueName(ctx.pack);
-  if (!ctx.dx) { ctx.err(`Connect the dialogue index of ${ctx.storyName} (Set up, step 4): the epilogue lines are added to the game’s epilogue, which the editor reads from it.`); return; }
+  if (!ctx.dx) { ctx.err(`Connect the dialogue index of ${ctx.storyName} (Set up, step 3): the epilogue lines are added to the game’s epilogue, which the editor reads from it.`); return; }
   const conv = dxConversation(ctx.dx, name);
   if (!conv?.root) { ctx.err(`Your dialogue index has no epilogue for ${ctx.storyName}. Run the game once with the newest runtime, then connect the index again.`); return; }
   const nodes = [...dxNodes(ctx.dx, conv.root).values()];

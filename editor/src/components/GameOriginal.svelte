@@ -20,7 +20,7 @@
 {#if !ref}
   <p class="none">Pick it first.</p>
 {:else if !rec}
-  <p class="none">{dxFor(app.mod.pack) ? 'Your game doesn’t have it (any more).' : 'Connect the dialogue index (Set up, step 4) to see it.'}</p>
+  <p class="none">{dxFor(app.mod.pack) ? 'Your game doesn’t have it (any more).' : 'Connect the dialogue index (Set up, step 3) to see it.'}</p>
 {:else}
   <div class="orig telex torn">
     {#each paths.filter(Boolean) as p}

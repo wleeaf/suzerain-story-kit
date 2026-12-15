@@ -7,14 +7,20 @@ import { type GameIndex, normalizeIndex } from './gameindex.ts';
 /** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
 
-/** Which mod loader the player runs the kit on. `melon` is step 1 done (the loader installed), whichever loader it is. */
-export type KitLoaderChoice = 'melonloader' | 'kitloader';
-export interface SetupProgress { os: 'windows' | 'linux'; loader: KitLoaderChoice; melon: boolean; runtime: boolean; started: boolean }
+/** Set up's progress: `kit` is step 1 done (the Suzerain Story Kit installed), `started` step 2 (the game started once). */
+export interface SetupProgress { os: 'windows' | 'linux'; kit: boolean; started: boolean }
 const SETUP_KEY = 'modkit.setup';
 function loadSetup(): SetupProgress {
-  const fresh: SetupProgress = { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', loader: 'melonloader', melon: false, runtime: false, started: false };
-  // Merge over the defaults: progress saved by an older editor may lack fields.
-  try { const s = localStorage.getItem(SETUP_KEY); const v = s && JSON.parse(s); if (v && typeof v === 'object') return { ...fresh, ...v }; } catch { /* fresh */ }
+  const fresh: SetupProgress = { os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux', kit: false, started: false };
+  try {
+    const s = localStorage.getItem(SETUP_KEY); const v = s && JSON.parse(s);
+    if (v && typeof v === 'object') {
+      // Older editors had two steps (a loader, then the runtime) and let the player pick MelonLoader or KitLoader.
+      // Only KitLoader is supported now, so only a KitLoader set-up counts as step 1 done.
+      const kit = typeof v.kit === 'boolean' ? v.kit : v.loader === 'kitloader' && !!v.melon && !!v.runtime;
+      return { os: v.os === 'windows' || v.os === 'linux' ? v.os : fresh.os, kit, started: !!v.started };
+    }
+  } catch { /* fresh */ }
   return fresh;
 }
 function store(key: string, value: string) {

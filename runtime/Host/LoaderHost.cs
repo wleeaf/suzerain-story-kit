@@ -1,4 +1,3 @@
-#if KITLOADER
 using KitLoader;
 
 [assembly: KitMod(typeof(ModKit.Runtime.LoaderEntry), "ModKit Runtime", ModKit.Runtime.Plugin.Version, "Wleeaf")]
@@ -46,4 +45,3 @@ sealed class LoaderKitHost : IKitHost
         public void Attach() => _hook.Attach();
     }
 }
-#endif

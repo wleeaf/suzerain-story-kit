@@ -1,13 +1,12 @@
 namespace ModKit.Runtime;
 
 /// <summary>
-/// The mod loader ModKit runs on. The kit's code talks only to this; each loader gets a small adapter:
-/// <c>MelonEntry</c> (MelonLoader, built with -p:KitHost=MelonLoader, the default) and <c>LoaderEntry</c>
-/// (KitLoader, built with -p:KitHost=KitLoader).
+/// The mod loader ModKit runs on: KitLoader, through the small adapter <c>LoaderEntry</c> (Host/LoaderHost.cs). The
+/// kit's code talks only to this, so the loader's API stays in one file.
 /// </summary>
 public interface IKitHost
 {
-    /// <summary>"MelonLoader 0.7.3", "KitLoader 0.1.0": for the log and the load report.</summary>
+    /// <summary>"KitLoader 0.1.0": for the log and the load report.</summary>
     string Name { get; }
     IKitLog Log { get; }
     /// <summary>The game folder (where Suzerain.exe is).</summary>

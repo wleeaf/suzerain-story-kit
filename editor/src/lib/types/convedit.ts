@@ -260,7 +260,7 @@ export const convedit: ContentType = {
 
   check(it, ctx) {
     if (!it.conversation) { ctx.err('Pick the game conversation to edit.'); return; }
-    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 4) to check these edits against your game.`); return; }
+    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 3) to check these edits against your game.`); return; }
     const conv = dxConversation(ctx.dx, it.conversation);
     if (!conv) ctx.err(`${ctx.storyName} has no conversation “${it.conversation}” in your game.`);
     else if (!conv.root) ctx.err(`The game has no script for “${conv.title || it.conversation}”.`);

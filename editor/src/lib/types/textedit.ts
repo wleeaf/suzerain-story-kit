@@ -136,7 +136,7 @@ export const textedit: ContentType = {
       if (!it.rule.trim()) ctx.err('Pick the rule that decides when your text shows.');
       ctx.checkExpr('The “while” rule', it.rule, 'condition');
     }
-    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 4) to check this change against your game.`); return; }
+    if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 3) to check this change against your game.`); return; }
     const rec = gameRecord(ctx.dx, it.target);
     if (!rec) { ctx.err(`Your game has no “${it.target}” in ${ctx.storyName}.`); return; }
     const now = rec.fields[it.field];

@@ -1,10 +1,10 @@
 // InteropCheck <ModKit.Runtime.dll> <interop folder>
 // Lists the members of the game's interop assemblies the runtime calls but the folder's set lacks, and exits 1 if
-// there are any. MelonLoader generates its interop with Unity's own libraries, which restore methods IL2CPP
-// stripped; KitLoader can't ship those libraries, so its set (<game>/KitLoader/Interop) lacks a few overloads
-// (ImageConversion.LoadImage(tex, bytes, bool), ScreenCapture.CaptureScreenshot(path)). A call to one compiles
-// against MelonLoader's set and fails in the game on KitLoader with MissingMethodException. Run it on both builds
-// against KitLoader's set before a release.
+// there are any. KitLoader generates the set on the player's machine without Unity's own libraries (it can't ship
+// them), so methods IL2CPP stripped from the game are not in it: ImageConversion.LoadImage(tex, bytes, bool) and
+// ScreenCapture.CaptureScreenshot(path), for example. A call to one compiles against a set made with Unity's
+// libraries (KitLoader/unity-libs, or an older loader's set) and fails in the game with MissingMethodException.
+// Run it on the release build against a plain <game>/KitLoader/Interop before a release.
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;

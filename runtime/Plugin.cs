@@ -7,20 +7,19 @@ namespace ModKit.Runtime;
 /// Loads data mods from &lt;game&gt;/StoryMods into the game's own database. A mod is a folder with mod.json and
 /// data/&lt;File&gt;.json files shaped like the game's (<c>{"items": [...]}</c>). Just before the game parses its
 /// database, each mod file is merged into the game file of the same name; the game then loads it as its own.
-/// The loader drives it through a small entry class (Host/MelonHost.cs or Host/LoaderHost.cs).
+/// KitLoader drives it through a small entry class (Host/LoaderHost.cs).
 /// </summary>
 public static class Plugin
 {
     public const string Version = "0.1.0";
     internal static IKitLog Log;
-    /// <summary>The loader the kit runs on (MelonLoader or KitLoader).</summary>
+    /// <summary>The loader the kit runs on (KitLoader).</summary>
     internal static IKitHost Host;
     internal static string ModsDir;
     internal static List<StoryMod> Mods = new();
     internal static List<MergeRecord> LastMerge = new();
     /// <summary>Problems with mod folders and with the runtime itself, for the load report.</summary>
     internal static List<ModProblem> Problems = new();
-    static bool _patchedByUs;
 
     public static void Initialize(IKitHost host)
     {
@@ -53,13 +52,8 @@ public static class Plugin
 
     static void Patch(params Type[] patches)
     {
-        // If the loader patched everything already (an older MelonLoader that ignores HarmonyDontPatchAll), patching again
-        // would run the merge twice.
-        bool already = false;
-        try { already = HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => HarmonyLib.Harmony.GetPatchInfo(m)?.Owners.Contains(Host.Harmony.Id) == true) && !_patchedByUs; }
-        catch { }
-        if (already) { Log.Warning("The game was already hooked by the loader; playtest hooks may be active."); return; }
-        _patchedByUs = true;
+        // KitLoader patches nothing by itself: each group is applied here, one class at a time, so a game update that
+        // breaks one hook (the playtest's, say) doesn't take the database merge down with it.
         foreach (var t in patches)
         {
             try { Host.Harmony.CreateClassProcessor(t).Patch(); }

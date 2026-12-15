@@ -323,7 +323,8 @@ Totals:
   `$andRule` while it merges, so a game update to the record's rule is kept. An instruction gate takes the rows whose
   changes mention a text (3.1's "contains"), or every row; the game index (format 8) lists each instruction's rows, so
   the form shows which rows it takes and the compiler catches a text no row mentions.
-- **The runtime runs on either loader**, MelonLoader or KitLoader (see the README's Build section).
+- **The runtime runs on KitLoader** (see the README's Build section). It also had a MelonLoader build until
+  2026-12-15, when MelonLoader was retired; the runs below marked MelonLoader are from before that.
 
 ### Closed in stage 10
 

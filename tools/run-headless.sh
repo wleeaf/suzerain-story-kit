@@ -1,9 +1,9 @@
 #!/bin/bash
 # Runs Suzerain with no window, through Proton and gamescope's headless backend, so checks can run while the
-# computer is in use. Stops when the loader's log matches STOP_ON, or after TIMEOUT seconds. The log is KitLoader.log
-# when KitLoader is installed (its version.dll), MelonLoader/Latest.log otherwise; LOG=... overrides.
+# computer is in use. Stops when KitLoader.log (in the game folder) matches STOP_ON, or after TIMEOUT seconds.
 #   tools/run-headless.sh [STOP_ON regex] [TIMEOUT seconds]
-# Linux + Steam only. Steam must be running (the game checks ownership through it).
+# Linux + Steam only. Steam must be running (the game checks ownership through it). The game folder must be on
+# KitLoader (the Suzerain Story Kit): its version.dll and KitLoader/Mods/ModKit.Runtime.dll.
 #
 # Saves: the game keeps one turn save per turn of a campaign, so a run that plays into a turn replaces that turn's
 # save. Before the game starts, every save file is copied to a snapshot (SNAPSHOTS/<time>/, a reflink copy where the
@@ -11,18 +11,13 @@
 # run made or changed are kept in the snapshot's made/ folder. KEEP_SAVES=1 leaves the run's saves in place (the
 # snapshot is still taken). The newest KEEP_SNAPSHOTS snapshots are kept.
 set -u
-STOP_ON=${1:-'Load report written|story mods failed|Load report failed'}
+STOP_ON=${1:-'Load report written|story mods failed|Load report failed|starts without mods|continues without mods'}
 TIMEOUT=${2:-300}
 STEAM=${STEAM:-$HOME/.local/share/Steam}
 GAME=${GAME:-$STEAM/steamapps/common/Suzerain}
 PROTON=${PROTON:-$STEAM/steamapps/common/Proton 11.0}
 RUNTIME=${RUNTIME:-$STEAM/steamapps/common/SteamLinuxRuntime_4}
-# KitLoader's version.dll says so in its version resource (UTF-16).
-if [ -f "$GAME/version.dll" ] && LC_ALL=C grep -qaP 'K\x00i\x00t\x00L\x00o\x00a\x00d\x00e\x00r\x00' "$GAME/version.dll"; then
-  LOG=${LOG:-$GAME/KitLoader.log}
-else
-  LOG=${LOG:-$GAME/MelonLoader/Latest.log}
-fi
+LOG=$GAME/KitLoader.log
 SAVES=${SAVES:-$STEAM/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain}
 SNAPSHOTS=${SNAPSHOTS:-$HOME/.local/share/modkit/save-snapshots}
 KEEP_SNAPSHOTS=${KEEP_SNAPSHOTS:-10}
@@ -30,10 +25,20 @@ KEEP_SAVES=${KEEP_SAVES:-0}
 
 pgrep -x steam >/dev/null || { echo "Steam is not running." >&2; exit 2; }
 pgrep -x Suzerain.exe >/dev/null && { echo "Suzerain is already running." >&2; exit 2; }
+# KitLoader's version.dll says so in its version resource (UTF-16 "KitLoader").
+if ! { [ -f "$GAME/version.dll" ] && LC_ALL=C grep -qaP 'K\x00i\x00t\x00L\x00o\x00a\x00d\x00e\x00r\x00' "$GAME/version.dll"; }; then
+  echo "The game folder is not on KitLoader: $GAME/version.dll is $([ -f "$GAME/version.dll" ] && echo "another loader's" || echo missing)." >&2
+  echo "Install the Suzerain Story Kit (version.dll and the KitLoader folder; remove any other loader first). Only KitLoader is supported." >&2
+  exit 2
+fi
+[ -f "$GAME/KitLoader/Mods/ModKit.Runtime.dll" ] \
+  || { echo "No ModKit Runtime in $GAME/KitLoader/Mods: install the Suzerain Story Kit, or build it (cd runtime && dotnet build -c Release -t:Deploy)." >&2; exit 2; }
 
-# Memory: the game needs ~4.5 GB and can leak. Refuse to start without MIN_AVAIL_MB free, and run it in its own
-# scope capped at MEM_MAX RAM plus SWAP_MAX swap (a RAM-only cap let one run push 15 GB into swap).
-MIN_AVAIL_MB=${MIN_AVAIL_MB:-6656}
+# Memory: the game needs ~4.5 GB and can leak. Refuse to start without MIN_AVAIL_MB free, run it in its own scope
+# capped at MEM_MAX RAM plus SWAP_MAX swap (a RAM-only cap let one run push 15 GB into swap), and stop it if the
+# machine drops below STOP_AVAIL_MB while it runs (other work on the machine matters more than the run).
+MIN_AVAIL_MB=${MIN_AVAIL_MB:-8192}
+STOP_AVAIL_MB=${STOP_AVAIL_MB:-1536}
 MEM_MAX=${MEM_MAX:-6G}
 SWAP_MAX=${SWAP_MAX:-1G}
 avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
@@ -68,7 +73,7 @@ restore_saves() {
 export STEAM_COMPAT_DATA_PATH=$STEAM/steamapps/compatdata/1207650
 export STEAM_COMPAT_CLIENT_INSTALL_PATH=$STEAM
 export SteamAppId=1207650 SteamGameId=1207650
-export WINEDLLOVERRIDES="version=n,b"   # load the loader's version.dll proxy (MelonLoader or KitLoader)
+export WINEDLLOVERRIDES="version=n,b"   # load KitLoader's version.dll proxy
 
 start=$(date +%s)
 cd "$GAME"
@@ -91,6 +96,8 @@ result=timeout
 while kill -0 $pid 2>/dev/null; do
   if [ -f "$LOG" ] && [ $(stat -c %Y "$LOG") -ge $start ] && grep -qE "$STOP_ON" "$LOG"; then result=matched; break; fi
   [ $(( $(date +%s) - start )) -ge $TIMEOUT ] && break
+  avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+  if [ "$avail" -lt "$STOP_AVAIL_MB" ]; then echo "Only ${avail} MB available: stopping the game." >&2; result=low-memory; break; fi
   sleep 3
 done
 kill -0 $pid 2>/dev/null || result="exited:$result"

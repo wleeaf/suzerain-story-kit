@@ -110,7 +110,8 @@ const S = (cls: string, m: string, ...a: any[]) => z.interp.runStatic(cls, m, a)
 // ---------------------------------------------------------------- the mod
 const mod: Mod = newMod('StoryPack_Rizia');
 Object.assign(mod, {
-  id: 'zille-war', name: 'The Zille War', version: `${report.inputs.version || '1.5.0'}-kit`, idSeed: '5A11',
+  // The kit port is released as The Zille War 2.0.0 (the 3.1 mod it is made from was 1.5.0; the report names its version).
+  id: 'zille-war', name: 'The Zille War', version: '2.0.0', idSeed: '5A11',
   description: 'King Romus can go to war for Zille: the road to war after Konstantium, the balcony speech, and Operation Northern Crown on a war map of its own. Ported from the Zille War 3.1 mod.',
 });
 

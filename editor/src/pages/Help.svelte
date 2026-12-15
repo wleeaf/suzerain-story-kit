@@ -40,8 +40,8 @@
     <dt>Turn and step</dt><dd>The game moves in turns, and each turn in steps. Each step opens a few things on the map.</dd>
     <dt>Event</dt><dd>One of the game’s own conversations, decisions or bills. You place yours next to one of them.</dd>
     <dt>Map place</dt><dd>Where a conversation’s icon sits on the map.</dd>
-    <dt>Runtime</dt><dd>The small mod (<code>ModKit.Runtime.dll</code>) that loads story mods into the game.</dd>
-    <dt>Mod loader</dt><dd>The tool that lets the game load mods such as the runtime: <b>MelonLoader</b>, free and widely used, or <b>KitLoader</b>, the Story Kit’s own. Only one can be installed at a time; story mods work the same on both.</dd>
+    <dt>Runtime</dt><dd>The small mod (<code>ModKit.Runtime.dll</code>, in <code>KitLoader/Mods</code>) that loads story mods into the game.</dd>
+    <dt>Story Kit</dt><dd>The Suzerain Story Kit: what players install once to play story mods. It holds <b>KitLoader</b>, the mod loader that lets the game load the runtime, and the runtime itself.</dd>
     <dt>Load report</dt><dd>The file <code>StoryMods/load-report.json</code>, written at every start, that says what loaded.</dd>
   </dl>
 
@@ -54,7 +54,7 @@
     <section><h3>Can I work on two mods?</h3>
       <p>One at a time. Download the current one, then start a new mod from the Write page. Open the old one again with its project file.</p></section>
     <section><h3>The game updated and my lists look wrong.</h3>
-      <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 4.</p></section>
+      <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 3.</p></section>
     <section><h3>My conversation doesn’t appear.</h3>
       <p>Follow step 4 on <a href="#/test">Test in game</a>. The usual causes are a doubled folder, an old save, or a rule that was false.</p></section>
     <section><h3>Can I break my saves?</h3>
