@@ -268,8 +268,16 @@ public static class Playtest
         {
             case 0:   // main menu up and settled
             {
+                // A game's first start (a fresh prefix, as tools/run-headless.sh's test prefix is at first) asks for
+                // analytics consent before the main menu: declined, as the default that sends nothing.
+                var consent = UnityEngine.Object.FindObjectOfType<ConsentPanel>();
+                if (consent != null && consent.IsShowing()) { Say("First start: the analytics consent panel; declined"); consent.OnDeclineClick(); _at = now + 3; return; }
                 var menu = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
-                if (menu == null || !menu.IsShowing()) { _at = now + 2; return; }
+                if (menu == null || !menu.IsShowing())
+                {
+                    if (now - _menuWaitSaid > 60) { _menuWaitSaid = now; Say("Waiting for the main menu: " + ShowingPanels()); }
+                    _at = now + 2; return;
+                }
                 _stage = 1; _at = now + 10; return;
             }
             case 1:
@@ -326,6 +334,27 @@ public static class Playtest
 
     /// <summary>"load": the newest save of the playtest campaign, of this story, made at the start of the turn asked for
     /// (a turn save); never a save of another campaign.</summary>
+    static float _menuWaitSaid;
+
+    /// <summary>The UI panels showing now (the main menu wait says what is in its way).</summary>
+    static string ShowingPanels()
+    {
+        var names = new List<string>();
+        try
+        {
+            foreach (var mb in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>())
+            {
+                var panel = mb?.TryCast<IUIPanel>();
+                if (panel == null) continue;
+                bool showing = false;
+                try { showing = panel.IsShowing(); } catch { }
+                if (showing) names.Add(mb.GetIl2CppType().Name);
+            }
+        }
+        catch (Exception e) { return "? " + e.Message; }
+        return names.Count == 0 ? "no panel showing" : string.Join(", ", names.Distinct());
+    }
+
     static void LoadStart(float now)
     {
         var pm = Find<PersistenceManager>();
