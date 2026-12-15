@@ -2,10 +2,10 @@
 
 usage: war-index.py <game folder or StandaloneWindows64 bundle folder> <out war-index.json> [stamp]
 
-The runtime writes the same file from the running game (runtime/WarIndex.cs); this script makes it offline, for the
-kit's own tests, for players who want the map in the editor before their first war, and for release/build.sh, which
-compiles story mods against it (the same game files give the same file; the runtime's copy holds the tiles' defences as
-the war that opened the table left them). Needs the packages in war-index-requirements.txt (UnityPy). It reads only
+The runtime writes the same file at the game's start from the same assets (runtime/WarIndexStart.cs) and again from
+the running game when a war opens (runtime/WarBridge.cs); this script makes it without the game, for the kit's own
+tests and for release/build.sh, which compiles story mods against it (the same game files give the same file; the
+runtime's in-war copy holds the tiles' defences as that war set them up). Needs the packages in war-index-requirements.txt (UnityPy). It reads only
 the bundles that hold the war (found by scanning each bundle block by block; every size: the Marine unit's bundle is
 over 5 MB), about 1.5 GB at the peak, never writes game data anywhere but <out>, and the file it writes is the
 player's own: it is not shipped with the kit.

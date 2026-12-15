@@ -185,7 +185,7 @@
 {#if app.mod.pack !== 'StoryPack_Rizia'}
   <div class="callout bad"><b>Only the Rizia story has a war map.</b> Pick Rizia on the Overview page to set up the board.</div>
 {:else if !w}
-  <div class="callout warn"><b>The war index isn’t connected.</b> The board is drawn from <code>war-index.json</code>, which the runtime writes next to the game index the first time you open a war in the game (or <code>tools/war-index.py</code> makes it from the game files). Connect it on the <a href="#/setup">Set up</a> page. Until then the operation uses the board of the game’s {b.template.replace('_', ' ')} as it is.</div>
+  <div class="callout warn"><b>The war index isn’t connected.</b> The board is drawn from <code>war-index.json</code>, which the runtime writes next to the game index when the game starts with the kit (or <code>tools/war-index.py</code> makes it from the game files). Connect it on the <a href="#/setup">Set up</a> page. Until then the operation uses the board of the game’s {b.template.replace('_', ' ')} as it is.</div>
 {:else}
 {#if !knowsGame(w)}
   <div class="callout warn"><b>The war index isn’t connected.</b> This board is on your own war map, so it is drawn, checked and written out without it. Only the game’s unit types are missing: you can place your own unit types, and units already on the board stay as they are. Connect <code>war-index.json</code> on the <a href="#/setup">Set up</a> page to place the game’s units and check them.</div>

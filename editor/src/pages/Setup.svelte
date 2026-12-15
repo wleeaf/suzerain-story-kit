@@ -163,7 +163,7 @@
         <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
       {/if}
       {#if war.tiles}
-        <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'offline' ? ', made from the game files' : ''}.</div>
+        <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'game' ? ', as your last war set it up' : ', made from the game files'}.</div>
       {/if}
       <p>After a game update, start the game once more and connect again here.</p>
     {:else}
@@ -181,7 +181,7 @@
       <tbody>
         <tr><td><code>game-index.json</code></td><td><b>Needed.</b> The characters, places, turns and values of your game.</td></tr>
         <tr><td><code>dialogue-index-StoryPack_Rizia.json</code>, <code>dialogue-index-StoryPack_Main.json</code> (Sordland), …</td><td>One per story. Needed to change the game’s own conversations, texts and decrees.</td></tr>
-        <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map. The runtime writes it the first time a war map opens in your game.</td></tr>
+        <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map. The runtime writes it with the game index when the game first starts with the kit, from the game’s own files.</td></tr>
       </tbody>
     </table>
     <p class="hint">{hasFS ? 'With the folder, the editor reads all of them at once, and can later save your mod straight into the game. ' : ''}When picking files, select them all in the file window ({win ? 'Ctrl+A or Ctrl+click' : 'Ctrl+A or Ctrl+click'}) and click Open; other files are ignored. Your mod never contains these files or the game’s text.</p>

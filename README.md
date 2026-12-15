@@ -492,12 +492,17 @@ changed by hand. A war operation picks the map under its board, "Starts from".
 
 `StoryMods/war-index.json` lists what the editor needs to draw the board: every tile of the Pales map (type, ground,
 shore, defence, neighbours, centre, size and outline in map space), the unit types, the objectives, the game's
-operations in the kit format above (to copy from), and the war settings. The runtime writes it the first time a war
-board is set up (and again when the game or the runtime changes). Before that, `tools/war-index.py <game folder> <out>`
-derives the same file offline from the game's asset bundles (the packages in `tools/war-index-requirements.txt`); its
-tile outlines are traced the same way (`WarIndex.Shape`, checked in the self-test). The offline file holds each tile's
-defence as the game's data has it, the runtime's as the war that opened the table left it; a mod compiles the same from
-either (the release build uses the offline one). Neither is shipped: it is the player's own game.
+operations in the kit format above (to copy from), and the war settings. The runtime writes it at the game's first start
+with the kit, next to the game index (and again when the game or the runtime changes): once the menu is up it loads the
+Pales war map and war prefabs and the War folder's unit types and objectives through the game's Addressables, reads
+them without putting anything in the scene, and releases them (`"source": "assets"`; about a second in the background,
+some 0.5 s of it on the main thread spread over frames, the longest about 30 ms). The first time a war board is set up
+in the game it writes the file once more from the running war (`"source": "game"`), which differs only in the tiles'
+defences, as that war set them up. `tools/war-index.py <game folder> <out>` derives the same file offline from the
+game's asset bundles (the packages in `tools/war-index-requirements.txt`), without the game; its tile outlines are traced
+the same way (`WarIndex.Shape`, checked in the self-test), though a few points of a few tiles differ by a pixel of the
+mask, as the runtime reads the masks back through the GPU. A mod compiles the same from any of them (the release build
+uses the offline one). None is shipped: it is the player's own game.
 
 In the editor, a **war operation** is written like any other item (phases with "when and where", the board on the
 map, events, how it ends), and **New war** in the Write sidebar writes a whole war from a few answers: the operation,
