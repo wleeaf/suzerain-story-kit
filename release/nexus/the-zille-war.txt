@@ -12,9 +12,9 @@ Requirements tab:  Suzerain Story Kit (Nexus mod, required). Add it as a require
 Install method:    manual (no Vortex)
 Permissions:       the story text, art and data are the author's: free to play, not licensed for reuse (see "Rights")
 Files:             Suzerain-The-Zille-War-2.0.0.zip (main file)
-                   sha256 23356cea7eb1f28c29ec9f378b96c910ddcea0497a68ebaf28f2e1821db1c0c3
-                   VirusTotal: 0 / 61 (2026-12-15; 3 engines timed out)
-                   https://www.virustotal.com/gui/file/23356cea7eb1f28c29ec9f378b96c910ddcea0497a68ebaf28f2e1821db1c0c3
+                   sha256 dbb43b9f1aa43d3b4c43c7ac26c0783dad09218f52e32f373364e21f2515c309
+                   VirusTotal: 0 / 63 (2026-12-16)
+                   https://www.virustotal.com/gui/file/dbb43b9f1aa43d3b4c43c7ac26c0783dad09218f52e32f373364e21f2515c309
 Old versions:      Suzerain-The-Zille-War-Wleeaf-Edition-1.5.0-Windows-Linux-SteamDeck.zip and the macOS zip
                    (Suzerain 3.1 only)
 Page images:       the existing gallery (media/nexus, not tracked); no Torpor Games logos or key art.

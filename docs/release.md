@@ -68,16 +68,16 @@ again after every deployment, and the runtime centred the camera on every show. 
 Details: `docs/zille-port.md`, "After 0.1.0's camera fix". Test runs now run in a Proton prefix of their own, so they
 can no longer leak saves into the player's game through Steam Cloud (same section).
 
-Built from modkit 4897dad (adds to adc1eee: c6fe129, the newspaper lists the turn's newest article on top, the game's
+Built from modkit f91f04b, zille-war d601226 (adds the fresh-user feedback fixes: menu line in the top-left corner, README points to the website, mod scenes hold the end-turn button, a Music field, the Main menu look type with the Zille War's badge, war-index.json written at the first start, live tab sync, browsable pickers, the news preview, reopening a mod from its zip; before that, on adc1eee: c6fe129, the newspaper lists the turn's newest article on top, the game's
 own too; da37b24, map paint pictures kept across map loads; 88dbc4d, war map masks and pictures made in the background,
-so starting an operation no longer stalls; the redesigned editor), loader 487b880, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
+so starting an operation no longer stalls; the redesigned editor). The Zille War zip now has kit/MainMenuLook.json and needs this runtime or later. Loader 487b880, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
 game's files (`cd9a520abf00…`). Built twice: same bytes (both zips and both `.sha256` lists).
 
 | file | size | sha256 |
 |---|---|---|
-| Suzerain-Story-Kit-0.1.0.zip | 37,107,714 | bb2ee9156f994bf3c252a023958076242d118cadf5221889944a4a6bcee4c87c |
-| Suzerain-The-Zille-War-2.0.0.zip | 12,436,445 | 23356cea7eb1f28c29ec9f378b96c910ddcea0497a68ebaf28f2e1821db1c0c3 |
-| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 531,456 | d37f0ea0948718e61692c42ebc06be484fdadb7e875319e42c82b44c66d1bc1e |
+| Suzerain-Story-Kit-0.1.0.zip | 37,122,134 | d31633add94d9a19043cce8aa4612573c8dda6717d87de591e2d41b1ce63dcb7 |
+| Suzerain-The-Zille-War-2.0.0.zip | 12,436,843 | dbb43b9f1aa43d3b4c43c7ac26c0783dad09218f52e32f373364e21f2515c309 |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 566,272 | 751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319 |
 | in the kit: version.dll | 66,048 | 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94 (unchanged) |
 
 What changed against the build before: in the kit, ModKit.Runtime.dll only; in the Zille War zip, `kit/MapPaint.json`
