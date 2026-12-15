@@ -60,3 +60,19 @@ export function fitProblem(img: ModImage, fit: ImageFit | undefined): string | n
     return `The picture “${img.name}” is ${img.w}×${img.h}; ${fit.what} is ${fit.w}×${fit.h} in the game, so it will look squeezed or stretched. Use a picture of about that shape.`;
   return null;
 }
+
+/** Whether a PNG can have clear parts: an alpha channel, or a transparency chunk before its pixels. Null when it
+ *  isn't a PNG. */
+export function pngHasClear(b: Uint8Array): boolean | null {
+  if (b.length < 26 || b[0] !== 0x89 || b[1] !== 0x50 || b[2] !== 0x4e || b[3] !== 0x47) return null;
+  const colour = b[25];
+  if (colour === 4 || colour === 6) return true;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  for (let at = 8; at + 8 <= b.length;) {
+    const len = dv.getUint32(at), kind = String.fromCharCode(b[at + 4], b[at + 5], b[at + 6], b[at + 7]);
+    if (kind === 'tRNS') return true;
+    if (kind === 'IDAT' || kind === 'IEND') return false;
+    at += 12 + len;
+  }
+  return false;
+}

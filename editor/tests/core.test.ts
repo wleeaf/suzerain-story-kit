@@ -10,8 +10,9 @@ import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex } from '../src/lib/gameindex.ts';
 import { artImage, sampleMod } from './sample-mod.ts';
-import { addImage, fromBase64, imageName, pngSize } from '../src/lib/images.ts';
-import { TYPES, FAMILIES, newItem, typeById } from '../src/lib/types/index.ts';
+import { addImage, fromBase64, imageName, pngSize, pngHasClear, toBase64 } from '../src/lib/images.ts';
+import { MENU_BAND, MENU_LOGO, logoProblems, menuLayout } from '../src/lib/types/menulook.ts';
+import { TYPES, FAMILIES, newItem, typeById, familyOf } from '../src/lib/types/index.ts';
 import { placeList } from '../src/lib/dropdown.ts';
 import { autoGroups, commonOf, facetsOf, gameValueInfo, groupsMatching, nameWords, peopleTokens, searchOptions, valueKind, valueTurn, type PickOption } from '../src/lib/pick.ts';
 import { hiddenUntil } from '../src/lib/types/decree.ts';
@@ -1510,6 +1511,54 @@ if (needIndex('Wars (milestone 3)')) {
     ok(compile(pnone, ix, null, wf).problems.some(p => p.text.includes('keeps nothing for its phases')), 'a group over an operation that keeps nothing is a warning');
   }
   warStore.current = null;
+}
+
+// The main menu look (kit/MainMenuLook.json): a logo in place of SUZERAIN, and a title block under it.
+{
+  // The layout the runtime makes (MainMenuLookKit.BlockFor and LogoPlace, which MergeTest checks with the same numbers):
+  // 3.1's badge, "THE ZILLE WAR" at 44 and "Wleeaf Edition" at 19 of the 160-high band, the logo moved up about 20.
+  const both = menuLayout(true, true), none = menuLayout(false, false), only = menuLayout(true, false);
+  ok(both.block === 61 && both.titleY === 43 && both.subY === 19 && both.logo.min === 65 && both.logo.h === MENU_LOGO.h, 'menu look: title and line beneath at the band’s bottom, the logo moved up 24: ' + JSON.stringify(both));
+  ok(none.block === 0 && none.logo.min === (MENU_BAND.h - MENU_LOGO.h) / 2 && only.block === 38 && only.titleY === 20, 'menu look: with no block the logo stays centred; a title alone is lower: ' + JSON.stringify(only));
+  // A PNG's header and chunks, as the check reads them: an alpha channel, a palette with a transparency chunk, none.
+  const png = (w: number, h: number, colour: number, chunks: string[] = []) => {
+    const b: number[] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82];
+    for (const v of [w, h]) b.push(v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+    b.push(8, colour, 0, 0, 0, 0, 0, 0, 0);
+    for (const c of [...chunks, 'IDAT']) b.push(0, 0, 0, 0, ...[...c].map(x => x.charCodeAt(0)), 0, 0, 0, 0);
+    return new Uint8Array(b);
+  };
+  ok(pngHasClear(png(10, 10, 6)) === true && pngHasClear(png(10, 10, 3, ['PLTE', 'tRNS'])) === true && pngHasClear(png(10, 10, 2)) === false && pngHasClear(new Uint8Array([1, 2])) === null,
+    'menu look: a PNG has clear parts with an alpha channel or a transparency chunk');
+  const pic = (name: string, w: number, h: number, colour: number) => ({ name, w, h, data: toBase64(png(w, h, colour)) });
+  ok(logoProblems(pic('good', 650, 126, 6)).length === 0 && logoProblems(artImage('havas_courier_logo')).length === 0, 'menu look: a wide logo with a clear background passes');
+  const small = logoProblems(pic('small', 200, 40, 6)), tall = logoProblems(pic('tall', 400, 400, 6)), solid = logoProblems(artImage('havas_bridge'));
+  ok(small.length === 1 && small[0].includes('soft') && tall.length === 1 && tall[0].includes('smaller to fit') && solid.some(t => t.includes('no clear (transparent) parts')),
+    'menu look: a small logo, one of another shape and one with no clear parts are reported: ' + [...small, ...tall, ...solid].join(' / '));
+}
+if (needIndex('Main menu look: compiled to kit/MainMenuLook.json')) {
+  const m = newMod('StoryPack_Rizia');
+  m.id = 'look'; m.name = 'Look';
+  m.images.push(artImage('havas_courier_logo'));
+  const it = Object.assign(newItem(m, typeById('menulook')!), { logo: 'havas_courier_logo', heading: ' THE HAVAS BRIDGE ', subtitle: 'A Story Kit test' });
+  m.items.push(it);
+  const out = compile(m, ix);
+  const looks = out.kit.MainMenuLook?.items ?? [];
+  ok(out.errors.length === 0 && JSON.stringify(looks) === JSON.stringify([{ name: it.key, logo: 'mod:look/havas_courier_logo', title: 'THE HAVAS BRIDGE', subtitle: 'A Story Kit test', rules: true }]),
+    'menu look: written to kit/MainMenuLook.json, the logo as a mod picture: ' + JSON.stringify(looks) + out.errors.join());
+  ok(!out.problems.some(p => p.text.includes('logo')), 'menu look: a good logo needs no warning');
+  const bare = structuredClone(m); Object.assign(bare.items[0], { logo: '', heading: '', subtitle: '', rules: false });
+  const bo = compile(bare, ix);
+  ok(!bo.kit.MainMenuLook && bo.problems.some(p => p.level === 'warning' && p.text.includes('changes nothing')), 'menu look: an empty one writes nothing and says so');
+  const titleOnly = structuredClone(m); Object.assign(titleOnly.items[0], { logo: '', subtitle: '', rules: false });
+  ok(JSON.stringify(compile(titleOnly, ix).kit.MainMenuLook.items[0]) === JSON.stringify({ name: it.key, title: 'THE HAVAS BRIDGE', rules: false }), 'menu look: only what is set is written');
+  const long = structuredClone(m); long.items[0].heading = 'X'.repeat(41);
+  const two = structuredClone(m); two.items.push({ ...structuredClone(m.items[0]), id: 'other', key: 'Look_Other' });
+  ok(compile(long, ix).errors.some(e => e.includes('at most 40')) && compile(two, ix).problems.some(p => p.text.includes('the last in your list')),
+    'menu look: a title over 40 characters is an error; two looks in one mod are reported');
+  const solid = structuredClone(m); solid.images.push(artImage('havas_bridge')); solid.items[0].logo = 'havas_bridge';
+  ok(compile(solid, ix).problems.some(p => p.level === 'warning' && p.text.includes('no clear (transparent) parts')), 'menu look: a logo with no clear parts is a warning');
+  ok(familyOf('menulook')?.id === 'story', 'menu look: listed with the story’s types');
 }
 
 // Pictures: uploaded PNGs, a newspaper of the mod, a picture in an article and a new map place.

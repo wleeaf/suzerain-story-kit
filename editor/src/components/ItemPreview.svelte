@@ -22,6 +22,7 @@
   import { topics } from '../lib/types/codex.ts';
   import { countries, LEVELS } from '../lib/types/relation.ts';
   import { numbers, recountOf } from '../lib/types/lasting.ts';
+  import { MENU_BAND, menuLayout } from '../lib/types/menulook.ts';
 
   let { item }: { item: Item } = $props();
   const rule = (src: string) => describeCondition(src, friendly);
@@ -73,6 +74,12 @@
     return numbers(app.index, app.mod).find(o => o.value === item.value)?.label ?? (item.value || 'a number');
   });
   const recount = $derived(item.type === 'lasting' ? recountOf(app.index, app.mod.pack, item.value) : null);
+  // The main menu look: the menu's maroon band, measured in game (648×160), with the logo and the title block placed as
+  // the runtime places them (y up from the band's bottom, so flipped here).
+  const look = $derived(item.type === 'menulook' ? (() => {
+    const title = String(item.heading ?? '').trim(), sub = String(item.subtitle ?? '').trim();
+    return { title, sub, at: menuLayout(!!title, !!sub) };
+  })() : null);
   const gameApprovals = $derived(item.type === 'decreeedit' ? gameReactions(dxFor(app.mod.pack), item.decree) : []);
   const approvalOf = (name: string) => {
     const mine = reaction(name);
@@ -243,6 +250,34 @@
       </div>
       {#if String(item.keywords).trim()}<p class="foot">Linked from: {item.keywords}</p>{/if}
     </div>
+  {:else if item.type === 'menulook' && look}
+    {@const L = look.at.logo}
+    {@const H = MENU_BAND.h}
+    <div class="menu" aria-label="The main menu, as the game shows it">
+      <svg viewBox="0 0 {MENU_BAND.w} {H}" role="img">
+        <rect width={MENU_BAND.w} height={H} fill="#231818" />
+        <line x1="0" y1="0.5" x2={MENU_BAND.w} y2="0.5" stroke="#7b6a48" />
+        <line x1="0" y1={H - 0.5} x2={MENU_BAND.w} y2={H - 0.5} stroke="#7b6a48" />
+        {#if pic(item.logo)}
+          <image href={pic(item.logo)} x={(MENU_BAND.w - L.w) / 2} y={H - L.min - L.h} width={L.w} height={L.h} preserveAspectRatio="xMidYMid meet" />
+        {:else}
+          <text class="m-logo" x={MENU_BAND.w / 2} y={H - L.min - L.h / 2} dominant-baseline="central" text-anchor="middle" font-size={L.h * 0.72}>SUZERAIN</text>
+        {/if}
+        {#if look.title}
+          <text class="m-title" x={MENU_BAND.w / 2} y={H - look.at.titleY} dominant-baseline="central" text-anchor="middle" font-size="20" textLength={look.title.length > 22 ? 400 : undefined} lengthAdjust="spacingAndGlyphs">{look.title}</text>
+          {#if item.rules !== false}
+            {@const half = Math.min(200, look.title.length * 7.6)}
+            <line x1={MENU_BAND.w / 2 - half - 80} x2={MENU_BAND.w / 2 - half - 16} y1={H - look.at.titleY + 1} y2={H - look.at.titleY + 1} stroke="#f6e09c" stroke-opacity=".55" stroke-width="1.5" />
+            <line x1={MENU_BAND.w / 2 + half + 16} x2={MENU_BAND.w / 2 + half + 80} y1={H - look.at.titleY + 1} y2={H - look.at.titleY + 1} stroke="#f6e09c" stroke-opacity=".55" stroke-width="1.5" />
+          {/if}
+        {/if}
+        {#if look.sub}
+          <text class="m-sub" x={MENU_BAND.w / 2} y={H - look.at.subY} dominant-baseline="central" text-anchor="middle" font-size="14">{look.sub}</text>
+        {/if}
+      </svg>
+      <p class="m-menu">NEW GAME · LOAD · COLLECTIONS · OPTIONS</p>
+    </div>
+    <p class="foot">The band at the top of the main menu, to scale. {pic(item.logo) ? 'Your picture keeps its shape inside the logo’s place.' : 'The game’s own logo stays.'} The Story Kit’s line is in the screen’s top-left corner, away from it.</p>
   {:else if item.type === 'relation'}
     <div class="card overview">
       <div class="dtop"><span class="cat">Foreign relation</span><span>{countries(app.index, app.mod).find(c => c.value === item.country)?.label ?? 'no country'}</span></div>
@@ -306,6 +341,12 @@
 
 <style>
   .each { margin-left: 1rem; }
+  .menu { background: #0d0c0b; padding: 0 0 .8rem; border: 1px solid #3a3226; border-radius: 6px; overflow: hidden; }
+  .menu svg { display: block; width: 100%; height: auto; }
+  .m-logo { fill: #e9cf93; font-weight: 800; font-family: "Oswald", "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: .02em; }
+  .m-title { fill: #f6e09c; font-family: "Playfair Display", Georgia, "Times New Roman", serif; letter-spacing: 3px; }
+  .m-sub { fill: #dbd1b8; fill-opacity: .92; font-style: italic; font-family: "Playfair Display", Georgia, "Times New Roman", serif; letter-spacing: 1px; }
+  .m-menu { margin: .8rem .5rem 0; text-align: center; color: #e2c98d; font: 400 .62rem/1.4 "Playfair Display", Georgia, serif; letter-spacing: .1em; white-space: nowrap; overflow: hidden; text-overflow: clip; }
   .pv { display: flex; flex-direction: column; }
   .cond { color: var(--k-if); font-size: .78rem; }
   .chg { color: var(--k-set); font-size: .78rem; }

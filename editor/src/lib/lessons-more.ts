@@ -569,6 +569,27 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'menulook',
+    title: 'Give the main menu your mod’s look',
+    minutes: 3,
+    summary: 'Your logo in place of SUZERAIN, and your mod’s title under it, in the game’s gold.',
+    body: [
+      { p: 'The **main menu look** puts your mod on the game’s main menu: a picture of yours in place of the SUZERAIN logo, and a title under it in the game’s own letters and gold, between two fine gold rules, with a line beneath. The menu keeps the rest as it is.' },
+      { steps: [
+        'In the left sidebar, under **Story › Main menu look**, click **+ New main menu look**.',
+        'Write a title, in capitals, and a line beneath if you like. The preview shows the band as the game draws it.',
+        'For a logo, upload a PNG with a transparent background, about 650×126 pixels: the size of the game’s own. Leave it empty to keep SUZERAIN.',
+      ] },
+      { p: 'The menu has one logo. When players have several mods with a look, it shows the look of the last mod in their load order.' },
+      { h: 'Test it in the game' },
+      { steps: ['Download your mod and extract it into `StoryMods` (as in **Put it in the StoryMods folder**).', 'Start the game: your title is under the logo on the main menu.'] },
+    ],
+    tryIt: {
+      label: 'Add a main menu look',
+      build: mod => ({ items: [made(mod, 'menulook', 'The menu', { heading: 'THE HAVAS FAIR', subtitle: 'A story mod', rules: true })] }),
+    },
+  },
+  {
     id: 'saveimport',
     title: 'Keep the saves of an older version',
     minutes: 6,

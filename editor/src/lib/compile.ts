@@ -614,6 +614,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       if (source.images?.find(i => i.name === name)?.data === '') warn(`The picture “${name}” has no file in this browser. Upload it again.`);
       return imageKey(mod, name);
     },
+    picture: name => (source.images ?? []).find(i => i.name === name),
     claim: name => {
       if (!/^[A-Za-z0-9_]+$/.test(name)) err(`The internal name “${name}” may only use letters, digits and _.`);
       if (keys.has(name)) err(`Two parts of your mod have the same internal name “${name}”. Change one of them under Advanced.`);

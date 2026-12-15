@@ -148,6 +148,8 @@ export interface Ctx {
   claim: (name: string) => void;
   /** The game key ("mod:<id>/<name>") of an uploaded picture, '' for none; reports a missing one (`what` says where). */
   image: (name: string, what: string) => string;
+  /** An uploaded picture with its file (the pictures of `mod` here carry none), or undefined. */
+  picture: (name: string) => import('../model.ts').ModImage | undefined;
   /** A rule as a Lua expression (memory items as Variable["…"], the game's enum values in quotes). */
   luaRule: (src: string) => string;
   /** Many rules of one piece of Lua, with the tests they share written once (a text made of parts). */
