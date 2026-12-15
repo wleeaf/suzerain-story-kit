@@ -5,11 +5,12 @@ namespace ModKit.Runtime;
 /// <summary>
 /// The war index, StoryMods/war-index.json: what the editor needs to draw the war map and fill its pickers (tiles with
 /// their shape, terrain and neighbours; unit types; objectives; each game operation's setup as a starting template;
-/// the war settings). Written by the runtime from the running game (WarBridge, when a war map is first set up) and,
-/// identically shaped, by tools/war-index.py from the game's asset bundles. Never shipped: it is the player's own.
+/// the war settings). Written by the runtime at start from the game's assets (WarIndexStart, "assets"), again from the
+/// running game when a war map is first set up (WarBridge, "game": the tiles' defences as that war set them up) and,
+/// identically shaped, by tools/war-index.py from the game's asset bundles ("offline"). Never shipped: it is the player's own.
 ///
 /// Format 1:
-/// {"format": 1, "stamp", "source": "game" | "offline",
+/// {"format": 1, "stamp", "source": "assets" | "game" | "offline",
 ///  "map": {"name", "pack", "bounds": [x0, y0, x1, y1], "tiles": [{"name", "type", "ground", "shore", "defence",
 ///          "neighbours": [...], "centre": [x, y], "size": [w, h], "shape": [[x, y], ...]}]},
 ///  "unitTypes": [{"name", "title", "class", "side", "organization", "attack", "defence", "landSupport", "navalSupport",

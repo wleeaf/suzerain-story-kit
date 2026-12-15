@@ -133,26 +133,33 @@ static class WarBridge
     }
 
     // --- unit types: every one the game's war data references, by asset name ---
-    internal static Dictionary<string, WarUnitTypeData> UnitTypes(Managers mgr)
+    /// <summary>The unit types the war settings and the game's operations name (not the mods' operations).</summary>
+    internal static Dictionary<string, WarUnitTypeData> UnitTypesOf(WarConfiguration cfg, IEnumerable<WarOperationData> operations)
     {
         var d = new Dictionary<string, WarUnitTypeData>(StringComparer.Ordinal);
         void Add(WarUnitTypeData u) { if (u != null && !string.IsNullOrEmpty(u.name)) d.TryAdd(u.name, u); }
         void AddAll(IlList.List<WarUnitTypeData> l) { if (l != null) foreach (var u in l) Add(u); }
         void AddTokens(IlList.List<ConditionalWarTokenData> gs) { if (gs != null) foreach (var g in gs) if (g?.tokens != null) foreach (var t in g.tokens) Add(t?.unitType); }
-        var cfg = Config(mgr);
         if (cfg != null)
         {
             AddAll(cfg.allWarUnitTypeDatas); AddAll(cfg.reinforcementsUnitTypeDatas); AddAll(cfg.resistanceUnitTypeDatas);
             Add(cfg.paratrooperUnitTypeData); Add(cfg.marineUnitTypeData); Add(cfg.airStrikeUnitTypeData); Add(cfg.airSupportUnitTypeData);
         }
-        if (mgr?.operations != null)
-            foreach (var o in mgr.operations)
-            {
-                var w = o?.warOperationData;
-                if (w == null || Kit.Operations.ContainsKey(w.operationNameInDatabase ?? "")) continue;
-                AddTokens(w.enemyTokens); AddTokens(w.enemyTokenOverrides); AddTokens(w.playerCityTokens); AddTokens(w.enemyCityTokens);
-                AddTokens(w.playerCityTokenOverrides); AddTokens(w.enemyCityTokenOverrides);
-            }
+        foreach (var w in operations)
+        {
+            if (w == null || Kit.Operations.ContainsKey(w.operationNameInDatabase ?? "")) continue;
+            AddTokens(w.enemyTokens); AddTokens(w.enemyTokenOverrides); AddTokens(w.playerCityTokens); AddTokens(w.enemyCityTokens);
+            AddTokens(w.playerCityTokenOverrides); AddTokens(w.enemyCityTokenOverrides);
+        }
+        return d;
+    }
+
+    internal static Dictionary<string, WarUnitTypeData> UnitTypes(Managers mgr)
+    {
+        var ops = new List<WarOperationData>();
+        if (mgr?.operations != null) foreach (var o in mgr.operations) if (o?.warOperationData != null) ops.Add(o.warOperationData);
+        var d = UnitTypesOf(Config(mgr), ops);
+        void Add(WarUnitTypeData u) { if (u != null && !string.IsNullOrEmpty(u.name)) d.TryAdd(u.name, u); }
         // The mods' own unit types (kit/UnitType.json).
         try { foreach (var u in UnitBridge.All()) d[u.name] = u; } catch (Exception e) { Warn("mod unit types: " + e.Message); }
         // Unit types a mod names that no operation uses yet: load them as the game does (directory/name).
@@ -670,6 +677,26 @@ static class WarBridge
         // Tiles: every WarTile of the loaded war map, in the map's own space.
         var tiles = new List<WarTile>();
         foreach (var t in Resources.FindObjectsOfTypeAll<WarTile>()) if (t != null && t.gameObject.scene.IsValid()) tiles.Add(t);
+        var units = UnitTypes(mgr).Values.Where(u => !Kit.UnitTypes.ContainsKey(u.name)).ToList();
+        var mine = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var kop in Kit.Operations.Values) foreach (var ko in kop.Objectives ?? new()) mine.Add(ko.Name);
+        foreach (var ko in Kit.Objectives.Keys) mine.Add(ko);
+        var objectives = new List<WarObjectiveData>();
+        var om = mgr?.WarObjectiveManager;
+        if (om?.allObjectives != null) foreach (var o in om.allObjectives) if (o != null && !mine.Contains(o.name)) objectives.Add(o);
+        var ops = new List<WarOperationData>();
+        if (mgr?.operations != null) foreach (var o in mgr.operations) if (o?.warOperationData is WarOperationData w) ops.Add(w);
+        return Compose(stamp, "game", tiles, t => TileTexture(t), old, units, objectives, ops, Config(mgr), _saved);
+    }
+
+    /// <summary>The war index from its parts (WriteIndex in a war, WarIndexStart from the game's assets at start):
+    /// the war map's tiles (the map root is found from them), a tile's mask texture, the unit types, objectives and
+    /// operations of the game, and its war settings (the game's own: <paramref name="saved"/> while a mod operation's are
+    /// in force).</summary>
+    internal static JsonObject Compose(string stamp, string source, List<WarTile> tiles, Func<WarTile, Texture> texture, JsonObject old,
+        IEnumerable<WarUnitTypeData> unitTypes, IEnumerable<WarObjectiveData> objectiveList, IEnumerable<WarOperationData> operations,
+        WarConfiguration cfg, Dictionary<string, object> saved, Dictionary<string, JsonArray> shapes = null)
+    {
         Transform root = null;
         if (tiles.Count > 0)
         {
@@ -686,14 +713,13 @@ static class WarBridge
         {
             var name = nameOf[t.Pointer];
             var d = t.currentWarTileData;
-            var p = root != null ? root.InverseTransformPoint(t.transform.position) : t.transform.localPosition;
-            var ls = t.transform.lossyScale; var rs = root != null ? root.lossyScale : Vector3.one;
-            double w = rs.x != 0 ? ls.x / rs.x : ls.x, h = rs.y != 0 ? ls.y / rs.y : ls.y;
+            var (p, w, h) = Place(t, root);
             var nb = new List<string>();
             if (t.adjacentWarTiles != null) foreach (var a in t.adjacentWarTiles) if (a != null && nameOf.TryGetValue(a.Pointer, out var an)) nb.Add(an);
             nb = nb.Distinct().ToList(); nb.Sort(WarIndex.CompareTiles);
             JsonNode shape = null;
-            try { shape = TileShape(t, p.x, p.y, w, h); } catch { }
+            if (shapes != null && shapes.TryGetValue(name, out var made)) shape = made;
+            else try { var tex = texture(t); if (tex != null) shape = TileShape(tex, p.x, p.y, w, h); } catch { }
             if ((shape == null || shape.AsArray().Count == 0) && oldShapes.TryGetValue(name, out var keep)) shape = keep;
             tileArr.Add((name, new JsonObject
             {
@@ -729,35 +755,28 @@ static class WarBridge
                 ["bounds"] = bounds ?? new JsonArray(0, 0, 0, 0), ["tiles"] = new JsonArray(tileArr.Select(t => (JsonNode)t.o).ToArray()) }
             : (old?["map"] != null ? JsonNode.Parse(old["map"].ToJsonString()) : null) ?? new JsonObject { ["name"] = "", ["pack"] = "StoryPack_Rizia", ["bounds"] = new JsonArray(0, 0, 0, 0), ["tiles"] = new JsonArray() };
 
-        var units = UnitTypes(mgr).Values.Where(u => !Kit.UnitTypes.ContainsKey(u.name)).OrderBy(u => u.name, StringComparer.Ordinal).Select(u => (JsonNode)new JsonObject
+        var units = unitTypes.Where(u => u != null).GroupBy(u => u.name).Select(g => g.First()).OrderBy(u => u.name, StringComparer.Ordinal).Select(u => (JsonNode)new JsonObject
         {
             ["name"] = u.name, ["title"] = u.unitName, ["class"] = u.unitType.ToString(), ["side"] = u.unitAlignment.ToString(),
             ["organization"] = u.organization, ["attack"] = u.attack, ["defence"] = u.defence, ["landSupport"] = u.landSupport, ["navalSupport"] = u.navalSupport,
             ["trainable"] = u.isTrainable, ["canBlockade"] = u.canBlockade, ["capturedVariable"] = u.isCityCapturedVariableName ?? "", ["totalVariable"] = u.unitTotalCountVariableName ?? "",
         }).ToArray();
-        var mine = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var kop in Kit.Operations.Values) foreach (var ko in kop.Objectives ?? new()) mine.Add(ko.Name);
-        foreach (var ko in Kit.Objectives.Keys) mine.Add(ko);
         var objectives = new List<JsonNode>();
-        var om = mgr?.WarObjectiveManager;
-        if (om?.allObjectives != null)
-            foreach (var o in om.allObjectives)
-                if (o != null && !mine.Contains(o.name))
-                    objectives.Add(new JsonObject { ["name"] = o.name, ["title"] = o.objectiveName, ["description"] = o.objectiveDescription, ["tile"] = o.tileName, ["onStart"] = o.onStart, ["onComplete"] = o.onComplete });
+        foreach (var o in objectiveList)
+            if (o != null && !objectives.Any(x => (string)x["name"] == o.name))
+                objectives.Add(new JsonObject { ["name"] = o.name, ["title"] = o.objectiveName, ["description"] = o.objectiveDescription, ["tile"] = o.tileName, ["onStart"] = o.onStart, ["onComplete"] = o.onComplete });
         objectives.Sort((a, b) => string.CompareOrdinal((string)a["name"], (string)b["name"]));
         var ops = new List<JsonObject>();
-        if (mgr?.operations != null)
-            foreach (var o in mgr.operations)
-                if (o?.warOperationData is WarOperationData w && !Kit.Operations.ContainsKey(w.operationNameInDatabase ?? "") && !ops.Any(x => (string)x["operation"] == w.operationNameInDatabase))
-                    ops.Add(WarIndex.OpToJson(FromGame(w)));
+        foreach (var w in operations)
+            if (w != null && !Kit.Operations.ContainsKey(w.operationNameInDatabase ?? "") && !ops.Any(x => (string)x["operation"] == w.operationNameInDatabase))
+                ops.Add(WarIndex.OpToJson(FromGame(w)));
         ops.Sort((a, b) => string.CompareOrdinal((string)a["operation"], (string)b["operation"]));
         var settings = new JsonObject();
-        var cfg = Config(mgr);
         if (cfg != null)
         {
             var c = cfg;
             // While a mod operation runs, its own settings are in force: write the game's.
-            var s = _saved;
+            var s = saved;
             settings["turnLimit"] = s != null ? (int)s["turn"] : c.phaseWarTurnLimit;
             settings["reinforcementThreshold"] = s != null ? (int)s["rt"] : c.enemyReinforcementThreshold;
             settings["reinforcementCount"] = s != null ? (int)s["rn"] : c.enemyReinforcementNumber;
@@ -776,10 +795,27 @@ static class WarBridge
         }
         return new JsonObject
         {
-            ["format"] = WarIndex.Format, ["stamp"] = stamp, ["source"] = "game", ["map"] = map,
+            ["format"] = WarIndex.Format, ["stamp"] = stamp, ["source"] = source, ["map"] = map,
             ["unitTypes"] = new JsonArray(units), ["objectives"] = new JsonArray(objectives.ToArray()),
             ["operations"] = new JsonArray(ops.Select(o => (JsonNode)o).ToArray()), ["settings"] = settings,
         };
+    }
+
+
+    /// <summary>A tile's centre and size in the map root's space.</summary>
+    static (Vector3 p, double w, double h) Place(WarTile t, Transform root)
+    {
+        var p = root != null ? root.InverseTransformPoint(t.transform.position) : t.transform.localPosition;
+        var ls = t.transform.lossyScale; var rs = root != null ? root.lossyScale : Vector3.one;
+        return (p, rs.x != 0 ? ls.x / rs.x : ls.x, rs.y != 0 ? ls.y / rs.y : ls.y);
+    }
+
+    /// <summary>The mask texture on a tile's material (set by the game's VeinsTextures once the map is on the table).</summary>
+    static Texture TileTexture(WarTile t)
+    {
+        var mr = t.GetComponent<MeshRenderer>();
+        const string prop = "_Tile_Texture";
+        return mr?.sharedMaterial != null && mr.sharedMaterial.HasProperty(prop) ? mr.sharedMaterial.GetTexture(prop) : null;
     }
 
     internal static string TileName(WarTile t)
@@ -790,14 +826,19 @@ static class WarBridge
     }
 
     /// <summary>A tile's outline from its mask texture, read back through the GPU (the texture is not CPU-readable).</summary>
-    static JsonArray TileShape(WarTile t, double cx, double cy, double w, double h)
+    internal static JsonArray TileShape(Texture tex, double cx, double cy, double w, double h)
     {
-        var mr = t.GetComponent<MeshRenderer>();
-        Texture tex = null;
-        var prop = "_Tile_Texture";
-        if (mr?.sharedMaterial != null && mr.sharedMaterial.HasProperty(prop)) tex = mr.sharedMaterial.GetTexture(prop);
-        if (tex == null) return new JsonArray();
-        int tw = tex.width, th = tex.height;
+        var a = MaskAlpha(tex, out int tw, out int th);
+        return a == null ? new JsonArray() : ShapeFromAlpha(a, tw, th, cx, cy, w, h);
+    }
+
+    /// <summary>The alpha of a mask texture at the centre of each tracing grid cell (row 0 at the top), read back
+    /// through the GPU: the main thread's part of a tile's outline. Null without a texture.</summary>
+    internal static byte[] MaskAlpha(Texture tex, out int tw, out int th)
+    {
+        tw = th = 0;
+        if (tex == null) return null;
+        tw = tex.width; th = tex.height;
         var rt = RenderTexture.GetTemporary(tw, th, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
         var prev = RenderTexture.active;
         try
@@ -809,15 +850,31 @@ static class WarBridge
             read.Apply(false);
             var px = read.GetPixels32();   // rows from the bottom
             UnityEngine.Object.Destroy(read);
-            int s = tw / WarIndex.Grid, sv = th / WarIndex.Grid;
-            var grid = WarIndex.Shape((gx, gy) =>
-            {
-                int x = gx * s + s / 2, top = gy * sv + sv / 2, row = th - 1 - top;
-                return px[row * tw + x].a;
-            });
-            return WarIndex.ShapeToMap(grid, tw, th, cx, cy, w, h);
+            const int n = WarIndex.Grid;
+            int s = tw / n, sv = th / n;
+            var a = new byte[n * n];
+            for (int gy = 0; gy < n; gy++)
+                for (int gx = 0; gx < n; gx++)
+                {
+                    int x = gx * s + s / 2, top = gy * sv + sv / 2, row = th - 1 - top;
+                    a[gy * n + gx] = px[row * tw + x].a;
+                }
+            return a;
         }
         finally { RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt); }
+    }
+
+    /// <summary>A tile's outline in the map's space from its grid alphas (<see cref="MaskAlpha"/>); any thread.</summary>
+    internal static JsonArray ShapeFromAlpha(byte[] a, int tw, int th, double cx, double cy, double w, double h) =>
+        WarIndex.ShapeToMap(WarIndex.Shape((gx, gy) => a[gy * WarIndex.Grid + gx]), tw, th, cx, cy, w, h);
+
+    /// <summary>A tile's centre and size in its map's space (the map root found as <see cref="Compose"/> finds it).</summary>
+    internal static (double x, double y, double w, double h) PlaceOf(WarTile t)
+    {
+        Transform root = t.transform.parent;
+        for (var x = t.transform.parent; x != null; x = x.parent) if (x.name.StartsWith("Map_", StringComparison.Ordinal)) { root = x; break; }
+        var (p, w, h) = Place(t, root);
+        return (p.x, p.y, w, h);
     }
 }
 

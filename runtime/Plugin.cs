@@ -96,6 +96,7 @@ public static class Plugin
         ForcedDecisions.Update();
         MapPaintBridge.Update();
         WarMapPrep.Update();
+        WarIndexStart.Update();
         if (Playtest.Armed) Playtest.Update();
     }
 }
@@ -150,5 +151,6 @@ static class ReportAfterLoad
         }
         MenuMarker.Refresh();
         try { WarMapPrep.Start(); } catch (Exception e) { Plugin.Log.Warning("War map: the tile masks can't be made in the background: " + e.Message); }
+        try { WarIndexStart.Start(); } catch (Exception e) { Plugin.Log.Warning("War index at start: " + e.Message); }
     }
 }
