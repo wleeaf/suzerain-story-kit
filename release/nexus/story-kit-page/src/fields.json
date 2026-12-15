@@ -1,6 +1,6 @@
 {
  "name": "Suzerain Story Kit",
- "author": "wleeaf",
+ "author": "Wleeaf",
  "version": "0.1.0",
  "category": "Miscellaneous",
  "category_note": "Suzerain's mod section has a single category, Miscellaneous (checked on the live site).",
@@ -24,9 +24,9 @@
   "file_name": "Suzerain-Story-Kit-0.1.0.zip",
   "category": "Main files",
   "version": "0.1.0",
-  "size": "{ZIP-SIZE}",
-  "bytes": "{ZIP-BYTES}",
-  "sha256": "{ZIP-SHA256}",
+  "size": "35.4 MB",
+  "bytes": "37122932",
+  "sha256": "351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d",
   "description": "KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch option in the description."
  },
  "changelog": {
@@ -50,20 +50,21 @@
   "modification": "Yes",
   "conversion": "Yes",
   "asset_use": "Yes",
-  "asset_use_in_paid_files": "Yes under the MIT licence (the user decides whether to tick it)",
-  "donation_points": "The user decides",
+  "asset_use_in_paid_files": "No",
+  "donation_points": "Off",
   "custom_text": "KitLoader and ModKit Runtime are open source under the MIT licence: use, change and share them, keeping the licence notice. The third-party components in KitLoader\\licenses keep their own licences (MIT, BSD-2-Clause, and LGPL-3.0 for Il2CppInterop). Story mods made with the kit have their own terms."
  },
  "source": [
   "https://github.com/wleeaf/suzerain-story-kit",
-  "https://github.com/wleeaf/suzerain-kitloader"
+  "https://github.com/wleeaf/suzerain-kitloader",
+  "https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.1.0 (mirror of the zip, with Suzerain-Story-Kit-0.1.0.sha256)"
  ],
  "website": "https://storykit.wleeaf.dev",
  "virustotal": [
   [
    "Suzerain-Story-Kit-0.1.0.zip",
-   "{ZIP-SHA256}",
-   "{ZIP-VT}"
+   "351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d",
+   "0 / 64"
   ],
   [
    "version.dll",
@@ -85,5 +86,6 @@
   "bytes": "934334",
   "description": "The small story mod the gallery's first images come from: a turn-1 beat in Rizia about a cracked cathedral bell. Extract it into the game folder's StoryMods, with the Story Kit installed, or open it in the editor to see how each part is made.",
   "note": "Optional. If it is not uploaded, drop the sentence about it in the For modders section."
- }
+ },
+ "author_note": "Nexus uploader: wleeaf"
 }

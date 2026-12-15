@@ -4,7 +4,7 @@ Every field of the page, ready to copy. Not uploaded. Built from src/fields.json
 description.bbcode by src/build-page.py; edit those, then run it again.
 
 Name:              Suzerain Story Kit
-Author:            wleeaf  (TODO: the Nexus account that uploads it)
+Author:            Wleeaf  (Nexus uploader: wleeaf)
 Version:           0.1.0
 Category:          Miscellaneous
                    Suzerain's mod section has a single category, Miscellaneous (checked on the live site).
@@ -26,14 +26,14 @@ AI content:        None. The images are real screenshots and HTML/CSS renders (s
 
 FILE
 ----
-Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, {ZIP-BYTES} bytes)
+Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, 37122932 bytes)
 File name:         Suzerain Story Kit 0.1.0
 Category:          Main files
 Version:           0.1.0
 Description (205 chars): KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into
                    the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch
                    option in the description.
-SHA-256:           {ZIP-SHA256}
+SHA-256:           351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
 
 OPTIONAL FILE
 -------------
@@ -75,8 +75,8 @@ upload:                  Yes, with credit (the MIT licence asks to keep its noti
 modification:            Yes
 conversion:              Yes
 asset_use:               Yes
-asset_use_in_paid_files: Yes under the MIT licence (the user decides whether to tick it)
-donation_points:         The user decides
+asset_use_in_paid_files: No
+donation_points:         Off
 custom_text:             KitLoader and ModKit Runtime are open source under the MIT licence: use, change and share them,
                          keeping the licence notice. The third-party components in
                          KitLoader\licenses keep their own licences (MIT, BSD-2-Clause, and LGPL-3.0
@@ -86,12 +86,13 @@ SOURCE / MIRRORS
 ----------------
   https://github.com/wleeaf/suzerain-story-kit
   https://github.com/wleeaf/suzerain-kitloader
+  https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.1.0 (mirror of the zip, with Suzerain-Story-Kit-0.1.0.sha256)
   Website: https://storykit.wleeaf.dev
 
-VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC)
+VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC; detections / engines)
 ----------
-  Suzerain-Story-Kit-0.1.0.zip: {ZIP-VT}
-    https://www.virustotal.com/gui/file/{ZIP-SHA256}
+  Suzerain-Story-Kit-0.1.0.zip: 0 / 64
+    https://www.virustotal.com/gui/file/351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
   version.dll: 0 / 69
     https://www.virustotal.com/gui/file/a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3
   KitLoader\Mods\ModKit.Runtime.dll: 0 / 69
@@ -156,11 +157,3 @@ IMAGES, IN UPLOAD ORDER (images/)
     {IMG:gallery-09-pickers}  ->  images/gallery/09-pickers.jpg
     {IMG:gallery-10-learn}  ->  images/gallery/10-learn.jpg
     {IMG:gallery-11-set-up}  ->  images/gallery/11-set-up.jpg
-
-OTHER PLACEHOLDERS IN THE DESCRIPTION
--------------------------------------
-  {URL:zille-war-nexus}  the Zille War's Nexus page (the existing 1.5.0 page, where 2.0.0 goes)
-  {URL:sha256-list}      where Suzerain-Story-Kit-0.1.0.sha256 is published (a GitHub release of the kit,
-                         or attach it as a second file); or drop that sentence
-  {ZIP-SHA256}, {ZIP-VT}  the rebuilt kit zip's SHA-256 and VirusTotal result (also in fields.json: file.sha256,
-                         file.size, file.bytes, virustotal[0]); version.dll and ModKit.Runtime.dll keep theirs

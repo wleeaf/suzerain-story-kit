@@ -42,7 +42,7 @@ L = []
 L += ['NEXUS MODS PAGE: SUZERAIN STORY KIT', '===================================',
       'Every field of the page, ready to copy. Not uploaded. Built from src/fields.json, src/gallery.json and',
       'description.bbcode by src/build-page.py; edit those, then run it again.', '']
-L += [f"Name:              {f['name']}", f"Author:            {f['author']}  (TODO: the Nexus account that uploads it)",
+L += [f"Name:              {f['name']}", f"Author:            {f['author']}  (Nexus uploader: wleeaf)",
       f"Version:           {f['version']}", f"Category:          {f['category']}", '                   ' + wrap(f['category_note']),
       f"Language:          {f['language']}", f"Install method:    {f['install_method']}", f"Adult content:     {f['adult_content']}",
       '', 'Summary (' + str(len(f['summary'])) + ' of 350 characters):', '  ' + wrap(f['summary'], '  '), '',
@@ -65,7 +65,7 @@ for k, v in f['requirements'].items(): L.append(f'{k + ":":19}' + wrap(v))
 L += ['', 'PERMISSIONS AND CREDITS', '-----------------------']
 for k, v in f['permissions'].items(): L.append(f'{k + ":":25}' + wrap(v, ' ' * 25))
 L += ['', 'SOURCE / MIRRORS', '----------------'] + [f'  {u}' for u in f['source']] + [f"  Website: {f['website']}", '']
-L += ['VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC)', '----------']
+L += ['VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC; detections / engines)', '----------']
 for n, h, r in f['virustotal']: L += [f'  {n}: {r}', f'    https://www.virustotal.com/gui/file/{h}']
 L += ['', 'IMAGES, IN UPLOAD ORDER (images/)', '---------------------------------',
       '  Header image:  header-2600x744.jpg (header-1300x372.jpg if Nexus asks for the smaller size)',
@@ -75,12 +75,6 @@ for i, g in enumerate(gallery, 1):
 L += ['', '  Description images (upload them to the mod\'s gallery too, or to Nexus\'s image share, then replace',
       '  each {IMG:name} in description.bbcode with the image\'s URL):']
 for k, v in imgmap.items(): L.append(f'    {{IMG:{k}}}  ->  {v}')
-L += ['', 'OTHER PLACEHOLDERS IN THE DESCRIPTION', '-------------------------------------',
-      '  {URL:zille-war-nexus}  the Zille War\'s Nexus page (the existing 1.5.0 page, where 2.0.0 goes)',
-      '  {URL:sha256-list}      where Suzerain-Story-Kit-0.1.0.sha256 is published (a GitHub release of the kit,',
-      '                         or attach it as a second file); or drop that sentence',
-      '  {ZIP-SHA256}, {ZIP-VT}  the rebuilt kit zip\'s SHA-256 and VirusTotal result (also in fields.json: file.sha256,',
-      '                         file.size, file.bytes, virustotal[0]); version.dll and ModKit.Runtime.dll keep theirs', '']
 open(os.path.join(PAGE, 'fields.txt'), 'w').write('\n'.join(L))
 
 # ---- contact sheet

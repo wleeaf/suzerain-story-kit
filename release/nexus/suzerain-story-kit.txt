@@ -1,88 +1,11 @@
-NEXUS MODS PAGE DRAFT: SUZERAIN STORY KIT
-=========================================
-Draft only, not uploaded. Fields as Nexus asks for them; the description is BBCode, ready to paste.
-Page images: our own screenshots only (the kit's log, the editor, a story mod in play). No Torpor Games logos, key
-art or trade dress, and nothing that suggests the kit is official.
+NEXUS MODS PAGE: SUZERAIN STORY KIT
+===================================
+This early draft is replaced by the full page package in story-kit-page/:
 
-Name:              Suzerain Story Kit
-Version:           0.1.0
-Category:          Utilities (mod loader / framework)
-Summary (<= 350):  The free, open-source loader that lets Suzerain 4.0 play story mods. KitLoader plus ModKit
-                   Runtime in one zip: extract into the game folder, start the game. Required by The Zille War and
-                   every story mod made with the Story Kit editor. Fan-made, not affiliated with Torpor Games.
-Requirements:      none (Suzerain on Steam, game version 4.0)
-Permissions:       open source, MIT licence (see below); "Allow others to upload/modify": yes under the MIT licence
-Files:             Suzerain-Story-Kit-0.1.0.zip (main file)
-                   sha256 d31633add94d9a19043cce8aa4612573c8dda6717d87de591e2d41b1ce63dcb7
-Source link:       TODO: the public repository link, once the source is published
+  story-kit-page/fields.txt         every field of the page, ready to copy (name, category, summary, file,
+                                    changelog, permissions, VirusTotal, hashes, images in upload order)
+  story-kit-page/description.bbcode the description, ready to paste
+  story-kit-page/preview.html       how the page looks, with the images
+  story-kit-page/images/            header, main image, gallery, section headers
 
------ description (BBCode) -----
-
-[size=5][b]Suzerain Story Kit[/b][/size]
-[i]A free, fan-made kit that lets Suzerain 4.0 load story mods.[/i]
-
-The Story Kit is what you install once to play story mods for Suzerain: new conversations, decisions, news, codex
-entries, wars and endings that the game plays as if they were its own. Each story mod is a separate download that
-lists this kit as a requirement.
-
-[b]What is in the zip[/b]
-[list]
-[*][b]KitLoader 0.1.0[/b] ([font=Courier New]version.dll[/font] and the [font=Courier New]KitLoader[/font] folder): the kit's own small, open-source mod loader. It brings its own .NET runtime, so nothing is installed on your system, and it never goes online.
-[*][b]ModKit Runtime 0.1.0[/b] ([font=Courier New]KitLoader\Mods\ModKit.Runtime.dll[/font]): loads story mods into the game's own story database.
-[*]An empty [font=Courier New]StoryMods[/font] folder, where story mods go.
-[/list]
-
-[b]Requirements[/b]
-[list]
-[*]Suzerain on Steam, game version 4.0 (tested with 4.0.0.1.218).
-[*]Windows 10 or 11 (x64), or Linux / Steam Deck through Proton.
-[*]A story mod may need a DLC (The Zille War needs Kingdom of Rizia).
-[/list]
-
-[size=4][b]Install[/b][/size]
-[b]The easiest way: follow the step-by-step Set up guide on the kit's website, [url=https://storykit.wleeaf.dev/#/setup]storykit.wleeaf.dev → Set up[/url].[/b] It checks each step with you, on Windows, Linux and Steam Deck. In short:
-[list=1]
-[*]Close the game. [b]If you have MelonLoader or Zille War 3.1 installed, remove them first[/b] (the README in the zip lists exactly what to delete; your Zille War 3.1 saves carry over).
-[*]In Steam, right-click Suzerain > Manage > Browse local files.
-[*]Extract everything in the zip into that folder. [font=Courier New]version.dll[/font] ends up next to [font=Courier New]Suzerain.exe[/font], with the [font=Courier New]KitLoader[/font] and [font=Courier New]StoryMods[/font] folders beside it.
-[*]Extract each story mod's zip into the same folder.
-[*]Start the game. The first start takes one to two minutes longer while KitLoader prepares itself from your own copy of the game (once, and once more after a game update).
-[/list]
-
-[b]Linux / Steam Deck (Proton):[/b] before starting, in Steam right-click Suzerain > Properties > General > Launch Options and enter:
-[code]WINEDLLOVERRIDES="version=n,b" %command%[/code]
-Without it, Proton ignores [font=Courier New]version.dll[/font] and the game starts without mods. On Steam Deck, install in Desktop Mode, then play in Game Mode.
-
-[b]Is it working?[/b] The main menu shows a small label in the top-left corner of the screen: "Suzerain Story Kit 0.1.0" and your story mods with their versions (if one failed to load, a second line says so and points to [font=Courier New]StoryMods\load-report.json[/font]). [font=Courier New]KitLoader.log[/font] in the game folder says "Mods are running." and lists your story mods; [font=Courier New]StoryMods\load-report.json[/font] says what each one loaded. If anything goes wrong, KitLoader writes the reason to the log and the game starts without mods.
-
-[size=4][b]Uninstall[/b][/size]
-Close the game and delete from the game folder: [font=Courier New]version.dll[/font], the [font=Courier New]KitLoader[/font] folder, the [font=Courier New]StoryMods[/font] folder (your story mods are in it), [font=Courier New]KitLoader.log[/font] / [font=Courier New]KitLoader.prev.log[/font] and the README files. On Linux / Steam Deck, clear the launch option. Your saves are never touched; a campaign played with a story mod should be continued with it.
-To switch mods off without uninstalling: create an empty file named [font=Courier New]disabled[/font] in the [font=Courier New]KitLoader[/font] folder, or add [font=Courier New]--kitloader-off[/font] to the launch options.
-
-[size=4][b]Safety[/b][/size]
-[list]
-[*][b]Open source.[/b] KitLoader and ModKit Runtime are MIT-licensed; the source is public (TODO: repository link). Both build reproducibly: the same source gives the same files, byte for byte, so anyone can check that the download is what the source builds.
-[*][b]Small native part.[/b] The only native file is [font=Courier New]version.dll[/font] (66 KB): it forwards the system's version.dll and starts .NET for the game process only. It creates no threads, touches no other process and makes no network connections.
-[*][b]No game files shipped.[/b] The zip contains none of Suzerain's files. The code KitLoader needs to talk to the game is generated on your machine from your own copy at the first start. Nothing is downloaded.
-[*][b]Never touches the store[/b], DLC ownership, purchases or ads.
-[*][b]VirusTotal[/b] (detections / engines, scanned 2026-12-15):
-[list]
-[*]Suzerain-Story-Kit-0.1.0.zip: 0 / 66 (no engine flagged it) ([url=https://www.virustotal.com/gui/file/d31633add94d9a19043cce8aa4612573c8dda6717d87de591e2d41b1ce63dcb7]report[/url])
-sha256 d31633add94d9a19043cce8aa4612573c8dda6717d87de591e2d41b1ce63dcb7
-[*]version.dll: 0 / 67 ([url=https://www.virustotal.com/gui/file/8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94]report[/url])
-sha256 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94
-[*]KitLoader\Mods\ModKit.Runtime.dll: 0 / 69 (no engine flagged it) ([url=https://www.virustotal.com/gui/file/751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319]report[/url])
-sha256 751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319
-[*]Every other DLL in the zip: 0 detections (KitLoader's own files and the unmodified third-party libraries; the .NET runtime files are Microsoft's, byte for byte).
-[/list]
-The sha256 of every file in the zip is listed in Suzerain-Story-Kit-0.1.0.sha256 (TODO: attach it to the page or the source release).
-[/list]
-
-[size=4][b]Licences[/b][/size]
-KitLoader and ModKit Runtime: MIT licence ([font=Courier New]KitLoader\licenses\KitLoader-LICENSE.txt[/font] and [font=Courier New]ModKit-LICENSE.txt[/font]). Third-party components keep their own licences (MIT, BSD-2-Clause, and LGPL-3.0 for Il2CppInterop); their texts and sources are listed in [font=Courier New]KitLoader\licenses[/font]. Story mods come with their own terms.
-
-[size=4][b]Make your own story mods[/b][/size]
-Story mods are written in the Story Kit editor, a website that runs entirely in your browser. A finished mod is a folder you put in [font=Courier New]StoryMods[/font]; when you publish one, list this kit as its requirement.
-
-[size=4][b]Disclaimer[/b][/size]
-This is a free fan project. It is not made, endorsed or supported by Torpor Games. Suzerain belongs to Torpor Games. If anyone asks you to pay for this kit, it did not come from us.
+Edit story-kit-page/src/ and run src/build-page.py; see story-kit-page/README.md.
