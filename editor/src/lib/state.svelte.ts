@@ -4,7 +4,7 @@ import { type Mod, migrateMod, newMod } from './model.ts';
 import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
-import { loadGid } from './tabsync.ts';
+import { loadGid, syncChannel } from './tabsync.ts';
 
 /** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
@@ -228,12 +228,26 @@ loadWar().then(w => { if (w && !warStore.current) { warStore.current = w; refres
 
 // --- The other tabs: a game index, dialogue index or war index connected in one is loaded in the others; the set-up
 // progress and the lessons done follow too. (The project itself is synced by the build worker: lib/tabsync.ts.) ---
-const tabs: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel('modkit-tabs') : null;
+const tabs: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel(syncChannel('modkit-tabs')) : null;
 if (tabs) tabs.onmessage = (e: MessageEvent) => {
   if (e.data === 'index') loadIndex().then(ix => { if (ix) app.index = ix; }).catch(() => {});
   else if (e.data === 'dx') loadAllDx().then(list => { for (const f of list) dxFiles[f.pack] = f; refreshDx(); }).catch(() => {});
   else if (e.data === 'war') loadWar().then(w => { if (w) { warStore.current = w; refreshWar(); } }).catch(() => {});
 };
+// A tab of another version of the Story Kit (one left open while the site was updated) doesn't follow this one's edits,
+// nor this one its: each is told to reload. The channel's name never changes, so every version from this one on hears it.
+const BUILD = import.meta.url;
+const builds: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel('modkit-build') : null;
+const OTHER_BUILD = 'Another tab has a different version of the Story Kit open (the site was updated). Reload your tabs, so that they follow each other’s changes again.';
+if (builds) {
+  builds.onmessage = (e: MessageEvent) => {
+    const d = e.data as { t?: string; build?: string } | null;
+    if (!d || typeof d.build !== 'string' || d.build === BUILD) return;
+    app.status = OTHER_BUILD;
+    if (d.t === 'hi') builds.postMessage({ t: 'here', build: BUILD });
+  };
+  builds.postMessage({ t: 'hi', build: BUILD });
+}
 addEventListener('storage', e => {
   if (e.key === SETUP_KEY) app.setup = loadSetup();
   else if (e.key === 'modkit.lessons') app.lessonsDone = loadLessons();

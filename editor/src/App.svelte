@@ -64,6 +64,7 @@
   </aside>
 
   <main class="content" class:wide={section === 'write'} id="main" tabindex="-1">
+    {#if app.status}<div class="notice" role="status"><span>{app.status}</span><button class="ghost small" onclick={() => (app.status = '')}>Dismiss</button></div>{/if}
     {#key routeKey}
       {#if section === 'setup'}<Setup />
       {:else if section === 'learn' && parts[1]}<Lesson id={parts[1]} />
@@ -115,6 +116,7 @@
 
   .content { min-width: 0; background: var(--surface); }
   .content:focus { outline: none; }
+  .notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .8rem 1.2rem 0; padding: .6rem .8rem; font-size: .9rem; color: var(--warn); background: var(--warn-soft); border: 1px solid #f0dfa8; border-radius: var(--radius); }
   footer { max-width: 54rem; margin: 0 auto; padding: 1.5rem 2.5rem 2.5rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line-2); }
   footer p { margin: 0; }
   footer b { color: var(--text-2); }

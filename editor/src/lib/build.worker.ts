@@ -3,7 +3,7 @@
 // the changes and the indexes, and asks for graphs and files.
 import { Builder, LISTS, type ListKey, type ModMessage } from './builder.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
-import { TabSync, diff, elRoot, getAt, LIST_ROOT, loadGid, newTabId, type Op, type ListChange } from './tabsync.ts';
+import { TabSync, diff, elRoot, getAt, LIST_ROOT, loadGid, newTabId, syncChannel, type Op, type ListChange } from './tabsync.ts';
 import { warStore } from './warindex.ts';
 import { zip } from './zip.ts';
 import './types/index.ts';
@@ -131,7 +131,7 @@ function gidFor(key: ListKey, uid: number): string {
 /** What the page sends just after a project is loaded is that project, not an edit. */
 let initial = new Set<string>();
 let fixes: Op[] = [];
-const bc: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel('modkit-sync') : null;
+const bc: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel(syncChannel('modkit-sync')) : null;
 let seq = 0;
 const lastSeq = new Map<string, number>();
 let outgoing: Op[] = [];

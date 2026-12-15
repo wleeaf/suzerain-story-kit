@@ -51,6 +51,11 @@ export interface Op {
  * added again later. `order` is the list after the change, as the tab that made it has it (for its page).
  */
 export interface ListChange { kf: 'id' | 'name'; order: string[]; removed: string[]; add: Record<string, unknown>; pos: Record<string, string>; born?: Record<string, Stamp> }
+/** The version of what tabs send each other. Tabs of another version (one still open from before the site was updated)
+ *  don't understand it, so each version talks on its own channels (syncChannel): bump it whenever an op, a ListChange
+ *  or a message between tabs changes. */
+export const SYNC_VERSION = 2;
+export const syncChannel = (name: string) => `${name}.v${SYNC_VERSION}`;
 /** Where a list's places are kept: apart from the list itself (an edit of an element isn't a change of the order). */
 export const ORDER = '#order';
 
