@@ -35,6 +35,15 @@ public static class Plugin
             Log.Msg($"{Mods.Count} story mod(s) in {ModsDir}: {string.Join(", ", Mods.Select(m => $"{m.Id} {m.Version}"))}");
         }
         catch (Exception e) { Log.Error("Looking for story mods failed; the game loads without them. " + e); }
+        // A playtest may ask for the game without the kit's hooks ("bare") or without mods ("noMods"), to time against.
+        try { Playtest.Arm(ModsDir); } catch (Exception e) { Log.Error("Playtest: " + e.Message); }
+        if (Playtest.NoMods) { Mods = new(); Log.Msg($"Playtest: no story mods loaded{(Playtest.Bare ? ", and none of the kit's hooks but the playtest's" : "")}."); }
+        if (!Playtest.Bare) PatchKit();
+        if (Playtest.Armed) PtPatches();
+    }
+
+    static void PatchKit()
+    {
         Patch(typeof(MergeBeforeParse), typeof(ReportAfterLoad));
         Patch(typeof(ForcedStart), typeof(ForcedFinish));
         Patch(typeof(WarPhaseSetup), typeof(WarObjectivesFresh), typeof(WarObjectivesSaved), typeof(WarIndexFresh), typeof(WarIndexSaved), typeof(WarSettingsRestore),
@@ -45,8 +54,11 @@ public static class Plugin
         Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow));
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
-        try { Playtest.Arm(ModsDir); } catch (Exception e) { Log.Error("Playtest: " + e.Message); }
-        if (Playtest.Armed) Patch(typeof(PtLine1), typeof(PtLine2), typeof(PtLine3), typeof(PtChoice1), typeof(PtChoice2), typeof(PtChoice3), typeof(PtWarEndButton), typeof(PtFinish), typeof(PtFinishWar),
+    }
+
+    static void PtPatches()
+    {
+        Patch(typeof(PtLine1), typeof(PtLine2), typeof(PtLine3), typeof(PtChoice1), typeof(PtChoice2), typeof(PtChoice3), typeof(PtWarEndButton), typeof(PtFinish), typeof(PtFinishWar),
             typeof(PtMusic), typeof(PtSound), typeof(PtStopMusic), typeof(PtLookAt));
     }
 
@@ -67,6 +79,7 @@ public static class Plugin
 
     public static void LateInitialize()
     {
+        if (Playtest.Bare) return;
         // The asset hook (mod images, mod unit types loaded by name). Without it the rest of the kit still works.
         try { AssetHook.Install(); UnitBridge.Install(); ImageBridge.Install(); }
         catch (Exception e)
@@ -78,6 +91,8 @@ public static class Plugin
 
     public static void Update()
     {
+        Perf.Frame();
+        if (Playtest.Bare) { if (Playtest.Armed) Playtest.Update(); return; }
         ForcedDecisions.Update();
         MapPaintBridge.Update();
         if (Playtest.Armed) Playtest.Update();

@@ -91,7 +91,7 @@ public static class TextVersions
 [HarmonyPatch(typeof(StringExtensions), nameof(StringExtensions.ToVariableFormatted))]
 static class TextVersionsOnFormat
 {
-    static void Prefix(string text) => TextVersions.Refresh(text);
+    static void Prefix(string text) { using var _ = Perf.Time("TextVersions"); TextVersions.Refresh(text); }
 }
 
 /// <summary>
@@ -152,6 +152,7 @@ static class TurnStartFacts
 {
     static void Postfix()
     {
+        using var _ = Perf.Time("TurnStart");
         try { TurnStart.Refresh(); } catch (Exception e) { Plugin.Log.Warning("Turn start: " + e.Message); }
         try { MapPaintBridge.Refresh("a turn began"); } catch (Exception e) { Plugin.Log.Warning("Map paint: " + e.Message); }
     }

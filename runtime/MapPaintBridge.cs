@@ -98,6 +98,7 @@ static class MapPaintBridge
         var key = string.Join(",", painted.OrderBy(i => i)) + (band ? "|band" : "");
         if (d == null)
         {
+            using var _i = Perf.Time("MapPaint/instantiate");
             var go = UnityEngine.Object.Instantiate(template.gameObject, template.transform.parent);
             go.name = "ModKit paint " + spec.Name;
             // Not one of the game's layers: the copy answers to its own name, so nothing that looks layers up by name
@@ -226,6 +227,7 @@ static class MapPaintBridge
 
     static Texture2D Compose(MapLayer template, MapPaintSpec spec, HashSet<int> painted, bool band)
     {
+        using var _c = Perf.Time("MapPaint/compose");
         var layer = LayerPixels(template, spec);
         int w = layer.w, h = layer.h;
         if (w <= 0) return null;
@@ -257,6 +259,7 @@ static class MapPaintBridge
     static (byte[] px, int w, int h) LayerPixels(MapLayer template, MapPaintSpec spec)
     {
         if (_layers.TryGetValue(spec.Layer, out var have)) return have;
+        using var _r = Perf.Time("MapPaint/readback");
         Texture src = null;
         foreach (var r in template.GetComponentsInChildren<Renderer>(true))
         {
@@ -289,6 +292,7 @@ static class MapPaintBridge
     {
         var k = spec.Regions + "@" + w + "x" + h;
         if (_regions.TryGetValue(k, out var have)) return have.px;
+        using var _r = Perf.Time("MapPaint/regions");
         if (!Kit.Images.TryGetValue(spec.Regions, out var path)) { Once("img:" + spec.Name, $"{spec.Mod}: {spec.Name}: no loaded mod has the region picture {spec.Regions}; not drawn."); return null; }
         var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
@@ -312,12 +316,12 @@ static class MapPaintBridge
 [HarmonyPatch(typeof(MapLayerManager), nameof(MapLayerManager.Setup))]
 static class MapPaintOnLayers
 {
-    static void Postfix() { try { MapPaintBridge.Refresh("the map's layers set up"); } catch (Exception e) { Plugin.Log.Error("Map paint: " + e.Message); } }
+    static void Postfix() { using var _ = Perf.Time("MapPaint.layers"); try { MapPaintBridge.Refresh("the map's layers set up"); } catch (Exception e) { Plugin.Log.Error("Map paint: " + e.Message); } }
 }
 
 /// <summary>After every story fragment the paints follow the story (a phase settled, a treaty signed).</summary>
 [HarmonyPatch(typeof(GameFlowManager), nameof(GameFlowManager.FinishStoryFragment))]
 static class MapPaintOnFragment
 {
-    static void Postfix() { try { MapPaintBridge.Refresh("a story fragment finished"); } catch (Exception e) { Plugin.Log.Error("Map paint: " + e.Message); } }
+    static void Postfix() { using var _ = Perf.Time("MapPaint.fragment"); try { MapPaintBridge.Refresh("a story fragment finished"); } catch (Exception e) { Plugin.Log.Error("Map paint: " + e.Message); } }
 }

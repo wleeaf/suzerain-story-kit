@@ -171,6 +171,7 @@ static class SaveImportBeforeStep
     [HarmonyPriority(Priority.First)]
     static void Prefix()
     {
+        using var _ = Perf.Time("SaveImport");
         try { SaveImportBridge.BeforeStep(); } catch (Exception e) { Plugin.Log.Warning("Older saves: " + e.Message); }
     }
 }

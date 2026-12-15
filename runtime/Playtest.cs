@@ -40,6 +40,9 @@ namespace ModKit.Runtime;
 public static class Playtest
 {
     public static bool Armed;
+    /// <summary>Timing runs only: "bare": true applies none of the kit's hooks but the playtest's own and loads no
+    /// mod (the game as without the kit, driven and timed the same way); "noMods": true loads no mod, every hook on.</summary>
+    public static bool Bare, NoMods;
     /// <summary>A flag file older than this is a leftover (or came out of someone's zip), not a playtest request.</summary>
     static readonly TimeSpan MaxFlagAge = TimeSpan.FromHours(1);
     static readonly System.Text.RegularExpressions.RegexOptions Rx =
@@ -130,6 +133,9 @@ public static class Playtest
                 _play = StrList(r, "play");
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
                 _menuOnly = r.TryGetProperty("menuOnly", out var mo) && mo.ValueKind == JsonValueKind.True;
+                _perf = r.TryGetProperty("perf", out var pf) && pf.ValueKind == JsonValueKind.True;
+                Bare = r.TryGetProperty("bare", out var br) && br.ValueKind == JsonValueKind.True;
+                NoMods = Bare || r.TryGetProperty("noMods", out var nm) && nm.ValueKind == JsonValueKind.True;
                 _prefer = StrList(r, "prefer");
                 PlaytestProbe.Watch = StrList(r, "watch");
                 PlaytestProbe.Vars = StrList(r, "vars");
@@ -150,6 +156,13 @@ public static class Playtest
             if (Directory.Exists(shots)) foreach (var f in Directory.GetFiles(shots, "*.png")) File.Delete(f);
             Directory.CreateDirectory(shots);
             _tx = new StreamWriter(Path.Combine(_dir, "transcript.txt")) { AutoFlush = true };
+            if (_perf) Perf.Start(_dir);
+            if (_perf) Perf.Trace = () =>
+            {
+                var cam = Camera.main; var sc = Managers.Instance?.cameraManager?.mapScroller;
+                var m = UnityEngine.InputSystem.Mouse.current?.position.ReadValue();
+                return FormattableString.Invariant($"cam {cam?.transform.position.x:0.###} {cam?.transform.position.z:0.###} scroller {sc?.transform.position.x:0.###} {sc?.transform.position.z:0.###} target {sc?.currentTargetTransform?.name ?? "none"} mouse {m?.x:0} {m?.y:0}");
+            };
             Armed = true;
             Say(FormattableString.Invariant($"Playtest armed: pack {_pack}, target {_target ?? "(none)"}, seed {_seed}, {_deadline / 60:0} min"));
         }
@@ -168,9 +181,12 @@ public static class Playtest
         try { _tx?.WriteLine(s); } catch { }
     }
 
+    static bool _perf;
+
     static void Stop(string why)
     {
         Armed = false;
+        Perf.Stop();
         Shot("end");
         Say("Playtest finished: " + why);
         try { _tx?.Dispose(); } catch { }
@@ -768,6 +784,7 @@ public static class Playtest
             {
                 // as the HUD's world map button: the camera goes to the world map's centre, or back to the nation's
                 var cam = Managers.Instance.cameraManager;
+                Perf.Mark("map " + a.Map);
                 if (a.Map == "world") cam.GoToWorldMapCenter(); else cam.GoToMainMapCenter();
                 Say($"  map: the camera on the {(a.Map == "world" ? "world" : "national")} map");
                 moved = true;

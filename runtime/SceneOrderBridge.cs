@@ -69,15 +69,16 @@ static class SceneOrderOnEvaluate
     {
         // A playtest remembers what was done before the step moves on (the game's done list is per step).
         if (Playtest.Armed) try { Playtest.NoteDone(); } catch { }
+        using var _ = Perf.Time("SceneOrder");
         try { SceneOrderBridge.Reset(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); }
     }
-    static void Postfix() { try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
+    static void Postfix() { using var _ = Perf.Time("SceneOrder"); try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
 }
 
 [HarmonyPatch(typeof(GameFlowManager), "OnCurrentStepEvaluatedInGameFlow")]
 static class SceneOrderOnAnnounce
 {
-    static void Prefix() { try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
+    static void Prefix() { using var _ = Perf.Time("SceneOrder"); try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
 }
 
 [HarmonyPatch(typeof(GameFlowManager), "ShowEndTurnButton")]

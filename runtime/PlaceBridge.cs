@@ -56,5 +56,5 @@ static class PlaceBridge
 [HarmonyPatch(typeof(TokenManager), nameof(TokenManager.SetupAllTokens))]
 static class PlacesBeforeTokenSetup
 {
-    static void Prefix() { try { PlaceBridge.BeforeSetup(); } catch (Exception e) { Plugin.Log.Error("Places: " + e.Message); } }
+    static void Prefix() { using var _ = Perf.Time("Places"); try { PlaceBridge.BeforeSetup(); } catch (Exception e) { Plugin.Log.Error("Places: " + e.Message); } }
 }

@@ -59,6 +59,7 @@ static unsafe class AssetHook
     {
         if (path != IntPtr.Zero && Handlers.Count > 0)
         {
+            using var _ = Perf.Time("Assets");
             try
             {
                 var s = IL2CPP.Il2CppStringToManaged(path);

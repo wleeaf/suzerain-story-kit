@@ -57,15 +57,20 @@ static class WarBridge
             if (template == null) Warn($"{opName}: the template operation {spec.Template} is not in the game; building from the mod's data alone.");
         }
         WarMapBridge.Prepare(map);
+        var unitsScope = Perf.Time("War.phaseSetup/units");
         try { UnitBridge.OnWarSetup(Config(mgr)); } catch (Exception e) { Warn("mod unit types: " + e.Message); }
         var units = UnitTypes(mgr);
+        unitsScope.Dispose();
         var problems = new List<string>();
+        var resolveScope = Perf.Time("War.phaseSetup/resolve");
         var plan = WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template.warOperationData) : null,
             cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
             name => Kit.Objectives.TryGetValue(name, out var o) ? o : null, UnitBridge.ClassOf);
         foreach (var p in problems) Warn($"{spec.Mod}: {opName}: {p}");
 
-        var data = Build(plan, template?.warOperationData, units);
+        resolveScope.Dispose();
+        WarOperationData data;
+        using (Perf.Time("War.phaseSetup/data")) data = Build(plan, template?.warOperationData, units);
         for (int i = ops.Count - 1; i >= 0; i--)
         {
             var o = ops[i];
@@ -816,6 +821,8 @@ static class WarPhaseSetup
 {
     static void Prefix(WarFlowManager._SetupWarFragmentCoroutine_d__65 __instance)
     {
+        if (__instance.__1__state == 0) Perf.Mark("war phase setup");
+        using var _ = Perf.Time("War.phaseSetup");
         try { if (__instance.__1__state == 0) WarBridge.OnPhaseSetup(__instance.warFragmentData); }
         catch (Exception e) { Plugin.Log.Error("War: building the operation failed; the game goes on with what it has. " + e); }
         try { WarMapBridge.BeforeTiles(); }
@@ -827,7 +834,7 @@ static class WarPhaseSetup
 [HarmonyPatch(typeof(WarFlowManager), nameof(WarFlowManager.EvaluateWarFlowEvents))]
 static class WarLandings
 {
-    static void Postfix() { try { WarBridge.OnWarTurn(); } catch (Exception e) { Plugin.Log.Error("War: landings: " + e); } }
+    static void Postfix() { using var _ = Perf.Time("War.landings"); try { WarBridge.OnWarTurn(); } catch (Exception e) { Plugin.Log.Error("War: landings: " + e); } }
 }
 
 /// <summary>A tile changing hands in play (with its events): the tiles held, and capture events that make changes.</summary>
@@ -854,6 +861,7 @@ static class WarTileChanged
     static void Prefix(WarTile __instance, out WarToken.WarAllegiance __state) { __state = WarToken.WarAllegiance.EmptySea; try { __state = __instance.GetTileAllegiance(); } catch { } }
     static void Postfix(WarTile __instance, WarToken.WarAllegiance __state, bool executeEvents)
     {
+        using var _ = Perf.Time("War.tileChanged");
         try { WarBridge.OnTileChanged(__instance, __state, executeEvents); } catch (Exception e) { Plugin.Log.Error("War: a tile changing hands: " + e.Message); }
     }
 }
@@ -861,21 +869,21 @@ static class WarTileChanged
 [HarmonyPatch(typeof(WarObjectiveManager), nameof(WarObjectiveManager.Setup))]
 static class WarObjectivesFresh
 {
-    static void Prefix(WarObjectiveManager __instance) { try { WarBridge.AddObjectives(__instance); } catch (Exception e) { Plugin.Log.Error("War: objectives: " + e.Message); } }
-    static void Postfix() { try { WarBridge.StartObjectives(); } catch (Exception e) { Plugin.Log.Error("War: objectives: " + e.Message); } }
+    static void Prefix(WarObjectiveManager __instance) { using var _ = Perf.Time("War.objectives"); try { WarBridge.AddObjectives(__instance); } catch (Exception e) { Plugin.Log.Error("War: objectives: " + e.Message); } }
+    static void Postfix() { using var _ = Perf.Time("War.objectives"); try { WarBridge.StartObjectives(); } catch (Exception e) { Plugin.Log.Error("War: objectives: " + e.Message); } }
 }
 
 [HarmonyPatch(typeof(WarObjectiveManager), nameof(WarObjectiveManager.SetupFromSaveData))]
 static class WarObjectivesSaved
 {
-    static void Prefix(WarObjectiveManager __instance) { try { WarBridge.AddObjectives(__instance); } catch (Exception e) { Plugin.Log.Error("War: objectives: " + e.Message); } }
+    static void Prefix(WarObjectiveManager __instance) { using var _ = Perf.Time("War.objectives"); try { WarBridge.AddObjectives(__instance); } catch (Exception e) { Plugin.Log.Error("War: objectives: " + e.Message); } }
 }
 
 [HarmonyPatch(typeof(WarTokenManager), nameof(WarTokenManager.Setup))]
-static class WarIndexFresh { static void Postfix() => WarBridge.WriteIndex(); }
+static class WarIndexFresh { static void Postfix() { using var _ = Perf.Time("War.index"); WarBridge.WriteIndex(); } }
 
 [HarmonyPatch(typeof(WarTokenManager), nameof(WarTokenManager.SetupFromSaveData))]
-static class WarIndexSaved { static void Postfix() => WarBridge.WriteIndex(); }
+static class WarIndexSaved { static void Postfix() { using var _ = Perf.Time("War.index"); WarBridge.WriteIndex(); } }
 
 /// <summary>Leaving the war map puts the game's own war settings back.</summary>
 [HarmonyPatch(typeof(MapManager), nameof(MapManager.LoadMap), new[] { typeof(MapConfiguration) })]
@@ -883,6 +891,8 @@ static class WarSettingsRestore
 {
     static void Postfix(MapManager __instance)
     {
+        Perf.Mark("map loaded");
+        using var _ = Perf.Time("War.mapLoad");
         try { if (__instance.GetCurrentMapType() != MapConfiguration.MapType.War) WarBridge.RestoreSettings(); WarMapBridge.OnMapLoad(__instance.GetCurrentMapType()); }
         catch (Exception e) { Plugin.Log.Error("War: restoring settings: " + e.Message); }
     }

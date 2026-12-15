@@ -94,7 +94,8 @@ static class WarMapBridge
 
         // The picture: as tall as the Pales sheet, as wide as its own shape asks, over the same centre (in the root's
         // space, measured from the panels' renderers, so the panels' mesh size and rotation don't matter).
-        var sprite = map.Image.StartsWith(ImageKit.Prefix, StringComparison.Ordinal) ? ImageBridge.Sprite(map.Image) : null;
+        Sprite sprite;
+        using (Perf.Time("WarMap/image")) sprite = map.Image.StartsWith(ImageKit.Prefix, StringComparison.Ordinal) ? ImageBridge.Sprite(map.Image) : null;
         var tex = sprite?.texture;
         double aspect = tex != null ? (double)tex.width / tex.height : (x1 - x0) / (y1 - y0);
         // As tall as makes its tiles about the size of the game's (the units, labels and zoom are made for those).
@@ -103,6 +104,7 @@ static class WarMapBridge
         var p1 = RootRect(t, panel1.GetComponent<Renderer>());
         Log($"{map.Name}: table root {root.name} at {V(t.position)} rotation {V(t.eulerAngles)} scale {V(t.lossyScale)}; Pales sheet {R((x0, y0, x1, y1))} " +
             $"from {panels.Count} panels; panel 1 {R(p1)} local {V(panel1.localPosition)} rotation {V(panel1.localEulerAngles)} scale {V(panel1.localScale)}.");
+        var panelScope = Perf.Time("WarMap/panel");
         _panel = UnityEngine.Object.Instantiate(panel1.gameObject, t);
         _panel.name = "ModKit Map " + map.Name;
         var pc = panel1.localPosition;
@@ -125,6 +127,7 @@ static class WarMapBridge
             }
         }
         foreach (var c in panels) if (c.gameObject.activeSelf) { _hidden.Add(c.gameObject); c.gameObject.SetActive(false); }
+        panelScope.Dispose();
 
         // The tiles: copies of one of the game's, in a holder at the root's origin; the Pales "Tile Map" is switched off.
         var tileMap = t.Find("Tile Map");
@@ -145,6 +148,7 @@ static class WarMapBridge
         _tiles.transform.SetParent(t, false);
         _tiles.transform.localPosition = Vector3.zero; _tiles.transform.localRotation = Quaternion.identity; _tiles.transform.localScale = Vector3.one;
         var made = new Dictionary<string, WarTile>(StringComparer.Ordinal);
+        var tilesScope = Perf.Time("WarMap/tiles");
         foreach (var spec in map.Tiles)
         {
             var q = WarMapKit.Quad(spec, aspect);
@@ -161,6 +165,7 @@ static class WarMapBridge
             var key = map.Mod + "/" + map.Name + "/" + spec.Name;
             if (!_masks.TryGetValue(key, out var mask) || mask == null)
             {
+                using var _m = Perf.Time("WarMap/masks");
                 var px = WarMapKit.Mask(spec, aspect, q);
                 int n = WarMapKit.MaskSize;
                 mask = new Texture2D(n, n, TextureFormat.RGBA32, false, true) { name = "ModKit tile " + key, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
@@ -175,9 +180,11 @@ static class WarMapBridge
             if (r != null) r.material.SetTexture(WarTileManager.tileTextureReference, mask);
             made[spec.Name] = wt;
         }
+        tilesScope.Dispose();
         foreach (var spec in map.Tiles)
             foreach (var nb in spec.Neighbours)
                 if (made.TryGetValue(nb, out var other)) made[spec.Name].adjacentWarTiles.Add(other);
+        var hideScope = Perf.Time("WarMap/hide");
         _tileMap.SetActive(false);
         // The tile manager collects inactive tiles too and switches on every tile the operation names, so a Pales
         // tile named like a mod tile ("Tile_12") would come back as a second, invisible tile 12: an empty front tile
@@ -190,6 +197,7 @@ static class WarMapBridge
             _renamed.Add((c.gameObject, c.name));
             c.name = "ModKit hidden " + c.name.Replace("Tile_", "", StringComparison.Ordinal);
         }
+        hideScope.Dispose();
         var first = made.Values.FirstOrDefault();
         if (first != null) Log($"{map.Name}: tile {first.name} lies at {R(RootRect(t, first.GetComponent<Renderer>()))}; the picture at {R(RootRect(t, _panel.GetComponent<Renderer>()))}.");
 
@@ -316,6 +324,7 @@ static class WarMapBeforeTiles
     static void Prefix(WarTileManager._SetupCoroutine_d__61 __instance)
     {
         if (__instance.__1__state != 0) return;
+        using var _ = Perf.Time("WarMap.beforeTiles");
         try { WarMapBridge.BeforeTiles(); }
         catch (Exception e) { Plugin.Log.Error("War map: building the map failed; the game goes on with the Pales map. " + e); }
     }
@@ -376,6 +385,6 @@ static class WarMapCamera
     }
 }
 [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.GoToWarMapCenter))]
-static class WarMapCameraCentre { static void Postfix() => WarMapCamera.Open("war map centre", gameCentre: true); }
+static class WarMapCameraCentre { static void Postfix() { using var _ = Perf.Time("WarMap.camera"); WarMapCamera.Open("war map centre", gameCentre: true); } }
 [HarmonyPatch(typeof(WarDeploymentPanel), nameof(WarDeploymentPanel.Show))]
-static class WarMapCameraDeploy { static void Postfix() => WarMapCamera.Open("deployment", gameCentre: false); }
+static class WarMapCameraDeploy { static void Postfix() { Perf.Mark("deployment panel"); using var _ = Perf.Time("WarMap.camera"); WarMapCamera.Open("deployment", gameCentre: false); } }

@@ -386,6 +386,8 @@ static class WarPhaseSettle
 {
     static bool Prefix(WarFragmentData __0)
     {
+        Perf.Mark("war fragment setup");
+        using var _ = Perf.Time("War.settle");
         try { SaveImportBridge.BeforeWarPhase(); } catch (Exception e) { Plugin.Log.Warning("Older saves: " + e.Message); }
         try { return !WarSettleBridge.TrySettle(__0); }
         catch (Exception e) { Plugin.Log.Error("War: settle: " + e); return true; }

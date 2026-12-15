@@ -156,7 +156,7 @@ static class UnitBridge
 [HarmonyPatch(typeof(WarDeploymentPanel), nameof(WarDeploymentPanel.Setup))]
 static class UnitsOnDeployment
 {
-    static void Prefix(WarDeploymentPanel __instance) { try { UnitBridge.OnDeploymentSetup(__instance); } catch (Exception e) { Plugin.Log.Error("Units: deployment panel: " + e.Message); } }
+    static void Prefix(WarDeploymentPanel __instance) { using var _ = Perf.Time("Units.deploy"); try { UnitBridge.OnDeploymentSetup(__instance); } catch (Exception e) { Plugin.Log.Error("Units: deployment panel: " + e.Message); } }
 }
 
 [HarmonyPatch(typeof(WarProductionPanel), nameof(WarProductionPanel.Setup), new[] { typeof(WarProductionPanelData) })]
