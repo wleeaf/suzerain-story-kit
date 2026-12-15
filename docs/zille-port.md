@@ -1218,7 +1218,9 @@ Runs: E11 3 min, T5 2.5 min, T6 4 min, T7 3.5 min, B7 2 min, B8 2 min. Evidence 
   phase by phase").
 - **Saves are protected** in `tools/run-headless.sh`: every save file is copied (reflink) before the game starts and
   put back when the run ends, however it ends; the run's own saves are kept in the snapshot's `made/` folder
-  (`~/.local/share/modkit/save-snapshots/`, the newest 10 kept). `KEEP_SAVES=1` leaves them in place.
+  (`~/.local/share/modkit/save-snapshots/`, the newest 10 kept). `KEEP_SAVES=1` leaves them in place. (Replaced
+  2026-12-15: Steam Cloud brought the deleted saves back; runs now use a Proton prefix of their own, see "Test runs
+  leaked saves into the player's game" below.)
 
 ### The port (importer)
 
@@ -1517,3 +1519,114 @@ report's errors, missing items, condition errors, mod.json problems), a second l
 no room under the panel (another aspect ratio) it goes just above the version line. The text is made by
 `MenuMarkerText` (MergeTest cases), the line by `MenuMarker` (a postfix on `MainMenuPanel.Show`, refreshed when the load
 report is written). The kit's README says what the line looks like.
+
+## After 0.1.0's camera fix: the camera once per phase, test runs isolated
+
+### The camera jumped back after every deployment (player report)
+
+With 0.1.0 the camera could move at the deployment, but after each unit deployed it jumped back to the middle tile.
+
+**Cause.** `WarMapCamera.Centre` was a postfix on `WarDeploymentPanel.Show`, and the game shows the panel far more
+often than once: `WarDeploymentPanel.Setup` ends with a tail call to `Show` (`jmp WarDeploymentPanel::Show` at the
+end of its code; no `Call` to it appears anywhere), and `Setup` runs again after every unit deployed
+(`DeployToken`), refunded (`RefundToken`, a token clicked back), on a reset (`ResetDeployment`), from
+`TemplateDeployingUnit`, and for reinforcements on a war turn (`WarPlayerActionsPanel`). So every deployment, and
+every reinforcement during the battle turns, put the camera back on the middle tile. The other postfix,
+`CameraManager.GoToWarMapCenter`, is called only by the phase setup (`WarFlowManager.SetupWarFragmentCoroutine`); the
+runtime moves the camera nowhere else.
+
+**Fix (runtime).** The centre is due once per phase: `WarMapBridge.Prepare` (the first step of each phase's setup)
+makes it due, and the first `Show` or the game's own `GoToWarMapCenter` does it (`WarMapCamera.Open`). Later shows
+leave the camera alone; the game's `GoToWarMapCenter` still centres (it moves the camera itself, at the phase setup
+only).
+
+**Regression check (playtest).** At a deployment the camera check now deploys `"deploys"` units (default 3) one after
+another: the first onto the target tile it brought into view with the keys, then each onto the empty deployable tile
+in view nearest the middle, after moving the camera with the keys (0.5 s, the way with most room; that move must
+show). After each deployment it waits 1.5 s and fails if the middle of the view moved more than 0.01 (the idle sway
+is about 0.002) or the scroller follows something. `"recentre": "0.1.0"` makes the runtime centre on every panel
+show from then on, as 0.1.0 did, to show the check catches it; `"kit"` puts it back.
+
+Two parts of the check measured the harness rather than the game, and were made to do what a player does:
+
+- The click test on the first deployment cast a ray through the tile's transform origin and took the first physics
+  hit. The game doesn't pick tiles that way (`WarTileRaycaster.HoverRaycast` takes every hit along the ray, keeps the
+  tile whose mask texture is opaque at the hit, and at the deployment enters a tile only if the unit chosen in the
+  panel can deploy there), and the origin lies off the tile's surface, so on the player's campaign it named a
+  neighbour. Now a unit is chosen in the panel, the pointer goes onto the tile (its drawn middle, then points towards
+  its corners, none under UI), and the check asks the game whether it hovers the tile (`WarTile.IsHoveringOverTile`).
+- The keys before each deployment were pressed with the pointer where it was left; as the view moved, a tile's status
+  icon could come under it (Fort Moridia's fort icon on the player's campaign), and the game ignores the keys while
+  the pointer is over UI. The pointer now goes back to a spot of the map with no UI under it before the keys.
+
+### Test runs leaked saves into the player's game
+
+The player clicked Continue and got the playtest campaign ("ModKit Playtest", turn 4: Authority 15, Budget 0,
+Energy 13) instead of their own.
+
+**Cause.** `tools/run-headless.sh` ran the game in the player's Proton prefix (`compatdata/1207650`) with
+`SteamAppId` set, so Steam treated each run as the game running and its Steam Cloud sync uploaded the saves the run
+made (Steam's `remotecache.vdf` lists all 19, synced). The script then put the folder back as it was, deleting them
+locally, but Steam does not take a deletion made while the game isn't running as one: at the player's next start it
+brought them back from the cloud (restored files have mode rwxr-xr-x). The run had also changed the active save
+(`Active_*.json`, what Continue loads), and Steam uploaded that too.
+
+**Fix.** A test run never writes to the player's prefix: `tools/run-headless.sh` and loader `tools/game-test.sh run`
+set `STEAM_COMPAT_DATA_PATH` to their own prefix (`TEST_PREFIX`, `~/.local/share/modkit/test-prefix`, made by Proton
+with `wineboot -u` on first use and reused; a prefix under `steamapps/compatdata` is refused). Steam syncs the cloud
+from the player's prefix, which the run no longer touches. The test prefix's saves are cleared before each run
+(`KEEP_SAVES=1` keeps them) and `SEED_SAVES` copies saves in: a path, or a name looked up in
+`~/.local/share/modkit/test-fixtures/` (the playtest campaign's turn saves 1-11, copied from the quarantined leaked
+saves) and then in the player's folder, read only; a 3.1 save's `moddingkit/<save>.json` comes with it. The save
+snapshots are gone (nothing of the player's is written, so there is nothing to put back). Every run checksums the
+player's save folder (sha256 of every file) before and after. The playtest has `"loadFile"`: start from a save by its
+file name, any campaign. A fresh prefix's first start asks for analytics consent before the main menu (the
+first run in the test prefix waited there); the playtest declines it, and while it waits for the menu it says which
+panels are showing.
+
+Steam still sees the game run (it has to: the game checks ownership through it) and syncs the cloud when it exits,
+but from the player's prefix: in every run here the player's save folder had the same sha256 for every file before
+the run and a minute after the game exited, Steam's `remotecache.vdf` for the game did not change, and no
+`steam_autocloud.vdf` appeared in the test prefix (Steam doesn't sync it). The game's process does carry the player's
+`STEAM_COMPAT_DATA_PATH` in its environment (set inside Proton's launch, not by the scripts: every process up to
+Proton's own has the test prefix's), but `WINEPREFIX` is the test
+prefix's, and that is where everything is written.
+
+Left for the player: the 19 leaked saves are quarantined, but Steam Cloud still holds them (`remotecache.vdf` lists
+them as synced), so Steam may bring them back at the next start, as it did before; and the active save
+(`Active_09-05-2025_18-35-01.json`, what Continue loads) still holds the playtest campaign until the player loads
+their own save.
+
+### Authority, Budget and Energy after the leak (checked)
+
+The odd stats were the test save's: the Continue the player clicked loaded the playtest campaign's turn 4
+(Authority 15, Budget 0, Energy 13; the active save still held it). The player's own zille4 campaign holds:
+
+| save | Authority | Budget | Energy |
+|---|---|---|---|
+| 3.1 `ManualSave_28-11-2026_22-23-26` (turn 4 step 6, before the war) | 5, +4 a turn | 1, +9 | 3, +0 |
+| 3.1 `ManualSave_30-11-2026_19-15-32` (turn 4 step 7, the war declared) | 2, +6 | 4, +4 | 3, -1 |
+| kit `Autosave_15-12-2026_11-06-44` (turn 4 step 10, the war declared) | 2, +8 | 5, +2 | 3, -1 |
+
+Worked out as the game does (`HUD.GetActiveStatModifiers`: the sum of the `Variable` of every modifier listed on the
+stat whose `Condition` holds; the game's 4.0 definitions with the mod's lines patched in), from each save's
+variables and, for the 3.1 saves, the values carried over from `moddingkit/<save>.json`: every total equals the one
+the save holds, and each war line counts once (kit save: War Expenditures -2, Disrupted Maritime Trade -1, Rumburgian
+War Credit Repayments -2, the embargo -2, Import Duties +1 on the Budget; War Fuel -1 on Energy; Fervor +1 on
+Authority). The 3.1 save before the war gives 3.1's own totals with the kit's definitions. The kit save and the 3.1
+war save differ because the two games were played differently (in 3.1 the Caleqabiz lease, Authority -1 and Budget
++1, and Rumburgian tutelage, Authority -1; in the kit game Valgsland hostile, shipping -1, and a free-press decree).
+
+In the game (headless, test prefix, copies of the player's saves): the 3.1 save loaded through the kit shows
+Authority 5 (+4), Budget 1 (+9), Energy 3 (0) on the HUD, its 3.1 values; the kit autosave shows Authority 2 (+8),
+Budget 5 (+2), Energy 3 (-1), each war line once. Nothing in the kit or the 3.1 import changes them.
+
+Played on from the autosave (phase I by ending turns only, so Wehlen took Dapalle), turn 5 opened with Authority 5
+(+4), Budget 7 (+2), Energy 2. Budget and Energy moved by their per-turn totals. Authority moved by +3, not +7:
+the turn's total is worked out afresh at the turn, and Power Projection's Authority modifier had gone from +1 to -2.
+Power Projection (`RiziaDLC.Country_Military_PowerProjection`, 2 → -1) is the game's sum of its `PowerProjection_*`
+instructions; worked out from both saves, rows and totals match the saves, and the -3 is the war's: three units lost
+(17 left, a band lower: -1), the stockpile from half full to low (the "Rally the reserves" choice and the fighting:
+-1), and Dapalle occupied (the mod's war-outcome row: -1). Below 0 the situation is Weak, and Weak's modifier is -2.
+The deployed units themselves cost nothing: the mod's rows count them back in (`Army_Unit_GrandTotal_Deployed`).
+Also on the turn: the Xina export quotas -1. 2 - 1 + 4 = 5.

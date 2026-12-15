@@ -61,6 +61,51 @@ KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip ta
 README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
 `dist/<zip>.sha256` lists every file in each zip.
 
+## Release 0.1.0 with The Zille War 2.0.0: the war map camera once per phase (2026-12-15)
+
+After each unit deployed, the camera jumped back to the middle tile (player report): the deployment panel is shown
+again after every deployment, and the runtime centred the camera on every show. It now centres once per phase.
+Details: `docs/zille-port.md`, "After 0.1.0's camera fix". Test runs now run in a Proton prefix of their own, so they
+can no longer leak saves into the player's game through Steam Cloud (same section).
+
+Built from modkit adc1eee (with 0d07897: a later phase's capture changes on tiles handed back without events; and
+0af5bab: the Kreleck isles map paints keep their drawn order 1),
+loader c7a899f, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
+game's files (`cd9a520abf00…`). Built twice: same bytes (both zips and both `.sha256` lists).
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.1.0.zip | 37,099,858 | dee48d5962c44980d04520f9639445a024c9e4443e4ab019c2a4996a9329b7e1 |
+| Suzerain-The-Zille-War-2.0.0.zip | 12,436,445 | 23356cea7eb1f28c29ec9f378b96c910ddcea0497a68ebaf28f2e1821db1c0c3 |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 514,048 | fc465ab67959006d6d9b42647832d33a071bdd23f9564c065d4b4926c2b051cd |
+| in the kit: version.dll | 66,048 | 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94 (unchanged) |
+
+What changed against the build before: in the kit, ModKit.Runtime.dll only; in the Zille War zip, `kit/MapPaint.json`
+and `project.modkit.json`, where the three Kreleck isles paints (`ZilleWar_Paint_IslesBrenas`, `_IslesCrown`,
+`_IslesWorld`) have drawn order 1 instead of 0 (the editor had nulled it on opening the project); nothing else in
+either zip changed. (Earlier builds of this round were scanned clean too and replaced before release: kit `ba222b1a…9a9d`
+(9d36b99), kit `b305f1be…b714` (93d5328/0af5bab; runtime `9cd20780…296f`), kit `5fce6a9b…b227` (816a510; runtime
+`d943ddcb…148f`), and the 2.0.0 mod zip `64e110d9…5f8d`.)
+
+VirusTotal (2026-12-15): kit zip 0 / 61 (uploaded; 5 timeouts), ModKit.Runtime.dll 0 / 67 (uploaded; 2 timeouts), Zille War zip
+0 / 61 (uploaded; 3 timeouts); loader `docs/av-notes.md`.
+
+In the game (closed), ModKit.Runtime.dll and the Zille War's two changed files were copied over the install; afterwards the game folder matched both zips'
+`.sha256` lists. Proof runs, headless on KitLoader in the test prefix (`tools/run-headless.sh`):
+
+| run | runtime | save | result |
+|---|---|---|---|
+| C | 93d5328 (camera code as released) | playtest campaign, turn 4 (fixture) | first start in the new test prefix: the consent panel declined, then the war. `"recentre": "0.1.0"`: the view jumped after each of 3 deployments (0.25, 0.15, 0.16): FAIL, as meant. As released: 4 deployments, the view stayed each time (moved ≤ 0.002), the keys moved it before each: PASS. Battle turn 1, keys to the front: PASS |
+| S2 | 0af5bab | player's 3.1 `ManualSave_28-11-2026_22-23-26` (copy) | loaded with its `moddingkit` carry-over: Authority 5 (+4), Budget 1 (+9), Energy 3 (+0) on the HUD, as in 3.1; at step 7 the same |
+| S1 | 0af5bab | player's kit `Autosave_15-12-2026_11-06-44` (copy) | Authority 2 (+8), Budget 5 (+2), Energy 3 (-1) on the HUD, each war line once; phase I played by ending turns (Dapalle lost); turn 5: Authority 5 (+4), Budget 7 (+2), Energy 2: every change accounted for (`docs/zille-port.md`). Camera: the view stayed after 3 deployments; the harness's key and click tests failed on its own pointer (fixed in 816a510/adc1eee) |
+| S3 | 816a510 | as S1 | 0.1.0 mode: jumped 3 times: FAIL, as meant; as released: 4 deployments, stayed each time, keys PASS; battle turn 1: PASS; the new click test asked the game's hover with no unit chosen (fixed in adc1eee) |
+| S4 | adc1eee (this release) | as S1 | 0.1.0 mode: jumped after each of 3 deployments (0.25, 0.14, 0.15): FAIL, as meant (its click test failed too: the view jumped when a unit was chosen). As released: click test PASS (the game hovers Tile_80 with the pointer on it), 4 deployments, the view stayed each time (moved ≤ 0.003), the keys moved it before each: PASS; battle turn 1, keys to the front: PASS |
+
+In every run the player's save folder had the same sha256 for every file before the run and 60 s after the game
+exited (`…005d7caa87783310`), Steam's `remotecache.vdf` for the game was unchanged, and the run's saves stayed in
+the test prefix. The game folder was left on KitLoader with this build, without `StoryMods/playtest` or
+`.playtest.json`. Evidence: the session's scratch folder `m11/`.
+
 ## Release 0.1.0 with The Zille War 2.0.0: war map camera fix and the main-menu line (2026-12-15)
 
 The camera could not move on the war map's deployment (player report; the scroller kept following the middle tile, so
