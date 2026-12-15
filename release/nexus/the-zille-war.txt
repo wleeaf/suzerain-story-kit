@@ -41,7 +41,7 @@ On Turn 4 King Romus can declare war on Wehlen: from the podium of the Alliance 
 [size=4][b]Install[/b][/size]
 [list=1]
 [*]If you have MelonLoader or Zille War 3.1 installed, remove them first (see "Upgrading from 1.5.0 / 3.1" below).
-[*]Install the Suzerain Story Kit (its page has the steps; Linux / Steam Deck need the launch option [font=Courier New]WINEDLLOVERRIDES="version=n,b" %command%[/font]).
+[*]Install the Suzerain Story Kit: the easiest way is the Set up guide on its website, [url=https://storykit.wleeaf.dev/#/setup]storykit.wleeaf.dev → Set up[/url] (its Nexus page has the same steps in short; Linux / Steam Deck need the launch option [font=Courier New]WINEDLLOVERRIDES="version=n,b" %command%[/font]).
 [*]Extract this zip into the game folder (Steam: right-click Suzerain > Manage > Browse local files). The mod lands in [font=Courier New]StoryMods\zille-war[/font].
 [*]Start the game. [font=Courier New]KitLoader.log[/font] in the game folder lists "zille-war 2.0.0" among the story mods.
 [*]Start a new Kingdom of Rizia game, or load a save. The war is offered on Turn 4.

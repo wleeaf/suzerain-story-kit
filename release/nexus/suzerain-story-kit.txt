@@ -40,6 +40,7 @@ lists this kit as a requirement.
 [/list]
 
 [size=4][b]Install[/b][/size]
+[b]The easiest way: follow the step-by-step Set up guide on the kit's website, [url=https://storykit.wleeaf.dev/#/setup]storykit.wleeaf.dev → Set up[/url].[/b] It checks each step with you, on Windows, Linux and Steam Deck. In short:
 [list=1]
 [*]Close the game. [b]If you have MelonLoader or Zille War 3.1 installed, remove them first[/b] (the README in the zip lists exactly what to delete; your Zille War 3.1 saves carry over).
 [*]In Steam, right-click Suzerain > Manage > Browse local files.
@@ -52,7 +53,7 @@ lists this kit as a requirement.
 [code]WINEDLLOVERRIDES="version=n,b" %command%[/code]
 Without it, Proton ignores [font=Courier New]version.dll[/font] and the game starts without mods. On Steam Deck, install in Desktop Mode, then play in Game Mode.
 
-[b]Is it working?[/b] The main menu shows a small line at the bottom right, under the menu: "Suzerain Story Kit 0.1.0" and your story mods with their versions (if one failed to load, a second line says so and points to [font=Courier New]StoryMods\load-report.json[/font]). [font=Courier New]KitLoader.log[/font] in the game folder says "Mods are running." and lists your story mods; [font=Courier New]StoryMods\load-report.json[/font] says what each one loaded. If anything goes wrong, KitLoader writes the reason to the log and the game starts without mods.
+[b]Is it working?[/b] The main menu shows a small label in the top-left corner of the screen: "Suzerain Story Kit 0.1.0" and your story mods with their versions (if one failed to load, a second line says so and points to [font=Courier New]StoryMods\load-report.json[/font]). [font=Courier New]KitLoader.log[/font] in the game folder says "Mods are running." and lists your story mods; [font=Courier New]StoryMods\load-report.json[/font] says what each one loaded. If anything goes wrong, KitLoader writes the reason to the log and the game starts without mods.
 
 [size=4][b]Uninstall[/b][/size]
 Close the game and delete from the game folder: [font=Courier New]version.dll[/font], the [font=Courier New]KitLoader[/font] folder, the [font=Courier New]StoryMods[/font] folder (your story mods are in it), [font=Courier New]KitLoader.log[/font] / [font=Courier New]KitLoader.prev.log[/font] and the README files. On Linux / Steam Deck, clear the launch option. Your saves are never touched; a campaign played with a story mod should be continued with it.

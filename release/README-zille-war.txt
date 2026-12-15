@@ -18,8 +18,9 @@ and it contains none of the game's files.
 REQUIREMENTS
 - Suzerain 4.0 on Steam, with the Kingdom of Rizia DLC.
 - The Suzerain Story Kit 0.1.0 (a separate download, required), installed in
-  the game folder. Its README explains the install for Windows, Linux and
-  Steam Deck (launch option WINEDLLOVERRIDES="version=n,b" %command%).
+  the game folder. The Set up guide on its website walks you through it:
+  https://storykit.wleeaf.dev/#/setup (Windows, Linux and Steam Deck; its
+  README has the same steps in short).
 
 INSTALL
 1. If you have MelonLoader or Zille War 3.1 installed, remove them first (the

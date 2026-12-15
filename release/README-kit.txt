@@ -6,6 +6,14 @@ Suzerain belongs to Torpor Games. This package contains none of the game's
 files, and it never touches the store, DLC ownership, purchases or ads. It is
 free: if anyone asks you to pay for it, it did not come from us.
 
+INSTALLING: START WITH THE WEBSITE
+The easiest way to install is the step-by-step guide on the kit's website:
+    https://storykit.wleeaf.dev  ->  Set up
+        (direct link: https://storykit.wleeaf.dev/#/setup)
+It walks you through each step with pictures and checks, on Windows, Linux
+and Steam Deck. The same site has the editor for making your own story mods.
+The short version is below, under "INSTALL", in case you can't open the site.
+
 WHAT IS IN THIS ZIP
 - version.dll and the KitLoader folder: KitLoader 0.1.0, the kit's own small
   open-source mod loader for Suzerain (MIT licence). It brings its own .NET
@@ -22,7 +30,9 @@ REQUIREMENTS
 - Windows 10 or 11 (x64), or Linux / Steam Deck through Proton.
 - A story mod may need a DLC; The Zille War needs Kingdom of Rizia.
 
-INSTALL (WINDOWS)
+INSTALL (WINDOWS), SHORT VERSION
+The website's Set up guide (see the top of this file) has the same steps in
+more detail.
 1. Close the game. If you have MelonLoader or Zille War 3.1 installed, remove
    them first: see "IF YOU HAVE MELONLOADER OR ZILLE WAR 3.1" below.
 2. In Steam, right-click Suzerain > Manage > Browse local files.
@@ -41,7 +51,7 @@ Without it, Proton ignores version.dll and the game starts without mods.
 On Steam Deck, do the install in Desktop Mode, then play in Game Mode.
 
 CHECKING THAT IT WORKS
-The main menu shows a small line at the bottom right, under the menu:
+The main menu shows a small label in the top-left corner of the screen:
 "Suzerain Story Kit 0.1.0" and your story mods by name and version (more than
 two: their number). If a story mod failed to load or had problems, a second
 line says so and points to StoryMods\load-report.json.
