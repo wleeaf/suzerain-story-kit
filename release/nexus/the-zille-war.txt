@@ -1,0 +1,87 @@
+NEXUS MODS PAGE DRAFT: THE ZILLE WAR 2.0.0
+==========================================
+Draft only, not uploaded. Same Nexus page as The Zille War 1.5.0 (Suzerain 3.1): 2.0.0 is uploaded there as the new
+main file, and the 1.5.0 files are moved to "Old versions" (they bundle MelonLoader, which is retired: nothing new is
+released with it). The description is BBCode, ready to paste.
+
+Name:              Suzerain: The Zille War (Wleeaf Edition)
+Version:           2.0.0
+Requirements tab:  Suzerain Story Kit (Nexus mod, required). Add it as a requirement once its page exists, with the
+                   note "Install the Story Kit first."
+                   DLC: Kingdom of Rizia.
+Install method:    manual (no Vortex)
+Permissions:       the story text, art and data are the author's: free to play, not licensed for reuse (see "Rights")
+Files:             Suzerain-The-Zille-War-2.0.0.zip (main file)
+                   sha256 64e110d991098ac6422fd9a5ea0a17f82ab18c595b4c248d0b557734f1825f8d
+                   VirusTotal: 0 / 65 (2026-12-15)
+                   https://www.virustotal.com/gui/file/64e110d991098ac6422fd9a5ea0a17f82ab18c595b4c248d0b557734f1825f8d
+Old versions:      Suzerain-The-Zille-War-Wleeaf-Edition-1.5.0-Windows-Linux-SteamDeck.zip and the macOS zip
+                   (Suzerain 3.1 only)
+Page images:       the existing gallery (media/nexus, not tracked); no Torpor Games logos or key art.
+
+----- description (BBCode) -----
+
+[size=5][b]The Zille War 2.0.0[/b][/size]
+[i]A story mod for Suzerain: Kingdom of Rizia, game version 4.0.[/i]
+
+[b][color=#c0392b]Requires the Suzerain Story Kit[/color][/b] (a separate download on Nexus Mods, see Requirements). Install it first.
+
+The Zille War lets King Romus take Zille back by force.
+
+On Turn 4 King Romus can declare war on Wehlen: from the podium of the Alliance of Nations, answering Smolak, or that evening from the balcony of Palas Rezna after a talk with Laurento, Lucita and Hugo. What follows is Operation Northern Crown on a war map of its own, planned in War Councils, with the strait, foreign powers, the press, the codex, treaties, and endings in which Zille is liberated, divided or lost. If you keep to the talks, the war never starts.
+
+2.0.0 is the same story as 1.5.0 for Suzerain 3.1, rebuilt as a story mod for the Suzerain Story Kit, because the old version does not run on Suzerain 4.0.
+
+[size=4][b]Requirements[/b][/size]
+[list]
+[*]Suzerain 4.0 on Steam, with the Kingdom of Rizia DLC.
+[*][b]The Suzerain Story Kit[/b], installed in the game folder (Windows, Linux and Steam Deck).
+[/list]
+
+[size=4][b]Install[/b][/size]
+[list=1]
+[*]If you have MelonLoader or Zille War 3.1 installed, remove them first (see "Upgrading from 1.5.0 / 3.1" below).
+[*]Install the Suzerain Story Kit (its page has the steps; Linux / Steam Deck need the launch option [font=Courier New]WINEDLLOVERRIDES="version=n,b" %command%[/font]).
+[*]Extract this zip into the game folder (Steam: right-click Suzerain > Manage > Browse local files). The mod lands in [font=Courier New]StoryMods\zille-war[/font].
+[*]Start the game. [font=Courier New]KitLoader.log[/font] in the game folder lists "zille-war 2.0.0" among the story mods.
+[*]Start a new Kingdom of Rizia game, or load a save. The war is offered on Turn 4.
+[/list]
+
+[size=4][b]Upgrading from 1.5.0 / 3.1[/b][/size]
+The Zille War 1.5.0 ran on MelonLoader with the Suzerain Modding Kit, on Suzerain 3.1. Neither runs on Suzerain 4.0, and 2.0.0 doesn't need them.
+[list=1]
+[*]Close the game. If you have MelonLoader or Zille War 3.1 installed, remove them first: run "Uninstall The Zille War.bat" (Windows) or "uninstall-the-zille-war.sh" (Linux / Steam Deck) from the game folder, or delete the files the Story Kit's README lists. [b]When the uninstaller says you can delete the "moddingkit" save folder: don't.[/b]
+[*]Install the Suzerain Story Kit, then this zip, as above. On Linux and Steam Deck the launch option is the same one as before.
+[/list]
+[b]Your saves carry over.[/b] When you load a save from the old Zille War, 2.0.0 reads the old version's values from the "moddingkit" folder in your save folder (the war, the phases already fought, the cities held, what the papers already printed) and the game goes on from there; a war in progress resumes on the war map as you left it. Keep that folder.
+
+[size=4][b]Declaring the war[/b][/size]
+[list]
+[*][b]At the Alliance session:[/b] when Smolak delays the return of Zille, answer him by condemning Wehlen, then accuse Wehlen; the next set of choices includes "Declare war on Wehlen."
+[*][b]From the balcony:[/b] if you don't declare at the session, the evening after Konstantium brings a talk at Palas Rezna. Keep to the talks, or prepare a declaration and give it in a speech from the palace balcony.
+[/list]
+
+[size=4][b]Uninstall[/b][/size]
+Close the game and delete the [font=Courier New]StoryMods\zille-war[/font] folder and "README - The Zille War.txt". Your saves are kept; a game played with the mod should be continued with it. (To remove the Story Kit as well, see its page.)
+
+[size=4][b]Bugs and feedback[/b][/size]
+Please report them with what happened, the turn, [font=Courier New]KitLoader.log[/font] and [font=Courier New]StoryMods\load-report.json[/font].
+
+[size=4][b]Rights[/b][/size]
+The Zille War's story text, art and data are the author's. The mod is free to play; they are not licensed for reuse in other mods or projects. The Suzerain Story Kit that runs it is open source under the MIT licence; that licence does not cover this mod.
+
+[size=4][b]Shout outs[/b][/size]
+[list]
+[*]Torpor Games, for Suzerain and for writing a Rizia worth fighting over.
+[*]The r/suzerain players who played the earlier releases and sent detailed feedback.
+[/list]
+
+[size=4][b]Changelog: 2.0.0[/b][/size]
+[list]
+[*]Runs on Suzerain 4.0, as a story mod for the Suzerain Story Kit (no MelonLoader, no Suzerain Modding Kit).
+[*]Saves from 1.5.0 on Suzerain 3.1 carry over.
+[*]The zip holds only the mod's own files ([font=Courier New]StoryMods\zille-war[/font], including the editor project, so it opens in the Story Kit editor) and none of the game's files.
+[/list]
+
+[size=4][b]Disclaimer[/b][/size]
+A free fan mod. It is not made, endorsed or supported by Torpor Games, and it contains none of the game's files. Suzerain belongs to Torpor Games.

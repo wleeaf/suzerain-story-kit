@@ -61,6 +61,45 @@ KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip ta
 README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
 `dist/<zip>.sha256` lists every file in each zip.
 
+## Release 0.1.0 with The Zille War 2.0.0, KitLoader only (2026-12-15)
+
+MelonLoader retired: the runtime has no MelonLoader build any more, the guides and the editor say the kit needs the
+Suzerain Story Kit (KitLoader), with one migration note ("if you have MelonLoader or Zille War 3.1 installed, remove
+them first"). The kit's code is MIT-licensed (`LICENSE`, shipped as `KitLoader/licenses/ModKit-LICENSE.txt`); The
+Zille War's story text, art and data stay the author's (its README, "Rights"). The Zille War is 2.0.0.
+
+Built from modkit 5aa19f6, loader 9deb41a, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
+game's files (`cd9a520abf00…`); compiled against `<game>/KitLoader/Interop`. Built twice: same bytes (both zips and
+both `.sha256` lists).
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.1.0.zip | 37,080,807 | a9c96c1e0f50809960e1ad83a5f4d05eada9cc7fe7b84199426dad46c5aefdb9 |
+| Suzerain-The-Zille-War-2.0.0.zip | 12,436,453 | 64e110d991098ac6422fd9a5ea0a17f82ab18c595b4c248d0b557734f1825f8d |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 470,016 | 290e8ccee8915befe559c385244a8317ae58a52d418e0e540d2109e834b2dcf3 |
+| in the kit: version.dll | 66,048 | 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94 |
+
+What changed against the build before: `version.dll` (KitLoader's release epoch moved with its INSTALL.txt, so the
+PE timestamp did), ModKit.Runtime.dll (the MelonLoader "already patched" guard removed), `KitLoader/README.txt`,
+the kit README, the new licence file; in the mod zip the README, `mod.json` and `project.modkit.json` (version
+2.0.0). Every other file has the bytes of the build before.
+
+VirusTotal (2026-12-15, all uploaded): kit zip 0 / 65 (1 timeout), Zille War zip 0 / 65, KitLoader's own package zip
+(`cafb085f…64d3`) 0 / 65 (1 timeout), version.dll 0 / 67 (1 timeout), ModKit.Runtime.dll 0 / 69; the other 35 PE
+files of the kit (KitLoader.Core/Api/Unity/InteropGen, the Win32Shim and the third-party DLLs) known to VirusTotal,
+0 detections each; `dotnet/` unchanged (Microsoft's files). Details: loader `docs/av-notes.md`.
+
+In the game, on KitLoader (MelonLoader's files are out of the game folder): `game-test.sh player-install` would move
+the installed KitLoader (with its generated Interop) and StoryMods aside, so the build's files were copied over the
+install instead (game closed): version.dll, `KitLoader/README.txt`, `KitLoader/licenses/ModKit-LICENSE.txt`,
+`KitLoader/Mods/ModKit.Runtime.dll`, the READMEs and `StoryMods/zille-war`; afterwards the game folder matched both
+zips' `.sha256` lists.
+
+| run | what | result |
+|---|---|---|
+| K1 | headless start (`tools/run-headless.sh`) | load report after 36 s; 15/15 KitLoader milestones; `zille-war 2.0.0`: 38 files, 1484/1484 conversation edits; no warning or error |
+| K2 | the zille4 campaign's turn 6 save from Zille War 1.5.0 on 3.1 (Z3s: turn 6 step 2 news and the codex's war entry, then on until the time limit, turn 9) | 3.1 save carried over (438 old values); first 60 transcript lines identical to R3's; all 34 watched values identical to R3's; Royal Herald and the codex entry with its map on screen; no warning or error; game peak 3.3 GB |
+
 ## Release 0.1.0, rebuilt after stage 14 (2026-12-15)
 
 Built from modkit 21a74c4, loader 9d359e2 (the same KitLoader package inputs as 04d32d9), zille-war kit-port f8d4afe;
