@@ -628,8 +628,8 @@ export const MORE_LESSONS: Lesson[] = [
         };
         const a = mk('A Call from Havas', '“The mayor of Havas is on the line, Romus. He wants the fair to open early.”');
         const b = mk('A Second Call', '“Now the merchants are calling. They heard about the mayor’s call.”');
-        a.order = { after: [], before: [], blocksWar: false, blocksTurnEnd: false };
-        b.order = { after: [a.key], before: [], blocksWar: false, blocksTurnEnd: false };
+        a.order = { after: [], before: [], blocksWar: false };
+        b.order = { after: [a.key], before: [], blocksWar: false };
         return { conversations: [a, b] };
       },
     },
