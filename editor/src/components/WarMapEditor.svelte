@@ -164,7 +164,7 @@
   .wm { display: flex; flex-direction: column; gap: .5rem; }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
   .tools button.on { background: var(--form); color: #fff; border-color: var(--form); }
-  .lab { font: 700 .74rem/1 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); }
+  .lab { font: 700 .82rem/1 var(--caps); color: var(--form); }
   .hint, .note { margin: 0; font-size: .86rem; color: var(--muted); }
   .note { color: var(--form); font-weight: 600; }
   .x:hover { color: var(--bad); }

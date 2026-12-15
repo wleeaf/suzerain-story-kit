@@ -298,7 +298,7 @@
   .pv { display: flex; flex-direction: column; }
   .cond { color: var(--k-if); font-size: .78rem; }
   .chg { color: var(--k-set); font-size: .78rem; }
-  .card { position: relative; background: #fdfbf1 var(--grain); color: var(--typed); padding: .9rem 1rem 1rem; box-shadow: 0 1px 2px #0003, 0 10px 20px -12px #0007; }
+  .card { position: relative; background: #fffdf6; color: var(--text); padding: .9rem 1rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
   h5 { margin: .35rem 0 .6rem; font: 700 1.15rem/1.25 var(--type); }
   .txt { font: 400 .9rem/1.5 var(--type); margin: 0 0 .6rem; }
   .dtop { display: flex; justify-content: space-between; gap: .5rem; font: 700 .7rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
@@ -320,17 +320,17 @@
   .opmap polygon.on { fill: #b0412a1f; stroke: #7a2a1acc; stroke-width: .005; }
   .opmap polygon.sea.on { fill: #2a5a8a1f; stroke: #2a4a7acc; }
   .foot { margin: .4rem 0 0; padding-top: .4rem; border-top: 1px dashed var(--rule-2); font: 600 .72rem/1.35 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-  .letter { background-image: var(--grain), repeating-linear-gradient(#0000 0 1.45rem, #6f9fc233 1.45rem calc(1.45rem + 1px)); }
+  .letter { background-image: repeating-linear-gradient(#0000 0 1.45rem, #6f9fc233 1.45rem calc(1.45rem + 1px)); }
   .overview { border-left: 5px solid var(--form); }
   .version { margin-top: .6rem; border-left: 3px dashed var(--rule-2); }
   .sev { position: absolute; right: .7rem; top: .6rem; }
-  .hud { background: var(--desk-3); color: var(--desk-text); }
+  .hud { background: #2b302e; color: #f1f2ea; border-color: #2b302e; }
   .stat { display: flex; justify-content: space-between; align-items: baseline; font: 800 1.1rem/1 var(--display); text-transform: uppercase; letter-spacing: .04em; }
   .stat span { font: 700 1rem/1 var(--type); color: #a9e3b4; }
   .stat span.neg { color: #f2a59e; }
   .hud .line { margin: .6rem 0 0; font: 400 .88rem/1.4 var(--type); }
-  .hud .foot { color: var(--desk-muted); border-top-color: #ffffff30; }
-  .nothing { margin: .3rem .2rem; color: var(--desk-muted, #888); font-size: .9rem; }
+  .hud .foot { color: #c3ccc2; border-top-color: #ffffff30; }
+  .nothing { margin: .3rem .2rem; color: var(--muted); font-size: .9rem; }
   .sv { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
   .sv > div { display: flex; flex-direction: column; gap: .15rem; padding: .45rem .55rem; border: 1px solid var(--rule); font: 400 .8rem/1.35 var(--type); }
   .sv b { font: 700 .78rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--form); }

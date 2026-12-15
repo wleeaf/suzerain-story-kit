@@ -63,7 +63,7 @@
   .who small { color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   select { width: auto; }
   .cond { grid-column: 1 / -1; padding: .2rem 0 .3rem; display: flex; flex-direction: column; gap: .4rem; }
-  .other { display: flex; align-items: center; gap: .5rem; font: 700 .78rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); }
+  .other { display: flex; align-items: center; gap: .5rem; font: 700 .82rem/1.2 var(--caps); color: var(--form); }
   .other select { text-transform: none; letter-spacing: 0; }
   @container (max-width: 30rem) { li { grid-template-columns: 1fr auto; } li > button { grid-column: 1 / -1; justify-self: start; } }
 </style>

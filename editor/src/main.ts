@@ -1,13 +1,6 @@
 import { mount } from 'svelte'
-// Fonts are bundled with the app (no network calls), the type cases of a state printing office:
-// Big Shoulders for printed headings (and its stencil cut for big numbers), Barlow Condensed for the small
-// printed captions, Libre Franklin for reading, and Courier Prime for everything typed into the form.
-import '@fontsource-variable/big-shoulders-display/wght'
-import '@fontsource-variable/big-shoulders-stencil-display/wght'
-import '@fontsource/barlow-condensed/500'
-import '@fontsource/barlow-condensed/600'
-import '@fontsource/barlow-condensed/700'
-import '@fontsource/barlow-condensed/800'
+// Fonts are bundled with the app (no network calls): Libre Franklin for everything, and Courier Prime for the game's
+// own words in the previews.
 import '@fontsource-variable/libre-franklin/wght'
 import '@fontsource-variable/libre-franklin/wght-italic'
 import '@fontsource/courier-prime/400'

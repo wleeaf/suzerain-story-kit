@@ -4,8 +4,7 @@
   import { modFilesNow, modZipNow } from '../lib/sync.svelte.ts';
   import { scheduleOf } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
-  import DocHead from '../components/DocHead.svelte';
-  import Stamp from '../components/Stamp.svelte';
+  import { osPath } from '../lib/paths.ts';
   import type { Anchor, Item, Mod } from '../lib/model.ts';
   import { typeById } from '../lib/types/index.ts';
   import { describeCondition } from '../lib/rules.ts';
@@ -151,56 +150,48 @@
 </script>
 
 <div class="page">
-  <DocHead no="4" label="Dispatch of a mod to the game" />
-  <div class="route-slip" aria-hidden="true">
-    <span class="rs-cap">Route to</span>
-    {#each ['Fix', 'Install', 'Play', 'Report', 'Share'] as r, k}<span class="rs"><i class:x={k === 0 && !errors && !!out}></i>{k + 1} {r}</span>{/each}
-  </div>
   <h1>Test in game</h1>
   <p class="lead">Put your mod in the game and play it. Follow the steps in order.</p>
 
   <div class="steps">
   <section class="step">
-    <div class="n"><small aria-hidden="true">Part</small>1</div>
     <div class="body">
-      <h2>Fix the problems</h2>
+      <h2><span class="num">1</span>Fix the problems</h2>
       <p>Red items stop the game from using part of your mod. Yellow ones are worth a look but don’t block anything.</p>
       <Problems />
     </div>
   </section>
 
   <section class="step">
-    <div class="n"><small aria-hidden="true">Part</small>2</div>
     <div class="body">
-      <h2>Put your mod in the StoryMods folder</h2>
+      <h2><span class="num">2</span>Put your mod in the StoryMods folder</h2>
       {#if hasFS}
         <p><b>The quick way:</b> let the editor save it straight into the game folder.</p>
         <button class="primary" onclick={saveToGame} disabled={!out || busy}>Save into StoryMods</button>
-        {#if saved}<div class="callout good"><span class="sent"><Stamp text="Dispatched" tone="violet" rot={-6} size={.8} date /></span><b>{saved}</b> Go on to step 3.</div>{/if}
+        {#if saved}<div class="callout good"><b>{saved}</b> Go on to step 3.</div>{/if}
         {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}
         <p class="or"><span>Or by hand:</span></p>
       {/if}
       <ol>
         <li><button class:primary={!hasFS} onclick={download} disabled={!out || busy}>Download {app.mod.id}-{app.mod.version}.zip</button></li>
-        <li>Open the zip. It holds one folder, <code>{app.mod.id}</code>. Copy that folder into <code>StoryMods</code> in the game folder, so it looks like this:
-          <pre class="tree">Suzerain/
-└─ StoryMods/
+        <li>Extract the zip into the <code>StoryMods</code> folder in the game folder. It holds one folder, <code>{app.mod.id}</code>.{#if app.setup.os === 'windows'} On Windows: right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → choose <code>StoryMods</code> → <b>Extract</b>.{/if} It should look like this:
+          <pre class="tree">{osPath('Suzerain/')}
+└─ {osPath('StoryMods/')}
    ├─ game-index.json
-   └─ <b>{app.mod.id}/</b>
+   └─ <b>{osPath(`${app.mod.id}/`)}</b>
       ├─ mod.json
       ├─ project.modkit.json
-      └─ data/</pre>
+      └─ {osPath('data/')}</pre>
         </li>
       </ol>
-      <div class="callout warn"><b>Check for a doubled folder.</b> Some unzip tools make <code>StoryMods/{app.mod.id}/{app.mod.id}/mod.json</code>. The file <code>mod.json</code> must be directly inside <code>StoryMods/{app.mod.id}/</code>.</div>
+      <div class="callout warn"><b>Check for a doubled folder.</b> Some unzip tools make <code>{osPath(`StoryMods/${app.mod.id}/${app.mod.id}/mod.json`)}</code>, or a folder named after the zip. The file <code>mod.json</code> must be directly inside <code>{osPath(`StoryMods/${app.mod.id}/`)}</code>.</div>
       <p class="hint">Updating your mod later? Delete the old <code>{app.mod.id}</code> folder first, then copy the new one in.</p>
     </div>
   </section>
 
   <section class="step">
-    <div class="n"><small aria-hidden="true">Part</small>3</div>
     <div class="body">
-      <h2>Start the game and find what you made</h2>
+      <h2><span class="num">3</span>Start the game and find what you made</h2>
       <p>Start Suzerain and begin a <b>new campaign of {story}</b>. A save from before the turn you chose works too, but a later save has already passed it.</p>
       {#if where.convs.length}
         <table>
@@ -220,10 +211,9 @@
   </section>
 
   <section class="step">
-    <div class="n"><small aria-hidden="true">Part</small>4</div>
     <div class="body">
-      <h2>Didn’t show up? Read the load report</h2>
-      <p>Each time the game starts, it writes <code>StoryMods/load-report.json</code>: what it loaded from every mod and what went wrong. Choose that file and this page explains it.</p>
+      <h2><span class="num">4</span>Didn’t show up? Read the load report</h2>
+      <p>Each time the game starts, it writes <code>{osPath('StoryMods/load-report.json')}</code> in the game folder: what it loaded from every mod and what went wrong. Choose that file and this page explains it.</p>
       <label class="btn">Choose load-report.json…<input type="file" accept=".json" class="vh" onchange={readReport} /></label>
       {#if reportErr}<div class="callout bad">{reportErr}</div>{/if}
       {#if report}
@@ -240,7 +230,7 @@
       {/if}
       <h3>Other things to check</h3>
       <ul>
-        <li>Is the Suzerain Story Kit installed: <code>version.dll</code> next to <code>Suzerain.exe</code>, and <code>ModKit.Runtime.dll</code> in <code>KitLoader/Mods</code>? On Linux or Steam Deck, is the launch option set? (<a href="#/setup">Set up</a>, step 1)</li>
+        <li>Is the Suzerain Story Kit installed: <code>version.dll</code> next to <code>Suzerain.exe</code>, and <code>ModKit.Runtime.dll</code> in <code>{osPath('KitLoader/Mods')}</code>? Does the main menu show “Suzerain Story Kit” at the bottom right? On Linux or Steam Deck, is the launch option set? (<a href="#/setup">Set up</a>, step 1)</li>
         <li>No load report at all? KitLoader didn’t start the runtime. <code>KitLoader.log</code> in the game folder says why.</li>
         <li>Did you play to the right turn, in a campaign of {story}?</li>
         <li>Does it have a rule (“Only available if”, “Publish when”, …) that was false at that point?</li>
@@ -250,54 +240,32 @@
   </section>
 
   <section class="step">
-    <div class="n"><small aria-hidden="true">Part</small>5</div>
     <div class="body">
-      <h2>Share it</h2>
+      <h2><span class="num">5</span>Share it</h2>
       <p>Send the zip to anyone. They need the Suzerain Story Kit (step 1 of <a href="#/setup">Set up</a>, or “Suzerain Story Kit” on Nexus Mods), then they unzip your mod into <code>StoryMods</code> exactly like you did. If you publish it, list the Story Kit as a requirement.</p>
-      <p>To remove a mod, delete its folder from <code>StoryMods</code>.</p>
+      <p>To remove a mod, delete its folder from <code>StoryMods</code>. To turn it off for a while, move the folder out of <code>StoryMods</code>.</p>
     </div>
   </section>
   </div>
 </div>
 
 <style>
-  .route-slip { display: flex; flex-wrap: wrap; align-items: stretch; border: 1px solid var(--rule); margin: -1rem 0 1.8rem; background: #ffffff4d; }
-  .rs-cap { padding: .45rem .7rem; font: 700 .72rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--paper); background: var(--form); display: flex; align-items: center; }
-  .rs { display: flex; align-items: center; gap: .45rem; padding: .4rem .8rem; font: 600 .9rem/1 var(--caps); letter-spacing: .06em; text-transform: uppercase; color: var(--form-2); border-left: 1px solid var(--rule-2); }
-  .rs i { width: .95rem; height: .95rem; border: 1.5px solid var(--form); background: #ffffffb0; display: grid; place-items: center; font: normal 700 .85rem/1 var(--type); color: var(--typed); }
-  .rs i.x::after { content: "X"; }
-  .steps { border-bottom: 1px solid var(--rule); }
-  .step { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; gap: 1.4rem; padding: 1.8rem 0 1.9rem; border-top: 1px solid var(--rule); }
-  .n {
-    align-self: start; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 4.2rem; height: 4.6rem; border: 2px solid var(--form);
-    font: 800 2.8rem/1 var(--stencil); color: var(--form-2); background: #ffffff70;
-  }
-  .n small { font: 700 .62rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); margin-bottom: .1rem; }
+  .steps { margin-top: 1.4rem; }
+  .step { padding: 1.4rem 0 1.6rem; border-top: 1px solid var(--line); }
   .body { min-width: 0; }
-  .step h2 { margin: .2rem 0 .55rem; font-size: 1.85rem; }
-  ol { padding-left: 0; list-style: none; counter-reset: li; }
-  ol > li { counter-increment: li; position: relative; margin: .75rem 0; padding-left: 2.2rem; }
-  ol > li::before { content: "(" counter(li, lower-alpha) ")"; position: absolute; left: 0; top: .3rem; font: 700 .95rem/1.6 var(--type); color: var(--form); }
-  .or { display: flex; align-items: center; gap: .8rem; margin: 1.5rem 0 .4rem; font: 700 .8rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--form); }
-  .or::after { content: ""; flex: 1; border-top: 1px dashed var(--rule); }
-  .tree { font-family: var(--type); font-size: .95rem; color: var(--typed); background: #fffdf4 var(--grain); border: 1px solid var(--rule-2); padding: .85rem 1.1rem; line-height: 1.5; overflow-x: auto;
-          box-shadow: 0 1px 2px #0002; }
-  .tree b { color: var(--red); }
+  .step h2 { display: flex; align-items: center; gap: .7rem; margin: 0 0 .6rem; font-size: 1.35rem; }
+  .num { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1rem; }
+  ol { padding-left: 1.4rem; }
+  ol > li { margin: .7rem 0; padding-left: .3rem; }
+  ol > li::marker { font-weight: 700; color: var(--accent-2); }
+  .or { display: flex; align-items: center; gap: .8rem; margin: 1.4rem 0 .4rem; font-weight: 600; color: var(--muted); }
+  .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .tree { font-family: var(--mono); font-size: .88rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: .7rem 1rem; line-height: 1.55; overflow-x: auto; }
+  .tree b { color: var(--accent-2); }
   .hint { color: var(--muted); font-size: .9rem; }
   table { margin: .9rem 0; }
-  td { font-family: var(--type); color: var(--typed); }
-  td:first-child { font-weight: 700; }
+  td:first-child { font-weight: 600; }
   .callout ul { margin: .35rem 0 0; padding-left: 1.1rem; }
-  .callout.good { position: relative; padding-right: 9rem; }
-  .sent { position: absolute; right: .8rem; top: 50%; translate: 0 -50%; }
   .body > ul { padding-left: 1.2rem; }
   .body > ul li { margin: .3rem 0; }
-  .body > ul li::marker { content: "— "; color: var(--form); }
-  @media (max-width: 640px) {
-    .step { grid-template-columns: 1fr; gap: .6rem; }
-    .n { flex-direction: row; gap: .4rem; width: auto; height: auto; padding: .3rem .6rem; font-size: 1.6rem; justify-self: start; }
-    .n small { margin: 0; }
-    .step h2 { font-size: 1.6rem; }
-    .callout.good { padding-right: 1.1rem; } .sent { position: static; display: block; translate: none; margin-bottom: .5rem; }
-  }
 </style>

@@ -351,10 +351,10 @@
 <style>
   .board { display: flex; flex-direction: column; gap: .5rem; }
   .bar, .layer, .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-  .from { display: flex; align-items: center; gap: .4rem; font: 700 .78rem/1 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); }
+  .from { display: flex; align-items: center; gap: .4rem; font: 700 .82rem/1 var(--caps); color: var(--form); }
   .from select { text-transform: none; letter-spacing: 0; font: inherit; font-family: var(--body); font-weight: 400; }
   .tools button.on { background: var(--form); color: #fff; border-color: var(--form); }
-  .lab { font: 700 .74rem/1 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); }
+  .lab { font: 700 .82rem/1 var(--caps); color: var(--form); }
   .hint, .note { margin: 0; font-size: .86rem; color: var(--muted); }
   .note { color: var(--bad); font-weight: 600; }
   .rule { border-left: 3px solid var(--form); padding-left: .5rem; }

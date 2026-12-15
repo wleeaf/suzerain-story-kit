@@ -32,7 +32,7 @@
 </script>
 
 <article class="conv">
-  <DocHead no="3" label="Conversation record" />
+  <DocHead label="Conversation" />
   <header class="head boxes">
     <label class="box titlebox"><span>1. Title of the conversation</span>
       <input class="title" value={conv.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} placeholder="Title of the conversation" aria-label="Title of the conversation" /></label>
@@ -93,13 +93,11 @@
 <style>
   .conv { max-width: 56rem; margin: 0 auto; }
   .head { grid-template-columns: 1fr; margin-bottom: 2rem; }
-  .titlebox { padding-top: 1.45rem; }
-  .title { font: 700 clamp(1.5rem, 2.6vw, 2.1rem)/1.2 var(--type) !important; letter-spacing: -.01em; }
-  .subtitle { font-size: 1.02rem; }
+  .title { font-size: 1.3rem; font-weight: 650; min-height: 2.8rem; }
 
   .where { margin: 0 0 1.2rem; }
   .again { margin: 0 0 2.2rem; }
-  .again .sub { font: 700 .8rem/1.2 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--form); margin: 0 0 .3rem; }
+  .again .sub { font-size: 1.05rem; font-weight: 650; margin: 0 0 .3rem; }
   .rep { border-left: 4px solid var(--k-choice); padding: .4rem 0 .4rem .6rem; margin: .6rem 0; display: flex; flex-direction: column; gap: .4rem; }
   .rephead { display: flex; justify-content: space-between; align-items: center; }
   .add { border-style: dashed; }
@@ -109,11 +107,8 @@
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
   .script .hint.top { margin: -.4rem 0 1.1rem; }
   .adv { margin-top: 2.6rem; }
-  .adv > summary { gap: .8rem; padding: .2rem 0 .35rem; border-bottom: 2px solid var(--form); font: 800 1.6rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; color: var(--form-2); }
-  .adv > summary:hover { color: var(--form); }
+  .adv > summary { gap: .6rem; padding: .3rem 0 .45rem; border-bottom: 1px solid var(--line); font-size: 1.2rem; font-weight: 700; color: var(--text); }
+  .adv > summary:hover { color: var(--accent-2); }
   .adv .inner { padding: 1.1rem 0 .3rem; }
   .adv .field { margin-bottom: 1.3rem; }
-  @media (max-width: 760px) {
-    .title { font-size: 1.35rem !important; }
-  }
 </style>

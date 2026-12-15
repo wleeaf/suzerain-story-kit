@@ -3,14 +3,19 @@
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
   import { sameGame } from '../lib/gameindex.ts';
-  import DocHead from '../components/DocHead.svelte';
-  import Stamp from '../components/Stamp.svelte';
+  import Copy from '../components/Copy.svelte';
 
   /** The Suzerain Story Kit release zip (KitLoader, ModKit Runtime, an empty StoryMods folder): scripts/copy-runtime.mjs. */
   const STORY_KIT = 'downloads/Suzerain-Story-Kit.zip';
   const os = $derived(app.setup.os);
-  const gameDir = $derived(os === 'windows' ? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain' : '~/.local/share/Steam/steamapps/common/Suzerain');
-  const sep = $derived(os === 'windows' ? '\\' : '/');
+  const win = $derived(os === 'windows');
+  const gameDir = $derived(win ? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain' : '~/.local/share/Steam/steamapps/common/Suzerain');
+  const sep = $derived(win ? '\\' : '/');
+  /** A path inside the game folder, as this computer writes it. */
+  const inGame = (...p: string[]) => [gameDir, ...p].join(sep);
+  const KIT = __KIT_VERSION__;
+  const LAUNCH = 'WINEDLLOVERRIDES="version=n,b" %command%';
+  function setOs(v: 'windows' | 'linux' | 'mac') { app.setup.os = v; saveSetup(); }
   const steps = $derived([app.setup.kit, app.setup.started, !!app.index]);
   const done = $derived(steps.filter(Boolean).length);
   const current = $derived(steps.findIndex(s => !s));
@@ -56,175 +61,224 @@
 </script>
 
 <div class="page">
-  <DocHead no="1" label="Request for installation of equipment" />
   <h1>Set up</h1>
-  <p class="lead">Three steps, about ten minutes, once. After that you only need this website.</p>
+  <p class="lead">Install the Suzerain Story Kit in the game folder, start the game once, then connect this editor. About ten minutes, once. After that you only need this website.</p>
 
-  <div class="status-row boxes">
-    <div class="box meter">
-      <span class="cap" aria-hidden="true">Section A · Progress</span>
-      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="3" aria-valuenow={done}>
-        {#each [0, 1, 2] as k}<i class:full={steps[k]}><small>{k + 1}</small></i>{/each}
-      </div>
-      <p class:all={done === 3}>{done === 3 ? 'All done. You’re ready to write.' : `${done} of 3 done`}</p>
-    </div>
-    <div class="box os">
-      <span class="cap">My computer runs:</span>
-      <div class="seg" role="group" aria-label="My computer runs">
-        <button class:sel={os === 'windows'} aria-pressed={os === 'windows'} onclick={() => { app.setup.os = 'windows'; saveSetup(); }}><i aria-hidden="true"></i>Windows</button>
-        <button class:sel={os === 'linux'} aria-pressed={os === 'linux'} onclick={() => { app.setup.os = 'linux'; saveSetup(); }}><i aria-hidden="true"></i>Linux or Steam Deck</button>
-      </div>
+  <div class="os" role="group" aria-labelledby="os-label">
+    <span id="os-label">My computer runs</span>
+    <div class="seg">
+      <button class:sel={os === 'windows'} aria-pressed={os === 'windows'} onclick={() => setOs('windows')}>Windows</button>
+      <button class:sel={os === 'linux'} aria-pressed={os === 'linux'} onclick={() => setOs('linux')}>Linux or Steam Deck</button>
+      <button class:sel={os === 'mac'} aria-pressed={os === 'mac'} onclick={() => setOs('mac')}>macOS</button>
     </div>
   </div>
 
-  <div class="steps">
-
-  <section class="step" class:done={steps[0]} class:now={current === 0}>
-    <div class="n"><small aria-hidden="true">Part</small>1</div>
-    <div class="body">
-      {#if steps[0]}<span class="stamped"><Stamp text="Completed" rot={-7} /></span>{/if}
-      <h2>Install the Suzerain Story Kit</h2>
-      <p>The Story Kit lets the game load story mods. It is one zip with two parts: <b>KitLoader</b>, its own small mod loader, and the <b>runtime</b>, which adds story mods to the game. It brings everything it needs and never goes online.</p>
-      <ol>
-        <li><b>Find the game folder.</b> In Steam, right-click <b>Suzerain</b> → <b>Manage</b> → <b>Browse local files</b>. A folder opens. It is usually:
-          <span class="path">{gameDir}</span></li>
-        <li><b>If you have MelonLoader or Zille War 3.1 installed, remove them first.</b> <span class="hint">The Story Kit’s README lists what to delete. Saves from Zille War 3.1 carry over.</span></li>
-        <li><b>Download the Story Kit:</b> <a class="btn small primary" href={STORY_KIT} download>Suzerain-Story-Kit.zip</a>
-          <span class="hint">The same zip players install from Nexus Mods (“Suzerain Story Kit”).</span></li>
-        <li><b>Unzip it into the game folder</b>, next to <code>Suzerain.exe</code>. You should now see a file called <code>version.dll</code> and the folders <code>KitLoader</code> and <code>StoryMods</code> there. The runtime is inside:
-          <span class="path">{gameDir}{sep}KitLoader{sep}Mods{sep}ModKit.Runtime.dll</span></li>
-        {#if os === 'linux'}
-          <li><b>Tell Steam to use it.</b> In Steam, right-click <b>Suzerain</b> → <b>Properties</b> → <b>General</b>. Under <b>Launch options</b>, paste:
-            <span class="path">WINEDLLOVERRIDES="version=n,b" %command%</span>
-            Without it, Proton ignores <code>version.dll</code> and the game starts without mods.</li>
-        {/if}
-      </ol>
-      <label class="check"><input type="checkbox" checked={app.setup.kit} onchange={e => tick('kit', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
+  {#if os === 'mac'}
+    <div class="callout warn">
+      <p><b>macOS isn’t supported.</b> The Story Kit’s loader, KitLoader, is a Windows program that the game loads as <code>version.dll</code>. It works on Windows 10 and 11, and on Linux and Steam Deck through Proton, but the Mac version of Suzerain can’t load it.</p>
+      <p>To write and test story mods you need Suzerain on Steam on a Windows or Linux computer, or on a Steam Deck. Pick it above to see its steps.</p>
     </div>
-  </section>
+  {:else}
 
-  <section class="step" class:done={steps[1]} class:now={current === 1}>
-    <div class="n"><small aria-hidden="true">Part</small>2</div>
-    <div class="body">
-      {#if steps[1]}<span class="stamped"><Stamp text="Completed" rot={-8} /></span>{/if}
-      <h2>Start the game once</h2>
-      <p>Start Suzerain from Steam as usual and wait for the main menu. Then you can quit.</p>
-      <div class="callout warn"><b>The first start takes longer.</b> KitLoader reads your copy of the game and prepares itself, for about a minute and a half, before the menu shows. No window opens for it; it writes what it does to <code>KitLoader.log</code> in the game folder. It only happens the first time, and again after a game update.</div>
-      <p>While the game starts, the runtime writes a file called <code>game-index.json</code> into the <code>StoryMods</code> folder. It lists the characters, places, turns and values of <i>your</i> copy of the game, so this editor can offer them in its lists. It stays on your computer.</p>
-      <label class="check"><input type="checkbox" checked={app.setup.started} onchange={e => tick('started', (e.target as HTMLInputElement).checked)} /> I’ve done this, and game-index.json is in StoryMods</label>
-    </div>
-  </section>
+  <ol class="progress" aria-label="Progress">
+    {#each ['Install the Story Kit', 'Start the game once', 'Connect this editor'] as label, k}
+      <li class:done={steps[k]} class:now={current === k}><span class="dot" aria-hidden="true">{steps[k] ? '✓' : k + 1}</span>{label}<span class="vh">{steps[k] ? ' (done)' : current === k ? ' (next)' : ''}</span></li>
+    {/each}
+  </ol>
 
-  <section class="step" class:done={steps[2]} class:now={current === 2}>
-    <div class="n"><small aria-hidden="true">Part</small>3</div>
-    <div class="body">
-      {#if steps[2]}<span class="stamped"><Stamp text="Received" date tone="violet" rot={-6} /></span>{/if}
-      <h2>Connect this editor to your game</h2>
-      {#if app.index}
-        <div class="callout good"><b>Connected.</b> Suzerain {app.index.gameVersion}: {(app.index.entities.CharacterData ?? []).length} characters,
-          {(app.index.entities.MapTokenData ?? []).length} map places, {app.index.variables.length.toLocaleString()} game values.</div>
-        <p>If you update the game, start it once more and connect again here.</p>
-        {#if dx.packs.length}
-          <div class="callout good"><b>Dialogue index connected</b> for {dx.packs.map(p => `${app.index?.storypacks.find(s => s.NameInDatabase === p.pack)?.DisplayName ?? p.pack} (${p.conversations} conversations)`).join(', ')}.
-            {#if dx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
-        {:else}
-          <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the StoryMods folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
-        {/if}
+  <section class="step" class:done={steps[0]} id="install">
+    <h2><span class="num">1</span>Install the Suzerain Story Kit</h2>
+    <p>The Story Kit lets Suzerain load story mods. It is one zip with <b>KitLoader</b>, a small mod loader, and the <b>ModKit Runtime</b>, which adds story mods to the game. It brings everything it needs and never goes online. You need Suzerain 4.0 on Steam.</p>
+    <ol class="do">
+      <li><b>Close the game</b> if it is running.</li>
+      <li><b>Remove MelonLoader or Zille War 3.1 first</b>, if you have either installed. If you never installed them, skip this.
+        <details class="more"><summary>What to delete</summary>
+          <p>If the game folder has <code>{win ? 'Uninstall The Zille War.bat' : 'uninstall-the-zille-war.sh'}</code>, run it (when it says you can delete the “moddingkit” save folder: don’t). Otherwise delete these from the game folder, those that exist:</p>
+          <ul>
+            <li><code>version.dll</code>, <code>dobby.dll</code></li>
+            <li>the folders <code>MelonLoader</code>, <code>Mods</code>, <code>Plugins</code>, <code>UserData</code>, <code>UserLibs</code></li>
+            <li><code>{['LICENSES', 'MelonLoader-LICENSE.md'].join(sep)}</code>, <code>{['LICENSES', 'SuzerainModdingKit-LICENSE.txt'].join(sep)}</code></li>
+            <li><code>README - The Zille War.txt</code></li>
+          </ul>
+          <p>Saves from Zille War 3.1 carry over to the new Zille War.</p>
+        </details></li>
+      <li><b>Download the Story Kit:</b> <a class="btn primary small" href={STORY_KIT} download>Download Suzerain-Story-Kit.zip</a>
+        <span class="hint">The same zip players install from Nexus Mods (“Suzerain Story Kit”).</span></li>
+      <li><b>Open the game folder.</b> In Steam, open your <b>Library</b>, right-click <b>Suzerain</b>, then choose <b>Manage</b> → <b>Browse local files</b>. A folder opens; it holds <code>Suzerain.exe</code>. It is usually:
+        <Copy text={gameDir} />
+        {#if !win}<span class="hint">On a Steam Deck it is <code>/home/deck/.local/share/Steam/steamapps/common/Suzerain</code>. With Steam from Flathub: <code>~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Suzerain</code>. A game on another drive is in that drive’s Steam library, under <code>steamapps/common/Suzerain</code>.</span>
+        {:else}<span class="hint">A game on another drive is in that drive’s Steam library, under <code>steamapps\common\Suzerain</code>.</span>{/if}</li>
+      {#if win}
+        <li><b>Extract the zip into that folder.</b> Right-click <code>Suzerain-Story-Kit.zip</code> in your Downloads folder → <b>Extract All…</b> → <b>Browse…</b> → choose the game folder from the step above → <b>Select Folder</b> → <b>Extract</b>. If Windows asks whether to replace files, choose <b>Replace</b>.</li>
       {:else}
-        <p>Give the editor the <code>game-index.json</code> file from step 2:</p>
-        <span class="path">{gameDir}{sep}StoryMods{sep}game-index.json</span>
+        <li><b>Extract the zip into that folder.</b> {#if os === 'linux'}On a Steam Deck, switch to <b>Desktop Mode</b> first (Steam button → Power → Switch to Desktop). {/if}Open the zip with your file manager and extract everything into the game folder, or in a terminal:
+          <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} /></li>
       {/if}
-      <div class="row">
-        {#if hasFS}<button class="primary" onclick={pickFolder}>Choose the StoryMods folder</button>{/if}
-        <label class="btn" class:primary={!hasFS && !app.index}>Choose game-index.json…<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
-      </div>
-      {#if hasFS}<p class="hint">With the folder, the editor can also save your mod straight into the game later.</p>{/if}
-      {#if app.index}
-        {#if war.tiles}
-          <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'offline' ? ', made from the game files' : ''}.</div>
-        {:else if app.mod.pack === 'StoryPack_Rizia'}
-          <p class="hint">For wars, the editor also needs <code>war-index.json</code>: the tiles and units of the Pales war map. The runtime writes it next to the game index the first time you open a war in the game. Pick it with the other files.</p>
-        {/if}
+      <li><b>Check the result.</b> <code>version.dll</code> must sit right next to <code>Suzerain.exe</code>, with the folders <code>KitLoader</code> and <code>StoryMods</code> beside it:
+        <pre class="tree">Suzerain{sep}
+├─ Suzerain.exe
+├─ <b>version.dll</b>
+├─ <b>KitLoader{sep}</b>      (the runtime is KitLoader{sep}Mods{sep}ModKit.Runtime.dll)
+├─ <b>StoryMods{sep}</b>
+└─ README - Suzerain Story Kit.txt</pre>
+        <span class="hint">If you see a folder <code>Suzerain-Story-Kit</code> with these inside it instead, move its contents up into the game folder.</span></li>
+      {#if !win}
+        <li><b>Tell Proton to load it.</b> In Steam, right-click <b>Suzerain</b> → <b>Properties…</b> → <b>General</b>. Paste this into the <b>Launch Options</b> box at the bottom, then close the window (it saves by itself):
+          <Copy text={LAUNCH} />
+          <span class="hint">Without it, Proton ignores <code>version.dll</code> and the game starts without mods. If the box already has something with <code>%command%</code>, put <code>WINEDLLOVERRIDES="version=n,b"</code> in front of it.</span></li>
       {/if}
-      <p class="hint">Next to the game index, the runtime also writes one <b>dialogue index</b> per story (<code>dialogue-index-StoryPack_Rizia.json</code>, …): the game’s own conversations, news, reports and decrees, as your copy of the game has them. The editor uses them to show you what you change, and to notice when a game update changes it. Like the game index, they stay on your computer; your mod never contains the game’s text.</p>
-      {#if loading}<p class="hint">{loading}</p>{/if}
-      {#if os === 'linux'}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>{/if}
-      {#if err}<div class="callout bad">{err}</div>{/if}
-    </div>
+    </ol>
+    <label class="check"><input type="checkbox" checked={app.setup.kit} onchange={e => tick('kit', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
   </section>
 
-  </div>
+  <section class="step" class:done={steps[1]} id="start">
+    <h2><span class="num">2</span>Start the game once</h2>
+    <ol class="do">
+      <li><b>Start Suzerain from Steam</b> as usual{#if !win}{' '}(on a Steam Deck, Game Mode is fine){/if}.</li>
+      <li><b>Wait for the main menu.</b> The first start takes longer, about one to two minutes, while KitLoader prepares itself from your copy of the game. No window shows this. It happens once, and once more after each game update.</li>
+      <li><b>Check the main menu.</b> At the bottom right, under the menu, a small line says <b>Suzerain Story Kit {KIT}</b>, followed by your story mods. Then you can quit.</li>
+    </ol>
+    <p>While the game starts, the runtime writes <code>game-index.json</code> and one <code>dialogue-index-….json</code> per story into the <code>StoryMods</code> folder. They describe <i>your</i> copy of the game (characters, places, turns, values and its own texts), so this editor can offer them in its lists. They stay on your computer.</p>
+    <details class="more"><summary>No “Suzerain Story Kit” line on the main menu?</summary>
+      <ul>
+        <li>Open <code>KitLoader.log</code> in the game folder: it says what went wrong. <code>KitLoader.prev.log</code> is the start before.</li>
+        <li><b>No <code>KitLoader.log</code> at all:</b> <code>version.dll</code> isn’t next to <code>Suzerain.exe</code>, an antivirus removed it{#if !win}, or the launch option from step 1 is missing{/if}.</li>
+        <li>KitLoader runs only with Suzerain 4.0. After a game update, the first start is slow again.</li>
+      </ul>
+    </details>
+    <label class="check"><input type="checkbox" checked={app.setup.started} onchange={e => tick('started', (e.target as HTMLInputElement).checked)} /> I’ve done this, and the menu shows “Suzerain Story Kit”</label>
+  </section>
+
+  <section class="step" class:done={steps[2]} id="connect">
+    <h2><span class="num">3</span>Connect this editor to your game</h2>
+    {#if app.index}
+      <div class="callout good"><b>Connected:</b> Suzerain {app.index.gameVersion}, {(app.index.entities.CharacterData ?? []).length} characters,
+        {(app.index.entities.MapTokenData ?? []).length} map places, {app.index.variables.length.toLocaleString('en')} game values.</div>
+      {#if dx.packs.length}
+        <div class="callout good"><b>Dialogue index connected</b> for {dx.packs.map(p => `${app.index?.storypacks.find(s => s.NameInDatabase === p.pack)?.DisplayName ?? p.pack} (${p.conversations} conversations)`).join(', ')}.
+          {#if dx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+      {:else}
+        <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
+      {/if}
+      {#if war.tiles}
+        <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'offline' ? ', made from the game files' : ''}.</div>
+      {/if}
+      <p>After a game update, start the game once more and connect again here.</p>
+    {:else}
+      <p>Give the editor the files the game wrote in step 2. They are in the <code>StoryMods</code> folder in the game folder:</p>
+      <Copy text={inGame('StoryMods')} />
+    {/if}
+    <div class="row">
+      {#if hasFS}<button class="primary" onclick={pickFolder}>Choose the StoryMods folder…</button>{/if}
+      <label class="btn" class:primary={!hasFS && !app.index}>{hasFS ? 'Or pick the files…' : 'Pick the files…'}<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
+    </div>
+    {#if loading}<p class="hint" role="status">{loading}</p>{/if}
+    {#if err}<div class="callout bad" role="alert">{err}</div>{/if}
+    <table class="files">
+      <thead><tr><th>File in StoryMods</th><th>What it is for</th></tr></thead>
+      <tbody>
+        <tr><td><code>game-index.json</code></td><td><b>Needed.</b> The characters, places, turns and values of your game.</td></tr>
+        <tr><td><code>dialogue-index-StoryPack_Rizia.json</code>, <code>dialogue-index-StoryPack_Main.json</code> (Sordland), …</td><td>One per story. Needed to change the game’s own conversations, texts and decrees.</td></tr>
+        <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map. The runtime writes it the first time a war map opens in your game.</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">{hasFS ? 'With the folder, the editor reads all of them at once, and can later save your mod straight into the game. ' : ''}When picking files, select them all in the file window ({win ? 'Ctrl+A or Ctrl+click' : 'Ctrl+A or Ctrl+click'}) and click Open; other files are ignored. Your mod never contains these files or the game’s text.</p>
+    {#if !win}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>
+    {:else}<p class="hint">In the file window, you can paste the folder’s path into the address bar at the top.</p>{/if}
+  </section>
 
   {#if app.index}
     <div class="next">
-      <span class="ok"><Stamp text="Approved" tone="green" rot={-9} size={1.2} /></span>
       <h2>You’re ready</h2>
       <p>Start with the lessons. The first two take about ten minutes and end with a conversation you can play.</p>
-      <div class="row"><a class="btn primary big" href="#/learn/basics">Start the first lesson</a><a class="btn big" href="#/write">Go straight to writing</a></div>
+      <div class="row"><a class="btn primary" href="#/learn/basics">Start the first lesson</a><a class="btn" href="#/write">Go straight to writing</a></div>
     </div>
+  {/if}
+
+  <h2 class="ref" id="reference">Good to know</h2>
+
+  <h3>Where mods go, and how to install one</h3>
+  <p>Each story mod is a folder in <code>StoryMods</code> with a <code>mod.json</code> directly inside it:</p>
+  <Copy text={inGame('StoryMods', 'the-mod', 'mod.json')} />
+  <ul class="plain">
+    <li><b>A mod zip with a <code>StoryMods</code> folder inside</b> (like The Zille War from Nexus Mods): extract it into the game folder.</li>
+    <li><b>A mod zip with just the mod’s folder</b> (as this editor downloads them): extract it into the <code>StoryMods</code> folder.</li>
+    <li>Then start the game. The main menu line lists the story mods that loaded.</li>
+    <li>To update a mod, delete its old folder first, then extract the new one.</li>
+  </ul>
+
+  <h3>Turn mods off without uninstalling</h3>
+  <ul class="plain">
+    <li><b>One mod:</b> move its folder out of <code>StoryMods</code> (for example to your Desktop). Move it back to turn it on.</li>
+    <li><b>All mods:</b> create an empty file named <code>disabled</code> (no extension) in the <code>KitLoader</code> folder, or add <code>--kitloader-off</code> to the game’s launch options{#if !win}{' '}(after <code>%command%</code>){/if}. Delete the file or remove the option to turn them back on.</li>
+    <li>A campaign played with a story mod should be continued with it.</li>
+  </ul>
+
+  <h3>The load report and the logs</h3>
+  <table class="files">
+    <tbody>
+      <tr><td><code>{inGame('StoryMods', 'load-report.json')}</code></td><td>Written at every start: what each story mod loaded, and what was skipped and why. <a href="#/test">Test in game</a>, step 4, explains it.</td></tr>
+      <tr><td><code>{inGame('KitLoader.log')}</code></td><td>KitLoader’s log of the last start. It should contain “Mods are running.” and “Load report written”. <code>KitLoader.prev.log</code> is the start before.</td></tr>
+      <tr><td>{#if win}<code>%USERPROFILE%\AppData\LocalLow\Torpor Games\Suzerain</code>{:else}<code>&lt;Steam library&gt;/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain</code>{/if}</td><td>Your saves. Installing or uninstalling never touches them; back them up before modding, as with any mod.</td></tr>
+    </tbody>
+  </table>
+  <p class="hint">Please report problems with <code>KitLoader.log</code> and <code>load-report.json</code>.</p>
+
+  <h3>Uninstall</h3>
+  <p>Close the game, then delete these from the game folder:</p>
+  <ul class="plain">
+    <li><code>version.dll</code></li>
+    <li>the <code>KitLoader</code> folder</li>
+    <li>the <code>StoryMods</code> folder (your story mods are in it)</li>
+    <li><code>KitLoader.log</code> and <code>KitLoader.prev.log</code></li>
+    <li><code>README - Suzerain Story Kit.txt</code> and the story mods’ README files</li>
+  </ul>
+  {#if !win}<p>Then clear the launch option in Steam, unless another mod needs it.</p>{/if}
+  <p>Saves are kept.</p>
   {/if}
 </div>
 
 <style>
-  .status-row { margin: 1.8rem 0 1.2rem; grid-template-columns: 1fr auto; }
-  .meter { padding: 1.6rem 1rem .7rem; }
-  .progress { display: flex; gap: .4rem; }
-  .progress i { position: relative; width: 2.1rem; height: 2.1rem; border: 1.5px solid var(--form); background: #ffffffa8; display: grid; place-items: center; }
-  .progress i small { position: absolute; left: .18rem; top: .1rem; font: 600 .58rem/1 var(--caps); color: var(--form); }
-  .progress i::after { content: "X"; font: 700 1.5rem/1 var(--type); color: var(--typed); transform: scale(0) rotate(-6deg); transition: transform .15s steps(2); margin-top: .15rem; }
-  .progress i.full::after { transform: scale(1) rotate(-4deg); }
-  .meter p { margin: .55rem 0 0; font: 400 .98rem/1.3 var(--type); color: var(--typed); }
-  .meter p.all { font-weight: 700; color: var(--good); }
-  .os { padding: 1.6rem 1rem .8rem; }
-  .seg { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; }
-  .seg button { border: none; background: transparent; box-shadow: none; padding: .3rem .2rem; gap: .55rem; font: 500 1rem/1.2 var(--body); letter-spacing: 0; color: var(--text); }
-  .seg button:hover:not(:disabled) { background: transparent; box-shadow: none; text-decoration: underline; }
-  .seg i { width: 1.2rem; height: 1.2rem; border: 1.5px solid var(--form); background: #ffffffb0; display: grid; place-items: center; font: normal 700 1.05rem/1 var(--type); color: var(--typed); }
-  .seg .sel i::after { content: "X"; margin-top: .05rem; transform: rotate(-4deg); }
-  .seg .sel { font-weight: 650; }
+  .os { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin: 1.6rem 0 1.2rem; }
+  .os > span { font-weight: 650; }
+  .seg { display: inline-flex; border: 1px solid var(--field-line); border-radius: var(--radius); overflow: hidden; }
+  .seg button { border: none; border-radius: 0; min-height: 2.3rem; font-weight: 600; }
+  .seg button + button { border-left: 1px solid var(--field-line); }
+  .seg .sel, .seg .sel:hover:not(:disabled) { background: var(--accent); color: #fff; }
 
-  .step { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; gap: 1.4rem; padding: 1.8rem 0 1.9rem; border-top: 1px solid var(--rule); }
-  .steps { border-bottom: 1px solid var(--rule); }
-  .n {
-    align-self: start; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 4.2rem; height: 4.6rem; border: 2px solid var(--form);
-    font: 800 2.8rem/1 var(--stencil); color: var(--form-2); background: #ffffff70; transition: background-color .3s, color .3s;
-  }
-  .n small { font: 700 .62rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--form); margin-bottom: .1rem; }
-  .now .n { background: var(--form); color: var(--paper); border-color: var(--form-2); }
-  .now .n small { color: var(--paper); }
-  .now::before { content: "Do this next"; position: absolute; left: 0; top: .5rem; font: 700 .7rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--red); }
-  .done .n { color: var(--rule); }
-  .body { position: relative; min-width: 0; }
-  .stamped { position: absolute; right: 0; top: -.4rem; pointer-events: none; z-index: 1; }
-  .step h2 { margin: .2rem 0 .5rem; font-size: 1.85rem; padding-right: 9rem; }
-  .done h2 { color: var(--form-3); }
-  .done .body > p, .done ol { opacity: .8; }
-  ol { padding-left: 0; list-style: none; counter-reset: li; }
-  li { counter-increment: li; position: relative; margin: .75rem 0; padding-left: 2.2rem; }
-  li::before { content: "(" counter(li, lower-alpha) ")"; position: absolute; left: 0; top: .02rem; font: 700 .95rem/1.6 var(--type); color: var(--form); }
-  .check {
-    display: inline-flex; gap: .65rem; align-items: center; font-weight: 600; margin-top: .7rem; cursor: pointer; padding: .55rem .95rem .55rem .7rem;
-    border: 1px dashed var(--form); background: #ffffff70; transition: background-color .2s, border-color .2s;
-  }
-  .check:hover { background: #fffffff0; border-style: solid; }
-  .check:has(input:checked) { border-style: solid; background: #ffffffc0; }
-  .check:has(input:focus-visible) { outline: 2.5px solid var(--focus); outline-offset: 2px; }
-  .row { margin-top: 1rem; }
-  .hint { color: var(--muted); font-size: .9rem; }
+  .progress { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: .7rem 1rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
+  .progress li { display: flex; align-items: center; gap: .5rem; font-weight: 600; color: var(--muted); }
+  .progress .dot { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 1.5px solid currentColor; font-size: .85rem; }
+  .progress .now { color: var(--accent-2); }
+  .progress .now .dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .progress .done { color: var(--good); }
+  .progress .done .dot { background: var(--good); border-color: var(--good); color: #fff; }
 
-  .next { position: relative; margin: 2.2rem -.6rem 0; padding: 1.6rem 1.8rem 1.8rem; background: var(--c-white) var(--grain); box-shadow: 0 2px 6px #0002, 0 14px 24px -16px #0006; transform: rotate(-.4deg);
-          border-top: 2px dashed #16625b66; }
-  .next::before { content: "Clearance slip · tear off and keep"; position: absolute; left: 1.8rem; top: -.75rem; font: 700 .66rem/1 var(--caps); letter-spacing: .18em; text-transform: uppercase; color: var(--form); background: var(--c-white); padding: .2rem .45rem; }
-  .next h2 { margin-top: .2rem; }
-  .next p { max-width: 34rem; }
-  .ok { position: absolute; right: 1.6rem; top: 1.2rem; }
-  @media (max-width: 760px) { .status-row { grid-template-columns: 1fr; } }
-  @media (max-width: 640px) {
-    .step { grid-template-columns: 1fr; gap: .6rem; padding-top: 2.2rem; }
-    .n { flex-direction: row; gap: .4rem; width: auto; height: auto; padding: .3rem .6rem; font-size: 1.6rem; justify-self: start; }
-    .n small { margin: 0; }
-    .step h2 { padding-right: 0; font-size: 1.6rem; }
-    .stamped { top: -3rem; }
-    .ok { position: static; display: block; margin-bottom: .6rem; }
-  }
+  .step { padding: 1.4rem 0 1.6rem; border-top: 1px solid var(--line); }
+  .step h2 { display: flex; align-items: center; gap: .7rem; margin: 0 0 .6rem; font-size: 1.35rem; }
+  .num { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1rem; }
+  .done .num { background: var(--good); }
+  .do { margin: .8rem 0 1rem; padding-left: 1.4rem; }
+  .do > li { margin: .7rem 0; padding-left: .3rem; }
+  .do > li::marker { font-weight: 700; color: var(--accent-2); }
+  .do .hint { margin-top: .2rem; }
+  .more { margin: .5rem 0 .2rem; }
+  .more summary { display: inline-flex; align-items: center; font-weight: 600; color: var(--accent); padding: .15rem 0; }
+  .more[open] { padding: .3rem .9rem .5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+  .more ul { margin: .3rem 0; padding-left: 1.2rem; }
+  .tree { font-family: var(--mono); font-size: .88rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: .7rem 1rem; line-height: 1.55; overflow-x: auto; margin: .5rem 0 .3rem; }
+  .tree b { color: var(--accent-2); }
+  .check { display: inline-flex; gap: .6rem; align-items: center; font-weight: 600; cursor: pointer; padding: .55rem .9rem; border: 1px solid var(--field-line); border-radius: var(--radius); background: var(--surface); }
+  .check:hover { border-color: var(--accent); }
+  .check:has(input:checked) { border-color: var(--good); background: var(--good-soft); }
+  .row { margin: 1rem 0 .6rem; }
+  .files { margin: 1rem 0 .6rem; }
+  .files td:first-child { width: 42%; }
+  .files code { font-size: .82rem; }
+  .next { margin: 1.6rem 0 0; padding: 1.1rem 1.3rem; border: 1px solid #c4e2cf; border-left: 4px solid var(--good); border-radius: 8px; background: var(--good-soft); }
+  .next h2 { margin: 0 0 .3rem; }
+  .ref { margin-top: 3rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+  .plain { padding-left: 1.2rem; }
+  .plain li { margin: .35rem 0; }
+  @media (max-width: 640px) { .files td:first-child { width: auto; } }
 </style>

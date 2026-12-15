@@ -3,8 +3,6 @@
   import { LESSONS, md, type Lesson } from '../lib/lessons.ts';
   import { go } from '../lib/router.svelte.ts';
   import Scene from '../components/Scene.svelte';
-  import DocHead from '../components/DocHead.svelte';
-  import Stamp from '../components/Stamp.svelte';
   let { id }: { id: string } = $props();
   const i = $derived(LESSONS.findIndex(l => l.id === id));
   const lesson = $derived<Lesson | undefined>(LESSONS[i]);
@@ -40,17 +38,12 @@
 
 {#if lesson}
 <div class="page lesson">
-  <DocHead no={`2/${i + 1}`} label={`Training circular no. ${i + 1}`} />
   <div class="top">
     <a class="back" href="#/learn">← All lessons</a>
-    <div class="dots" aria-hidden="true">{#each LESSONS as l, k}<a href="#/learn/{l.id}" tabindex="-1" class:on={k === i} class:read={app.lessonsDone.includes(l.id)} title={l.title}>{k + 1}</a>{/each}</div>
+    <nav class="dots" aria-label="Lessons">{#each LESSONS as l, k}<a href="#/learn/{l.id}" class:on={k === i} class:read={app.lessonsDone.includes(l.id)} title={l.title} aria-label="Lesson {k + 1}: {l.title}" aria-current={k === i ? 'page' : undefined}>{k + 1}</a>{/each}</nav>
   </div>
-  <p class="meta">Lesson {i + 1} of {LESSONS.length} · {lesson.minutes} min</p>
-  <div class="title">
-    <p class="circ" aria-hidden="true">Circular No. {i + 1} —</p>
-    <h1>{lesson.title}</h1>
-    {#if app.lessonsDone.includes(lesson.id)}<span class="donestamp"><Stamp text="Completed" rot={-8} size={.9} /></span>{/if}
-  </div>
+  <p class="meta">Lesson {i + 1} of {LESSONS.length} · {lesson.minutes} min{#if app.lessonsDone.includes(lesson.id)} · <span class="pill good">Read</span>{/if}</p>
+  <h1>{lesson.title}</h1>
   <p class="lead">{lesson.summary}</p>
 
   <div class="text">
@@ -68,8 +61,6 @@
 
   {#if lesson.tryIt}
     <div class="try">
-      <span class="stamp-at" aria-hidden="true"><Stamp text="Example" tone="violet" rot={7} size={.85} /></span>
-      <p class="slip" aria-hidden="true">Requisition · one working example</p>
       <h3>Try it</h3>
       <p>Adds this lesson’s example to your mod and opens it. Look at it in the preview on the right, then change anything you like.</p>
       <button class="primary" onclick={tryIt} disabled={!app.index}>{lesson.tryIt.label}</button>
@@ -87,53 +78,35 @@
 {/if}
 
 <style>
-  .lesson { max-width: 52rem; }
+  .lesson { max-width: 50rem; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-  .back { text-decoration: none; font: 700 1rem/1 var(--caps); letter-spacing: .04em; display: inline-flex; padding: .3rem .1rem; transition: transform .2s var(--ease); }
-  .back:hover { transform: translateX(-3px); text-decoration: underline; }
-  /* a grid that wraps onto a second row when there are more lessons than fit across the sheet */
-  .dots { display: flex; flex-wrap: wrap; gap: 0; padding: 0 1px 1px 0; }
-  .dots a { width: 1.7rem; height: 1.7rem; display: grid; place-items: center; font: 700 .78rem/1 var(--caps); color: var(--form); text-decoration: none; transition: background-color .15s; }
-  .dots a { border: 1px solid var(--rule); margin: 0 -1px -1px 0; }
-  .dots a.read { background: #16625b1f; }
-  .dots a.on { background: var(--form); color: var(--paper); }
-  .dots a:hover:not(.on) { background: #ffffffd0; }
-  .meta { font: 700 .74rem/1 var(--caps); color: var(--form); margin: 1.8rem 0 .5rem; text-transform: uppercase; letter-spacing: .16em; }
-  .title { position: relative; }
-  .circ { font: 700 1.25rem/1 var(--type); color: var(--typed); margin: 0 0 .4rem; }
-  h1 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); padding-right: 7rem; }
-  .donestamp { position: absolute; right: 0; top: .2rem; }
-  .text { font-size: 1.07rem; max-width: 41rem; counter-reset: sec; }
+  .back { font-weight: 600; }
+  .dots { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .dots a { width: 1.9rem; height: 1.9rem; display: grid; place-items: center; font-size: .82rem; font-weight: 600; color: var(--text-2); text-decoration: none; border: 1px solid var(--line); border-radius: 50%; }
+  .dots a.read { border-color: var(--good); color: var(--good); }
+  .dots a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .dots a:hover:not(.on) { background: var(--accent-soft); }
+  .meta { font-size: .9rem; color: var(--muted); margin: 1.6rem 0 .3rem; }
+  h1 { font-size: clamp(1.8rem, 3vw, 2.3rem); }
+  .text { font-size: 1.04rem; max-width: 42rem; }
   .text > :global(p) { line-height: 1.7; }
-  .text > :global(h2) { counter-increment: sec; display: flex; align-items: baseline; gap: .7rem; font-size: 1.7rem; margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .35rem; }
-  .text > :global(h2)::before { content: "§ " counter(sec); font: 700 1.05rem/1 var(--type); color: var(--typed); letter-spacing: 0; white-space: nowrap; }
-  .steps { list-style: none; padding: 0; counter-reset: st; margin: 1rem 0 1.3rem; border: 1px solid var(--rule); background: #ffffff59; }
-  .steps li { counter-increment: st; position: relative; padding: .7rem 1rem .7rem 3.4rem; line-height: 1.6; }
-  .steps li + li { border-top: 1px solid var(--rule-2); }
-  .steps li::before { content: counter(st); position: absolute; left: 0; top: 0; bottom: 0; width: 2.5rem; display: grid; place-items: center; border-right: 1px solid var(--rule-2);
-                      font: 800 1.3rem/1 var(--stencil); color: var(--form); }
-  .pasted { margin: 1.6rem 0 1.8rem; }
-  .pasted :global(.scene) { margin: 0; transform: rotate(-.6deg); }
-  dl { display: grid; grid-template-columns: max-content 1fr; margin: 1.1rem 0 1.4rem; border: 1px solid var(--rule); background: #ffffff59; }
-  dt, dd { padding: .6rem .9rem; border-bottom: 1px solid var(--rule-2); }
-  dt { font-weight: 700; border-right: 1px solid var(--rule-2); }
+  .text > :global(h2) { margin-top: 2.2rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+  .steps { padding-left: 1.6rem; margin: 1rem 0 1.3rem; }
+  .steps li { margin: .55rem 0; padding-left: .3rem; line-height: 1.6; }
+  .steps li::marker { font-weight: 700; color: var(--accent-2); }
+  .pasted { margin: 1.4rem 0 1.6rem; }
+  .pasted :global(.scene) { margin: 0; }
+  dl { display: grid; grid-template-columns: max-content 1fr; margin: 1.1rem 0 1.4rem; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  dt, dd { padding: .6rem .9rem; border-bottom: 1px solid var(--line-2); }
+  dt { font-weight: 650; background: var(--surface-2); }
   dd { margin: 0; color: var(--text-2); }
   dt:last-of-type, dd:last-of-type { border-bottom: none; }
-
-  /* the requisition slip */
-  .try { position: relative; margin: 2.8rem -.4rem 1rem; padding: 1.6rem 1.8rem 1.6rem; background: var(--c-white) var(--grain); transform: rotate(.35deg);
-         box-shadow: 0 2px 5px #0002, 0 16px 26px -18px #0007; border-top: 2px dashed #16625b70; }
-  .slip { position: absolute; left: 1.6rem; top: -.72rem; margin: 0; font: 700 .66rem/1 var(--caps); letter-spacing: .18em; text-transform: uppercase; color: var(--form); background: var(--c-white); padding: .2rem .45rem; }
-  .try h3 { margin: .1rem 0 .4rem; font: 800 1.9rem/1 var(--display); text-transform: uppercase; color: var(--form-2); }
-  .try p { max-width: 34rem; }
-  .stamp-at { position: absolute; right: 1.5rem; top: 1.2rem; }
+  .try { margin: 2.4rem 0 1rem; padding: 1.2rem 1.4rem; border: 1px solid #c6e0dc; border-left: 4px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+  .try h3 { margin: 0 0 .3rem; font-size: 1.25rem; }
+  .try p { max-width: 36rem; }
   .hint { color: var(--muted); font-size: .9rem; }
-  .pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 2.8rem; padding-top: 1.4rem; border-top: 3px double var(--rule); flex-wrap: wrap; }
+  .pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 2.4rem; padding-top: 1.2rem; border-top: 1px solid var(--line); flex-wrap: wrap; }
   .prev { white-space: normal; text-align: left; }
   .pager .primary { white-space: normal; }
-  @media (max-width: 640px) {
-    dl { grid-template-columns: 1fr; } dt { border-right: none; border-bottom: none; padding-bottom: 0; } .dots { display: none; }
-    h1 { padding-right: 0; } .donestamp { position: static; display: block; margin: -.2rem 0 .6rem; }
-    .stamp-at { position: static; display: block; margin-bottom: .6rem; }
-  }
+  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-bottom: none; padding-bottom: 0; } }
 </style>

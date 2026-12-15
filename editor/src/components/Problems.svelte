@@ -1,8 +1,7 @@
 <script lang="ts">
-  // The problems list, as an errata slip stapled to the page. Its stamp says whether the mod passes.
+  // The problems list: what must be fixed (red) and what is worth a look (amber).
   import { app, build } from '../lib/state.svelte.ts';
   import { go } from '../lib/router.svelte.ts';
-  import Stamp from './Stamp.svelte';
   // `only`: a conversation's number; `item`: an item's id. Without either, every problem of the mod.
   let { only, item, compact = false }: { only?: number; item?: string; compact?: boolean } = $props();
   const whole = $derived(only === undefined && item === undefined);
@@ -14,16 +13,8 @@
 {#if !app.index}
   <p class="muted small">Connect your game (in <a href="#/setup">Set up</a>) to check your mod.</p>
 {:else}
-  <div class="errata" class:compact class:clear={!list.length}>
-    <span class="staple" aria-hidden="true"></span>
-    <div class="eh" aria-hidden="true"><span>Errata slip</span><span>{list.length ? `${list.length} item${list.length === 1 ? '' : 's'}` : 'Nil'}</span></div>
-    {#key `${errors}-${list.length}`}
-      <span class="verdict" class:inflow={list.length > 0}>
-        {#if errors}<Stamp text="Returned for correction" tone="red" rot={-4} size={compact ? .66 : .95} />
-        {:else if list.length}<Stamp text="Received" tone="violet" rot={-5} size={compact ? .7 : .95} date />
-        {:else}<Stamp text="Approved" tone="green" rot={-7} size={compact ? .8 : 1.05} />{/if}
-      </span>
-    {/key}
+  <div class="errata" class:compact class:clear={!list.length} class:has-errors={errors > 0}>
+    <div class="eh"><b>{errors ? `${errors} to fix` : list.length ? 'Nothing blocks your mod' : 'No problems'}</b>{#if list.length - errors}<span>{list.length - errors} worth a look</span>{/if}</div>
     {#if !list.length}
       <p class="ok"><span class="tick" aria-hidden="true">✓</span>No problems found.</p>
     {:else}
@@ -48,32 +39,24 @@
 {/if}
 
 <style>
-  .errata {
-    position: relative; background: #fffdf4 var(--grain); color: var(--text); padding: .6rem 1rem .85rem; margin: .4rem 0 .6rem;
-    box-shadow: 0 1px 2px #0000002e, 0 8px 16px -10px #0000004d; transform: rotate(-.25deg);
-    border-top: 3px solid var(--bad);
-  }
-  .errata.clear { border-top-color: var(--good); }
-  .staple { position: absolute; left: 1.2rem; top: -.55rem; width: 1.6rem; height: .32rem; border-radius: 2px; background: linear-gradient(#e9ece8, #8d938e); box-shadow: 0 1px 1px #0005; rotate: -4deg; }
-  .eh { display: flex; justify-content: space-between; gap: 1rem; font: 700 .7rem/1 var(--caps); letter-spacing: .18em; text-transform: uppercase; color: var(--form); padding: .2rem 0 .5rem; border-bottom: 1px solid var(--rule-2); margin-bottom: .6rem; padding-right: 0; }
-  .verdict { position: absolute; right: .9rem; top: 1.75rem; pointer-events: none; z-index: 1; }
-  /* with problems listed, the stamp gets a line of its own under the heading, so it never covers their text */
-  .verdict.inflow { position: static; display: flex; justify-content: flex-end; margin: -.3rem .1rem .15rem; }
-  ol { list-style: none; margin: 0; padding: 0; counter-reset: e; }
-  li { counter-increment: e; display: flex; gap: .55rem; font-size: .92rem; line-height: 1.45; padding: .45rem .2rem; border-bottom: 1px dashed var(--rule-2); animation: rise .3s var(--ease) backwards; }
-  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-  li::before { content: counter(e) "."; flex: none; width: 1.4rem; font: 700 .9rem/1.6 var(--type); color: var(--typed); }
+  .errata { position: relative; background: var(--surface); color: var(--text); padding: .7rem 1rem .8rem; margin: .4rem 0 .6rem; border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; }
+  .errata.has-errors { border-left-color: var(--bad); }
+  .errata.clear { border-left-color: var(--good); }
+  .eh { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; padding: 0 0 .4rem; }
+  .eh b { font-size: .95rem; }
+  .has-errors .eh b { color: var(--bad); }
+  .eh span { font-size: .85rem; color: var(--warn); font-weight: 600; }
+  .clear .eh { display: none; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: .55rem; font-size: .92rem; line-height: 1.45; padding: .45rem 0; border-top: 1px solid var(--line-2); }
   .icon { flex: none; font-size: .7rem; padding-top: .22rem; }
   .error .icon, .legend .error { color: var(--bad); }
   .warning .icon, .legend .warning { color: var(--warn); }
-  li a { font-weight: 700; }
-  .ok { display: flex; align-items: center; gap: .55rem; color: var(--good); font: 700 1rem/1.3 var(--type); margin: .2rem 0 .1rem; min-height: 2.4rem; padding-right: 8rem; }
-  .tick { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border: 1.5px solid var(--good); font-size: .8rem; }
-  .legend { font: 600 .74rem/1 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: .7rem 0 0; display: flex; gap: 1rem; flex-wrap: wrap; }
+  li a { font-weight: 650; }
+  .ok { display: flex; align-items: center; gap: .55rem; color: var(--good); font-weight: 650; margin: 0; }
+  .tick { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--good); color: #fff; font-size: .75rem; }
+  .legend { font-size: .8rem; color: var(--muted); margin: .5rem 0 0; display: flex; gap: 1rem; flex-wrap: wrap; }
   .small { font-size: .9rem; }
-  .compact { padding: .5rem .8rem .7rem; }
-  .compact .verdict:not(.inflow) { top: 1.6rem; right: .6rem; }
-  .compact li { font-size: .86rem; }
-  .compact .ok { padding-right: 6rem; font-size: .92rem; }
-  @media (max-width: 560px) { .verdict:not(.inflow) { top: 1.9rem; } }
+  .compact { padding: .6rem .8rem .7rem; }
+  .compact li { font-size: .88rem; }
 </style>

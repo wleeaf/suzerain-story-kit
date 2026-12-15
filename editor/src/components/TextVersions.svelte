@@ -121,7 +121,7 @@
   .group { border-left-color: var(--accent, var(--rule-2)); }
   .choice { display: flex; flex-direction: column; gap: .3rem; border-left: 1px dashed var(--rule-2); padding: .2rem 0 .2rem .6rem; }
   .vhead { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-  .lab { font: 700 .75rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .lab { font: 700 .82rem/1.2 var(--caps); color: var(--muted); }
   .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
   .ins { flex: 1; min-width: 14rem; }
   .x { padding: .4rem .5rem; color: var(--muted); }

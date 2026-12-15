@@ -1,9 +1,5 @@
-<script lang="ts">
-  import DocHead from '../components/DocHead.svelte';
-</script>
 
 <div class="page">
-  <DocHead no="5" label="Reference: how to, terms and questions" />
   <h1>Help</h1>
   <p class="lead">How to do the common things, the words used in the editor, and answers to common questions.</p>
 
@@ -48,7 +44,11 @@
   <h2>Questions</h2>
   <div class="qa">
     <section><h3>Where is the game folder?</h3>
-      <p>In Steam, right-click Suzerain → Manage → Browse local files.</p></section>
+      <p>In Steam, right-click Suzerain → Manage → Browse local files. It is usually <code>C:\Program Files (x86)\Steam\steamapps\common\Suzerain</code> on Windows and <code>~/.local/share/Steam/steamapps/common/Suzerain</code> on Linux and Steam Deck. <a href="#/setup">Set up</a> has every step.</p></section>
+    <section><h3>Does it work on a Mac?</h3>
+      <p>No. The Story Kit’s loader is a Windows program; it runs on Windows 10 and 11, and on Linux and Steam Deck through Proton.</p></section>
+    <section><h3>How do I turn mods off?</h3>
+      <p>One mod: move its folder out of <code>StoryMods</code>. All of them: create an empty file named <code>disabled</code> in the <code>KitLoader</code> folder. <a href="#/setup">Set up</a> also says how to uninstall.</p></section>
     <section><h3>Where is my work saved?</h3>
       <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2). The zip includes <code>project.modkit.json</code>, which you can open again from the Write page.</p></section>
     <section><h3>Can I work on two mods?</h3>
@@ -64,23 +64,15 @@
   </div>
 </div>
 <style>
-  dl { display: grid; grid-template-columns: 12rem 1fr; margin: 1rem 0 0; border: 1px solid var(--rule); background: #ffffff4d; counter-reset: t; }
-  dt, dd { padding: .65rem .9rem; border-bottom: 1px solid var(--rule-2); }
-  dt { font: 700 1rem/1.5 var(--type); color: var(--typed); border-right: 1px solid var(--rule-2); counter-increment: t; display: flex; gap: .6rem; }
-  dt::before { content: counter(t, decimal-leading-zero); font: 600 .72rem/2 var(--caps); letter-spacing: .08em; color: var(--form); }
+  dl { display: grid; grid-template-columns: 11rem 1fr; margin: 1rem 0 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  dt, dd { padding: .6rem .9rem; border-bottom: 1px solid var(--line-2); }
+  dt { font-weight: 650; background: var(--surface-2); }
   dd { margin: 0; color: var(--text-2); }
   dt:last-of-type, dd:last-of-type { border-bottom: none; }
-  dl > :nth-child(4n+1), dl > :nth-child(4n+2) { background: #ffffff40; }
-  .qa { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 1rem; border-left: 1px solid var(--rule); border-top: 1px solid var(--rule); counter-reset: q; }
-  .qa section { counter-increment: q; position: relative; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 1.7rem 1.15rem 1.05rem; background: #ffffff40; transition: background-color .2s; }
-  .qa section:hover { background: #ffffffb0; }
-  .qa section:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .how { counter-reset: h; }
-  .how section { counter-increment: h; }
-  .qa.how section::before { content: "How to " counter(h); }
-  .qa section::before { content: "Question " counter(q); position: absolute; left: 1.15rem; top: .55rem; font: 700 .7rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
-  .qa h3 { margin: 0 0 .35rem; font-size: 1.08rem; }
-  .qa p { margin: 0; color: var(--text-2); font-size: .98rem; }
+  .qa { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: 1rem; }
+  .qa section { border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1.05rem; }
+  .qa h3 { margin: 0 0 .35rem; font-size: 1.02rem; }
+  .qa p { margin: 0; color: var(--text-2); font-size: .97rem; }
   @media (max-width: 760px) { .qa { grid-template-columns: 1fr; } }
-  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-right: none; border-bottom: none; padding-bottom: 0; } }
+  @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-bottom: none; padding-bottom: 0; } }
 </style>
