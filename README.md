@@ -520,8 +520,25 @@ every target is done. The transcript and screenshots go to `StoryMods/playtest/`
 runs with no window. `picks` choose decision options (`"Decision": "regex"` or a number), bills (`"Bill": "sign"` or
 `"veto"`) and the options ticked on each page of a choice panel (`"Panel": "1,3"`, or page by page: `"Panel": "3|1||2,4"`); every page of a panel and every
 bill is photographed. `"load": 4` starts from the newest turn save of the playtest campaign at turn 4 instead of a new campaign (only
-saves of that campaign name are loaded), which keeps a run on a late scene short. The game keeps one turn save per turn of a campaign, so a run from turn 4 that plays into turn 5 replaces the campaign's turn 5 save (and so on): `tools/run-headless.sh` guards against that: it copies every save before the game starts and puts them back when the run ends (the run's own saves are kept in the snapshot's `made/` folder, under `~/.local/share/modkit/save-snapshots/`); `KEEP_SAVES=1` leaves the run's saves in place, for a run that should continue from them. A war action `"lose": ["46"]` makes the
-enemy take a tile, as `"capture"` makes the player take one. `"show": "overview:Military/0/Brenas"` opens an Overview page, writes the entries it lists to the transcript, and selects and scrolls to the one whose title holds the text. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
+saves of that campaign name are loaded), which keeps a run on a late scene short; `"loadFile": "TurnSave_….json"` starts from that save file, whatever its campaign.
+
+`tools/run-headless.sh` never lets a run touch the player's saves: the game runs in a Proton prefix of its own
+(`TEST_PREFIX`, default `~/.local/share/modkit/test-prefix`, made by Proton on first use and reused), so every save a
+run makes lands there, where Steam Cloud doesn't look. (Runs in the player's own prefix had Steam Cloud upload their
+saves; deleted locally, they came back at the player's next start, and Continue loaded a test save.) The test prefix's
+save folder starts each run empty (`KEEP_SAVES=1` keeps the previous run's saves, for a run that continues from them)
+and holds only what `SEED_SAVES` puts in: a space-separated list of save files, each a path or a file name looked up
+in `~/.local/share/modkit/test-fixtures/` (the playtest campaign's turn saves) and then in the player's save folder,
+which is only ever read; a 3.1 save's `moddingkit/<save>.json` comes with it. The run checksums the player's save
+folder before and after and says whether it is unchanged:
+
+```
+SEED_SAVES=TurnSave_14-12-2026_00-55-11.json tools/run-headless.sh 'Playtest finished' 1500   # with "load": 4
+SEED_SAVES=TurnSave_01-12-2026_18-16-48.json tools/run-headless.sh 'Playtest finished' 1500   # a 3.1 save, carried over
+``` A war action `"lose": ["46"]` makes the
+enemy take a tile, as `"capture"` makes the player take one. `"pan": "front"` checks the war map camera with real keyboard and mouse input (zoom, screen edge, drag, keys, the view on
+the map); at a deployment it then deploys `"deploys"` units one after another (default 3), moving the camera with
+the keys between them, and fails if the view moves after a deployment. `"show": "overview:Military/0/Brenas"` opens an Overview page, writes the entries it lists to the transcript, and selects and scrolls to the one whose title holds the text. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
 photographed) and the summary (both pages photographed), and the run stops there. The full list of options is at the
 top of `runtime/Playtest.cs`.
 
@@ -547,7 +564,7 @@ cd tests/MergeTest && dotnet run -- --selftest                            # merg
 cd tests/MergeTest && dotnet run -- --dialogue-index <game json dir> <out dir> [stamp]
 cd tests/MergeTest && dotnet run -- --war-check <war-index.json> <mod>/kit/WarOperation.json   # build a mod's war boards offline
 tools/war-index.py <game folder> <out>                 # the war index from the game files (packages: tools/war-index-requirements.txt)
-tools/run-headless.sh                                  # run the game (on KitLoader) with no window until the load report
+tools/run-headless.sh                                  # run the game (on KitLoader, in its own test prefix) with no window until the load report
 cd editor && npm install && npm run dev                # the editor; npm run build for the static site
 ```
 

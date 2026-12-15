@@ -33,7 +33,9 @@ static class WarMapBridge
 
     static void Log(string s) => Plugin.Log.Msg("War map: " + s);
 
-    public static void Prepare(WarMapSpec map) { Active = map; if (map == null) Operation = null; }
+    /// <summary>Each war phase's setup (its first step): the mod map of the phase, or null. The camera's opening
+    /// centre is due again.</summary>
+    public static void Prepare(WarMapSpec map) { Active = map; if (map == null) Operation = null; WarMapCamera.NewPhase(); }
 
     /// <summary>Called on each step of the tile manager's setup and of the phase setup, before tiles are collected.</summary>
     public static void BeforeTiles()
@@ -320,8 +322,13 @@ static class WarMapBeforeTiles
 }
 
 // The war map opens with the camera where the game puts it for the Pales sheet (the west edge, where the deployment
-// is); a mod map is smaller and elsewhere on the table, so when the phase opens (the deployment panel shows, or the
-// game centres the camera on the war map) the camera goes to the middle tile.
+// is); a mod map is smaller and elsewhere on the table, so when the phase opens the camera goes to the middle tile, once
+// per phase. "Opens": the game centres the camera on the war map (CameraManager.GoToWarMapCenter, called only by the
+// phase setup, WarFlowManager.SetupWarFragmentCoroutine), or the deployment panel shows for the first time in the
+// phase. WarDeploymentPanel.Setup ends by calling Show (a tail call in the game's code), and Setup runs again after
+// every unit deployed or refunded (DeployToken, RefundToken), on a reset, and for reinforcements on a war turn
+// (WarPlayerActionsPanel); a centre on every Show put the camera back on the middle tile after each deployment
+// (0.1.0, modkit 3b2cd76: the player's report). The phase's setup (WarMapBridge.Prepare) makes the centre due again.
 // It goes there as the game's own WarTileManager.LookAtTile does: CameraManager.GoToWarTileCentered(tile) makes the
 // map scroller follow the tile (MapScroller.GoToTarget: every LateUpdate puts the scroller on its target and skips
 // all movement: keys, drag, screen edge), then GoToWarTileCentered(null) lets it go at once. Without the second call
@@ -329,28 +336,46 @@ static class WarMapBeforeTiles
 static class WarMapCamera
 {
     static WarTile _said;
-    public static void Centre(string why)
+    /// <summary>The phase's opening centre is done.</summary>
+    static bool _opened;
+    /// <summary>Playtest only ("recentre": "0.1.0"): centre on every deployment panel show, as 0.1.0 did, so the
+    /// camera check can show it catches that bug.</summary>
+    internal static bool EveryShow;
+
+    /// <summary>A war phase is being set up: its opening centre is due.</summary>
+    public static void NewPhase() => _opened = false;
+
+    /// <summary>The phase opens (the game centres the war map) or the deployment panel shows: the camera goes to the
+    /// middle tile the first time in the phase only, so the view stays where the player leaves it afterwards.</summary>
+    public static void Open(string why, bool gameCentre)
+    {
+        // The game's own centre (phase setup only) always moves the camera, so the mod map's centre follows it.
+        if (_opened && !gameCentre && !EveryShow) return;
+        if (Centre(why)) _opened = true;
+    }
+
+    /// <summary>Puts the camera on the mod map's middle tile; false when there is no mod map or tile yet.</summary>
+    public static bool Centre(string why)
     {
         try
         {
-            if (WarMapBridge.Active == null) return;
+            if (WarMapBridge.Active == null) return false;
             var t = WarMapBridge.Middle();
             var cam = Managers.Instance?.cameraManager;
-            if (t != null && cam != null)
-            {
-                var tm = Managers.Instance.WarTileManager;
-                if (tm != null) tm.LookAtTile(t);
-                else { cam.GoToWarTileCentered(t); cam.GoToWarTileCentered(null); }
-                var held = cam.mapScroller != null ? cam.mapScroller.currentTargetTransform : null;
-                if (held != null) { Plugin.Log.Warning($"War map: the camera still follows {held.name} after centring; let go."); cam.mapScroller.GoToTarget(null); }
-                if (_said != t) Plugin.Log.Msg($"War map: the camera opens on tile {t.name} ({why}).");
-                _said = t;
-            }
+            if (t == null || cam == null) return false;
+            var tm = Managers.Instance.WarTileManager;
+            if (tm != null) tm.LookAtTile(t);
+            else { cam.GoToWarTileCentered(t); cam.GoToWarTileCentered(null); }
+            var held = cam.mapScroller != null ? cam.mapScroller.currentTargetTransform : null;
+            if (held != null) { Plugin.Log.Warning($"War map: the camera still follows {held.name} after centring; let go."); cam.mapScroller.GoToTarget(null); }
+            if (_said != t) Plugin.Log.Msg($"War map: the camera opens on tile {t.name} ({why}).");
+            _said = t;
+            return true;
         }
-        catch (Exception e) { Plugin.Log.Warning("War map: camera: " + e.Message); }
+        catch (Exception e) { Plugin.Log.Warning("War map: camera: " + e.Message); return false; }
     }
 }
 [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.GoToWarMapCenter))]
-static class WarMapCameraCentre { static void Postfix() => WarMapCamera.Centre("war map centre"); }
+static class WarMapCameraCentre { static void Postfix() => WarMapCamera.Open("war map centre", gameCentre: true); }
 [HarmonyPatch(typeof(WarDeploymentPanel), nameof(WarDeploymentPanel.Show))]
-static class WarMapCameraDeploy { static void Postfix() => WarMapCamera.Centre("deployment"); }
+static class WarMapCameraDeploy { static void Postfix() => WarMapCamera.Open("deployment", gameCentre: false); }

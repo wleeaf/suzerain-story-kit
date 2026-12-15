@@ -18,15 +18,18 @@ namespace ModKit.Runtime;
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
 /// "menuOnly": true (photograph the main menu and stop), "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
-/// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded),
+/// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded), "loadFile":
+/// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
 /// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name",
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
 /// PlaytestCamera; at "deploy P", while that phase's deployment panel is up, it ends by deploying a unit onto the tile,
-/// unless "deploy": false), "recentre": "kit" | "2.0.0" (before the check, centre the camera as the runtime does, or as
-/// 2.0.0 did, which left it fixed),
+/// unless "deploy": false; "deploys": N units in a row, the first onto the tile, the camera moved by the keys between
+/// them, and after each the view must stay where it was; default 3), "recentre": "kit" | "2.0.0" | "0.1.0" (before the
+/// check, centre the camera as the runtime does, or as 2.0.0 did, which left it fixed, or as 0.1.0 did, which centred
+/// it again after every unit deployed),
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
 /// there)}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
@@ -44,6 +47,9 @@ public static class Playtest
     static string _pack = "StoryPack_Rizia", _target, _current, _campaign = "ModKit Playtest", _dir;
     /// <summary>"load": the turn of the campaign's save to start from (0: a new campaign).</summary>
     static int _loadTurn;
+    /// <summary>"loadFile": the save file to start from, by name (any campaign: meant for the isolated test prefix of
+    /// tools/run-headless.sh, which holds only the saves seeded into it).</summary>
+    static string _loadFile;
     static int _seed, _choice, _stage, _idle, _shot;
     static float _at, _deadline;
     static StreamWriter _tx;
@@ -67,10 +73,14 @@ public static class Playtest
         /// onto that tile.</summary>
         public string Pan;
         /// <summary>Before the camera check: "kit" centres the camera as the runtime does when a phase opens;
-        /// "2.0.0" as The Zille War 2.0.0's runtime did (the scroller left following the tile), to show that bug.</summary>
+        /// "2.0.0" as The Zille War 2.0.0's runtime did (the scroller left following the tile), to show that bug;
+        /// "0.1.0" as Story Kit 0.1.0 did, from then on (the camera centred again after every unit deployed).</summary>
         public string Recentre;
         /// <summary>"deploy": false: a camera check at deployment that deploys nothing.</summary>
         public bool NoDeploy;
+        /// <summary>"deploys": N: at deployment, N units deployed one after another (the first onto the target), the
+        /// camera moved by the keys between them; after each the view must stay where it was (default 3).</summary>
+        public int Deploys = 3;
         public List<string> Prefer = new();
         public List<string> Capture = new();
         /// <summary>War: the enemy takes these tiles ("lose").</summary>
@@ -115,6 +125,7 @@ public static class Playtest
                 if (r.TryGetProperty("campaign", out var c)) _campaign = c.GetString();
                 if (r.TryGetProperty("seed", out var s)) _seed = s.GetInt32();
                 if (r.TryGetProperty("load", out var ld) && ld.ValueKind == JsonValueKind.Number) _loadTurn = ld.GetInt32();
+                if (r.TryGetProperty("loadFile", out var lf) && lf.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(lf.GetString())) _loadFile = lf.GetString().Trim();
                 _deadline = 60f * (r.TryGetProperty("maxMinutes", out var m) ? m.GetSingle() : 15f);
                 _play = StrList(r, "play");
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
@@ -129,7 +140,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -267,7 +278,7 @@ public static class Playtest
                 if (menu == null) { _stage = 0; _at = now + 2; return; }
                 Shot("menu");
                 if (_menuOnly) { Stop("the main menu (\"menuOnly\")"); return; }
-                if (_loadTurn > 0) { LoadStart(now); return; }
+                if (_loadTurn > 0 || _loadFile != null) { LoadStart(now); return; }
                 menu.OnNewGameClick();
                 _stage = 2; _at = now + 4; return;
             }
@@ -318,7 +329,15 @@ public static class Playtest
     static void LoadStart(float now)
     {
         var pm = Find<PersistenceManager>();
-        var file = pm?.AllSaveFiles.ToArray()
+        SaveFile file;
+        if (_loadFile != null)
+        {
+            string Bare(string n) => n != null && n.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? n[..^5] : n;
+            file = pm?.AllSaveFiles.ToArray().FirstOrDefault(f => f?.saveData != null && string.Equals(Bare(f.fileName), Bare(_loadFile), StringComparison.OrdinalIgnoreCase));
+            if (file == null) { Stop($"no save file {_loadFile}"); return; }
+            _loadTurn = file.saveData.turnNo;
+        }
+        else file = pm?.AllSaveFiles.ToArray()
             .Where(f => f?.saveData != null && f.saveData.campaignName == _campaign && f.saveData.currentStoryPack == _pack && f.saveData.turnNo == _loadTurn
                         && f.saveData.saveFileType == PersistenceManager.SaveFileType.TurnSave)
             .OrderByDescending(f => f.LastModified).FirstOrDefault();
@@ -740,8 +759,14 @@ public static class Playtest
                     if (t != null) Managers.Instance.cameraManager.GoToWarTileCentered(t);
                     Say($"  recentre as 2.0.0 did: GoToWarTileCentered({t?.name}) alone");
                 }
-                else if (a.Recentre == "kit") { WarMapCamera.Centre("playtest"); Say("  recentre as the runtime does now"); }
-                PlaytestCamera.Start(label, a.Pan, PlaytestWar.Deploying() && !a.NoDeploy, _dir, Say, Shot);
+                else if (a.Recentre == "kit") { WarMapCamera.EveryShow = false; WarMapCamera.Centre("playtest"); Say("  recentre as the runtime does now (once per phase)"); }
+                else if (a.Recentre == "0.1.0")
+                {
+                    // Story Kit 0.1.0 (modkit 3b2cd76) centred on every deployment panel show: after each unit deployed.
+                    WarMapCamera.EveryShow = true; WarMapCamera.Centre("playtest");
+                    Say("  recentre as 0.1.0 did: on every deployment panel show, from now on");
+                }
+                PlaytestCamera.Start(label, a.Pan, PlaytestWar.Deploying() && !a.NoDeploy, a.Deploys, _dir, Say, Shot);
                 _at = now; _idle = 0; return true;
             }
         }

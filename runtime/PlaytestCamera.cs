@@ -15,7 +15,10 @@ namespace ModKit.Runtime;
 /// towards the target (edge scrolling); a drag with the right button (the game's) over free map; W/A/S/D held, then until the target
 /// tile is in the middle of the view (or the camera stops at its bounds); the scroller inside its bounds and the
 /// middle of the view on the map picture; then at deployment one unit onto that tile, if the tile is on screen and a
-/// click on it lands on it. Each step is logged with what blocks the camera, if anything, and where the input system
+/// click on it lands on it, and more units one after another (each onto an empty deployable tile in view, the camera
+/// moved by the keys before each): after every deployment the view must stay where it was (the game rebuilds and
+/// shows the deployment panel after each unit; 0.1.0 put the camera back on the middle tile there), and the keys must
+/// still move it. Each step is logged with what blocks the camera, if anything, and where the input system
 /// has the pointer; the result goes to playtest/camera-&lt;label&gt;.json.
 /// </summary>
 static class PlaytestCamera
@@ -28,6 +31,10 @@ static class PlaytestCamera
     static Action<string> _say, _shot;
     static WarTile _target;
     static bool _deploy;
+    /// <summary>Units still to deploy after the first, and the deployments checked so far.</summary>
+    static int _deploysLeft, _deployNo;
+    static Vector3 _beforeDeploy;
+    static WarTile _deployed;
     static Vector3 _start, _last;
     static readonly List<string> _fails = new();
     static readonly Dictionary<string, object> _result = new();
@@ -45,9 +52,10 @@ static class PlaytestCamera
 
     /// <summary>Starts the check. want: a tile name, or "front" (the deployable front tile farthest from the middle of
     /// the view). deploy: put a unit on that tile at the end (the deployment panel must be showing).</summary>
-    public static void Start(string label, string want, bool deploy, string dir, Action<string> say, Action<string> shot)
+    public static void Start(string label, string want, bool deploy, int deploys, string dir, Action<string> say, Action<string> shot)
     {
         _label = label; _want = string.IsNullOrWhiteSpace(want) ? "front" : want.Trim(); _deploy = deploy; _dir = dir;
+        _deploysLeft = Math.Max(0, deploys - 1); _deployNo = 0;
         _say = say; _shot = shot; _fails.Clear(); _result.Clear(); _probed = false; _notches = 0; _keyDir = Vector2.zero;
         _step = 1; _t0 = _stepAt = Time.realtimeSinceStartup;
         _say($"Camera check {_label}: {Blockers()}");
@@ -210,8 +218,46 @@ static class PlaytestCamera
                     }
                     Next(now); return true;
                 case 13:  // deployment: a unit onto the target tile, as a click on it would
-                    if (_deploy) Deploy();
-                    Finish(); return false;
+                    if (!_deploy) { Finish(); return false; }
+                    if (dt < 0.5f) return true;
+                    _beforeDeploy = Look;
+                    _deployed = Deploy(_target, true) ? _target : null;
+                    if (_deployed == null) { Finish(); return false; }
+                    Next(now); return true;
+                case 14:  // the view stays where it was after the deployment (the game shows the panel again)
+                    if (dt < 1.5f) return true;
+                    Stayed(now);
+                    if (_deploysLeft <= 0) { Finish(); return false; }
+                    _keyDir = Vector2.zero;
+                    Next(now); return true;
+                case 15:  // the keys move the camera again (somewhere the player leaves it), 0.5 s the way with most room
+                    {
+                        if (_keyDir == Vector2.zero)
+                        {
+                            var bb = Scroller.bounds; var q = Pos;
+                            var room = new[] { (new Vector2(1, 0), bb.max.x - q.x), (new Vector2(-1, 0), q.x - bb.min.x), (new Vector2(0, 1), bb.max.z - q.z), (new Vector2(0, -1), q.z - bb.min.z) };
+                            _keyDir = room.OrderByDescending(r => r.Item2).First().Item1;
+                            _start = Look; _stepAt = now;
+                            Keys(_keyDir.x, _keyDir.y);
+                            return true;
+                        }
+                        if (dt < 0.5f) return true;
+                        Keys(0, 0);
+                        Moved($"keys before deployment {_deployNo + 1} ({KeyNames(_keyDir)} held 0.5 s)", _start);
+                        _keyDir = Vector2.zero;
+                        Next(now); return true;
+                    }
+                case 16:  // the next unit onto an empty deployable tile in view
+                    {
+                        if (dt < 0.8f) return true;
+                        var t = NextDeployTile();
+                        if (t == null) { _say("  no further empty deployable tile in view (or no unit left): deployments done"); Finish(); return false; }
+                        _beforeDeploy = Look;
+                        _deployed = Deploy(t, false) ? t : null;
+                        if (_deployed == null) { Finish(); return false; }
+                        _deploysLeft--;
+                        _step = 14; _stepAt = now; return true;
+                    }
             }
         }
         catch (Exception e) { Fail("step " + _step + ": " + e.Message); ReleaseAll(); Finish(); return false; }
@@ -426,12 +472,14 @@ static class PlaytestCamera
         return cam.orthographic ? cam.orthographicSize : cam.fieldOfView;
     }
 
-    static void Deploy()
+    /// <summary>A unit onto a tile, as a click there would (the game's WarDeploymentPanel.DeployToken, which rebuilds
+    /// and shows the panel); with <paramref name="click"/> the tile must be on screen and a click on it land on it.</summary>
+    static bool Deploy(WarTile tile, bool click)
     {
         var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
-        if (dp == null || !dp.IsShowing()) { Fail("deploy: the deployment panel is not showing"); return; }
-        var vp = Vp(_target);
-        if (!InView(vp)) { Fail($"deploy: {_target.name} is not on screen ({vp.x:0.##}, {vp.y:0.##}); a player could not click it"); return; }
+        if (dp == null || !dp.IsShowing()) { Fail("deploy: the deployment panel is not showing"); return false; }
+        var vp = Vp(tile);
+        if (!InView(vp)) { Fail($"deploy: {tile.name} is not on screen ({vp.x:0.##}, {vp.y:0.##}); a player could not click it"); return false; }
         // A click there: the ray through the tile's point on screen hits the tile first.
         var cam = Camera.main;
         var ray = cam.ViewportPointToRay(new Vector3(vp.x, vp.y, 0));
@@ -440,25 +488,66 @@ static class PlaytestCamera
         if (Physics.Raycast(ray, out var rh, 100f))
         {
             hit = rh.collider != null ? rh.collider.gameObject.name : "?";
-            onTile = rh.collider != null && (rh.collider.gameObject == _target.gameObject || rh.collider.transform.IsChildOf(_target.transform));
+            onTile = rh.collider != null && (rh.collider.gameObject == tile.gameObject || rh.collider.transform.IsChildOf(tile.transform));
         }
         foreach (var u in dp.availableDeploymentUnits.ToArray())
         {
             if (u == null) continue;
             dp.OnDeploymentUnitSelected(u);
-            if (!_target.IsSelectedDeploymentUnitDeployableToTile()) continue;
-            dp.DeployToken(u, _target);
-            var tok = _target.GetCurrentToken();
-            _result["deployed"] = tok != null ? $"{u.name} on {_target.name}" : "none";
-            _say($"  deploy {u.name} onto {_target.name} (on screen at {vp.x:0.##}, {vp.y:0.##}; a click there lands on {hit}): {(tok != null && onTile ? "PASS" : "FAIL")}");
-            if (tok == null) Fail($"deploy: {u.name} not placed on {_target.name}");
-            if (!onTile) Fail($"deploy: a click on {_target.name}'s point on screen lands on {hit}");
+            if (!tile.IsSelectedDeploymentUnitDeployableToTile()) continue;
+            dp.DeployToken(u, tile);
+            var tok = tile.GetCurrentToken();
+            _deployNo++;
+            _result[$"deployed {_deployNo}"] = tok != null ? $"{u.name} on {tile.name}" : "none";
+            bool ok = tok != null && (onTile || !click);
+            _say($"  deploy {_deployNo}: {u.name} onto {tile.name} (on screen at {vp.x:0.##}, {vp.y:0.##}; a click there lands on {hit}): {(ok ? "PASS" : "FAIL")}");
+            if (tok == null) Fail($"deploy {_deployNo}: {u.name} not placed on {tile.name}");
+            if (click && !onTile) Fail($"deploy: a click on {tile.name}'s point on screen lands on {hit}");
             try { dp.CancelUnitDeployment(); } catch { }
-            _shot($"camera-{_label}-deployed");
-            return;
+            _shot($"camera-{_label}-deployed{_deployNo}");
+            return tok != null;
         }
         try { dp.CancelUnitDeployment(); } catch { }
-        Fail($"deploy: no available unit can deploy to {_target.name}");
+        Fail($"deploy: no available unit can deploy to {tile.name}");
+        return false;
+    }
+
+    /// <summary>After a deployment: the middle of the view is where it was before it (within the camera's idle sway)
+    /// and the scroller follows nothing.</summary>
+    static void Stayed(float now)
+    {
+        var to = Look;
+        var d = (to - _beforeDeploy).magnitude;
+        var tgt = Scroller?.currentTargetTransform;
+        bool ok = d < 0.01f && tgt == null;
+        _result[$"view after deployment {_deployNo}"] = FormattableString.Invariant($"{V(_beforeDeploy)} -> {V(to)} ({d:0.####}){(tgt != null ? ", scroller follows " + tgt.name : "")}");
+        _say(FormattableString.Invariant($"  view after deployment {_deployNo}: middle of the view {V(_beforeDeploy)} -> {V(to)}, moved {d:0.####}{(tgt != null ? ", the scroller follows " + tgt.name : "")}: {(ok ? "stayed PASS" : "jumped FAIL")}"));
+        if (!ok) Fail(FormattableString.Invariant($"deployment {_deployNo}: the view jumped {d:0.###} ({V(_beforeDeploy)} -> {V(to)}){(tgt != null ? ", the scroller follows " + tgt.name : "")}"));
+        _shot($"camera-{_label}-after-deploy{_deployNo}");
+    }
+
+    /// <summary>The next tile to deploy onto: an empty initial deployment tile in view that an available unit can
+    /// take, the nearest to the middle of the view.</summary>
+    static WarTile NextDeployTile()
+    {
+        var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
+        if (dp == null || !dp.IsShowing()) return null;
+        var tiles = Managers.Instance?.WarTileManager?.allTiles?.ToArray().Where(t => t != null && t.gameObject.activeInHierarchy && t.GetCurrentToken() == null && t.IsInitialDeploymentTile() && InView(Vp(t))).ToList() ?? new();
+        WarTile best = null; float bd = float.MaxValue;
+        foreach (var u in dp.availableDeploymentUnits.ToArray())
+        {
+            if (u == null) continue;
+            dp.OnDeploymentUnitSelected(u);
+            foreach (var t in tiles)
+            {
+                if (!t.IsSelectedDeploymentUnitDeployableToTile()) continue;
+                var v = Vp(t); var dd = Math.Abs(v.x - 0.5f) + Math.Abs(v.y - 0.5f);
+                if (dd < bd) { bd = dd; best = t; }
+            }
+            if (best != null) break;
+        }
+        try { dp.CancelUnitDeployment(); } catch { }
+        return best;
     }
 
     /// <summary>What can stop camera input, as CameraManager.IsBlockedByUi and MapScroller.LateUpdate read it.</summary>

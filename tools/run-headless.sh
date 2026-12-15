@@ -2,14 +2,19 @@
 # Runs Suzerain with no window, through Proton and gamescope's headless backend, so checks can run while the
 # computer is in use. Stops when KitLoader.log (in the game folder) matches STOP_ON, or after TIMEOUT seconds.
 #   tools/run-headless.sh [STOP_ON regex] [TIMEOUT seconds]
+#   SEED_SAVES="TurnSave_01-12-2026_18-16-48.json /path/to/fixture.json" tools/run-headless.sh ...
 # Linux + Steam only. Steam must be running (the game checks ownership through it). The game folder must be on
 # KitLoader (the Suzerain Story Kit): its version.dll and KitLoader/Mods/ModKit.Runtime.dll.
 #
-# Saves: the game keeps one turn save per turn of a campaign, so a run that plays into a turn replaces that turn's
-# save. Before the game starts, every save file is copied to a snapshot (SNAPSHOTS/<time>/, a reflink copy where the
-# file system has them); when the run ends, however it ends, the saves are put back as they were, and the saves the
-# run made or changed are kept in the snapshot's made/ folder. KEEP_SAVES=1 leaves the run's saves in place (the
-# snapshot is still taken). The newest KEEP_SNAPSHOTS snapshots are kept.
+# Saves: a test run never writes to the player's Proton prefix or save folder. It runs in its own prefix, TEST_PREFIX
+# (STEAM_COMPAT_DATA_PATH; made by Proton on first use, then reused), so the saves it makes land in the test prefix's
+# save folder, which Steam Cloud does not track. (Runs in the player's prefix had Steam Cloud upload their saves; when
+# they were deleted locally, Steam brought them back at the player's next start, and the player's Continue loaded a
+# test save.) Before the game starts, the test prefix's saves from the previous run are cleared (KEEP_SAVES=1 keeps
+# them, for a run that continues from them) and SEED_SAVES are copied in: each a path to a save file, or a file name,
+# looked up in FIXTURES, then in the player's save folder (only ever read). A save's SuzerainModdingKit file
+# (moddingkit/<name> beside it, which a 3.1 save needs to be carried over) is copied with it. The player's save folder
+# is checksummed before and after the run, and the run says whether it is unchanged.
 set -u
 STOP_ON=${1:-'Load report written|story mods failed|Load report failed|starts without mods|continues without mods'}
 TIMEOUT=${2:-300}
@@ -18,13 +23,21 @@ GAME=${GAME:-$STEAM/steamapps/common/Suzerain}
 PROTON=${PROTON:-$STEAM/steamapps/common/Proton 11.0}
 RUNTIME=${RUNTIME:-$STEAM/steamapps/common/SteamLinuxRuntime_4}
 LOG=$GAME/KitLoader.log
-SAVES=${SAVES:-$STEAM/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain}
-SNAPSHOTS=${SNAPSHOTS:-$HOME/.local/share/modkit/save-snapshots}
-KEEP_SNAPSHOTS=${KEEP_SNAPSHOTS:-10}
+SAVES_IN_PFX="pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain"
+USER_PREFIX=$STEAM/steamapps/compatdata/1207650
+USER_SAVES=${USER_SAVES:-$USER_PREFIX/$SAVES_IN_PFX}
+TEST_PREFIX=${TEST_PREFIX:-$HOME/.local/share/modkit/test-prefix}
+SAVES=$TEST_PREFIX/$SAVES_IN_PFX
+FIXTURES=${FIXTURES:-$HOME/.local/share/modkit/test-fixtures}
+SEED_SAVES=${SEED_SAVES:-}
 KEEP_SAVES=${KEEP_SAVES:-0}
 
 pgrep -x steam >/dev/null || { echo "Steam is not running." >&2; exit 2; }
 pgrep -x Suzerain.exe >/dev/null && { echo "Suzerain is already running." >&2; exit 2; }
+# The test prefix must be its own: never the player's, nor any prefix Steam manages (steamapps/compatdata).
+mkdir -p "$TEST_PREFIX"
+tp=$(realpath -m "$TEST_PREFIX"); up=$(realpath -m "$USER_PREFIX")
+case "$tp/" in "$up/"*|*/steamapps/compatdata/*) echo "TEST_PREFIX ($tp) is a Steam-managed prefix; use a folder of its own." >&2; exit 2 ;; esac
 # KitLoader's version.dll says so in its version resource (UTF-16 "KitLoader").
 if ! { [ -f "$GAME/version.dll" ] && LC_ALL=C grep -qaP 'K\x00i\x00t\x00L\x00o\x00a\x00d\x00e\x00r\x00' "$GAME/version.dll"; }; then
   echo "The game folder is not on KitLoader: $GAME/version.dll is $([ -f "$GAME/version.dll" ] && echo "another loader's" || echo missing)." >&2
@@ -44,36 +57,44 @@ SWAP_MAX=${SWAP_MAX:-1G}
 avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
 [ "$avail" -ge "$MIN_AVAIL_MB" ] || { echo "Only ${avail} MB available, need ${MIN_AVAIL_MB}." >&2; exit 3; }
 
-# The game's save files: turn saves, autosaves, manual and final saves, the active save.
-save_files() { find "$1" -maxdepth 1 -type f \( -iname '*save_*.json' -o -name 'Active_*.json' \) -printf '%f\n' 2>/dev/null | sort; }
-snap=
-if [ -d "$SAVES" ]; then
-  snap=$SNAPSHOTS/$(date +%Y%m%d-%H%M%S)
-  mkdir -p "$snap/saves" "$snap/made"
-  save_files "$SAVES" | while read -r f; do cp -p --reflink=auto "$SAVES/$f" "$snap/saves/$f"; done
-  echo "saves: snapshot of $(ls "$snap/saves" | wc -l) files in $snap"
-  ls -1d "$SNAPSHOTS"/*/ 2>/dev/null | head -n -"$KEEP_SNAPSHOTS" | while read -r d; do rm -rf "$d"; done
-fi
-restored=
-restore_saves() {
-  [ -n "$snap" ] && [ -z "$restored" ] || return 0
-  restored=1
-  local f n=0 c=0
-  # what the run made or changed, kept aside
-  for f in $(save_files "$SAVES"); do
-    if [ ! -f "$snap/saves/$f" ]; then cp -p --reflink=auto "$SAVES/$f" "$snap/made/$f"; n=$((n+1))
-    elif ! cmp -s "$SAVES/$f" "$snap/saves/$f"; then cp -p --reflink=auto "$SAVES/$f" "$snap/made/$f"; c=$((c+1)); fi
-  done
-  if [ "$KEEP_SAVES" = 1 ]; then echo "saves: the run's $n new and $c changed saves left in place (also in $snap/made)"; return 0; fi
-  for f in $(save_files "$SAVES"); do [ -f "$snap/saves/$f" ] || rm -f "$SAVES/$f"; done
-  for f in $(save_files "$snap/saves"); do cmp -s "$SAVES/$f" "$snap/saves/$f" || cp -p --reflink=auto "$snap/saves/$f" "$SAVES/$f"; done
-  echo "saves: put back as before the run; the run's $n new and $c changed saves are in $snap/made"
-}
-
-export STEAM_COMPAT_DATA_PATH=$STEAM/steamapps/compatdata/1207650
+export STEAM_COMPAT_DATA_PATH=$TEST_PREFIX
 export STEAM_COMPAT_CLIENT_INSTALL_PATH=$STEAM
 export SteamAppId=1207650 SteamGameId=1207650
 export WINEDLLOVERRIDES="version=n,b"   # load KitLoader's version.dll proxy
+
+# The test prefix, made by Proton on first use (a minute or so), so its save folder can be seeded before the game starts.
+if [ ! -d "$TEST_PREFIX/pfx/drive_c/users/steamuser" ]; then
+  echo "test prefix: making $TEST_PREFIX (first use)"
+  "$RUNTIME/_v2-entry-point" --verb=waitforexitandrun -- "$PROTON/proton" waitforexitandrun wineboot.exe -u \
+    >"$TEST_PREFIX/make-prefix.log" 2>&1
+  [ -d "$TEST_PREFIX/pfx/drive_c/users/steamuser" ] || { echo "Proton did not make the test prefix; see $TEST_PREFIX/make-prefix.log" >&2; exit 2; }
+fi
+mkdir -p "$SAVES"
+
+# The game's save files: turn saves, autosaves, manual and final saves, the active save.
+save_files() { find "$1" -maxdepth 1 -type f \( -iname '*save_*.json' -o -name 'Active_*.json' \) -printf '%f\n' 2>/dev/null | sort; }
+# The player's save folder, every file (saves, SuzerainModdingKit's, settings, logs): name and sha256.
+user_sums() { [ -d "$USER_SAVES" ] && ( cd "$USER_SAVES" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum ); }
+
+if [ "$KEEP_SAVES" != 1 ]; then
+  n=0
+  for f in $(save_files "$SAVES"); do rm -f "$SAVES/$f"; n=$((n+1)); done
+  rm -rf "$SAVES/moddingkit"
+  [ $n -gt 0 ] && echo "test saves: the previous run's $n saves cleared"
+fi
+for s in $SEED_SAVES; do
+  if [[ $s == */* ]]; then src=$s
+  elif [ -f "$FIXTURES/$s" ]; then src=$FIXTURES/$s
+  else src=$USER_SAVES/$s; fi
+  [ -f "$src" ] || { echo "SEED_SAVES: no save $s (looked in $FIXTURES and $USER_SAVES)" >&2; exit 2; }
+  name=$(basename "$src")
+  cp -p --reflink=auto "$src" "$SAVES/$name"
+  smk=$(dirname "$src")/moddingkit/$name
+  if [ -f "$smk" ]; then mkdir -p "$SAVES/moddingkit"; cp -p --reflink=auto "$smk" "$SAVES/moddingkit/$name"; fi
+  echo "test saves: seeded $name from $(dirname "$src")$([ -f "$smk" ] && echo " (with its moddingkit file)")"
+done
+before=$(save_files "$SAVES" | while read -r f; do echo "$f $(stat -c %Y "$SAVES/$f")"; done)
+usum0=$(user_sums | sha256sum | cut -c1-16)
 
 start=$(date +%s)
 cd "$GAME"
@@ -86,18 +107,28 @@ pid=$!
 sleep 1
 # The run's cgroup (the scope): only processes in it are this run's. A game the player starts meanwhile is never touched.
 cg=$(cat /proc/$pid/cgroup 2>/dev/null)
-echo "started (gamescope pid $pid)"
+echo "started (gamescope pid $pid; prefix $TEST_PREFIX)"
 stop_game() {
   kill -TERM -- -$pid 2>/dev/null; sleep 5; kill -KILL -- -$pid 2>/dev/null
-  local p other=0
+  local p
   for p in $(pgrep -x Suzerain.exe); do
-    case "$(cat /proc/$p/cgroup 2>/dev/null)" in "${cg:-none}"*) kill -KILL $p ;; *) other=1 ;; esac
+    case "$(cat /proc/$p/cgroup 2>/dev/null)" in "${cg:-none}"*) kill -KILL $p ;; esac
   done
-  # wineserver -k ends every Wine process of the prefix: only when no other game runs in it.
-  [ $other = 0 ] && WINEPREFIX=$STEAM_COMPAT_DATA_PATH/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
+  # The test prefix's Wine processes only: no game of the player's runs in this prefix.
+  WINEPREFIX=$TEST_PREFIX/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
 }
-# Interrupted: stop the game first (it may still be writing a save), then put the saves back.
-trap 'stop_game; restore_saves; exit 130' INT TERM HUP
+report_saves() {
+  local f n=0 c=0
+  for f in $(save_files "$SAVES"); do
+    case "$before" in *"$f "*) [ "$(stat -c %Y "$SAVES/$f")" = "$(echo "$before" | awk -v f="$f" '$1==f{print $2}')" ] || c=$((c+1)) ;; *) n=$((n+1)) ;; esac
+  done
+  echo "test saves: the run made $n and changed $c (in $SAVES; cleared at the next run unless KEEP_SAVES=1)"
+  local usum1; usum1=$(user_sums | sha256sum | cut -c1-16)
+  if [ "$usum0" = "$usum1" ]; then echo "player's saves: unchanged (sha256 of every file in $USER_SAVES: $usum1)"
+  else echo "player's saves: CHANGED during the run ($usum0 -> $usum1): $USER_SAVES. The run never writes there; did the player play meanwhile?" >&2; fi
+}
+# Interrupted: stop the game first.
+trap 'stop_game; report_saves; exit 130' INT TERM HUP
 
 result=timeout
 while kill -0 $pid 2>/dev/null; do
@@ -109,8 +140,8 @@ while kill -0 $pid 2>/dev/null; do
 done
 kill -0 $pid 2>/dev/null || result="exited:$result"
 
-# Stop the whole session: gamescope's process group, then any Wine leftovers of this prefix.
+# Stop the whole session: gamescope's process group, then any Wine leftovers of the test prefix.
 stop_game
 trap - INT TERM HUP
-restore_saves
+report_saves
 echo "result: $result after $(( $(date +%s) - start ))s; log: $LOG"
