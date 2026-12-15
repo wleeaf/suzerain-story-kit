@@ -12,28 +12,45 @@ const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r' };
 // other "--" is a Lua comment.
 export function tokenize(src: string): Tok[] {
   const out: Tok[] = [];
+  const n = src.length;
   let i = 0;
-  const toEol = () => { while (i < src.length && src[i] !== '\n') i++; };
-  while (i < src.length) {
+  const toEol = () => { while (i < n && src.charCodeAt(i) !== 10) i++; };
+  // Character classes by code (the scanner reads every character of every rule; regular expressions per character
+  // and slices of the rest of the text made it quadratic on long rules).
+  const isDigit = (c: number) => c >= 48 && c <= 57;
+  const isStart = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+  const isWord = (c: number) => isStart(c) || isDigit(c);
+  while (i < n) {
+    const code = src.charCodeAt(i);
+    if (code === 32 || (code >= 9 && code <= 13) || (code > 127 && /\s/.test(src[i]))) { i++; continue; }
+    if (code === 47 && src.charCodeAt(i + 1) === 47) { toEol(); continue; }
+    if (isDigit(code)) {
+      let j = i + 1;
+      while (j < n && isDigit(src.charCodeAt(j))) j++;
+      if (src.charCodeAt(j) === 46 && isDigit(src.charCodeAt(j + 1))) { j += 2; while (j < n && isDigit(src.charCodeAt(j))) j++; }
+      out.push({ k: 'num', v: src.slice(i, j) }); i = j; continue;
+    }
     const c = src[i];
-    if (/\s/.test(c)) { i++; continue; }
-    if (src.startsWith('//', i)) { toEol(); continue; }
-    if (/[0-9]/.test(c)) { const m = /^[0-9]+(\.[0-9]+)?/.exec(src.slice(i))!; out.push({ k: 'num', v: m[0] }); i += m[0].length; continue; }
     if (c === '"' || c === "'") {
       let j = i + 1, s = '';
-      while (j < src.length && src[j] !== c && src[j] !== '\n') {
-        if (src[j] === '\\' && j + 1 < src.length) { j++; s += ESC[src[j]] ?? src[j]; j++; } else s += src[j++];
+      while (j < n && src[j] !== c && src[j] !== '\n') {
+        if (src[j] === '\\' && j + 1 < n) { j++; s += ESC[src[j]] ?? src[j]; j++; } else s += src[j++];
       }
       if (src[j] !== c) throw new Error(`a text in quotes has no closing ${c}`);
       out.push({ k: 'str', v: s }); i = j + 1; continue;
     }
-    if (/[A-Za-z_]/.test(c)) { const m = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(src.slice(i))!; out.push({ k: 'id', v: m[0] }); i += m[0].length; continue; }
+    if (isStart(code)) {
+      let j = i + 1;
+      while (j < n) { const d = src.charCodeAt(j); if (isWord(d) || d === 46) j++; else break; }
+      out.push({ k: 'id', v: src.slice(i, j) }); i = j; continue;
+    }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) throw new Error(`unexpected "${c}"`);
     if (op === '++' || op === '--') {
       // Only "Name++" / "Name--" ending a statement is an operator; any other "--" starts a Lua comment.
-      const rest = src.slice(i + 2).replace(/^[ \t]*/, '');
-      const ends = rest === '' || rest[0] === ';' || rest[0] === '\n' || rest.startsWith('//');
+      let r = i + 2;
+      while (r < n && (src.charCodeAt(r) === 32 || src.charCodeAt(r) === 9)) r++;
+      const ends = r >= n || src[r] === ';' || src[r] === '\n' || src.startsWith('//', r);
       if (out.at(-1)?.k === 'id' && ends) { out.push({ k: 'op', v: op }); i += 2; continue; }
       if (op === '--') { toEol(); continue; }
       out.push({ k: 'op', v: '+' }); i++; continue;
@@ -142,8 +159,40 @@ class Parser {
   }
 }
 
+// ---- Memory of what was worked out before ----
+// A big project reads the same rules over and over (the Zille War's 62,000 rules are 5,300 different ones), and the
+// editor checks the whole mod again after every change. What only depends on a rule's text is kept here: its parsed
+// tree (frozen, as it is shared), its text as the editor writes it, and the answers of the checks below. Everything is
+// forgotten together once it grows past a bound, so an editing session can't fill the memory.
+const MEMO_LIMIT = 60000;
+const parsed = new Map<string, readonly Node[] | Error>();
+const interned = new Map<string, number>();
+/** A short id for a text, for the keys of the memories below (which would otherwise hold whole rules). */
+const idOf = (s: string) => { let i = interned.get(s); if (i === undefined) { i = interned.size; interned.set(s, i); } return i; };
+const memos: Map<string, unknown>[] = [];
+const memo = <T>() => { const m = new Map<string, T>(); memos.push(m); return m; };
+function forgetIfFull() {
+  if (parsed.size < MEMO_LIMIT && interned.size < MEMO_LIMIT * 4 && memos.every(m => m.size < MEMO_LIMIT)) return;
+  parsed.clear(); interned.clear(); for (const m of memos) m.clear();
+}
+/** Forgets everything kept (tests, and the editor when a project is closed). */
+export function forgetParsed() { parsed.clear(); interned.clear(); for (const m of memos) m.clear(); }
+
+function freeze<T>(x: T): T {
+  if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); for (const v of Object.values(x)) freeze(v); }
+  return x;
+}
+
+/** The statements of a rule or of changes. The trees are shared between callers and frozen: never change one. */
 export function parse(src: string): Node[] {
-  return new Parser(tokenize(src)).statements();
+  let r = parsed.get(src);
+  if (r === undefined) {
+    forgetIfFull();
+    try { r = freeze(new Parser(tokenize(src)).statements()); } catch (e) { r = e instanceof Error ? e : new Error(String(e)); }
+    parsed.set(src, r);
+  }
+  if (r instanceof Error) throw new Error(r.message);
+  return r as Node[];
 }
 
 /** Lua truth: only false and nil are false (0 and "" are true), as MoonSharp's CastToBool decides in the game. */
@@ -234,7 +283,18 @@ function quote(v: string, lua: boolean): string {
 /** An expression as the editor writes it (articy style), with the brackets its operators need. */
 let enumRef: (name: string) => boolean = () => false;
 
+/** A tree as the editor writes it, kept per node (the trees are shared and never change). */
+const plain = new WeakMap<Node, string>();
 export function show(n: Node, lua = false, prec = 0, sub?: (n: Node) => string | undefined): string {
+  if (!lua && !sub) {
+    let s = plain.get(n);
+    if (s === undefined) { s = showNode(n, false, 0); plain.set(n, s); }
+    // what showNode would add for this precedence: brackets around an operator that binds less tightly
+    return n.n === 'bin' && (PREC[n.op] ?? 3) < prec ? `(${s})` : s;
+  }
+  return showNode(n, lua, prec, sub);
+}
+function showNode(n: Node, lua: boolean, prec: number, sub?: (n: Node) => string | undefined): string {
   const own = sub?.(n);
   if (own !== undefined) return own;
   // In Lua an enum value ("Enum.Member") is its member's name in quotes, as the game's own conversion writes it.
@@ -319,6 +379,23 @@ const isTest = (n: Node) => (n.n === 'bin' && TESTS.has(n.op)) || (n.n === 'un' 
  * same function. Setting `nameM = {}` forgets the results (for rules read again with other values, a loop's).
  */
 export function sharedRules(rules: string[], isEnum: (name: string) => boolean = () => false, name = 'm', minLength = 40): SharedRules {
+  // Kept by the rules' texts, with the names the work asked isEnum about: used again only while it answers the same.
+  forgetIfFull();
+  const k = `${name}\0${minLength}\0${rules.map(idOf).join(',')}`;
+  let hit = sharedMemo.get(k);
+  if (!hit || hit.asked.some(([n, v]) => isEnum(n) !== v)) {
+    const asked: [string, boolean][] = [];
+    const seen = new Set<string>();
+    const res = sharedRulesNow(rules, n => { const v = isEnum(n); if (!seen.has(n)) { seen.add(n); asked.push([n, v]); } return v; }, name, minLength);
+    hit = { asked, prelude: res.prelude, out: res.out };
+    sharedMemo.set(k, hit);
+  }
+  const { prelude, out } = hit;
+  return { prelude, lua: src => out.get(src) ?? exprLua(src, isEnum) };
+}
+const sharedMemo = memo<{ asked: [string, boolean][]; prelude: string; out: Map<string, string> }>();
+
+function sharedRulesNow(rules: string[], isEnum: (name: string) => boolean, name: string, minLength: number): { prelude: string; out: Map<string, string> } {
   enumRef = isEnum;
   try {
     const trees = new Map<string, Node>();
@@ -359,7 +436,7 @@ export function sharedRules(rules: string[], isEnum: (name: string) => boolean =
       ? [`local ${name}M, ${name}F = {}, {}`,
         `local function ${name}(i) local v = ${name}M[i] if v == nil then v = ${name}F[i]() and true or false ${name}M[i] = v end return v end`, ...bodies].join('\n')
       : '';
-    return { prelude, lua: src => out.get(src) ?? exprLua(src, isEnum) };
+    return { prelude, out };
   } finally { enumRef = () => false; }
 }
 
@@ -472,6 +549,15 @@ function exprOf(src: string): Node {
  *  [part, choice] indexes, first the earlier part. (A chain of cases turned into one part per case, each with only its
  *  own rule, printed the shared lines of every case that held.) */
 export function repeatedChoices(parts: { choices: { rule: string; text: string }[] }[], minLength = 24): { a: [number, number]; b: [number, number]; text: string }[] {
+  forgetIfFull();
+  const k = `${minLength}\0` + parts.map(p => (p.choices ?? []).map(c => `${idOf(String(c.rule ?? ''))}:${idOf(String(c.text ?? ''))}`).join(',')).join('|');
+  let r = repeatedMemo.get(k);
+  if (!r) { r = repeatedChoicesNow(parts, minLength); repeatedMemo.set(k, r); }
+  return r.map(x => ({ a: [...x.a] as [number, number], b: [...x.b] as [number, number], text: x.text }));
+}
+type Repeated = { a: [number, number]; b: [number, number]; text: string };
+const repeatedMemo = memo<Repeated[]>();
+function repeatedChoicesNow(parts: { choices: { rule: string; text: string }[] }[], minLength: number): Repeated[] {
   const taken = (p: { choices: { rule: string }[] }, j: number): Node | null => {
     const nodes: Node[] = [];
     try {
@@ -512,6 +598,15 @@ export function fallbackRepeats(choices: { rule: string; text: string }[]): numb
 }
 
 export function neverTaken(rules: string[]): number[] {
+  if (rules.length < 2 && !rules.some(r => r.trim())) return [];
+  forgetIfFull();
+  const k = rules.map(idOf).join(',');
+  let r = neverMemo.get(k);
+  if (!r) { r = neverTakenNow(rules); neverMemo.set(k, r); }
+  return [...r];
+}
+const neverMemo = memo<number[]>();
+function neverTakenNow(rules: string[]): number[] {
   const out: number[] = [];
   const before: Node[] = [];
   for (const [i, r] of rules.entries()) {

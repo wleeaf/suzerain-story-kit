@@ -2,6 +2,7 @@
   // Plays the conversation the way the game does, in a panel that looks like the game's.
   import { Preview, GamePreview, type Step } from '../lib/preview.ts';
   import { app, build } from '../lib/state.svelte.ts';
+  import { graphOf } from '../lib/sync.svelte.ts';
   import { parseDefault, type Value } from '../lib/expr.ts';
   import { friendly } from '../lib/vars.svelte.ts';
   import { ms } from '../lib/motion.ts';
@@ -19,7 +20,7 @@
   const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'YOU' : (c.title || c.name)])));
   // the italic player characters: what they "say" is an action
   const actors = $derived(new Set((app.index?.entities.CharacterData ?? []).filter(c => c.player && /italic/i.test(c.name)).map(c => c.id)));
-  const graph = $derived(build.out?.graphs[convKey]);
+  const graph = $derived(graphOf(convKey));
   // A game conversation after a mod's edits always plays (an edit that doesn't fit is left out, as in the game).
   const blocked = $derived(!convKey.startsWith('edit:') && (build.out?.problems ?? []).some(p => p.level === 'error' && p.conv === app.mod.conversations.findIndex(c => c.key === convKey)));
   const reads = $derived.by(() => {
@@ -27,7 +28,7 @@
     for (const n of Object.values(graph?.nodes ?? {})) for (const m of (n.Expression ?? '').matchAll(/[A-Za-z_]\w*\.[A-Za-z_]\w*/g)) s.add(m[0]);
     return [...s].sort();
   });
-  const defaults = $derived([...(build.out?.files._Variables?.items ?? []), ...(app.index?.variables ?? []).filter(v => reads.includes(v.name))]);
+  const defaults = $derived([...(build.out?.variables ?? []), ...(app.index?.variables ?? []).filter(v => reads.includes(v.name))]);
   const typeOf = (n: string) => defaults.find(d => d.name === n)?.type ?? 'String';
 
   // When each new strip entry starts typing (ms after it was printed), so lines come out one after another.

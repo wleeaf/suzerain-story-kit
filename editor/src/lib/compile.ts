@@ -2,7 +2,7 @@
 import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats } from './expr.ts';
+import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats, canHold, refs, type Node as ExprNode } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -86,23 +86,125 @@ const COLORS: Record<string, { r: number; g: number; b: number }> = {
 /** The keys of what changes in the mod open, publish or make available: EnableNews("X") and the other actions, a
  *  decree's flag set to true, and what items open by themselves. An item "shown by a change" whose key is not here
  *  never appears. */
-export function openedKeys(mod: Mod): Set<string> {
+export function openedKeys(mod: Mod, source: Mod = mod): Set<string> {
   const opened = new Set<string>();
   const decreeByFlag = new Map(mod.items.filter(i => i.type === 'decree').map(i => [decreeFlag(mod, i.key), i.key]));
-  const texts: string[] = [];
-  const walk = (v: unknown) => { if (typeof v === 'string') texts.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
-  walk(mod.conversations); walk(mod.items);
-  const all = texts.join('\n');
-  for (const m of all.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTIONS.some(a => a.fn === m[1])) opened.add(m[2]);
-  for (const m of all.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) { const d = decreeByFlag.get(m[1]); if (d) opened.add(d); }
+  // Read from the project as the editor holds it (`source`): each conversation and item, kept while it is unchanged.
+  // (an older project, which the copy fills in, is read from the copy)
+  const same = (a: unknown, b: unknown[]) => Array.isArray(a) && a.length === b.length;
+  const from = same(source.conversations, mod.conversations) && same(source.items, mod.items) ? source : mod;
+  for (const part of [...from.conversations, ...from.items]) {
+    const t = textsOpening(part);
+    for (const k of t.opens) opened.add(k);
+    for (const f of t.setTrue) { const d = decreeByFlag.get(f); if (d) opened.add(d); }
+  }
   for (const it of mod.items) for (const k of typeById(it.type)?.opens?.(it, mod) ?? []) opened.add(k);
   return opened;
 }
+/** What a conversation's or an item's texts open (EnableNews("X") and the other actions) and set to true. */
+const opening = new WeakMap<object, { opens: string[]; setTrue: string[] }>();
+function textsOpening(part: object): { opens: string[]; setTrue: string[] } {
+  let r = opening.get(part);
+  if (r) return r;
+  const texts = new Set<string>();
+  const walk = (v: unknown) => { if (typeof v === 'string') texts.add(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+  walk(part);
+  const opens: string[] = [], setTrue: string[] = [];
+  for (const t of texts) {
+    if (t.includes('(')) for (const m of t.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTION_FNS.has(m[1])) opens.push(m[2]);
+    if (/=\s*true/.test(t)) for (const m of t.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) setTrue.push(m[1]);
+  }
+  r = { opens, setTrue };
+  // Kept only for a part that can't change (the editor's worker freezes its copy of the project): a part changed in
+  // place would otherwise be read from the memory.
+  if (Object.isFrozen(part)) opening.set(part, r);
+  return r;
+}
+const ACTION_FNS = new Set(ACTIONS.map(a => a.fn));
 
-export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, war: WarIndex | null = null): Compiled {
+/**
+ * Whether a question menu whose ways out all have a rule still always shows one: their rules can't all fail at once
+ * ("Count == 1" and "Count != 1"), or a way out's rule reads only memory items that the menu's own questions set (an
+ * exit shown once "Topics >= 1", where every topic adds 1 to Topics and hides itself: while no topic is left to ask,
+ * one has been asked).
+ */
+export function menuAlwaysLeaves(options: ChoiceOption[]): boolean {
+  const exits = options.filter(o => o.leave && !o.once);
+  if (!exits.length) return false;
+  try {
+    const nots = exits.map(o => ({ n: 'un', op: '!', a: exprOne(o.cond) }) as ExprNode);
+    if (!canHold(nots)) return true;
+  } catch { /* a rule that can't be read is reported on its own */ }
+  const set = new Set<string>();
+  for (const o of options) if (!o.leave) { try { for (const w of refs(o.effects ?? '').writes) set.add(w); } catch { /* reported on its own */ } }
+  return exits.some(o => {
+    try { const r = refs(o.cond); return r.reads.length > 0 && r.calls.length === 0 && r.reads.every(v => set.has(v)); } catch { return false; }
+  });
+}
+function exprOne(src: string): ExprNode {
+  const st = parse(src);
+  if (st.length !== 1 || st[0].n === 'assign' || st[0].n === 'if') throw new Error('not one test');
+  return st[0];
+}
+
+/** What the checks of a rule or of changes need from its text, worked out once per text (see exprFacts). */
+interface ExprFacts {
+  statements: number; assigns: boolean; ifs: boolean;
+  /** Every statement is a change (an assignment, a call, or an "if" of changes). */
+  changesOnly: boolean;
+  /** How many tests after an "if" (at any depth) are assignments. */
+  ifAssigns: number;
+  /** The tests of each "if … elseif …" chain, as the editor writes them. */
+  chains: string[][];
+  /** In the order the tree is read: memory items read or set (v), texts in quotes holding ";" (s), and calls. */
+  walk: ({ k: 'v'; name: string } | { k: 's' } | { k: 'c'; fn: string; args: number; lit0: string | null; lit1?: { v: unknown } })[];
+}
+const factsMemo = new Map<string, ExprFacts>();
+/** Throws when the text can't be read. */
+function exprFacts(src: string): ExprFacts {
+  const kept = factsMemo.get(src);
+  if (kept) return kept;
+  const stmts = parse(src);
+  const changesOnly = (list: any[]): boolean => list.every(n => n.n === 'assign' || n.n === 'call' || (n.n === 'if' && changesOnly(n.then) && changesOnly(n.else)));
+  let ifAssigns = 0;
+  const ifTests = (list: any[]) => list.forEach(n => { if (n.n === 'if') { if (n.cond.n === 'assign') ifAssigns++; ifTests(n.then); ifTests(n.else); } });
+  ifTests(stmts);
+  const chains: string[][] = [];
+  const chainsOf = (list: any[]) => list.forEach(n => {
+    if (n.n !== 'if') return;
+    const conds: string[] = [];
+    let x: any = n;
+    for (;;) { conds.push(show(x.cond)); chainsOf(x.then); if (x.else.length === 1 && x.else[0].n === 'if') x = x.else[0]; else { chainsOf(x.else); break; } }
+    chains.push(conds);   // after the chains inside it, as its warnings come after theirs
+  });
+  chainsOf(stmts);
+  const walk: ExprFacts['walk'] = [];
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.n === 'var' || n.n === 'assign') walk.push({ k: 'v', name: n.name });
+    if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';')) walk.push({ k: 's' });
+    if (n.n === 'call') walk.push({ k: 'c', fn: n.fn, args: n.args.length, lit0: n.args[0]?.n === 'lit' && typeof n.args[0].v === 'string' ? n.args[0].v : null,
+      ...(n.args[1]?.n === 'lit' ? { lit1: { v: n.args[1].v } } : {}) });
+    Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(visit) : visit(v));
+  };
+  stmts.forEach(visit);
+  // Each memory item, ";" text and call once (in the order first met): a second one would only repeat a problem, and
+  // the problems list keeps each once anyway.
+  const seen = new Set<string>();
+  const once = walk.filter(e => { const k = JSON.stringify(e); if (seen.has(k)) return false; seen.add(k); return true; });
+  walk.length = 0; walk.push(...once);
+  const f: ExprFacts = { statements: stmts.length, assigns: stmts.some(n => n.n === 'assign'), ifs: stmts.some(n => n.n === 'if'), changesOnly: changesOnly(stmts), ifAssigns, chains, walk };
+  if (factsMemo.size > 60000) factsMemo.clear();
+  factsMemo.set(src, f);
+  return f;
+}
+
+/** `text`: the project as JSON text with its pictures' files left out, when the caller has it (lib/builder.ts keeps it
+ *  part by part); the copy is then read from it. */
+export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, war: WarIndex | null = null, text?: string): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
   // Pictures are large and never changed here: only their names and sizes are copied.
-  const mod = migrateMod(JSON.parse(JSON.stringify({ ...source, images: (source.images ?? []).map(i => ({ ...i, data: '' })) })));
+  const mod = migrateMod(JSON.parse(text ?? JSON.stringify({ ...source, images: (source.images ?? []).map(i => ({ ...i, data: '' })) })));
   const images: Record<string, string> = Object.fromEntries((source.images ?? []).map(i => [i.name, i.data]));
   const problems: Problem[] = [];
   let at: { conv?: number; item?: string } = {};   // what is being checked
@@ -180,61 +282,79 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const placements: { at: typeof at; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
   const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
   // What changes in the mod open, publish or make available (EnableNews("X"), ..., a decree's flag set to true).
-  const opened = openedKeys(mod);
+  const opened = openedKeys(mod, source);
+
+  // Lookups the checks below make for every rule (a big project has tens of thousands): by name, not by search.
+  const myVars = new Set(mod.variables.map(v => v.name));
+  const itemByKey = new Map<string, typeof mod.items[number]>();
+  for (const i of mod.items) if (!itemByKey.has(i.key)) itemByKey.set(i.key, i);
+  const entityByName = new Map<string, Map<string, any>>();
+  const entityNamed = (file: string, name: string) => {
+    let m = entityByName.get(file);
+    if (!m) { m = new Map(); for (const e of ix.entities[file] ?? []) if (!m.has(e.name)) m.set(e.name, e); entityByName.set(file, m); }
+    return m.get(name);
+  };
+  const actionByFn = new Map<string, typeof ACTIONS[number]>();
+  for (const a of ACTIONS) if (!actionByFn.has(a.fn)) actionByFn.set(a.fn, a);
+  const music = audio ? new Set(audio.music) : null, sounds = audio ? new Set(audio.sounds) : null;
+  const objectives = new Set<string>((war?.objectives ?? []).map((o: any) => o.name));
+  const owners = new Map<string, ReturnType<typeof setOwner>>();
+  const ownerOf = (set: string) => { if (!owners.has(set)) owners.set(set, setOwner(set)); return owners.get(set)!; };
+
+  // What a memory item read or set in a rule is worth a warning for: not known at all, or another story's (its name).
+  const varNotes = new Map<string, string>();
+  const varNote = (name: string): string => {
+    let r = varNotes.get(name);
+    if (r === undefined) {
+      if (!knownVars.has(name)) r = 'unknown';
+      else if (myVars.has(name)) r = '';
+      else { const owner = ownerOf(name.split('.')[0]); r = owner && owner.NameInDatabase !== mod.pack ? owner.DisplayName : ''; }
+      varNotes.set(name, r);
+    }
+    return r;
+  };
 
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
     if (!src.trim()) return;
-    try {
-      const stmts = parse(src);
-      // The game runs a condition as Lua "return (<condition>)" and an instruction as Lua statements, so a second
-      // test, an "=" in a condition or a bare test in a change is a Lua syntax error there, not a warning.
-      if (kind === 'condition' && stmts.length > 1) err(`${where} holds more than one test. Join tests with && or ||.`);
-      if (kind === 'condition' && stmts.some(n => n.n === 'assign')) err(`${where} changes a value with “=”. To test a value, use “==”.`);
-      if (kind === 'condition' && stmts.some(n => n.n === 'if')) err(`${where} holds an “if … then”, which belongs in changes. A rule is one test.`);
-      const changesOnly = (list: any[]): boolean => list.every(n => n.n === 'assign' || n.n === 'call' || (n.n === 'if' && changesOnly(n.then) && changesOnly(n.else)));
-      if (kind === 'instruction' && !changesOnly(stmts)) err(`${where} holds a test, which changes nothing. To change a value, use “=”, “+=” or “-=”.`);
-      const ifTests = (list: any[]) => list.forEach(n => { if (n.n === 'if') { if (n.cond.n === 'assign') err(`${where}: the test after “if” changes a value with “=”. To test a value, use “==”.`); ifTests(n.then); ifTests(n.else); } });
-      if (kind === 'instruction') ifTests(stmts);
-      // An "if … elseif …" chain: a branch whose test the ones before cover (or that can never hold) never runs.
-      const chains = (list: any[]) => list.forEach(n => {
-        if (n.n !== 'if') return;
-        const conds: string[] = [];
-        let x: any = n;
-        for (;;) { conds.push(show(x.cond)); chains(x.then); if (x.else.length === 1 && x.else[0].n === 'if') x = x.else[0]; else { chains(x.else); break; } }
-        for (const i of neverTaken(conds)) warn(`${where}: the branch “${i ? 'elseif' : 'if'} ${conds[i].length > 90 ? conds[i].slice(0, 90) + '…' : conds[i]}” never runs: ${i ? 'the tests before it cover every case it holds in, or its test can never hold' : 'its test can never hold'}.`);
-      });
-      if (kind === 'instruction') chains(stmts);
-      const lua = kind === 'instruction' && stmts.some(n => n.n === 'if');
-      const walk = (n: any) => {
-        if (!n || typeof n !== 'object') return;
-        if ((n.n === 'var' || n.n === 'assign') && !knownVars.has(n.name)) warn(`${where} uses “${n.name}”, which is neither in the game nor in your story memory.`);
-        else if ((n.n === 'var' || n.n === 'assign') && !mod.variables.some(v => v.name === n.name)) {
-          const owner = setOwner(n.name.split('.')[0]);
-          if (owner && owner.NameInDatabase !== mod.pack) warn(`${where} uses “${n.name}”, which belongs to ${owner.DisplayName}. In a ${storyName} campaign it keeps its starting value.`);
-        }
-        // The game splits expressions at every ";" before reading them, even inside quotes.
-        if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';') && !lua) err(`${where}: a text in quotes can't contain “;” (the game splits there).`);
-        const act = n.n === 'call' ? ACTIONS.find(a => a.fn === n.fn) : undefined;
-        if (act && n.args.length === 1 && n.args[0].n === 'lit' && typeof n.args[0].v === 'string') {
-          const target: string = n.args[0].v;
-          const mine = mod.items.find(i => i.key === target);
-          const game = (ix.entities[act.file] ?? []).find(e => e.name === target)
-            ?? (act.id === 'objective' && war?.objectives?.some((o: any) => o.name === target) ? { name: target } as any : undefined);
-          if (mine && mine.type !== act.type) err(`${where}: “${act.label}” names “${mine.title}”, which is a ${typeById(mine.type)?.label ?? mine.type}, not a ${typeById(act.type)!.label}.`);
-          else if (!mine && !game) err(`${where}: “${act.label}” names “${target}”, which is neither in your mod nor in the game.`);
-          else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);
-        }
-        const lit0 = n.n === 'call' && n.args[0]?.n === 'lit' && typeof n.args[0].v === 'string' ? n.args[0].v as string : null;
-        if (lit0 !== null && audio && n.fn === 'PlayMusic' && !audio.music.includes(lit0)) warn(`${where} plays the music “${lit0}”, which none of the game's scenes plays. Check the name: a track the game doesn't have stays silent.`);
-        if (lit0 !== null && audio && n.fn === 'PlayMusic' && n.args[1]?.n === 'lit' && n.args[1].v !== `${lit0}_Loop` && !audio.music.includes(String(n.args[1].v))) warn(`${where} loops the music “${n.args[1].v}”, which none of the game's scenes plays.`);
-        if (lit0 !== null && audio && n.fn === 'PlaySoundEffect' && !audio.sounds.includes(lit0)) warn(`${where} plays the sound “${lit0}”, which none of the game's scenes plays. Check the name: a sound the game doesn't have stays silent.`);
-        if (lit0 !== null && n.fn === 'LookAt' && !places.has(lit0)) warn(`${where}: the camera looks at “${lit0}”, which is not a place on the map.`);
-        if (n.n === 'call' && !fnArity.has(n.fn)) warn(`${where} uses ${n.fn}(), which the game doesn't have.`);
-        else if (n.n === 'call' && fnArity.get(n.fn)! > 0 && n.args.length !== fnArity.get(n.fn)) warn(`${where}: ${n.fn}() needs ${fnArity.get(n.fn)} value(s), but gets ${n.args.length}.`);
-        Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(walk) : walk(v));
-      };
-      stmts.forEach(walk);
-    } catch (e: any) { err(`${where} can't be read: ${e.message}.`); }
+    let f: ExprFacts;
+    try { f = exprFacts(src); } catch (e: any) { err(`${where} can't be read: ${e.message}.`); return; }
+    // The game runs a condition as Lua "return (<condition>)" and an instruction as Lua statements, so a second
+    // test, an "=" in a condition or a bare test in a change is a Lua syntax error there, not a warning.
+    if (kind === 'condition' && f.statements > 1) err(`${where} holds more than one test. Join tests with && or ||.`);
+    if (kind === 'condition' && f.assigns) err(`${where} changes a value with “=”. To test a value, use “==”.`);
+    if (kind === 'condition' && f.ifs) err(`${where} holds an “if … then”, which belongs in changes. A rule is one test.`);
+    if (kind === 'instruction' && !f.changesOnly) err(`${where} holds a test, which changes nothing. To change a value, use “=”, “+=” or “-=”.`);
+    if (kind === 'instruction') for (let i = 0; i < f.ifAssigns; i++) err(`${where}: the test after “if” changes a value with “=”. To test a value, use “==”.`);
+    // An "if … elseif …" chain: a branch whose test the ones before cover (or that can never hold) never runs.
+    if (kind === 'instruction') for (const conds of f.chains)
+      for (const i of neverTaken(conds)) warn(`${where}: the branch “${i ? 'elseif' : 'if'} ${conds[i].length > 90 ? conds[i].slice(0, 90) + '…' : conds[i]}” never runs: ${i ? 'the tests before it cover every case it holds in, or its test can never hold' : 'its test can never hold'}.`);
+    const lua = kind === 'instruction' && f.ifs;
+    for (const e of f.walk) {
+      if (e.k === 'v') {
+        const note = varNote(e.name);
+        if (note === 'unknown') warn(`${where} uses “${e.name}”, which is neither in the game nor in your story memory.`);
+        else if (note) warn(`${where} uses “${e.name}”, which belongs to ${note}. In a ${storyName} campaign it keeps its starting value.`);
+        continue;
+      }
+      // The game splits expressions at every ";" before reading them, even inside quotes.
+      if (e.k === 's') { if (!lua) err(`${where}: a text in quotes can't contain “;” (the game splits there).`); continue; }
+      const act = actionByFn.get(e.fn);
+      if (act && e.args === 1 && e.lit0 !== null) {
+        const target = e.lit0;
+        const mine = itemByKey.get(target);
+        const game = entityNamed(act.file, target) ?? (act.id === 'objective' && objectives.has(target) ? { name: target } as any : undefined);
+        if (mine && mine.type !== act.type) err(`${where}: “${act.label}” names “${mine.title}”, which is a ${typeById(mine.type)?.label ?? mine.type}, not a ${typeById(act.type)!.label}.`);
+        else if (!mine && !game) err(`${where}: “${act.label}” names “${target}”, which is neither in your mod nor in the game.`);
+        else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);
+      }
+      const lit0 = e.lit0;
+      if (lit0 !== null && music && e.fn === 'PlayMusic' && !music.has(lit0)) warn(`${where} plays the music “${lit0}”, which none of the game's scenes plays. Check the name: a track the game doesn't have stays silent.`);
+      if (lit0 !== null && music && e.fn === 'PlayMusic' && e.lit1 && e.lit1.v !== `${lit0}_Loop` && !music.has(String(e.lit1.v))) warn(`${where} loops the music “${e.lit1.v}”, which none of the game's scenes plays.`);
+      if (lit0 !== null && sounds && e.fn === 'PlaySoundEffect' && !sounds.has(lit0)) warn(`${where} plays the sound “${lit0}”, which none of the game's scenes plays. Check the name: a sound the game doesn't have stays silent.`);
+      if (lit0 !== null && e.fn === 'LookAt' && !places.has(lit0)) warn(`${where}: the camera looks at “${lit0}”, which is not a place on the map.`);
+      if (!fnArity.has(e.fn)) warn(`${where} uses ${e.fn}(), which the game doesn't have.`);
+      else if (fnArity.get(e.fn)! > 0 && e.args !== fnArity.get(e.fn)) warn(`${where}: ${e.fn}() needs ${fnArity.get(e.fn)} value(s), but gets ${e.args}.`);
+    }
   };
 
   // Continuation passing: compile a block list in front of `next` (entry ids), return this list's entry ids. Used for
@@ -306,7 +426,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           if (b.options.length === 0 && !(b.game ?? []).length) err('A choice has no options.');
           if (!player) err(`The game data has no player character for this story, so choices can't be shown.`);
           if (b.repeat && !b.options.some(o => o.leave)) err('A question menu needs at least one option that leaves it, or the player gets stuck in it.');
-          else if (b.repeat && !b.options.some(o => o.leave && !o.once && !o.cond.trim()))
+          else if (b.repeat && !b.options.some(o => o.leave && !o.once && !o.cond.trim()) && !menuAlwaysLeaves(b.options))
             warn('Every way out of a question menu is “only once” or has a rule. When none of them shows, the player is stuck in the menu.');
           const hub = b.repeat ? id(path + '/menu') : '';
           const entries: string[] = [];

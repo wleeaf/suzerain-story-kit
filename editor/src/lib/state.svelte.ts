@@ -3,6 +3,7 @@
 import { type Mod, migrateMod, newMod } from './model.ts';
 import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
+import { kv, picturesSig } from './idb.ts';
 
 /** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
@@ -33,15 +34,29 @@ function loadLessons(): string[] {
   catch { return []; }
 }
 
-export const app = $state<{ mod: Mod; index: GameIndex | null; setup: SetupProgress; status: string; lessonsDone: string[] }>({
-  mod: newMod(), index: null, setup: loadSetup(), status: '', lessonsDone: loadLessons(),
-});
+/**
+ * The editor's state. The game index is kept as it is, not made deeply reactive: it is large (17,000 values, every
+ * game record) and only ever replaced whole, and reading it through reactive proxies made every picker slow.
+ */
+class AppState {
+  #mod = $state<Mod>(newMod());
+  /** The project as it was last given (opened, loaded, started), before it was made reactive: the build worker takes
+   *  its first copy from it, which is much cheaper than copying it out of the reactive state (lib/sync.svelte.ts). */
+  given: Mod | null = null;
+  get mod(): Mod { return this.#mod; }
+  set mod(v: Mod) { this.given = v; this.#mod = v; }
+  index = $state.raw<GameIndex | null>(null);
+  setup = $state<SetupProgress>(loadSetup());
+  status = $state('');
+  lessonsDone = $state<string[]>(loadLessons());
+}
+export const app = new AppState();
 export function markLesson(id: string) {
   if (!app.lessonsDone.includes(id)) app.lessonsDone.push(id);
   store('modkit.lessons', JSON.stringify(app.lessonsDone));
 }
 
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
+// Saving: the build worker (lib/sync.svelte.ts) saves the project a moment after each change, off the page's thread.
 // The project is saved without its pictures' files (under "project"); the files are saved apart (under "pictures"),
 // and only when they change.
 let savedPictures = '';
@@ -49,16 +64,23 @@ let savedPictures = '';
 let loaded = false;
 /** IndexedDB could not be opened (some private windows): the project goes to localStorage, as before. */
 let local = false;
-function saveNow() {
-  clearTimeout(saveTimer);
-  saveTimer = undefined;
+/** How the worker saves, once the project is loaded: in IndexedDB or (local) localStorage, and the pictures it has. */
+export const saveMode = () => ({ local, pictures: savedPictures });
+/** Writes the project's text that the worker made (localStorage, when IndexedDB can't be used). */
+export const storeProject = (text: string) => store(MOD_KEY, text);
+/**
+ * Saves the project from the page, at once: only when the tab is closed or hidden with a change the worker hasn't
+ * saved yet (the worker may not get to it then). It copies the whole project, so it is never on the typing path.
+ */
+export function saveNow() {
   if (!loaded) return;
-  const images = app.mod.images ?? [];
-  const text = JSON.stringify({ ...app.mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) });
+  const mod = $state.snapshot(app.mod) as Mod;
+  const images = mod.images ?? [];
+  const text = JSON.stringify({ ...mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) });
   if (local) store(MOD_KEY, text);
   else kv('readwrite', st => st.put(text, 'project'))
     .catch(e => { app.status = 'Your work could not be saved in this browser: ' + (e?.message ?? e); console.error(app.status); });
-  const sig = images.map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
+  const sig = picturesSig(images);
   if (sig !== savedPictures && images.every(i => i.data)) {
     savedPictures = sig;
     kv('readwrite', st => st.put(Object.fromEntries(images.map(i => [i.name, i.data])), 'pictures'))
@@ -70,7 +92,7 @@ async function loadPictures() {
   const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
   if (!files) return;
   for (const i of app.mod.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
-  savedPictures = (app.mod.images ?? []).map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
+  savedPictures = picturesSig(app.mod.images ?? []);
 }
 const readMod = (text: string): Mod | null => {
   // A project saved by an older editor lacks newer fields; migrate it rather than crash on it.
@@ -107,43 +129,8 @@ export async function loadProject() {
   await loadPictures().catch(() => {});
   loaded = true;
 }
-export function scheduleSave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 300);
-}
-// Closing or hiding the tab inside the debounce would lose the last edit: write it out at once.
-addEventListener('pagehide', () => { if (saveTimer !== undefined) saveNow(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer !== undefined) saveNow(); });
 
-// --- IndexedDB: the project, its pictures, the game index and the StoryMods folder ---
-// One connection, kept open: read-write transactions on it run in the order they were made, so saves land in order.
-let conn: Promise<IDBDatabase> | null = null;
-function db(): Promise<IDBDatabase> {
-  conn ??= new Promise<IDBDatabase>((res, rej) => {
-    const r = indexedDB.open('modkit', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('kv');
-    r.onsuccess = () => {
-      // Another tab upgrading the database: let it, and open again next time.
-      r.result.onversionchange = () => { r.result.close(); conn = null; };
-      r.result.onclose = () => { conn = null; };
-      res(r.result);
-    };
-    r.onerror = () => rej(r.error);
-    r.onblocked = () => rej(new Error('the editor is open in another tab with an older version'));
-  });
-  conn.catch(() => { conn = null; });
-  return conn;
-}
-async function kv<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
-  const d = await db();
-  return new Promise<T>((res, rej) => {
-    // Settle when the transaction does: a write that fails late (quota, say) aborts it after the request succeeded.
-    const tx = d.transaction('kv', mode);
-    const req = f(tx.objectStore('kv'));
-    tx.oncomplete = () => res(req.result as T);
-    tx.onabort = tx.onerror = () => rej(tx.error ?? req.error);
-  });
-}
+// --- IndexedDB (lib/idb.ts): the project, its pictures, the game index and the StoryMods folder ---
 export const saveIndex = (ix: GameIndex) => kv('readwrite', s => s.put(ix, 'index'));
 export const loadIndex = () => kv<GameIndex | undefined>('readonly', s => s.get('index')).then(ix => ix && ix.entities && ix.variables && ix.storypacks ? normalizeIndex(ix) : undefined);
 export const saveHandle = (h: FileSystemDirectoryHandle) => kv('readwrite', s => s.put(h, 'storymods'));
@@ -152,12 +139,14 @@ export const loadHandle = () => kv<FileSystemDirectoryHandle | undefined>('reado
 export function setIndex(ix: GameIndex) {
   if (!ix || !ix.entities || !ix.variables || !ix.storypacks) throw new Error('That file isn’t the game index. Pick the file called game-index.json in the StoryMods folder.');
   app.index = normalizeIndex(ix);
-  saveIndex($state.snapshot(ix) as GameIndex).catch(e => { app.status = 'The game index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+  saveIndex(ix).catch(e => { app.status = 'The game index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
 }
 
-// The mod compiled for the game, kept current by App (problems, preview and export read it).
-import type { Compiled } from './compile.ts';
-export const build = $state<{ out: Compiled | null }>({ out: null });
+// The mod as last checked by the build worker (lib/sync.svelte.ts): its problems, which graphs it has, and the memory
+// items it makes. Kept as it comes (not made deeply reactive): it is replaced whole after every build.
+import type { BuildView } from './builder.ts';
+class Build { out = $state.raw<BuildView | null>(null); }
+export const build = new Build();
 
 // --- The dialogue indexes (one per story; lib/dialogue.ts). The files are large, so they live outside the reactive
 // state, in dxFiles; dx.version changes whenever one is added, so what reads them can depend on it. ---

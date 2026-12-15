@@ -55,53 +55,61 @@ export function otherStory(name: string): string | null {
  * losses) and the game's own war values (cities captured, each city taken), with friendly names for the pickers.
  */
 export interface WarFact { name: string; type: string; label: string; description: string; game: boolean }
-let factCache: { key: string; ix: unknown; list: WarFact[]; byName: Map<string, WarFact> } | null = null;
-function factsNow() {
+function factsOf(): { list: WarFact[]; byName: Map<string, WarFact> } {
   const w = warNow();
-  const ops = app.mod.items.filter(i => i.type === 'warop');
-  const key = [app.mod.id, app.mod.pack, w?.stamp ?? '', w?.unitTypes.length ?? 0, ...ops.map(o => o.key + '\0' + o.title)].join('|');
-  if (factCache && factCache.key === key && factCache.ix === app.index) return factCache;
   const list: WarFact[] = modWarFacts(app.mod).map(f => ({ ...f, game: false }));
   if (app.mod.pack === 'StoryPack_Rizia' && app.index) {
-    const known = new Set(app.index.variables.map(v => v.name));
+    const known = shared.game;
     if (known.has(CAPTURED_CITIES))
       list.push({ name: CAPTURED_CITIES, type: 'Integer', label: 'War: cities held', description: 'The game’s count of the war map’s cities that Rizia holds, its own border cities included (2 before any war). Compare it with its value when your war began.', game: true });
     for (const u of w?.unitTypes ?? [])
       if (u.class === 'City' && u.capturedVariable && known.has(u.capturedVariable))
         list.push({ name: u.capturedVariable, type: 'Boolean', label: `War: ${u.title || u.name.replace(/^City_/, '')} taken`, description: 'Yes once the player’s army has taken this city on the war map.', game: true });
   }
-  factCache = { key, ix: app.index, list, byName: new Map(list.map(f => [f.name, f])) };
-  return factCache;
+  return { list, byName: new Map(list.map(f => [f.name, f])) };
 }
-export const warFacts = (): WarFact[] => factsNow().list;
 
 /** The memory items the mod's own items make (a city's "taken" flag, a report's "shown" flag, ...): rules can read them. */
-let madeCache: { key: string; list: VarInfo[]; byName: Map<string, VarInfo> } | null = null;
-function madeNow() {
-  const items = app.mod.items;
-  const key = app.mod.id + '|' + items.map(i => `${i.type}\0${i.key}\0${i.title}\0${i.class ?? ''}\0${i.count ?? ''}`).join('|');
-  if (madeCache && madeCache.key === key) return madeCache;
-  const list: VarInfo[] = items.flatMap(it => typeById(it.type)?.memory?.(it, app.mod) ?? []).map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: true }));
-  madeCache = { key, list, byName: new Map(list.map(v => [v.name, v])) };
-  return madeCache;
+function madeOf(): { list: VarInfo[]; byName: Map<string, VarInfo> } {
+  const list: VarInfo[] = app.mod.items.flatMap(it => typeById(it.type)?.memory?.(it, app.mod) ?? []).map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: true }));
+  return { list, byName: new Map(list.map(v => [v.name, v])) };
 }
+
+/**
+ * Worked out once for every picker and rule on the page, and again only when what they read changes (a big mod has
+ * 1,500 items and a form hundreds of pickers: each working them out for itself took a minute).
+ */
+class Shared {
+  facts = $derived.by(factsOf);
+  made = $derived.by(madeOf);
+  mine = $derived(new Map(app.mod.variables.map(v => [v.name, v])));
+  game = $derived(new Map((app.index?.variables ?? []).map(v => [v.name, v])));
+}
+const shared = new Shared();
+const factsNow = () => shared.facts;
+const madeNow = () => shared.made;
+export const warFacts = (): WarFact[] => factsNow().list;
+/** The mod's own memory items, by name. */
+export const myVariables = () => shared.mine;
 
 export const vars = {
   get all(): VarInfo[] {
     const mine = app.mod.variables.map(v => ({ ...v, mine: true }));
     const facts = warFacts().filter(f => !f.game).map(f => ({ name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.type === 'String' ? '' : '0', description: f.description, mine: true }));
     const game = storyVariables().map(v => ({ name: v.name, type: v.type, value: v.value, description: v.description, mine: false }));
-    const made = madeNow().list.filter(v => !mine.some(m => m.name === v.name));
+    const made = madeNow().list.filter(v => !shared.mine.has(v.name));
     return [...mine, ...facts, ...made, ...game];
   },
   find(name: string): VarInfo | undefined {
-    if (app.mod.variables.some(v => v.name === name)) return { ...app.mod.variables.find(v => v.name === name)!, mine: true };
+    const m = shared.mine.get(name);
+    if (m) return { ...m, mine: true };
     const f = factsNow().byName.get(name);
-    if (f?.game) return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
+    if (f?.game) { const g = shared.game.get(name); return g && { ...g, mine: false }; }
     if (f) return { name: f.name, type: f.type, value: f.type === 'Boolean' ? 'False' : f.type === 'String' ? '' : '0', description: f.description, mine: true };
     const made = madeNow().byName.get(name);
     if (made) return made;
-    return app.index?.variables.find(v => v.name === name) && { ...app.index!.variables.find(v => v.name === name)!, mine: false };
+    const g = shared.game.get(name);
+    return g && { ...g, mine: false };
   },
 };
 
@@ -111,7 +119,7 @@ export function friendly(name: string): string {
   // The story's turn, and the memory items that remember a signed decree (lib/signed.ts), by what they mean.
   if (/^[A-Za-z_]\w*Setup\.CurrentTurn$/.test(name)) return 'Turn number';
   const signed = /^[A-Za-z_]\w*\.Signed_(\w+)$/.exec(name);
-  if (signed && app.mod.variables.some(v => v.name === name)) {
+  if (signed && shared.mine.has(name)) {
     const e = dxFor(app.mod.pack)?.entities.find(x => x.file === 'DecreeData' && x.name === signed[1]);
     if (e) return `Decree signed: ${recordTitle(e)}`;
   }

@@ -36,3 +36,11 @@ in `src/lib/lessons.ts`; their text names buttons in the editor, so keep both in
 database records), `expr.ts` (the expression language), `preview.ts` (the flow runners: the kit's and the game's), `rules.ts` (the row editors' view of conditions and changes),
 `dialogue.ts` (the dialogue index), `edits.ts` (game conversation edits), `script.ts` (a graph as a readable script),
 `fingerprint.ts`.
+
+Checking, compiling and saving run in a Web Worker, so a big project (the Zille War is 76 MB, 1,560 items) never stops
+the page. `src/lib/sync.svelte.ts` gives each conversation and item an effect of its own that copies only that one
+when it changes and sends it to `src/lib/build.worker.ts`; the worker keeps the project in `src/lib/builder.ts`
+(frozen parts, so the texts and results worked out from an unchanged part are kept), compiles it a moment after the
+last change, saves it in IndexedDB and sends back the problems (`build.out`). Graphs for the preview and the mod's
+files for a download are asked for when needed. `compile.ts` and `expr.ts` keep parsed rules and per-rule checks by
+their text, so a project compiles again in about 2 s instead of 40.

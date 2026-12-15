@@ -2,7 +2,7 @@
 // one op of data/_ConversationEdits.json, which the runtime applies to the game's flow graph as the game has it when it
 // loads (runtime/ConversationEdits.cs, lib/edits.ts). An edit stores the line's id and fingerprint, never its text.
 import { type Block, type ChoiceOption, type Section, newOption, uid } from '../model.ts';
-import type { FlowNode } from '../compile.ts';
+import type { FlowGraph, FlowNode } from '../compile.ts';
 import { dxConversation, dxGraph, dxNodes, type DxFile } from '../dialogue.ts';
 import { applyEdits, type EditOp } from '../edits.ts';
 import type { ContentType, Ctx } from './schema.ts';
@@ -276,8 +276,7 @@ export const convedit: ContentType = {
     // Run the edits on the game's conversation, as the runtime will: what doesn't fit is a problem here already.
     const conv = ctx.dx && dxConversation(ctx.dx, it.conversation);
     if (!ctx.dx || !conv?.root) return;
-    const g = dxGraph(ctx.dx, conv);
-    const results = applyEdits(g, ops, { player: ctx.player?.id ?? '', action: ctx.actor?.id, check: sp => ctx.speakerProblem(sp) });
+    const { g, results } = editsRun(ctx, conv, ops);
     results.forEach((r, i) => {
       if (r.applied || unfinished.has(i)) return;
       const e = (it.edits as ConvEdit[])[i];
@@ -291,3 +290,24 @@ export const convedit: ContentType = {
 };
 
 export type { FlowNode };
+
+/** The game's conversation with an item's edits applied, kept for the same dialogue index, game index and ops: the
+ *  editor checks the whole mod after every change, and a big mod edits a hundred game conversations. The graph is
+ *  shared by the compiles that ask again; nothing changes it after. */
+type EditsRun = { g: FlowGraph; results: ReturnType<typeof applyEdits> };
+const runs = new WeakMap<object, WeakMap<object, Map<string, EditsRun>>>();
+function editsRun(ctx: Ctx, conv: NonNullable<ReturnType<typeof dxConversation>>, ops: EditOp[]): EditsRun {
+  const byIx = runs.get(ctx.dx!) ?? new WeakMap<object, Map<string, EditsRun>>();
+  runs.set(ctx.dx!, byIx);
+  const kept = byIx.get(ctx.ix) ?? new Map<string, EditsRun>();
+  byIx.set(ctx.ix, kept);
+  const key = JSON.stringify([ctx.pack, ctx.player?.id ?? '', ctx.actor?.id ?? '', conv.name, ops]);
+  let r = kept.get(key);
+  if (!r) {
+    const g = dxGraph(ctx.dx!, conv);
+    r = { g, results: applyEdits(g, ops, { player: ctx.player?.id ?? '', action: ctx.actor?.id, check: sp => ctx.speakerProblem(sp) }) };
+    if (kept.size > 2000) kept.clear();
+    kept.set(key, r);
+  }
+  return r;
+}

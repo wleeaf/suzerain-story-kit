@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { app, build, scheduleSave, loadIndex, dxFor, warNow } from './lib/state.svelte.ts';
+  import { app, build, loadIndex } from './lib/state.svelte.ts';
+  import { startSync } from './lib/sync.svelte.ts';
   import { route } from './lib/router.svelte.ts';
-  import { compile } from './lib/compile.ts';
-  import type { Mod } from './lib/model.ts';
-  import type { GameIndex } from './lib/gameindex.ts';
   import Home from './pages/Home.svelte';
   import Setup from './pages/Setup.svelte';
   import Learn from './pages/Learn.svelte';
@@ -15,19 +13,9 @@
 
   loadIndex().then(ix => { if (ix && !app.index) app.index = ix; }).catch(() => {});
 
-  // Save the mod as it changes, and compile it for the problems list, the preview and the download.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // The game index is large: copy it once when it changes, not on every keystroke.
-  const ixSnap = $derived(app.index ? $state.snapshot(app.index) as GameIndex : null);
-  $effect(() => {
-    const snap = $state.snapshot(app.mod) as Mod;
-    const ix = ixSnap;
-    const dialogue = dxFor(snap.pack);
-    const war = warNow();
-    scheduleSave();
-    clearTimeout(timer);
-    timer = setTimeout(() => { build.out = ix ? compile(snap, ix, dialogue, war) : null; }, 200);
-  });
+  // The build worker keeps a copy of the mod, checks and compiles it (the problems list, the preview and the
+  // download read it) and saves it, so a change never waits for any of that (lib/sync.svelte.ts).
+  startSync();
 
   const parts = $derived(route.path.split('/').filter(Boolean));
   const section = $derived(parts[0] ?? '');

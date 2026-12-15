@@ -1,0 +1,169 @@
+// The page's side of the build worker (lib/build.worker.ts, lib/builder.ts). The worker keeps its own copy of the
+// project; this sends it what changes, part by part, and takes back the checks (build.out), graphs and files.
+//
+// A big project can't be copied on every keystroke (the Zille War, 76 MB, took a second each time). So each
+// conversation and each item has an effect of its own that copies only it, and runs again only when something in it
+// changes; the lists send their order, the project's own fields, its memory list and its pictures go apart. Checking,
+// compiling and saving happen in the worker, so typing never waits for them.
+import { untrack } from 'svelte';
+import { app, build, dx, saveMode, saveNow, storeProject, warNow } from './state.svelte.ts';
+import { dxFiles } from './dialogue.ts';
+import { LISTS, type ListKey, type ModMessage } from './builder.ts';
+import type { FromWorker, ToWorker } from './build.worker.ts';
+import type { FlowGraph } from './compile.ts';
+
+let worker: Worker | null = null;
+/** Changes sent, and the last one the worker has saved. */
+let sent = 0, saved = 0;
+let reqs = 0;
+const waiting = new Map<number, (m: any) => void>();
+let lastVars: any[] = [];
+
+/** Graphs fetched from the worker, by key, with the build number they belong to (not deeply reactive: large). */
+class Graphs { have = $state.raw<Record<string, { v: number; g: FlowGraph | null }>>({}); }
+const graphs = new Graphs();
+const asked = new Map<string, number>();
+
+const post = (m: ToWorker) => worker?.postMessage(m);
+const send = (m: ModMessage) => post({ ...m, n: ++sent } as ToWorker);
+
+let uids = 1;
+const uidOf = new WeakMap<object, number>();
+const uid = (o: object) => { let u = uidOf.get(o); if (u === undefined) { u = uids++; uidOf.set(o, u); } return u; };
+
+/** The elements of a project just given, and the plain objects they were given as (sent to the worker already). */
+const givenAs = new WeakMap<object, object>();
+/**
+ * Whether a reactive value is still as it was given (reading all of it, so the effect that asks follows all of it,
+ * unless a difference is found first; the caller then copies it, which reads the rest).
+ */
+function sameAs(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameAs(a[i], b[i])) return false;
+    return true;
+  }
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (const k of ka) if (!Object.prototype.hasOwnProperty.call(b, k) || !sameAs(a[k], b[k])) return false;
+  return true;
+}
+
+/** The fields of the project sent whole (each by its own effect), and the lists sent element by element. */
+const WHOLE = ['variables', 'images'] as const;
+
+export function startSync() {
+  if (worker) return;
+  worker = new Worker(new URL('./build.worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (e: MessageEvent<FromWorker>) => {
+    const m = e.data;
+    switch (m.t) {
+      case 'result': {
+        if (!m.view) { build.out = null; break; }
+        if (m.view.variables) lastVars = m.view.variables; else m.view.variables = lastVars;
+        build.out = m.view;
+        break;
+      }
+      case 'graph':
+        if (asked.get(m.key) === m.v) asked.delete(m.key);
+        graphs.have = { ...graphs.have, [m.key]: { v: m.v, g: m.g } };
+        break;
+      case 'saved': saved = Math.max(saved, m.n); break;
+      case 'saveText': storeProject(m.text); saved = Math.max(saved, m.n); break;
+      case 'saveError': app.status = 'Your work could not be saved in this browser: ' + m.message; console.error(app.status); break;
+      case 'files': case 'zip': waiting.get(m.req)?.(m); waiting.delete(m.req); break;
+      case 'error': console.error('The check of your mod stopped: ' + m.message); break;
+    }
+  };
+
+  $effect.root(() => {
+    // The indexes: copied when they change (rarely).
+    $effect(() => { post({ t: 'ix', ix: app.index }); });
+    $effect(() => { void dx.version; post({ t: 'dx', files: Object.values(dxFiles) }); });
+    $effect(() => { post({ t: 'war', war: warNow() }); });
+
+    // The project: all of it again when it is replaced (opened, or a new one), then part by part.
+    $effect(() => {
+      const mod = app.mod as unknown as Record<string, any>;
+      const roots: Record<ListKey, Map<object, () => void>> = { conversations: new Map(), items: new Map() };
+      // A project just given: its lists go to the worker as they were given, at once (copying them out of the reactive
+      // state, element by element, takes seconds and twice the memory). Each element's effect then only checks, as it
+      // starts following the element, that it is still as given, and sends it only if not.
+      const given = app.given as unknown as Record<string, any> | null;
+      app.given = null;
+      if (given) untrack(() => {
+        const lists: Partial<Record<ListKey, unknown[]>> = {}, ids: Partial<Record<ListKey, number[]>> = {};
+        for (const key of LISTS) {
+          const was = given[key], live = mod[key];
+          if (!Array.isArray(was) || !live || live.length !== was.length) continue;
+          lists[key] = was;
+          ids[key] = was.map((plain: object, i: number) => { const el = live[i]; givenAs.set(el, plain); return uid(el); });
+        }
+        try { send({ t: 'load', lists, uids: ids }); }
+        catch { for (const key of LISTS) for (let i = 0; i < (ids[key]?.length ?? 0); i++) givenAs.delete(mod[key][i]); }
+      });
+      // its own fields, and the order of all of them
+      $effect(() => {
+        const keys = Object.keys(mod);
+        const value: Record<string, unknown> = {};
+        for (const k of keys) if (!(LISTS as readonly string[]).includes(k)) value[k] = (WHOLE as readonly string[]).includes(k) ? undefined : $state.snapshot(mod[k]);
+        send({ t: 'top', value, keys });
+      });
+      for (const k of WHOLE) $effect(() => { send({ t: 'whole', key: k, value: $state.snapshot(mod[k]) }); });
+      for (const key of LISTS) {
+        $effect(() => {
+          const list: object[] = mod[key] ?? [];
+          const live = new Set<object>(), order: number[] = [];
+          for (let i = 0; i < list.length; i++) {
+            const el = list[i];
+            if (!el || typeof el !== 'object') continue;
+            live.add(el);
+            const u = uid(el);
+            order.push(u);
+            // each element's own effect: copies it (and so follows everything in it), sends it, again on each change
+            if (!roots[key].has(el)) roots[key].set(el, $effect.root(() => {
+              $effect(() => {
+                const plain = givenAs.get(el);
+                if (plain) { givenAs.delete(el); if (sameAs(el, plain)) return; }
+                send({ t: 'el', key, uid: u, value: $state.snapshot(el) });
+              });
+            }));
+          }
+          for (const [el, stop] of roots[key]) if (!live.has(el)) { stop(); roots[key].delete(el); }
+          send({ t: 'list', key, uids: order });
+        });
+      }
+      return () => { for (const k of LISTS) { for (const stop of roots[k].values()) stop(); roots[k].clear(); } };
+    });
+  });
+  // Saving starts once the first copy is on its way (the effects above run first).
+  queueMicrotask(() => setTimeout(() => post({ t: 'save', ...saveMode() }), 0));
+}
+
+/** A graph of the last build ("edit:<key>" for a game conversation after the mod's edits): fetched from the worker
+ *  when the build has a newer one; until then the one fetched before (or nothing). */
+export function graphOf(key: string): FlowGraph | undefined {
+  const v = build.out?.graphs[key];
+  if (v === undefined) return undefined;
+  const have = graphs.have[key];
+  if ((!have || have.v !== v) && asked.get(key) !== v) { asked.set(key, v); post({ t: 'graph', key, v }); }
+  return have?.g ?? undefined;
+}
+
+function ask<T>(m: { t: 'files' } | { t: 'zip'; name: string; prefix: string }): Promise<T> {
+  const req = ++reqs;
+  return new Promise<T>((res, rej) => {
+    waiting.set(req, (r: any) => (r.error ? rej(new Error(r.error)) : res(m.t === 'zip' ? r.blob : r.files)));
+    post({ ...m, req } as ToWorker);
+  });
+}
+/** The mod folder's files, as the worker writes them from its copy (after the changes sent so far). */
+export const modFilesNow = () => ask<Record<string, string | Uint8Array> | null>({ t: 'files' });
+/** The mod folder as a zip, under the folder `prefix`. */
+export const modZipNow = (prefix: string) => ask<Blob | null>({ t: 'zip', name: '', prefix });
+
+// Closing or hiding the tab with a change the worker hasn't saved yet would lose it: save it from here, at once.
+addEventListener('pagehide', () => { if (worker && saved < sent) saveNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && worker && saved < sent) saveNow(); });

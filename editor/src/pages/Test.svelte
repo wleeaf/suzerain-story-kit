@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, build, loadHandle, dxFor } from '../lib/state.svelte.ts';
-  import { downloadZip, writeToFolder } from '../lib/exporter.ts';
+  import { download as save, writeFiles } from '../lib/exporter.ts';
+  import { modFilesNow, modZipNow } from '../lib/sync.svelte.ts';
   import { scheduleOf } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
   import DocHead from '../components/DocHead.svelte';
@@ -86,9 +87,13 @@
   }
 
   const stillBad = (what: string) => !!errors && !confirm(`Your mod still has ${errors} problem${errors === 1 ? '' : 's'} marked red. The game may skip those parts. ${what} anyway?`);
-  function download() {
+  let busy = $state(false);
+  async function download() {
     if (!out || stillBad('Download')) return;
-    downloadZip($state.snapshot(app.mod) as Mod, out);
+    busy = true; saveErr = '';
+    try { const z = await modZipNow(app.mod.id); if (z) save(`${app.mod.id}-${app.mod.version}.zip`, z); }
+    catch (e: any) { saveErr = 'Couldn’t make the zip: ' + e.message; }
+    finally { busy = false; }
   }
   async function saveToGame() {
     if (!out || stillBad('Save it')) return;
@@ -97,9 +102,13 @@
       let dir = await loadHandle();
       if (!dir || (await (dir as any).requestPermission({ mode: 'readwrite' })) !== 'granted')
         dir = await (window as any).showDirectoryPicker({ id: 'storymods', mode: 'readwrite' });
-      await writeToFolder(dir!, $state.snapshot(app.mod) as Mod, out);
+      busy = true;
+      const files = await modFilesNow();
+      if (!files) throw new Error('your mod isn’t ready yet');
+      await writeFiles(dir!, app.mod.id, files);
       saved = `Saved to StoryMods/${app.mod.id}.`;
     } catch (e: any) { if (e.name !== 'AbortError') saveErr = 'Couldn’t save there: ' + e.message; }
+    finally { busy = false; }
   }
 
   // --- the load report ---
@@ -166,13 +175,13 @@
       <h2>Put your mod in the StoryMods folder</h2>
       {#if hasFS}
         <p><b>The quick way:</b> let the editor save it straight into the game folder.</p>
-        <button class="primary" onclick={saveToGame} disabled={!out}>Save into StoryMods</button>
+        <button class="primary" onclick={saveToGame} disabled={!out || busy}>Save into StoryMods</button>
         {#if saved}<div class="callout good"><span class="sent"><Stamp text="Dispatched" tone="violet" rot={-6} size={.8} date /></span><b>{saved}</b> Go on to step 3.</div>{/if}
         {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}
         <p class="or"><span>Or by hand:</span></p>
       {/if}
       <ol>
-        <li><button class:primary={!hasFS} onclick={download} disabled={!out}>Download {app.mod.id}-{app.mod.version}.zip</button></li>
+        <li><button class:primary={!hasFS} onclick={download} disabled={!out || busy}>Download {app.mod.id}-{app.mod.version}.zip</button></li>
         <li>Open the zip. It holds one folder, <code>{app.mod.id}</code>. Copy that folder into <code>StoryMods</code> in the game folder, so it looks like this:
           <pre class="tree">Suzerain/
 └─ StoryMods/

@@ -1,6 +1,7 @@
 // node --experimental-strip-types tests/core.test.ts [<game-index.json>]   (without the index, the tests that compile against it are skipped)
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { compile } from '../src/lib/compile.ts';
+import { compile, menuAlwaysLeaves } from '../src/lib/compile.ts';
+import { Builder } from '../src/lib/builder.ts';
 import { Preview } from '../src/lib/preview.ts';
 import { refs, parse, isTrue, run, tokenize, toLua, exprLua, sharedRules, canHold, neverTaken, repeatedChoices, fallbackRepeats, type Env, type Value } from '../src/lib/expr.ts';
 import { type Mod, keyFor, migrateMod, renameMod, folderFor, folderTies, folderIsAuto } from '../src/lib/model.ts';
@@ -509,6 +510,57 @@ if (needIndex('compile: a question menu whose every way out can disappear; a lin
   ok(pl.warnings.some(x => x.includes('player of another story')), 'a line by another story\'s player is warned about');
   const none = compile({ ...structuredClone(mod), pack: 'StoryPack_Nowhere' }, ix);
   ok(none.errors.length === 1 && none.manifest && none.manifest.id === 'test-mod', 'a missing story still gives a manifest');
+}
+
+// A question menu whose ways out all have a rule: no warning when one of them always shows (the Zille War's menus).
+{
+  const opt = (menu: string, cond: string, effects: string, leave = false): any => ({ id: menu, menu, text: '', cond, effects, leave, body: [] });
+  const topics = ['Houses', 'Army', 'People'].map(t => opt(t, `!Z.Addressed${t}`, `Z.Addressed${t} = true; Z.Addresses += 1;`));
+  ok(menuAlwaysLeaves([...topics, opt('Conclude the speech', 'Z.Addresses >= 1', '', true)]), 'an exit that the menu’s own topics open (a counter they raise) always shows when it must');
+  ok(menuAlwaysLeaves([opt('Ask', '!Z.Asked', 'Z.Asked = true;'), opt('Yes', 'Z.Count == 1', '', true), opt('No', 'Z.Count != 1', '', true)]), 'exits whose rules cover every case');
+  ok(menuAlwaysLeaves([opt('Ask', '', ''), opt('A', '!(Z.Kind != 1 && Z.Phase >= 3)', '', true), opt('B', 'Z.Kind != 1 && Z.Phase >= 3', '', true)]), 'an exit and its opposite');
+  ok(!menuAlwaysLeaves([...topics, opt('Leave', 'Z.Other >= 1', '', true)]), 'an exit on a value the menu never sets can leave the player stuck');
+  ok(!menuAlwaysLeaves([...topics, opt('Leave', 'Z.Addresses >= 1 && Z.Other', '', true)]), 'an exit that also reads a value the menu never sets');
+  ok(!menuAlwaysLeaves([opt('Ask', '', ''), opt('A', 'Z.Count == 1', '', true), opt('B', 'Z.Count == 2', '', true)]), 'exits that can all be hidden at once');
+  ok(!menuAlwaysLeaves([opt('Ask', '', 'Z.Count = 1;'), { ...opt('A', 'Z.Count == 1', '', true), once: true }]), 'a once-only exit is no sure way out');
+}
+
+// The build worker's copy of the project (lib/builder.ts): sent in parts, it is the project again, its text is the
+// project's JSON, and it compiles to the same mod; a part sent again alone changes only that part.
+if (needIndex('builder: the project sent in parts compiles to the same mod…')) {
+  const m = migrateMod(structuredClone(sampleMod()));
+  const b = new Builder(); b.ix = ix;
+  const keys = Object.keys(m), top: Record<string, unknown> = {};
+  for (const k of keys) if (!['conversations', 'items', 'variables', 'images'].includes(k)) top[k] = structuredClone((m as any)[k]);
+  ok(b.project() === null, 'nothing before the first part');
+  b.apply({ t: 'top', value: top, keys });
+  for (const k of ['variables', 'images']) b.apply({ t: 'whole', key: k, value: structuredClone((m as any)[k]) });
+  const uids: Record<string, number[]> = {};
+  let n = 0;
+  for (const k of ['conversations', 'items'] as const) {
+    uids[k] = m[k].map(() => ++n);
+    b.apply({ t: 'list', key: k, uids: uids[k] });
+  }
+  ok(b.project() === null, 'not whole while an element is still on its way');
+  for (const k of ['conversations', 'items'] as const) m[k].forEach((el, i) => b.apply({ t: 'el', key: k, uid: uids[k][i], value: structuredClone(el) }));
+  const p = b.project()!;
+  ok(JSON.stringify(p) === JSON.stringify(m), 'the parts make the project again, fields in order');
+  const plain = JSON.stringify({ ...m, images: m.images.map(({ data, ...rest }) => ({ ...rest, data: '' })) });
+  ok(b.textWithoutPictures(p) === plain, 'its text is the project\'s JSON, without the pictures\' files');
+  const a = b.compile()!, c = compile(m, ix);
+  ok(JSON.stringify(a.files) === JSON.stringify(c.files) && JSON.stringify(a.problems) === JSON.stringify(c.problems), 'it compiles to what compile() makes of the page\'s copy');
+  ok(b.compile() === a, 'an unchanged project isn\'t compiled again');
+  const d = structuredClone(m.items[0]); d.title = 'Another title';
+  b.apply({ t: 'el', key: 'items', uid: uids.items[0], value: d });
+  m.items[0] = structuredClone(d);
+  ok(b.textWithoutPictures(b.project()!) === JSON.stringify({ ...m, images: m.images.map(({ data, ...rest }) => ({ ...rest, data: '' })) }), 'an element sent again replaces only itself');
+  b.apply({ t: 'list', key: 'items', uids: uids.items.slice(1) });
+  ok(b.project()!.items.length === m.items.length - 1 && JSON.stringify(b.compile()!.files) === JSON.stringify(compile({ ...m, items: m.items.slice(1) }, ix).files), 'a removed element leaves the list');
+  const b2 = new Builder(); b2.ix = ix;
+  b2.apply({ t: 'top', value: top, keys });
+  for (const k of ['variables', 'images']) b2.apply({ t: 'whole', key: k, value: structuredClone((m as any)[k]) });
+  b2.apply({ t: 'load', lists: { conversations: structuredClone(m.conversations), items: structuredClone(m.items) }, uids: { conversations: m.conversations.map((_, i) => 100 + i), items: m.items.map((_, i) => 200 + i) } });
+  ok(b2.textWithoutPictures(b2.project()!) === JSON.stringify({ ...m, images: m.images.map(({ data, ...rest }) => ({ ...rest, data: '' })) }), 'a project given whole (opened) is the same as one sent in parts');
 }
 
 // model: older projects migrate instead of crashing; hand-typed internal names stay put.
@@ -1242,7 +1294,13 @@ if (needIndex('Wars (milestone 3)')) {
   ok(has(probs(m => { wop(m).objectives[0].objective = 'BridgeMod_Nope'; }), 'which isn’t one of your war objectives'), 'an operation naming a missing objective is an error');
   ok(has(probs(m => { obj(m).tile = '12'; }), 'asks for tile 12, which doesn’t take part'), 'an objective whose tile is off the board is an error');
   ok(has(probs(m => { obj(m).tile = '1'; }), 'which the player already holds'), 'an objective on a tile the player holds is a warning');
-  ok(has(probs(m => { wop(m).events[0].tile = '1'; }), 'already holds it when the operation starts'), 'a capture event on a tile the taker holds is a warning');
+  ok(has(probs(m => { wop(m).events[0].tile = '1'; }), 'which the player already holds when the operation starts, so it can only happen after the tile has been lost'), 'a capture event on a tile the taker holds is a warning');
+  // A "taken back" event paired with the other side's capture of the same tile is a retaking, on purpose (the Zille
+  // War's captured/lost pairs); the fields a capture event doesn't use (tileSide, side, attacker) don't count.
+  ok(!has(probs(m => { const ev = wop(m).events[0]; ev.tile = '1'; wop(m).events.push({ ...ev, to: 'Enemy', tileSide: ev.to, side: ev.to }); }), 'already holds when the operation starts'),
+    'a capture event paired with the other side taking the same tile is no warning');
+  ok(has(probs(m => { const ev = wop(m).events[0]; ev.tile = '1'; wop(m).events.push({ ...ev, tileSide: 'Enemy', side: 'Enemy', attacker: 'Enemy' }); }), 'already holds when the operation starts'),
+    'two events of the same side taking the tile are still a warning, whatever their unused fields say');
   ok(has(probs(m => { obj(m).tile = ''; }), 'It has no tile'), 'an objective without a tile is an error');
   ok(has(probs(m => { obj(m).tile = 'Z9'; }), 'Tile Z9 isn’t on the Pales war map'), 'an objective on a tile not on the map is an error');
   ok(has(probs(m => { wop(m).objectives = []; }), 'No war operation starts it'), 'an objective nothing starts is a warning');
@@ -1537,6 +1595,21 @@ if (needIndex('War maps of the mod: neighbours from the outlines, the board on t
   ok(bt.includes('Two tiles are called') && bt.includes('has no outline') && bt.includes('no tile Nowhere') && bt.includes('It has no picture') && bt.includes('past the edge of the picture'), 'war map problems: ' + bt);
   const gone = structuredClone(v); gone.items = gone.items.filter(i => i.type !== 'warmap');
   ok(compile(gone, ix, null, wf).problems.some(p => p.text.includes('isn’t in your mod any more')), 'an operation on a deleted map is an error');
+  // Without the war index: a board on the mod's own map needs none, so the mod compiles to the same files (the tiles
+  // the player holds at the start included); only the game's unit types on it go unchecked, and the check says so.
+  const saved = warStore.current; warStore.current = null;
+  const vn = compile(v, ix, null, null);
+  warStore.current = saved;
+  const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
+  ok(vn.errors.length === 0 && same(vn.files, vo.files) && same(vn.kit, vo.kit), 'a mod map\'s war compiles to the same files without the war index: '
+    + vn.errors.join(' / ') + Object.keys(vo.files).filter(f => !same(vn.files[f], vo.files[f])).join(', ') + Object.keys(vo.kit).filter(f => !same(vn.kit[f], vo.kit[f])).join(', '));
+  const held = vo.files._Variables.items.find((x: any) => x.name.endsWith('_TilesHeld'));
+  ok(held && Number(held.value) > 0 && vn.files._Variables.items.find((x: any) => x.name === held.name)?.value === held.value, 'the tiles held at the start are counted without the war index too: ' + held?.value);
+  ok(vn.warnings.some(w => w.includes('game’s unit types on the board can’t be checked')) && !vn.warnings.some(w => w.includes('so the board can’t be checked')),
+    'without the war index the check says what it can’t check (the game’s units), not that the board can’t be checked: ' + vn.warnings.join(' / '));
+  const nb0 = boardWar(null, v, MAP_PREFIX + km.name)!;
+  ok(nb0 && nb0.map.tiles.length === 12 && nb0.unitTypes.length === 0, 'a mod map\'s board stands without the war index, with no game unit types');
+  ok(boardWar(null, v, 'Operation_Pales_1') === null, 'a board on the Pales map still needs the war index');
   const pick = (typeById('objective')!.parts.flatMap(p => p.fields).find(f => f.key === 'tile') as any).source(ix, v);
   ok(pick.some((t: any) => t.value === 'V7'), 'objective tiles include the mod map\'s tiles');
 }

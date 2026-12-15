@@ -7,7 +7,8 @@
   import RuleEditor from './RuleEditor.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
   import Typeahead from './Typeahead.svelte';
-  import { app, build, dxFor } from '../lib/state.svelte.ts';
+  import { app, dxFor } from '../lib/state.svelte.ts';
+  import { graphOf } from '../lib/sync.svelte.ts';
   import type { GameLines, Item } from '../lib/model.ts';
   import { dxConversation, dxGraph, dxNodes } from '../lib/dialogue.ts';
   import { scriptRows, type Row } from '../lib/script.ts';
@@ -23,7 +24,7 @@
   const convOptions = $derived((dx?.conversations ?? []).filter(c => c.root).map(c => ({ value: c.name, label: c.title || c.name, detail: `${c.kind === 'narration' ? 'Narration' : 'Conversation'} · ${c.name}${c.subtitle ? ' · ' + c.subtitle : ''}` })));
   let view = $state<'game' | 'after'>('game');
   const gameGraph = $derived(dx && conv?.root ? dxGraph(dx, conv) : null);
-  const afterGraph = $derived(build.out?.graphs[`edit:${item.key}`] ?? null);
+  const afterGraph = $derived(graphOf(`edit:${item.key}`) ?? null);
   const graph = $derived(view === 'after' && afterGraph ? afterGraph : gameGraph);
   const rows = $derived(graph ? scriptRows(graph) : []);
   let count = $state(250);

@@ -1,7 +1,18 @@
+<script module lang="ts">
+  export interface Option { value: string; label?: string; detail?: string; /** shown in small print instead of the value */ code?: string }
+  // Each list's options by value (the first of each), for the label of the value shown: lists are often shared by
+  // hundreds of fields and long (the game's values), so it is made once per list.
+  const indexes = new WeakMap<Option[], Map<string, Option>>();
+  function byValue(options: Option[]): Map<string, Option> {
+    let m = indexes.get(options);
+    if (!m) { m = new Map(); for (const o of options) if (!m.has(o.value)) m.set(o.value, o); indexes.set(options, m); }
+    return m;
+  }
+</script>
+
 <script lang="ts">
   // A text field that suggests values from a list. Typing picks an exact or only match; emptying the field clears it.
   import { fitDropdown } from '../lib/dropdown.ts';
-  export interface Option { value: string; label?: string; detail?: string; /** shown in small print instead of the value */ code?: string }
   let { value = $bindable(''), options, placeholder = '', onpick }: {
     value?: string; options: Option[]; placeholder?: string; onpick?: (o: Option) => void;
   } = $props();
@@ -22,7 +33,7 @@
     }
     return out;
   });
-  const current = $derived(options.find(o => o.value === value));
+  const current = $derived(byValue(options).get(value));
   // keep the highlighted row inside the list, and in view
   const at = $derived(Math.max(0, Math.min(active, shown.length - 1)));
   $effect(() => {

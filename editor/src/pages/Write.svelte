@@ -18,7 +18,8 @@
   import DocHead from '../components/DocHead.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
-  import { downloadZip } from '../lib/exporter.ts';
+  import { download } from '../lib/exporter.ts';
+  import { modZipNow } from '../lib/sync.svelte.ts';
   import type { Mod } from '../lib/model.ts';
 
   // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
@@ -141,10 +142,14 @@
     { what: 'Change one of the game’s decrees', how: 'Its wording, cost, rules, what signing it does, the councillors’ reactions.', lesson: 'decreeedit', start: () => addItem(typeById('decreeedit')!) },
   ];
   const errorCount = $derived((build.out?.problems ?? []).filter(p => p.level === 'error').length);
-  function downloadNow() {
+  let zipping = $state(false);
+  async function downloadNow() {
     if (!build.out) return;
     if (errorCount && !confirm(`Your mod still has ${errorCount} problem${errorCount === 1 ? '' : 's'} marked red. The game may skip those parts. Download anyway?`)) return;
-    downloadZip($state.snapshot(app.mod) as Mod, build.out);
+    zipping = true;
+    try { const z = await modZipNow(app.mod.id); if (z) download(`${app.mod.id}-${app.mod.version}.zip`, z); }
+    catch (e: any) { alert('The zip couldn’t be made: ' + e.message); }
+    finally { zipping = false; }
   }
   let sheet: HTMLElement | undefined = $state();
 </script>
@@ -288,7 +293,7 @@
         <h2 class="part"><span class="pn">Part D</span>Download</h2>
         <p>Download your mod as a zip to put it in the game. Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/{app.mod.id}/mod.json</code> exists, and start the game. <a href="#/test">Test in game</a> shows each step, where to find what you made, and how to read the game’s load report if something doesn’t show up.</p>
         <div class="row">
-          <button class="primary" onclick={downloadNow} disabled={!build.out}>Download {app.mod.id}-{app.mod.version}.zip</button>
+          <button class="primary" onclick={downloadNow} disabled={!build.out || zipping}>Download {app.mod.id}-{app.mod.version}.zip</button>
           <a class="btn" href="#/test">How to install and test it</a>
         </div>
         {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>{/if}

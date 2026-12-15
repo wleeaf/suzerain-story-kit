@@ -180,7 +180,12 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
         fill(outs(anchor), false);
         const target = created.find(c => c.Id === entry)!;
         for (const n of Object.values(N)) {
-          if (n.Parent === parent) for (const p of n.OutputPins) p.NextNodeIds = [...new Set(p.NextNodeIds.map(x => x === e.anchor ? entry! : x))];
+          if (n.Parent === parent) for (const p of n.OutputPins) {
+            // (a pin with no link, or one to another node, stays as it is: the common case in a big conversation)
+            const ids = p.NextNodeIds;
+            if (ids.length === 0 || (ids.length === 1 && ids[0] !== e.anchor)) continue;
+            p.NextNodeIds = [...new Set(ids.map(x => x === e.anchor ? entry! : x))];
+          }
           if (n.type === 'FlowJump' && n.Target === e.anchor) n.Target = entry;
         }
         if (anchor.IsStartNode) { anchor.IsStartNode = false; target.IsStartNode = true; }
