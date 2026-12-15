@@ -9,6 +9,7 @@ Everything for the kit's Nexus page, made here and not uploaded anywhere.
 | `preview.html` | a local mock-up of the page in Nexus's dark theme (open it in a browser) |
 | `images/` | header (2600x744 and 1300x372), main image (1920x1080), `gallery/` (1920x1080 JPG), `sections/` (description headers, 1800x220 PNG), `contact-sheet.png` |
 | `src/` | the sources: HTML/CSS pages rendered with Playwright (`render.mjs`), the screenshots they frame (`shots/`), the fonts the website uses (OFL), `fields.json`, `gallery.json`, `sections.json`, and `build-page.py` (preview, fields.txt, contact sheet) |
+| `showcase/` | The Silent Bell, the small story mod the first five gallery images come from: its build script, project file, zip (an optional file on the page), pictures and playtest configs; see its README |
 
 Rebuild: `cd src && node render.mjs && python3 build-page.py` (Chrome, playwright-core, Python 3 with Pillow).
 
