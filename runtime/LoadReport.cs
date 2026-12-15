@@ -9,7 +9,7 @@ namespace ModKit.Runtime;
 /// Each file entry: mod, file, items, found, missing, conditionErrors (every problem found, merge problems included,
 /// so tools that only read this list still see them), added, replaced, patched, removed, notFound, dialogues,
 /// placed, notPlaced, problems (merge only), notChanged ("$expect" patches left out because the game changed what they
-/// edit), edits (for data/_ConversationEdits.json: id, op, conversation, anchor, applied, reason, alsoEditedBy,
+/// edit), edits (for data/_ConversationEdits.json: id, op, conversation, anchor, applied, reason, alsoEditedBy, menus,
 /// nodes), error (set when nothing of the file reached the game).
 /// Folder and mod.json problems appear as a file entry "mod.json", and their mod in "mods" with loaded: false.</summary>
 public static class LoadReport
@@ -75,7 +75,7 @@ public static class LoadReport
                 mod = rec.ModId, file = rec.File, items = rec.Items.Count, found, missing = lost, conditionErrors = badExpr,
                 added = rec.Added, replaced = rec.Replaced, patched = rec.Patched, removed = rec.Removed, notFound = rec.Missing, dialogues = modDialogues,
                 placed = rec.Placed, notPlaced = rec.NotPlaced, problems = rec.Problems, notes = rec.Notes, notChanged = rec.NotExpected,
-                edits = rec.Edits?.Select(e => new { id = e.Id, op = e.Op, conversation = e.Conversation, anchor = e.Anchor, applied = e.Applied, reason = e.Reason, alsoEditedBy = e.AlsoEditedBy, nodes = e.Nodes }).ToList(),
+                edits = rec.Edits?.Select(e => new { id = e.Id, op = e.Op, conversation = e.Conversation, anchor = e.Anchor, applied = e.Applied, reason = e.Reason, alsoEditedBy = e.AlsoEditedBy, nodes = e.Nodes, menus = e.Menus }).ToList(),
                 error = rec.Error,
             });
         }

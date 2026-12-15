@@ -20,7 +20,11 @@ export interface EditOp {
   /** addOption after a line: more lines (beside the anchor) whose menus get the same new option. */
   also?: { id: string; expect: string }[];
 }
-export interface EditResult { id: string; op: string; applied: boolean; reason: string; nodes: string[] }
+export interface EditResult {
+  id: string; op: string; applied: boolean; reason: string; nodes: string[];
+  /** An added option: the lines (or other nodes) whose menus it joined. */
+  menus?: string[];
+}
 
 /** What the engine needs to know about characters. */
 export interface Speakers {
@@ -56,6 +60,7 @@ export function applyEdits(g: FlowGraph, ops: EditOp[], speakers: Speakers, chan
     } catch (x: any) {
       if (!(x instanceof Failed)) throw x;
       r.reason = x.message;
+      delete r.menus;
     }
   }
   return results;
@@ -159,19 +164,22 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
       break;
     }
     case 'addOption': {
-      const menus = e.after ? [{ id: e.anchor, pin }, ...(e.also ?? []).map(a => ({ id: a.id, pin: 0 }))] : [menuOf(g, e.anchor)];
-      if (!menus[0]) throw new Failed('the option it is added beside is no longer in a menu');
+      // Beside an option: every menu that lists it (an answer two lines lead to is in two menus, one on each path).
+      const menus = e.after ? [{ id: e.anchor, pin }, ...(e.also ?? []).map(a => ({ id: a.id, pin: 0 }))] : menusOf(g, e.anchor);
+      if (!menus.length) throw new Failed('the option it is added beside is no longer in a menu');
       if (e.after && N[e.anchor].type === 'FlowJump') throw new Failed('an option can’t be added after a jump');
       fill(to ? [to] : e.after ? [] : outs(anchor), false);
-      const opts = gather(g, menus[0]!.id, menus[0]!.pin);
+      const opts = [...new Set(menus.flatMap(m => gather(g, m.id, m.pin)))];
       if (opts.length) {
         const last = opts.map(id => N[id].Position).sort((a, b) => a.y - b.y || a.x - b.x).at(-1)!;
         option!.Position = { x: last.x, y: last.y + 1 };
       }
+      r.menus = [];
       for (const m of menus) {
-        const n = N[m!.id];
-        while (n.OutputPins.length <= m!.pin) n.OutputPins.push({ NextNodeIds: [] });
-        if (!n.OutputPins[m!.pin].NextNodeIds.includes(entry!)) n.OutputPins[m!.pin].NextNodeIds.push(entry!);
+        const n = N[m.id];
+        if (!r.menus.includes(m.id)) r.menus.push(m.id);
+        while (n.OutputPins.length <= m.pin) n.OutputPins.push({ NextNodeIds: [] });
+        if (!n.OutputPins[m.pin].NextNodeIds.includes(entry!)) n.OutputPins[m.pin].NextNodeIds.push(entry!);
       }
       break;
     }
@@ -224,8 +232,9 @@ function pinStarts(g: FlowGraph, parent: string) {
   for (const n of kids) if (!linked.has(n.Id)) n.IsStartNode = true;
 }
 
-/** The menu an option is listed in: the nearest node above it that is not a condition (the first by id). */
-export function menuOf(g: FlowGraph, option: string): { id: string; pin: number } | null {
+/** The menus an option is listed in: each nearest node above it that is not a condition (found through conditions),
+ *  with the pin the option hangs from; by id. An answer several lines lead to is in several menus. */
+export function menusOf(g: FlowGraph, option: string): { id: string; pin: number }[] {
   const parent = g.nodes[option]?.Parent;
   const seen = new Set<string>(), queue = [option], found: { id: string; pin: number }[] = [];
   while (queue.length) {
@@ -240,8 +249,9 @@ export function menuOf(g: FlowGraph, option: string): { id: string; pin: number 
     holders.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     for (const h of holders) (g.nodes[h.id].type === 'FlowCondition' ? queue.push(h.id) : found.push(h));
   }
-  found.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  return found[0] ?? null;
+  const uniq = [...new Map(found.map(f => [`${f.id}#${f.pin}`, f])).values()];
+  uniq.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : a.pin - b.pin);
+  return uniq;
 }
 
 /** The lines reachable from a pin through conditions (both ways), hubs, instructions, links and jumps. */

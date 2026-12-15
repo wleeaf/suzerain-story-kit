@@ -19,7 +19,7 @@ import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
 import { dxGraph, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
-import { applyEdits } from '../src/lib/edits.ts';
+import { applyEdits, menusOf } from '../src/lib/edits.ts';
 import { GamePreview } from '../src/lib/preview.ts';
 import { scriptRows } from '../src/lib/script.ts';
 import { newEdit, type ConvEdit } from '../src/lib/types/convedit.ts';
@@ -957,6 +957,28 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
   const r2 = applyEdits(dxGraph(dxf, dxf.conversations[0]), [{ id: 'x', op: 'addOption', conversation: 'Test_Conv', anchor: 'O1', expect: nodeOf('O1').f, entry: 'N', nodes: [{ $type: 'FlowDialogueFragment', $option: true, Id: 'N', Speaker: otherPlayer.id, Text: 'x', OutputPins: [{ NextNodeIds: ['$next'] }] }] }],
     { player: P, check: id => id === otherPlayer.id ? 'is spoken by the player of another story' : null });
   ok(!r2[0].applied && r2[0].reason.includes('player of another story'), 'an option spoken by another story\'s player is refused');
+  {
+    // An answer two lines lead to (one menu on each path) gets the new option in both menus, as the runtime does.
+    const shared: DxFile = structuredClone(dxf);
+    shared.dialogues[0].nodes.push(ln('L6', H, 'Again?', [['O2', 'O1']], { st: 1 }));
+    const optOp = (anchor: string, more: any = {}) => ({ id: 'x', op: 'addOption' as const, conversation: 'Test_Conv', anchor, expect: nodeOf(anchor)?.f ?? shared.dialogues[0].nodes.find(n => n.id === anchor)!.f, entry: 'N', ...more,
+      nodes: [{ $type: 'FlowDialogueFragment', $option: true, Id: 'N', Speaker: '$player', Text: 'Maybe', OutputPins: [{ NextNodeIds: [more.after ? 'L5' : '$next'] }] }] });
+    const sp = { player: P, check: () => null };
+    const g = dxGraph(shared, shared.conversations[0]);
+    ok(menusOf(g, 'O1').map(m => m.id).join() === 'L2,L6' && menusOf(g, 'O2').map(m => m.id).join() === 'L2,L6', 'menusOf finds both menus, through a condition too');
+    const [r] = applyEdits(g, [optOp('O1')], sp);
+    ok(r.applied && g.nodes.L2.OutputPins[0].NextNodeIds.join() === 'O1,K1,N' && g.nodes.L6.OutputPins[0].NextNodeIds.join() === 'O2,O1,N' && r.menus?.join() === 'L2,L6',
+      'an option added beside a shared answer joins both menus: ' + JSON.stringify(r));
+    ok(g.nodes.N.Position?.y === 201 && g.nodes.N.OutputPins[0].NextNodeIds.join() === 'L3', 'it goes last in both, and on as the answer does');
+    const rows = scriptRows(g);
+    ok(rows.some(x => x.id === 'N') && rows.some(x => x.kind === 'goto' && x.target === 'N'), 'the script after the edits shows it in one menu and points to it from the other: ' + JSON.stringify(rows.filter(x => x.id === 'N' || x.target === 'N').map(x => [x.kind, x.depth])));
+    const g2 = dxGraph(shared, shared.conversations[0]);
+    const [bad] = applyEdits(g2, [optOp('O1', { to: { id: 'L5', expect: 'deadbeef' } })], sp);
+    ok(!bad.applied && !bad.menus && g2.nodes.L2.OutputPins[0].NextNodeIds.join() === 'O1,K1' && g2.nodes.L6.OutputPins[0].NextNodeIds.join() === 'O2,O1', 'all or nothing: a failed one changes neither menu');
+    const g3 = dxGraph(shared, shared.conversations[0]);
+    const [aft] = applyEdits(g3, [optOp('L6', { after: true, expect: shared.dialogues[0].nodes.find(n => n.id === 'L6')!.f, also: [{ id: 'L2', expect: nodeOf('L2').f }] })], sp);
+    ok(aft.applied && aft.menus?.join() === 'L6,L2' && g3.nodes.L2.OutputPins[0].NextNodeIds.join() === 'O1,K1,N', '“Add an option to the menu after this” with “also” still joins the menus it names');
+  }
   ok(compile(editMod(all), ix, null).warnings.some(w => w.includes('Connect the dialogue index')), 'without the dialogue index, edits compile and say they can\'t be checked');
 
   // Game text edits: "$patch" + "$expect"; with a rule, a placeholder, a conditional instruction and "$valueFrom".

@@ -564,7 +564,9 @@ static class SelfTest
 
     /// <summary>Top / X / A (the conversation Conv_A, story StoryPack_X) and Top / X / B, which has a jump into A.
     /// A: L1 (start) → L2 → menu [O1 "Yes", C1(Set.A) → O2 "No"]; O1 → L3 → L5; O2 → L4 → L5; L5 ends A.</summary>
-    static MemDb Graph()
+    /// <param name="sharedMenu">Also L6 "Again?" (a start), a second menu that lists the same options in the other
+    /// order, O2 straight and O1: as when two paths (someone present or not) lead to the same answers.</param>
+    static MemDb Graph(bool sharedMenu = false)
     {
         string Line(string id, string sp, string text, string outs, string extra = "", string parent = "0xA0", int y = 0) =>
             $$"""{"Id": "{{id}}", "Parent": "{{parent}}", "Text": "{{text}}", "MenuText": "", "StageDirections": "", "Speaker": "{{sp}}", "Position": {"x": 10, "y": {{y}}}, "OutputPins": [{"NextNodeIds": [{{outs}}]}]{{extra}}}""";
@@ -593,7 +595,8 @@ static class SelfTest
             Line("0xL3", "0xC4", "Good", "\"0xL5\""),
             Line("0xL4", "0xC4", "Bad", "\"0xL5\""),
             Line("0xL5", "0xC4", "Bye", "", ", \"IsExitNode\": true"),
-            Line("0xM1", "0xC4", "Elsewhere", "\"0xJ1\"", ", \"IsStartNode\": true", parent: "0xB0")) + "]}";
+            Line("0xM1", "0xC4", "Elsewhere", "\"0xJ1\"", ", \"IsStartNode\": true", parent: "0xB0"))
+            + (sharedMenu ? ",\n" + Line("0xL6", "0xC4", "Again?", "\"0xO2\", \"0xO1\"", ", \"IsStartNode\": true") : "") + "]}";
         db.T["FlowConditionData"] = """{"items": [{"Id": "0xK1", "Parent": "0xA0", "Expression": "Set.A", "OutputPins": [{"NextNodeIds": ["0xO2"]}, {"NextNodeIds": []}]}]}""";
         db.T["FlowJumpData"] = """{"items": [{"Id": "0xJ1", "Parent": "0xB0", "Target": "0xL3", "OutputPins": []}]}""";
         db.T["FlowInstructionData"] = """{"items": []}""";
@@ -617,12 +620,14 @@ static class SelfTest
     static List<string> Out(MemDb db, string id, int pin = 0) =>
         Node(db, id)?["OutputPins"]?[pin]?["NextNodeIds"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? new();
     static string Outs(MemDb db, string id, int pin = 0) => string.Join(",", Out(db, id, pin));
-    static (MemDb db, MergeRecord rec, List<MergeRecord> recs) RunEdits(string name, params (string mod, string file)[] mods)
+    static (MemDb db, MergeRecord rec, List<MergeRecord> recs) RunEdits(string name, params (string mod, string file)[] mods) =>
+        RunEditsOn(Graph(), name, mods);
+    static (MemDb db, MergeRecord rec, List<MergeRecord> recs) RunEditsOn(MemDb graph, string name, params (string mod, string file)[] mods)
     {
         var sm = NewStoryMods(name);
         int n = 0;
         foreach (var (mod, file) in mods) Mod(sm, $"{++n:00}_{mod}", M(mod), ("_ConversationEdits.json", file));
-        var (db, recs, problems) = Load(sm, Graph());
+        var (db, recs, problems) = Load(sm, graph);
         foreach (var p in problems) Console.WriteLine("  problem: " + p.Message);
         return (db, recs.LastOrDefault(), recs);
     }
@@ -687,6 +692,42 @@ static class SelfTest
             var act = RunEdits("ce-option-action", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1,
                 $$""", "entry": "0xQ1", "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$action", "Text": "Nod", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""))));
             Ok(act.rec.Edits[0].Applied && Node(act.db, "0xQ1")?["Speaker"]?.GetValue<string>() == "0xC2", "an action option is said by the story's italic player: " + Node(act.db, "0xQ1")?["Speaker"]);
+        }
+
+        Case("conversation edit: an option added beside an option two menus list joins both menus");
+        {
+            var fL6 = FpLine("0xC4", "Again?");
+            var opt = $$""", "entry": "0xQ1", "nodes": [{"$type": "FlowDialogueFragment", "$option": true, "Id": "0xQ1", "Speaker": "$player", "Text": "Maybe", "OutputPins": [{"NextNodeIds": ["$next"]}]}]""";
+            var (db, rec, _) = RunEditsOn(Graph(sharedMenu: true), "ce-option-shared", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1, opt))));
+            Ok(rec.Edits[0].Applied, "applied: " + rec.Edits[0].Reason);
+            Ok(Outs(db, "0xL2") == "0xO1,0xK1,0xQ1" && Outs(db, "0xL6") == "0xO2,0xO1,0xQ1", $"both menus get the option: {Outs(db, "0xL2")} / {Outs(db, "0xL6")}");
+            Ok(Outs(db, "0xQ1") == "0xL3", "it goes on as the option it was added beside, on either path");
+            Ok(string.Join(",", rec.Edits[0].Menus) == "0xL2,0xL6", "the report names the menus: " + string.Join(",", rec.Edits[0].Menus));
+            Ok(rec.Placed.Count == 1 && rec.Placed[0].Contains("in the menus after 0xL2, 0xL6"), "and the placed line says so: " + string.Join(" | ", rec.Placed));
+            Ok(Node(db, "0xQ1")?["Position"]?["y"]?.GetValue<double>() == 201, "placed below the last option of both menus: " + Node(db, "0xQ1")?["Position"]);
+            // O2 is behind a condition in L2's menu and straight in L6's: both are found.
+            var gated = RunEditsOn(Graph(sharedMenu: true), "ce-option-shared-gated", ("m1", EditFile(Edit("opt", "addOption", "0xO2", fO2, opt))));
+            Ok(gated.rec.Edits[0].Applied && Outs(gated.db, "0xL2") == "0xO1,0xK1,0xQ1" && Outs(gated.db, "0xL6") == "0xO2,0xO1,0xQ1" && Outs(gated.db, "0xK1") == "0xO2",
+                $"through the condition and straight: {Outs(gated.db, "0xL2")} / {Outs(gated.db, "0xL6")} / {Outs(gated.db, "0xK1")}");
+            // All or nothing: an option whose "to" no longer fits changes neither menu.
+            var bad = RunEditsOn(Graph(sharedMenu: true), "ce-option-shared-bad", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1,
+                """, "to": {"id": "0xL5", "expect": "deadbeef"}""" + opt[0..^0]))));
+            Ok(!bad.rec.Edits[0].Applied && Outs(bad.db, "0xL2") == "0xO1,0xK1" && Outs(bad.db, "0xL6") == "0xO2,0xO1" && Node(bad.db, "0xQ1") == null && bad.rec.Edits[0].Menus.Count == 0,
+                "a failed edit changes no menu: " + bad.rec.Edits[0].Reason);
+            // A changed second menu line doesn't matter (the fingerprint is the anchor's); a second mod's option joins both too.
+            var two = RunEditsOn(Graph(sharedMenu: true), "ce-option-shared-two", ("m1", EditFile(Edit("opt", "addOption", "0xO1", fO1, opt))),
+                ("m2", EditFile(Edit("opt2", "addOption", "0xO1", fO1, opt.Replace("0xQ1", "0xR1").Replace("Maybe", "Later")))));
+            Ok(two.rec.Edits[0].Applied && Outs(two.db, "0xL2") == "0xO1,0xK1,0xQ1,0xR1" && Outs(two.db, "0xL6") == "0xO2,0xO1,0xQ1,0xR1"
+                && Node(two.db, "0xR1")?["Position"]?["y"]?.GetValue<double>() == 202, $"a later mod's option goes last in both: {Outs(two.db, "0xL2")} / {Outs(two.db, "0xL6")}");
+            // "Add an option to the menu after this" names its menus itself: only those get it.
+            var after = RunEditsOn(Graph(sharedMenu: true), "ce-option-shared-after", ("m1", EditFile(Edit("war", "addOption", "0xL6", fL6,
+                """, "after": true""" + opt.Replace("\"$next\"", "\"0xL5\"")))));
+            Ok(after.rec.Edits[0].Applied && Outs(after.db, "0xL6") == "0xO2,0xO1,0xQ1" && Outs(after.db, "0xL2") == "0xO1,0xK1" && string.Join(",", after.rec.Edits[0].Menus) == "0xL6",
+                $"an option after a line joins that line's menu only: {Outs(after.db, "0xL6")} / {Outs(after.db, "0xL2")}");
+            var also = RunEditsOn(Graph(sharedMenu: true), "ce-option-shared-also", ("m1", EditFile(Edit("war", "addOption", "0xL6", fL6,
+                $$""", "after": true, "also": [{"id": "0xL2", "expect": "{{FpLine("0xC4", "Question?")}}"}]""" + opt.Replace("\"$next\"", "\"0xL5\"")))));
+            Ok(also.rec.Edits[0].Applied && Outs(also.db, "0xL6") == "0xO2,0xO1,0xQ1" && Outs(also.db, "0xL2") == "0xO1,0xK1,0xQ1" && string.Join(",", also.rec.Edits[0].Menus) == "0xL6,0xL2",
+                "with \"also\", the other line's menu too");
         }
 
         Case("conversation edit: an option added to the menus after lines, going on at lines of the game");

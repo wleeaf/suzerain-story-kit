@@ -665,7 +665,7 @@ export const MORE_LESSONS: Lesson[] = [
       { terms: [
         ['Add lines after', 'New lines play right after the line. After an “Only if” step, pick where: where it holds, or where it doesn’t.'],
         ['Add lines before', 'New lines play just before the line, the “Only if” step or the step, then the game goes on with it.'],
-        ['Add an option', 'A new answer in one of the game’s menus. Click one of its answers (▸ You), or the line just before the menu.'],
+        ['Add an option', 'A new answer in one of the game’s menus. Click one of its answers (▸ You): every menu that offers that answer gets yours too, on whichever path the player came. Or click the line just before a menu, and add more lines whose menus get it.'],
         ['Add a scene', 'A whole new scene, with its own lines and choices, after the line.'],
         ['Only if / hide', 'The line plays only while a rule is true, or is skipped while it is true.'],
         ['Replace the text', 'The line says something else.'],

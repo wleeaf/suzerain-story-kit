@@ -17,6 +17,8 @@ public class EditResult
     /// <summary>The flow nodes the edit added, and the expressions of its new conditions (checked in the game).</summary>
     public List<string> Nodes = new();
     public List<(string id, string expr)> Conditions = new();
+    /// <summary>An added option: the lines (or other nodes) whose menus it joined.</summary>
+    public List<string> Menus = new();
 }
 
 /// <summary>
@@ -34,8 +36,8 @@ public class EditResult
 ///       what followed the anchor before (or for "to" when given). An addScene's entry is a FlowFragment holding the
 ///       scene; its last nodes leave the fragment through its own output pin.
 ///   redirect: the anchor's output pin goes to "to" (or to "entry", a new condition that picks "$to" or "$next").
-///   addOption: the anchor is an option; "entry" joins the menu that lists it (the nearest node above it that is not a
-///       condition), after its other options. "$next" is what follows the anchor option (or "to"). With "after": true
+///   addOption: the anchor is an option; "entry" joins every menu that lists it (each nearest node above it that is
+///       not a condition: an option two lines lead to is in two menus, one on each path), after their other options. "$next" is what follows the anchor option (or "to"). With "after": true
 ///       the anchor is the line the menu follows (its pin lists the options), and "also": [{"id", "expect"}] names more
 ///       such lines whose menus get the same option; there is no "$next" then (use "to", "links" or an end).
 ///   Any op: "links": [{"id", "expect"}] are lines of the game beside the anchor that the new nodes link to by id.
@@ -88,17 +90,21 @@ public static class ConversationEdits
                 r.Applied = true;
                 foreach (var m in shared.EditedBy.TryGetValue(r.Anchor, out var l) ? l : new()) if (m != rec.ModId && !r.AlsoEditedBy.Contains(m)) r.AlsoEditedBy.Add(m);
                 (shared.EditedBy.TryGetValue(r.Anchor, out var list) ? list : shared.EditedBy[r.Anchor] = new()).Add(rec.ModId);
-                rec.Placed.Add($"{r.Id}: {r.Op} in {r.Conversation} at {r.Anchor}" + (r.AlsoEditedBy.Count > 0 ? $" (also edited by {string.Join(", ", r.AlsoEditedBy)})" : ""));
+                rec.Placed.Add($"{r.Id}: {r.Op} in {r.Conversation} at {r.Anchor}"
+                    + (r.Menus.Count > 0 ? $", in the menu{(r.Menus.Count > 1 ? "s" : "")} after {string.Join(", ", r.Menus)}" : "")
+                    + (r.AlsoEditedBy.Count > 0 ? $" (also edited by {string.Join(", ", r.AlsoEditedBy)})" : ""));
             }
             catch (EditFailed f)
             {
                 store.Rollback(mark);
+                r.Menus.Clear();
                 r.Reason = f.Message;
                 rec.NotPlaced.Add($"{r.Id}: {r.Op} in {(r.Conversation.Length > 0 ? r.Conversation : "?")} not applied: {f.Message}");
             }
             catch (Exception x)
             {
                 store.Rollback(mark);
+                r.Menus.Clear();
                 r.Reason = "the runtime could not apply it: " + x.Message;
                 rec.NotPlaced.Add($"{r.Id}: {r.Op} not applied: {r.Reason}");
             }
@@ -174,19 +180,22 @@ public static class ConversationEdits
             {
                 // "after": the anchor is the line the menu follows; "also": more such lines, sharing the new option.
                 if (after && store.TypeOf(r.Anchor) == "FlowJump") throw new EditFailed("an option can't be added after a jump");
-                var (menu, menuPin) = after ? (r.Anchor, pin) : MenuOf(store, r.Anchor, parent) ?? throw new EditFailed("the option it is added beside is no longer in a menu");
+                List<(string id, int pin)> menus = after ? new List<(string id, int pin)> { (r.Anchor, pin) }.Concat(also.Select(a => (a, 0))).ToList() : MenusOf(store, r.Anchor, parent);
+                if (menus.Count == 0) throw new EditFailed("the option it is added beside is no longer in a menu");
                 var next = to != null ? new List<string> { to } : after ? new List<string>() : Ids(Pins(anchor).FirstOrDefault() as JsonObject);
                 Fill(created, r.Anchor, next, to, false);
-                // The game orders a menu by canvas position (top to bottom, then left to right): put the new option last.
-                var options = store.Gather(menu, menuPin);
+                // The game orders a menu by canvas position (top to bottom, then left to right): put the new option last
+                // (below the last option of every menu it joins).
+                var options = menus.SelectMany(m => store.Gather(m.id, m.pin)).Distinct(StringComparer.Ordinal).ToList();
                 var opt = created.First(c => c.node["$option"] is JsonValue ov && ov.TryGetValue<bool>(out var ob) && ob).node;
                 if (options.Count > 0)
                 {
                     var (x, y) = options.Select(store.PositionOf).OrderBy(p => p.y).ThenBy(p => p.x).Last();
                     opt["Position"] = new JsonObject { ["x"] = x, ["y"] = y + 1 };
                 }
-                foreach (var (m, mpin) in new[] { (menu, menuPin) }.Concat(also.Select(a => (a, 0))))
+                foreach (var (m, mpin) in menus)
                 {
+                    if (!r.Menus.Contains(m)) r.Menus.Add(m);
                     var mp = Pins(store.Edit(m));
                     while (mp.Count <= mpin) mp.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
                     var list = Ids(mp[mpin] as JsonObject);
@@ -373,9 +382,10 @@ public static class ConversationEdits
             }
     }
 
-    /// <summary>The menu an option belongs to: the nearest node above it that is not a condition, and the pin of that
-    /// node the option hangs from. The first such node by id when there are several.</summary>
-    static (string menu, int pin)? MenuOf(FlowStore store, string option, string parent)
+    /// <summary>The menus an option is listed in: each nearest node above it that is not a condition (found through
+    /// conditions), with the pin the option hangs from; by id. An option that several lines lead to (one per path
+    /// through the conversation) is in several menus.</summary>
+    static List<(string menu, int pin)> MenusOf(FlowStore store, string option, string parent)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var queue = new List<string> { option };
@@ -390,7 +400,7 @@ public static class ConversationEdits
                 else found.Add((holder, pin));
             }
         }
-        return found.Count == 0 ? null : found.OrderBy(f => f.Item1, StringComparer.Ordinal).First();
+        return found.Distinct().OrderBy(f => f.Item1, StringComparer.Ordinal).ThenBy(f => f.Item2).ToList();
     }
 
     static JsonNode Clone(JsonNode n) => n == null ? null : JsonNode.Parse(n.ToJsonString());

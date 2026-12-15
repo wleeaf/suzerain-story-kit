@@ -14,6 +14,7 @@
   import { scriptRows, type Row } from '../lib/script.ts';
   import { describeCondition, describeChanges, ACTIONS, CUES } from '../lib/rules.ts';
   import { friendly } from '../lib/vars.svelte.ts';
+  import { menusOf } from '../lib/edits.ts';
   import { EDIT_LABELS, actionsFor, kindOfNode, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
@@ -265,6 +266,9 @@
                   {#each e.also as a, ai (a.id)}<span class="target">Line {lineNo(a.id) ?? '?'}: “{short(nodes?.get(a.id)?.m || nodes?.get(a.id)?.t)}” <button class="ghost small" aria-label="Remove" onclick={() => e.also.splice(ai, 1)}>✕</button></span>{/each}
                   <button class="small" onclick={() => pick(e, 'Click another line whose menu gets the same option.', (id, f) => { if (id !== e.anchor && !e.also.some(a => a.id === id)) e.also.push({ id, expect: f }); })}>Add another line</button>
                   <small class="shint">The option is added to the menu after each of these lines as well (one option, written once).</small></div></div>
+              {:else if gameGraph && menusOf(gameGraph, e.anchor).length > 1}
+                {@const ms = menusOf(gameGraph, e.anchor)}
+                <p class="shint">This answer is in {ms.length} of the game’s menus, one for each way the conversation can get here (after {ms.map(m => `line ${lineNo(m.id) ?? '?'}`).join(' and ')}). The new option is added to all of them.</p>
               {/if}
               <label class="srow"><span class="slab">Button text</span><div class="sctl"><input bind:value={e.option.menu} placeholder="What the option says on its button" /></div></label>
               <label class="srow"><span class="slab">You then say</span><div class="sctl"><input bind:value={e.option.text} placeholder="Optional; the button text when empty" /></div></label>
