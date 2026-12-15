@@ -58,6 +58,30 @@ public static class WarMapKit
 
     /// <summary>The picture's height on the war table (root units): its tiles about the size of the game's, never taller
     /// than the Pales sheet it replaces.</summary>
+    /// <summary>
+    /// The camera bounds for a mod map (x, z on the table; what the map scroller keeps its look-at point in): the box
+    /// inside the camera box of the picture, made smaller by the margins the game's own bounds keep inside the Pales
+    /// sheet. Both pictures lie on the same turned table, so each is given by its four corners on the table and its
+    /// inside box is the middle two x and the middle two z of the corners (for a turn under 45 degrees that box lies
+    /// inside the picture). With the Pales sheet as the camera box this gives the game's bounds back. An axis
+    /// narrower than its two margins keeps its middle.
+    /// </summary>
+    public static (double x0, double x1, double z0, double z1) CameraBounds(
+        IReadOnlyList<(double x, double z)> camera, IReadOnlyList<(double x, double z)> sheet, (double x0, double x1, double z0, double z1) game)
+    {
+        static (double x0, double x1, double z0, double z1) Inside(IReadOnlyList<(double x, double z)> c)
+        {
+            var xs = c.Select(p => p.x).OrderBy(v => v).ToArray(); var zs = c.Select(p => p.z).OrderBy(v => v).ToArray();
+            return (xs[1], xs[2], zs[1], zs[2]);
+        }
+        var cam = Inside(camera); var sh = Inside(sheet);
+        double ml = Math.Max(0, game.x0 - sh.x0), mr = Math.Max(0, sh.x1 - game.x1), mn = Math.Max(0, game.z0 - sh.z0), mf = Math.Max(0, sh.z1 - game.z1);
+        double x0 = cam.x0 + ml, x1 = cam.x1 - mr, z0 = cam.z0 + mn, z1 = cam.z1 - mf;
+        if (x0 > x1) x0 = x1 = (cam.x0 + cam.x1) / 2;
+        if (z0 > z1) z0 = z1 = (cam.z0 + cam.z1) / 2;
+        return (x0, x1, z0, z1);
+    }
+
     public static double TableHeight(WarMapSpec m, double aspect, double sheetHeight, double sheetWidth)
     {
         var size = TileSize(m, aspect);

@@ -37,6 +37,13 @@ static class PlaytestWar
         return wf == null ? "" : $"phase {wf.currentPhaseNo} war turn {wf.GetCurrentWarTurn()}";
     }
 
+    /// <summary>The deployment panel is up and the driver has not deployed this phase's army yet.</summary>
+    public static bool Deploying()
+    {
+        var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
+        return dp != null && dp.IsShowing() && (_deployedFragment != Mgr?.WarFlowManager?.currentWarFragmentData?.NameInDatabase || _deployedFor != Phase);
+    }
+
     public static int Phase => Mgr?.WarFlowManager?.currentPhaseNo ?? 0;
     public static int Turn => Mgr?.WarFlowManager?.GetCurrentWarTurn() ?? 0;
 

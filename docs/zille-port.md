@@ -1454,3 +1454,66 @@ Proof runs (headless, MelonLoader, the zille4 campaign's turn 6 save from 3.1):
 | P2 | the three front towns occupied, the refugee report's turn | “Refugees on the Road to Iza”, its text naming Iza (screenshot) |
 | P3 | the world map again, with the isles' fill-only picture | Rotsla and Wals in the Zille layer's mint inside the map's black coast (150 px) |
 
+
+## After 2.0.0: the war map camera, and a line on the main menu
+
+### The camera could not move at the deployment (player report)
+
+On the first war map of 2.0.0 nothing moved the camera: not the keys, a drag, the screen edge or the wheel. The
+frontline tiles that must each get a land unit were out of view, so the deployment could not be finished and the war
+was blocked. The player's log ends with "War map: the camera opens on tile Tile_85 (deployment)".
+
+**Cause.** `MapScroller.LateUpdate` puts the scroller (the point the camera looks at) on `currentTargetTransform` every
+frame while it has one, and then skips all movement; `MapScroller.GoToTarget(t)` sets that target and only
+`GoToTarget(null)` clears it. `CameraManager.GoToWarTileCentered(tile)` is `GoToTarget(tile)`, and the game always
+follows it with `GoToWarTileCentered(null)`: `WarTileManager.LookAtTile`, `WarTokenManager.MoveCameraToTile`,
+`WarFlowManager.SetupWarEventStoryFragment` (tokens: `GoToTokenCentered(token)` then `(null)` in the token cycling;
+`GoToWarMapCenter` is `GoToTarget(op)`, `GoToTarget(null)`). 2.0.0's `WarMapCamera.Centre` (a postfix on
+`GoToWarMapCenter` and on `WarDeploymentPanel.Show`, which opens a mod map on its middle tile) made only the first
+call, so the scroller followed Tile_85 for the rest of the deployment. The bounds were not the cause.
+
+**Fix (runtime).** `WarMapCamera.Centre` centres through `WarTileManager.LookAtTile`, as the game does (both calls),
+and if the scroller still follows something afterwards it lets go with a warning. The playtest's `"focus"` on a tile
+does the same. While there, the mod map's camera bounds were made to keep the view on the picture: 2.0.0 took the
+outer box of the turned picture's corners, so at the edges the view slid off the picture onto the empty table; now
+they are the box inside the picture's camera box less the margins the game's own bounds keep inside the Pales sheet
+(`WarMapKit.CameraBounds`; MergeTest: the Pales sheet gives the game's bounds back, the Zille picture's bounds lie
+inside it, a box smaller than the margins keeps its middle).
+
+**Regression check (playtest).** A `"pan"` action (`"front"`, a tile name, or `true`) runs `PlaytestCamera`: real
+input on the game's input devices (delta state events, time-stamped on the input system's clock: the first version
+wrote the clock without its offset and the system dropped every event after the device's first native one), so every
+gate the game puts on camera input counts. It picks a target (at the deployment the empty deployable front tile
+farthest from the middle of the view), then: the wheel in and out, the screen edge towards the target, a drag with the
+right button over free map (the game drags with the right button; the left one selects), W/A/S/D held (the game's Move
+action has no arrow keys), then the keys until the target is in the middle of the view, the scroller inside its bounds
+and the middle of the view on the picture; movement is measured on the point of the table in the middle of the view
+(a drag moves the virtual camera, not the scroller), above the camera's own idle sway; at `"deploy P"` (a new action time: phase P's deployment panel is up) it then deploys a
+unit onto the target, only if the tile is on screen and a click there lands on it. `"recentre": "2.0.0"` first
+centres the camera as 2.0.0 did, to show the check catches the bug; `"recentre": "kit"` as the runtime does now. Each
+step is logged with what blocks the camera (scroller target, `IsBlockedByUi` and its parts, UI under the pointer)
+and where the input system has the pointer; the result is `playtest/camera-<label>.json`. `"menuOnly": true`
+photographs the main menu and stops.
+
+Proof (headless, KitLoader, the playtest campaign's turn 4 save played to Operation Northern Crown's first deployment;
+`deploy 1` twice, then `war 1 1`):
+
+| check | what | result |
+|---|---|---|
+| deploy1-0 | `"recentre": "2.0.0"`: the camera centred as 2.0.0 did | the scroller follows Tile_85; edge scroll, right-button drag and W/A/S held: the view does not move (under 0.001, the idle sway); the front tile Tile_84 never comes into view: FAIL, the player's bug. The wheel still zooms (the zoom is not held by the scroller's target) |
+| deploy1-1 | `"recentre": "kit"`: the fixed runtime | wheel 0.200 → 0.100 → 0.201; bottom edge moves the view 0.232; drag 0.041; D held 0.6 s 0.074; the front tile Tile_80 in view (0.38, 0.36); the scroller inside its bounds; Infantry deployed on Tile_80 by a click there: PASS. Then "War: deployed 13 unit(s); begin the operation", phase 1 turn 1 |
+| turn1-2 | phase 1, turn 1, all front tiles held: the tile farthest from the middle | zoom, edge 0.233, drag 0.072, keys 0.077, Tile_S5 brought into view at the south-west corner of the bounds: PASS; the run went on to turn 2 |
+
+The camera bounds were [1.299..2.441, 0.042..0.378] (2.0.0: [1.104..2.578, -0.177..0.687]).
+
+### A line on the main menu
+
+Players could not tell whether the kit was installed. The main menu now has one more line, under the menu panel at
+the bottom right and right-aligned with the game's version line, in the game's own font, size and colour (a copy of
+`MainMenuPanel.versionText`): "Suzerain Story Kit 0.1.0 · The Zille War 2.0.0" (story mods by name and version; more
+than two: "· N mods"; none: "· no story mods"). When a story mod failed to load or loaded with problems (the load
+report's errors, missing items, condition errors, mod.json problems), a second line in a muted red says so and names
+`StoryMods/load-report.json`; if the load report itself could not be written it names `KitLoader.log`. Where there is
+no room under the panel (another aspect ratio) it goes just above the version line. The text is made by
+`MenuMarkerText` (MergeTest cases), the line by `MenuMarker` (a postfix on `MainMenuPanel.Show`, refreshed when the load
+report is written). The kit's README says what the line looks like.

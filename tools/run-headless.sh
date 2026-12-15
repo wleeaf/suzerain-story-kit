@@ -83,11 +83,18 @@ systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=$SWAP_MAX \
   "$RUNTIME/_v2-entry-point" --verb=waitforexitandrun -- "$PROTON/proton" waitforexitandrun ./Suzerain.exe \
   >/tmp/suzerain-headless.out 2>&1 &
 pid=$!
+sleep 1
+# The run's cgroup (the scope): only processes in it are this run's. A game the player starts meanwhile is never touched.
+cg=$(cat /proc/$pid/cgroup 2>/dev/null)
 echo "started (gamescope pid $pid)"
 stop_game() {
   kill -TERM -- -$pid 2>/dev/null; sleep 5; kill -KILL -- -$pid 2>/dev/null
-  for p in $(pgrep -x Suzerain.exe); do kill -KILL $p; done
-  WINEPREFIX=$STEAM_COMPAT_DATA_PATH/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
+  local p other=0
+  for p in $(pgrep -x Suzerain.exe); do
+    case "$(cat /proc/$p/cgroup 2>/dev/null)" in "${cg:-none}"*) kill -KILL $p ;; *) other=1 ;; esac
+  done
+  # wineserver -k ends every Wine process of the prefix: only when no other game runs in it.
+  [ $other = 0 ] && WINEPREFIX=$STEAM_COMPAT_DATA_PATH/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
 }
 # Interrupted: stop the game first (it may still be writing a save), then put the saves back.
 trap 'stop_game; restore_saves; exit 130' INT TERM HUP

@@ -41,9 +41,14 @@ Without it, Proton ignores version.dll and the game starts without mods.
 On Steam Deck, do the install in Desktop Mode, then play in Game Mode.
 
 CHECKING THAT IT WORKS
-Open KitLoader.log in the game folder after reaching the main menu. It should
-contain "Mods are running." and, from ModKit Runtime, "story mod(s) in" with
-the names of your story mods, then "Load report written".
+The main menu shows a small line at the bottom right, under the menu:
+"Suzerain Story Kit 0.1.0" and your story mods by name and version (more than
+two: their number). If a story mod failed to load or had problems, a second
+line says so and points to StoryMods\load-report.json.
+For the details, open KitLoader.log in the game folder after reaching the
+main menu. It should contain "Mods are running." and, from ModKit Runtime,
+"story mod(s) in" with the names of your story mods, then "Load report
+written".
 StoryMods\load-report.json says, for each story mod, what was loaded and what
 was skipped and why.
 The runtime also writes a few files of its own into StoryMods

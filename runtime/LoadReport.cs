@@ -14,6 +14,17 @@ namespace ModKit.Runtime;
 /// Folder and mod.json problems appear as a file entry "mod.json", and their mod in "mods" with loaded: false.</summary>
 public static class LoadReport
 {
+    /// <summary>The last report's summary for the main menu's line; null until a report is made.</summary>
+    public static MenuMarkerText.Summary Last;
+
+    /// <summary>A report entry with something wrong: an error, missing items or problems.</summary>
+    static bool Problems(object entry)
+    {
+        var t = entry.GetType();
+        int Count(string f) => t.GetProperty(f)?.GetValue(entry) is System.Collections.ICollection c ? c.Count : 0;
+        return t.GetProperty("error")?.GetValue(entry) != null || Count("missing") > 0 || Count("conditionErrors") > 0;
+    }
+
     public static void Write(List<StoryMod> mods, List<MergeRecord> merges, List<ModProblem> problems, string modsDir, IKitLog log)
     {
         var report = new List<object>();
@@ -80,7 +91,18 @@ public static class LoadReport
             files = report,
         };
         var path = Path.Combine(modsDir, "load-report.json");
+        // What the main menu's line says (MenuMarker): the mods, whether each loaded, how many files had problems.
+        var summary = new MenuMarkerText.Summary
+        {
+            Mods = mods.Select(m => new MenuMarkerText.Mod(m.Name ?? m.Id, m.Version, !merges.Any(r => r.ModId == m.Id && r.ModLeftOut)))
+                .Concat(problems.Where(p => p.File == "mod.json" && !mods.Any(m => string.Equals(m.Id, p.Mod, StringComparison.OrdinalIgnoreCase)))
+                    .Select(p => p.Mod).Distinct(StringComparer.OrdinalIgnoreCase).Select(id => new MenuMarkerText.Mod(id, "", false)))
+                .ToList(),
+            ProblemFiles = report.Count(r => Problems(r)),
+        };
         Files.WriteAtomic(path, JsonSerializer.Serialize(doc, Files.JsonIndented));
+        summary.State = MenuMarkerText.ReportState.Written;
+        Last = summary;
         log.Msg("Load report written to " + path);
     }
 

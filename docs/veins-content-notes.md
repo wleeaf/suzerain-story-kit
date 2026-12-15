@@ -534,8 +534,24 @@ leaves all of these alone and should refuse mod items in these files.
   the sheet. The picture is a copy of `Pales Map_1` with its large texture slots swapped and their tiling reset.
   `SetupWarFragmentCoroutine` ends with `CameraManager.GoToWarMapCenter(operation.transform)`; even for the game's own
   operations the deployment view opens at the west edge of the table, so for a mod map a postfix sends the camera to
-  the middle tile (`GoToWarTileCentered`). The war map's `MapConfiguration.bounds` are what the camera may look at
+  the middle tile the way the game's `WarTileManager.LookAtTile` does it: `GoToWarTileCentered(tile)` makes the map
+  scroller follow the tile (`MapScroller.GoToTarget`; while it has a target, its `LateUpdate` puts it on the target and
+  skips keys, drag and edge scrolling), and `GoToWarTileCentered(null)` right after lets it go. The game always pairs
+  the two calls (`LookAtTile`, `WarTokenManager.MoveCameraToTile`, `SetupWarEventStoryFragment`; tokens:
+  `GoToTokenCentered` twice in the token cycling); 2.0.0 made only the first, and the camera stayed on the tile through
+  the deployment. The war map's `MapConfiguration.bounds` are what the camera may look at
   (`MapScroller.SetBounds` adds the camera's own offset); the war camera stands 0.82 high looking (0.27, -0.77, 0.58).
+  The game's bounds (centre (1.87, 0.21), size (1.10, 0.60)) lie inside the turned Pales sheet with margins of 0.094
+  (west), 0.036 (east), 0.005 (near) and 0.096 (far); a mod map keeps the same margins inside its picture's camera box
+  (`WarMapKit.CameraBounds`; the outer box of the turned picture's corners lets the view slide off it). Camera input
+  gates (`MapScroller.GetMovementType`): a touch, then the right mouse button held with
+  `GameManager.IsCurrentInputMouseKeyboard` (drag: `ClickDragMovement` keeps the point pressed under the pointer by
+  moving the virtual camera, `SetVirtualCameraDiffPosition`, not the scroller), then the pointer within
+  `screenBorderPercentage` of an edge (edge scrolling, not while the camera manager's `IsPausedRendering`), then the Move
+  action's axis (`SuzerainControls`: W/A/S/D and the gamepad's right stick, not the arrows); the wheel zooms by the sign
+  of `Mouse.scroll.y`. All but
+  touch stop while `CameraManager.IsBlockedByUi` (startup, a follow-up transition, a camera-blocking panel showing,
+  the pointer over UI, the fade, the save picture, the centre panel hiding).
   The war index is not rewritten while a mod map is on the table.
 
 ## 8. Not verified yet

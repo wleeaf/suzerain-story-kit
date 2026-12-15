@@ -198,10 +198,17 @@ static class WarMapBridge
             _bounds ??= _config.bounds;
             var o = _bounds.Value;
             Vector3 W(double u, double v) => t.TransformPoint(new Vector3((float)(left + u * w), (float)(top - v * h), tplAt.z));
-            // The scroller offsets the bounds by the camera's own offset (MapScroller.CalculateOffsetCameraBounds), so
-            // these are bounds of what the camera looks at: the camera box of the picture.
+            // These are bounds of what the camera looks at (the scroller, its look-at point, is clamped to them;
+            // MapScroller.SetBounds hands the camera the same box moved by its offset). The game keeps its bounds inside
+            // the Pales sheet by a margin on each side, so the view stays on the map; a mod map keeps the same margins
+            // inside the picture's camera box (WarMapKit.CameraBounds). The table is turned, so the boxes are the parts
+            // inside the turned pictures: 2.0.0 took the outer box of the corners and let the view slide off the picture.
             var cs = new[] { W(map.Camera[0], map.Camera[1]), W(map.Camera[2], map.Camera[1]), W(map.Camera[0], map.Camera[3]), W(map.Camera[2], map.Camera[3]) };
-            float bx0 = cs.Min(c => c.x), bx1 = cs.Max(c => c.x), bz0 = cs.Min(c => c.z), bz1 = cs.Max(c => c.z);
+            Vector3 S(float x, float y) => t.TransformPoint(new Vector3(x, y, tplAt.z));
+            var ss = new[] { S(x0, y0), S(x1, y0), S(x0, y1), S(x1, y1) };
+            var cb = WarMapKit.CameraBounds(cs.Select(c => ((double)c.x, (double)c.z)).ToList(), ss.Select(c => ((double)c.x, (double)c.z)).ToList(),
+                (o.min.x, o.max.x, o.min.z, o.max.z));
+            float bx0 = (float)cb.x0, bx1 = (float)cb.x1, bz0 = (float)cb.z0, bz1 = (float)cb.z1;
             var nb = new Bounds(new Vector3((bx0 + bx1) / 2, o.center.y, (bz0 + bz1) / 2), new Vector3(bx1 - bx0, o.size.y, bz1 - bz0));
             _config.bounds = nb;
             try { Managers.Instance.cameraManager.SetBounds(nb); } catch { }
@@ -212,6 +219,29 @@ static class WarMapBridge
         Log($"{map.Mod}: {map.Name} laid on the war table: picture {(tex != null ? $"{tex.width}x{tex.height}" : "missing")} over {w:0.##}x{h:0.##} table units ({swapped} texture slot(s)), " +
             $"{made.Count} tiles, {map.Tiles.Sum(x => x.Neighbours.Count) / 2} borders; {_hidden.Count} Pales panel(s) and the {_renamed.Count} Pales tiles hidden; " +
             $"operation at {(Operation != null ? V(Operation.transform.position) : "?")}, camera at {(Camera.main != null ? V(Camera.main.transform.position) : "?")}.");
+    }
+
+    /// <summary>The mod map picture's four corners on the table (x, z), in order round its edge, while a mod map is
+    /// on the table; null otherwise.</summary>
+    public static List<(float x, float z)> PictureCorners()
+    {
+        var mf = _panel != null ? _panel.GetComponent<MeshFilter>() : null;
+        if (mf == null || mf.sharedMesh == null) return null;
+        var b = mf.sharedMesh.bounds;
+        // The panel is a quad: its two widest axes span the picture.
+        var e = b.extents;
+        int thin = e.x <= e.y && e.x <= e.z ? 0 : e.y <= e.z ? 1 : 2;
+        var pts = new List<(float x, float z)>();
+        foreach (var (u, v) in new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) })
+        {
+            var l = b.center;
+            if (thin == 0) l += new Vector3(0, u * e.y, v * e.z);
+            else if (thin == 1) l += new Vector3(u * e.x, 0, v * e.z);
+            else l += new Vector3(u * e.x, v * e.y, 0);
+            var w = _panel.transform.TransformPoint(l);
+            pts.Add((w.x, w.z));
+        }
+        return pts;
     }
 
     /// <summary>The mod tile nearest the middle of the mod tiles, or null.</summary>
@@ -292,6 +322,10 @@ static class WarMapBeforeTiles
 // The war map opens with the camera where the game puts it for the Pales sheet (the west edge, where the deployment
 // is); a mod map is smaller and elsewhere on the table, so when the phase opens (the deployment panel shows, or the
 // game centres the camera on the war map) the camera goes to the middle tile.
+// It goes there as the game's own WarTileManager.LookAtTile does: CameraManager.GoToWarTileCentered(tile) makes the
+// map scroller follow the tile (MapScroller.GoToTarget: every LateUpdate puts the scroller on its target and skips
+// all movement: keys, drag, screen edge), then GoToWarTileCentered(null) lets it go at once. Without the second call
+// the camera stayed fixed on the tile for the whole deployment (2.0.0: no way to reach the front tiles).
 static class WarMapCamera
 {
     static WarTile _said;
@@ -304,7 +338,11 @@ static class WarMapCamera
             var cam = Managers.Instance?.cameraManager;
             if (t != null && cam != null)
             {
-                cam.GoToWarTileCentered(t);
+                var tm = Managers.Instance.WarTileManager;
+                if (tm != null) tm.LookAtTile(t);
+                else { cam.GoToWarTileCentered(t); cam.GoToWarTileCentered(null); }
+                var held = cam.mapScroller != null ? cam.mapScroller.currentTargetTransform : null;
+                if (held != null) { Plugin.Log.Warning($"War map: the camera still follows {held.name} after centring; let go."); cam.mapScroller.GoToTarget(null); }
                 if (_said != t) Plugin.Log.Msg($"War map: the camera opens on tile {t.name} ({why}).");
                 _said = t;
             }

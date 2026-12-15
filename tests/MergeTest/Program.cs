@@ -262,6 +262,8 @@ static class SelfTest
             ConversationEditCases();
             ExpectCases();
             WarCases();
+            MenuMarkerCases();
+            CameraBoundsCases();
         }
         catch (Exception e) { _fail++; Console.WriteLine($"  FAIL [{_case}] threw {e}"); }
         finally { try { Directory.Delete(_root, true); } catch { } }
@@ -1588,6 +1590,63 @@ static class SelfTest
             var back = One("{\"items\": [" + json + "]}");
             Ok(back != null && JsonSerializer.Serialize(WarKit.Resolve(back, t, _ => true, Units, new())) == JsonSerializer.Serialize(WarKit.Resolve(t, t, _ => true, Units, new())),
                 "round trip: " + json[..Math.Min(200, json.Length)]);
+        }
+    }
+
+    static void CameraBoundsCases()
+    {
+        Case("war map: camera bounds inside the turned picture, with the game's margins");
+        {
+            // The Pales war table as the game has it: root at (1.496, 0.299), turned 8.86 degrees, scale 0.695; the
+            // sheet [-0.499, -0.652 .. 1.499, 0.68] in the root; the game's bounds centre (1.87, 0.21), size (1.10, 0.60).
+            double th = 8.86 * Math.PI / 180, sc = 0.695;
+            (double x, double z) W(double x, double y) => (1.496 + sc * (x * Math.Cos(th) + y * Math.Sin(th)), 0.299 + sc * (-x * Math.Sin(th) + y * Math.Cos(th)));
+            List<(double x, double z)> Box(double x0, double y0, double x1, double y1) => new() { W(x0, y0), W(x1, y0), W(x0, y1), W(x1, y1) };
+            var sheet = Box(-0.499, -0.652, 1.499, 0.68);
+            var game = (1.32, 2.42, -0.09, 0.51);
+            var same = WarMapKit.CameraBounds(sheet, sheet, game);
+            Ok(Math.Abs(same.x0 - 1.32) < 1e-9 && Math.Abs(same.x1 - 2.42) < 1e-9 && Math.Abs(same.z0 + 0.09) < 1e-9 && Math.Abs(same.z1 - 0.51) < 1e-9,
+                $"the Pales sheet gives the game's bounds: {same}");
+            // The Zille War's picture: 2 x 0.95 table units over the sheet's middle (2.0.0's bounds were the outer box
+            // of its corners, x 1.104..2.578, z -0.177..0.687, and the view slid off the turned picture).
+            var pic = Box(-0.501, -0.461, 1.499, 0.489);
+            var b = WarMapKit.CameraBounds(pic, sheet, game);
+            bool Inside((double x, double z) p) { var c = pic; var ring = new[] { c[0], c[1], c[3], c[2] }; int sgn = 0;
+                for (int i = 0; i < 4; i++) { var a = ring[i]; var e = ring[(i + 1) % 4]; var cr = (e.x - a.x) * (p.z - a.z) - (e.z - a.z) * (p.x - a.x); int s2 = Math.Sign(cr); if (s2 == 0) continue; if (sgn == 0) sgn = s2; else if (s2 != sgn) return false; }
+                return true; }
+            Ok(Inside((b.x0, b.z0)) && Inside((b.x1, b.z0)) && Inside((b.x0, b.z1)) && Inside((b.x1, b.z1)), $"the bounds lie inside the picture: {b}");
+            Ok(b.x0 > 1.104 + 0.1 && b.x1 < 2.578 - 0.1 && b.z1 < 0.687 - 0.1, "tighter than 2.0.0's outer box");
+            var tiny = WarMapKit.CameraBounds(Box(0.4, 0, 0.5, 0.05), sheet, game);
+            Ok(tiny.x0 == tiny.x1 && tiny.z0 == tiny.z1, $"a camera box smaller than the margins keeps its middle: {tiny}");
+        }
+    }
+
+    static void MenuMarkerCases()
+    {
+        Case("main menu line: the kit and the loaded story mods");
+        {
+            MenuMarkerText.Summary S(params MenuMarkerText.Mod[] mods) => new() { Mods = mods.ToList(), State = MenuMarkerText.ReportState.Written };
+            var zw = new MenuMarkerText.Mod("The Zille War", "2.0.0", true);
+            Ok(MenuMarkerText.Make("0.1.0", null) == "Suzerain Story Kit 0.1.0", "before the report: the kit alone");
+            Ok(MenuMarkerText.Make("0.1.0", S()) == "Suzerain Story Kit 0.1.0 · no story mods", "no mods: " + MenuMarkerText.Make("0.1.0", S()));
+            var one = MenuMarkerText.Make("0.1.0", S(zw));
+            Ok(one == "Suzerain Story Kit 0.1.0 · <noparse>The Zille War</noparse> <noparse>2.0.0</noparse>", "one mod, by name and version: " + one);
+            var two = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("The Borrowed Crown", "", true)));
+            Ok(two.EndsWith("· <noparse>The Borrowed Crown</noparse>") && !two.Contains('\n'), "two mods, a mod with no version: " + two);
+            var three = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("B", "1", true), new MenuMarkerText.Mod("C", "1", true)));
+            Ok(three == "Suzerain Story Kit 0.1.0 · 3 mods", "more than two: a count: " + three);
+            var failed = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("broken", "", false)));
+            Ok(failed.StartsWith("Suzerain Story Kit 0.1.0 · <noparse>The Zille War</noparse>") && failed.Contains("\n") && failed.Contains("1 story mod failed to load") && failed.Contains("StoryMods/load-report.json"),
+                "a mod that failed: a second line naming the report: " + failed);
+            var probs = S(zw); probs.ProblemFiles = 2;
+            var p = MenuMarkerText.Make("0.1.0", probs);
+            Ok(p.Contains("loaded with problems") && p.Contains("StoryMods/load-report.json"), "problems in the report: " + p);
+            var bad = new MenuMarkerText.Summary { Mods = new() { zw }, State = MenuMarkerText.ReportState.Failed };
+            Ok(MenuMarkerText.Make("0.1.0", bad).Contains("KitLoader.log"), "no report made: the log");
+            var tag = MenuMarkerText.Make("0.1.0", S(new MenuMarkerText.Mod("<b>x</b></noparse><size=99>", "1", true)));
+            Ok(!tag.Contains("</noparse><size") , "a name's tags are shown as written: " + tag);
+            var longName = MenuMarkerText.Make("0.1.0", S(new MenuMarkerText.Mod(new string('x', 90), "1", true)));
+            Ok(longName.Length < 120 && longName.Contains("..."), "a long name is shortened");
         }
     }
 

@@ -42,7 +42,7 @@ public static class Plugin
         Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone));
         Patch(typeof(NewsPictureOnArticle), typeof(PlacesBeforeTokenSetup), typeof(MapPaintOnLayers), typeof(MapPaintOnFragment), typeof(WarMapBeforeTiles), typeof(WarMapCameraCentre), typeof(WarMapCameraDeploy));
         Patch(typeof(SaveKeepsQuotes), typeof(TextVersionsOnFormat), typeof(TurnStartFacts), typeof(TurnStartFactsAfterInstruction));
-        Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll));
+        Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow));
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
         try { Playtest.Arm(ModsDir); } catch (Exception e) { Log.Error("Playtest: " + e.Message); }
@@ -127,6 +127,11 @@ static class ReportAfterLoad
         try { GameIndex.Finish(Plugin.Log); }
         catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
         try { LoadReport.Write(Plugin.Mods, Plugin.LastMerge, Plugin.Problems, Plugin.ModsDir, Plugin.Log); }
-        catch (Exception e) { Plugin.Log.Error("Load report failed: " + e); }
+        catch (Exception e)
+        {
+            Plugin.Log.Error("Load report failed: " + e);
+            LoadReport.Last = new MenuMarkerText.Summary { State = MenuMarkerText.ReportState.Failed, Mods = Plugin.Mods.Select(m => new MenuMarkerText.Mod(m.Name ?? m.Id, m.Version, true)).ToList() };
+        }
+        MenuMarker.Refresh();
     }
 }

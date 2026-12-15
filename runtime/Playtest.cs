@@ -17,12 +17,16 @@ namespace ModKit.Runtime;
 /// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
-/// "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
+/// "menuOnly": true (photograph the main menu and stop), "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded),
-/// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2", "lua": "...",
+/// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
 /// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name",
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
+/// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
+/// PlaytestCamera; at "deploy P", while that phase's deployment panel is up, it ends by deploying a unit onto the tile,
+/// unless "deploy": false), "recentre": "kit" | "2.0.0" (before the check, centre the camera as the runtime does, or as
+/// 2.0.0 did, which left it fixed),
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
 /// there)}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
@@ -50,6 +54,8 @@ public static class Playtest
     static List<string> _targets = new();
     static List<string> _play = new();
     static bool _fast;
+    /// <summary>"menuOnly": photograph the main menu and stop.</summary>
+    static bool _menuOnly;
     static Dictionary<string, string> _picks = new();
     static List<string> _prefer = new();
     static List<PtAction> _actions = new();
@@ -57,6 +63,14 @@ public static class Playtest
     sealed class PtAction
     {
         public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click, Map;
+        /// <summary>The camera check (PlaytestCamera): "front" or a tile name; at "deploy P" it also deploys a unit
+        /// onto that tile.</summary>
+        public string Pan;
+        /// <summary>Before the camera check: "kit" centres the camera as the runtime does when a phase opens;
+        /// "2.0.0" as The Zille War 2.0.0's runtime did (the scroller left following the tile), to show that bug.</summary>
+        public string Recentre;
+        /// <summary>"deploy": false: a camera check at deployment that deploys nothing.</summary>
+        public bool NoDeploy;
         public List<string> Prefer = new();
         public List<string> Capture = new();
         /// <summary>War: the enemy takes these tiles ("lose").</summary>
@@ -104,6 +118,7 @@ public static class Playtest
                 _deadline = 60f * (r.TryGetProperty("maxMinutes", out var m) ? m.GetSingle() : 15f);
                 _play = StrList(r, "play");
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
+                _menuOnly = r.TryGetProperty("menuOnly", out var mo) && mo.ValueKind == JsonValueKind.True;
                 _prefer = StrList(r, "prefer");
                 PlaytestProbe.Watch = StrList(r, "watch");
                 PlaytestProbe.Vars = StrList(r, "vars");
@@ -114,7 +129,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -251,6 +266,7 @@ public static class Playtest
                 var menu = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
                 if (menu == null) { _stage = 0; _at = now + 2; return; }
                 Shot("menu");
+                if (_menuOnly) { Stop("the main menu (\"menuOnly\")"); return; }
                 if (_loadTurn > 0) { LoadStart(now); return; }
                 menu.OnNewGameClick();
                 _stage = 2; _at = now + 4; return;
@@ -531,6 +547,9 @@ public static class Playtest
         bool onWar = PlaytestWar.OnWarMap();
         if (onWar)
         {
+            if (PlaytestCamera.Running) { if (PlaytestCamera.Tick()) { _at = now; return; } _at = now + 1; _idle = 0; return; }
+            // "deploy P" actions run while the deployment panel is up, before the army is deployed.
+            if (PlaytestWar.Deploying() && _actions.FirstOrDefault(x => !x.Done)?.At.StartsWith("deploy ", StringComparison.Ordinal) == true && RunActions(now)) return;
             if (PlaytestWar.Step(Say, l => Probe(l), Shot, out var wait)) { _at = now + wait; _idle = 0; _warWaitSince = now; return; }
             if (!PlaytestWar.PlayerTurn())
             {
@@ -630,6 +649,7 @@ public static class Playtest
         return _everDone.Contains(name) || _ended.Contains(name) && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(name) != true;
     }
     static readonly HashSet<string> _everDone = new();
+    static int _panCount;
 
     /// <summary>Whether an action's moment has come. "endturn N" actions run from Idle, just before the turn ends.</summary>
     static bool Due(PtAction a, bool endingTurn)
@@ -647,6 +667,8 @@ public static class Playtest
             case "enabled": return w.Length > 1 && GameFlow.EnabledNotDoneStoryFragmentsNames?.Contains(w[1]) == true;
             case "endturn": return endingTurn && turn >= I(1);
             case "war": return PlaytestWar.OnWarMap() && PlaytestWar.PlayerTurn() && PlaytestWar.Phase == I(1) && PlaytestWar.Turn >= I(2);
+            // "deploy P": the deployment panel of phase P is up, before the driver deploys the army.
+            case "deploy": return PlaytestWar.Deploying() && PlaytestWar.Phase == I(1);
             case "start": return true;
             default: return false;
         }
@@ -705,6 +727,24 @@ public static class Playtest
             catch (Exception e) { Say($"  map {a.Map} failed: {e.Message}"); }
         if (!string.IsNullOrEmpty(a.Probe)) Probe(a.Probe);
         if (!string.IsNullOrEmpty(a.Shot)) Shot(a.Shot);
+        if (!string.IsNullOrEmpty(a.Pan))
+        {
+            if (!PlaytestWar.OnWarMap()) Say("  pan: not on the war map");
+            else
+            {
+                var label = (a.At.StartsWith("deploy ", StringComparison.Ordinal) ? "deploy" : "turn") + PlaytestWar.Phase + "-" + (_panCount++);
+                if (a.Recentre == "2.0.0")
+                {
+                    // The Zille War 2.0.0's centring: the scroller is left following the tile.
+                    var t = WarMapBridge.Middle();
+                    if (t != null) Managers.Instance.cameraManager.GoToWarTileCentered(t);
+                    Say($"  recentre as 2.0.0 did: GoToWarTileCentered({t?.name}) alone");
+                }
+                else if (a.Recentre == "kit") { WarMapCamera.Centre("playtest"); Say("  recentre as the runtime does now"); }
+                PlaytestCamera.Start(label, a.Pan, PlaytestWar.Deploying() && !a.NoDeploy, _dir, Say, Shot);
+                _at = now; _idle = 0; return true;
+            }
+        }
         if (!string.IsNullOrEmpty(a.Show))
         {
             try { Show(a.Show, now); } catch (Exception e) { Say($"  show {a.Show} failed: {e.Message}"); }
@@ -741,14 +781,17 @@ public static class Playtest
         {
             var tile = UnityEngine.Object.FindObjectsOfType<WarTile>().FirstOrDefault(t => t.name == "Tile_" + name || t.name == name);
             if (tile == null) return $"no war tile {name}";
-            cam.GoToWarTileCentered(tile);
+            // As the game does (WarTileManager.LookAtTile): centre, then let the scroller go, or it follows the tile.
+            Managers.Instance.WarTileManager.LookAtTile(tile);
             var tp = tile.transform.position;
             return $"camera on war tile {name} at ({tp.x:0.###}, {tp.z:0.###})";
         }
         var tm = Managers.Instance.tokenManager;
         var tok = tm.GetTokenByTokenDataNameInDatabase(name);
         if (tok == null) return $"no map place {name} on the map";
+        // As the game's token cycling does: centre on it, then GoToTokenCentered(null) lets the scroller go.
         cam.GoToTokenCentered(tok);
+        cam.GoToTokenCentered(null);
         var p = tok.transform.position;
         var what = $"camera on {name} at ({p.x:0.##}, {p.z:0.##}), shown {tok.gameObject.activeInHierarchy}";
         if (select) { tm.SelectToken(tok); what += ", selected"; }
