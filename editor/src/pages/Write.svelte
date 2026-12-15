@@ -16,6 +16,8 @@
   import { osPath } from '../lib/paths.ts';
   import { modZipNow } from '../lib/sync.svelte.ts';
   import type { Mod } from '../lib/model.ts';
+  import LessonGuide from '../components/LessonGuide.svelte';
+  import { follow } from '../lib/guide.svelte.ts';
 
   // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
@@ -70,6 +72,15 @@
     { what: 'Rewrite one of the game’s texts', how: 'The title or text of a news article, report, decision and more.', lesson: 'textedit', start: () => addItem(typeById('textedit')!) },
     { what: 'Change one of the game’s decrees', how: 'Its wording, cost, rules, what signing it does, the councillors’ reactions.', lesson: 'decreeedit', start: () => addItem(typeById('decreeedit')!) },
   ];
+  // A new writer with an empty mod gets a simple first screen: name it, add a first conversation. Once the mod has
+  // something in it, or the writer asks for the whole page once, the full overview shows (kept in this browser).
+  const FULL_KEY = 'modkit.fullOverview';
+  let fullAsked = $state((() => { try { return localStorage.getItem(FULL_KEY) === '1'; } catch { return false; } })());
+  function showFull(v: boolean) {
+    fullAsked = v;
+    try { if (v) localStorage.setItem(FULL_KEY, '1'); else localStorage.removeItem(FULL_KEY); } catch { /* not kept: fine */ }
+  }
+  const simple = $derived(total === 0 && !fullAsked);
   const errorCount = $derived((build.out?.problems ?? []).filter(p => p.level === 'error').length);
   let zipping = $state(false);
   async function downloadNow() {
@@ -82,8 +93,20 @@
   }
 </script>
 
+{#snippet nameBox()}
+  <label class="box"><span>Name</span><input bind:value={() => app.mod.name, v => renameMod(app.mod, v)} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.{#if simple}{' '}Its folder in <code>StoryMods</code>: <code>{app.mod.id}</code>.{/if}</small></label>
+{/snippet}
+{#snippet storyBox()}
+  <label class="box"><span>Story</span>
+    <select bind:value={app.mod.pack} disabled={!packs.length}>
+      {#each packs as p}<option value={p.NameInDatabase}>{p.DisplayName}</option>{/each}
+      {#if !packs.length}<option value={app.mod.pack}>{app.mod.pack.replace('StoryPack_', '')}</option>{/if}
+    </select><small>Your conversations happen in this story. The lessons use Rizia.{#if !packs.length} Connect the game to choose another.{/if}</small></label>
+{/snippet}
+
 <div class="ws" class:with-side={(!!conv || !!item) && panel.open}>
   <div class="sheet" id="write-main" tabindex="-1">
+    <LessonGuide />
     {#key sub + itemId}
     <div class="pane">
     {#if sub === 'memory'}
@@ -96,6 +119,27 @@
       <ConversationEditor bind:conv={app.mod.conversations[index]} />
     {:else if item}
       <ItemForm bind:item={app.mod.items[itemIndex]} />
+    {:else if simple}
+      <section class="overview first">
+        <h1>Start your mod</h1>
+        <p class="lead">Two steps to begin. Everything else can wait.</p>
+        {#if !app.index}
+          <div class="callout warn"><b>First, set up.</b> The editor needs your game connected to know its characters, places and turns. <a href="#/setup">Go to Set up</a>; it takes about ten minutes, once.</div>
+        {/if}
+        <ol class="fs">
+          <li>
+            <h2><span class="fsn" aria-hidden="true">1</span>Name your mod</h2>
+            <div class="boxes form">{@render nameBox()}{@render storyBox()}</div>
+          </li>
+          <li>
+            <h2><span class="fsn" aria-hidden="true">2</span>Add your first conversation</h2>
+            <p>A scene on the map: a character speaks, the player picks an answer, and the answer can change the story.</p>
+            <button class="primary big" onclick={() => addConversation()}>+ Add your first conversation</button>
+            <p class="hint">New to this? <button class="linkish" onclick={() => follow('first')}>Follow the lesson step by step</button>: its steps stay at the top of this page while you work.</p>
+          </li>
+        </ol>
+        <p class="else">Something else in mind? <button class="linkish" onclick={() => showFull(true)}>Show the whole page</button>, with every kind of content and the download. Or <label class="linkish">open a project file…<input type="file" accept=".json" class="vh" onchange={openProject} /></label></p>
+      </section>
     {:else}
       <section class="overview">
         <h1>Your mod</h1>
@@ -115,12 +159,8 @@
 
         <h2 class="part"><span class="pn">Part A</span>Name and story</h2>
         <div class="boxes form">
-          <label class="box"><span>Name</span><input bind:value={() => app.mod.name, v => renameMod(app.mod, v)} placeholder="e.g. Hugo’s Secrets" /><small>Shown in the game’s mod list and the load report.</small></label>
-          <label class="box"><span>Story</span>
-            <select bind:value={app.mod.pack} disabled={!packs.length}>
-              {#each packs as p}<option value={p.NameInDatabase}>{p.DisplayName}</option>{/each}
-              {#if !packs.length}<option value={app.mod.pack}>{app.mod.pack.replace('StoryPack_', '')}</option>{/if}
-            </select><small>Your conversations happen in this story. The lessons use Rizia.{#if !packs.length} Connect the game to choose another.{/if}</small></label>
+          {@render nameBox()}
+          {@render storyBox()}
           <label class="box"><span>Folder name</span><input bind:value={() => app.mod.id, v => (app.mod.id = folderId(v))} onchange={() => { app.mod.id = app.mod.id.replace(/^-+|-+$/g, '') || 'my-mod'; }} spellcheck="false" /><small>Your mod’s folder in <code>StoryMods</code>. Lowercase letters, digits and dashes.{#if folderIsAuto(app.mod) && !folderStuck}{' '}It follows the name until you type one here.{/if}</small>
             {#if folderStuck}<small class="note" role="note"><b>No longer follows the name.</b> {folderStuck}</small>{/if}</label>
           <label class="box"><span>Version</span><input bind:value={app.mod.version} /><small>Raise it when you share an update, e.g. 0.2.0.</small></label>
@@ -129,7 +169,7 @@
 
         <h2 class="part"><span class="pn">Part B</span>Contents</h2>
         {#if total === 0}
-          <div class="callout tip"><b>Nothing written yet.</b> Pick one of the things under “What do you want to make?” above, click <b>+ New …</b> in the list on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
+          <div class="callout tip"><b>Nothing written yet.</b> <button class="linkish" onclick={() => showFull(false)}>Back to the simple start</button>. Pick one of the things under “What do you want to make?” above, click <b>+ New …</b> in the list on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
         {:else}
           {#if app.mod.conversations.length}
             <h3 class="group">Conversations</h3>
@@ -205,6 +245,16 @@
   .sheet { min-width: 0; padding: 2rem 2.5rem 6rem; }
   .sheet:focus { outline: none; }
   .overview { max-width: 54rem; margin: 0 auto; }
+  .fs { list-style: none; padding: 0; margin: 1.4rem 0 0; display: flex; flex-direction: column; gap: 1rem; }
+  .fs > li { padding: 1rem 1.2rem 1.2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+  .fs h2 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .6rem; font-size: 1.25rem; }
+  .fsn { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: .95rem; }
+  .fs p { margin: 0 0 .8rem; }
+  .fs .hint { margin: .8rem 0 0; }
+  .else { margin-top: 1.4rem; color: var(--text-2); }
+  .linkish { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; font-weight: 600; }
+  .linkish:hover { color: var(--accent-2); }
+  .linkish:focus-visible, .linkish:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
   .starts { border: 1px solid var(--line); border-radius: 8px; padding: .2rem 1rem .8rem; margin: 1.2rem 0 1.8rem; background: var(--surface-2); }
   .starts summary { padding: .6rem 0; font-weight: 650; font-size: 1.02rem; display: flex; align-items: center; }
   .starts ul { list-style: none; margin: .2rem 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
