@@ -148,5 +148,5 @@ sets (5). Still open:
 `tools/re/` (our code, no game code): `addrmap.py` maps method addresses from Cpp2IL dummy DLLs; `sym.py` annotates
 Cpp2IL's ISIL dump with method names, string literals, classes, generic methods and static fields; `pe.py` reads
 GameAssembly.dll and the metadata. The work dir is `../lab/cpp2il-4.0` (dummy DLLs, `cs/`, `isil/` for the game's
-assemblies); the full ISIL dump (419 MB) is on workhorse in `~/zw-interop/tools/isil_out`. Example:
+assemblies; the full ISIL dump is 419 MB, kept outside the repo). Example:
 `cd ../lab/cpp2il-4.0 && python3 ../../modkit/tools/re/sym.py isil/Assembly-CSharp/PersistenceManager.txt LoadDatabase`

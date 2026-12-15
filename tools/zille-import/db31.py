@@ -2,7 +2,7 @@
 importer needs to follow 3.1 references into 4.0: per conversation its title and articy id, per entry its articy id,
 speaker, text, menu text, condition and script, and the 3.1 variable names.
 
-usage: db31.py <dialogue_db.json> <out.json>     (needs ~3 GB: run it on workhorse or under a memory cap)
+usage: db31.py <dialogue_db.json> <out.json>     (needs ~3 GB: run it under a memory cap)
 """
 import json
 import sys
