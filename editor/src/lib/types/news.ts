@@ -18,7 +18,7 @@ export const news: ContentType = {
       { key: 'picture', kind: 'image', label: 'Picture', empty: 'No picture', hint: 'A picture printed above the text, as wide as the article. Upload a PNG; a wide picture (about 16 by 9) fits best.' },
     ] },
     { title: 'When it is published', fields: [
-      { key: 'publish', kind: 'select', options: PUBLISH, label: 'Published', hint: 'It shows in the news of the turn it is published in.' },
+      { key: 'publish', kind: 'select', options: PUBLISH, label: 'Published', hint: 'It shows in the news of the turn it is published in, on top of its newspaper: the newest article comes first.' },
       { key: 'rule', kind: 'rule', label: 'Publish when', hint: 'Checked at the start of every step; published once, the first time it is true.', empty: 'Pick a rule', show: it => it.publish === 'rule' },
     ] },
   ],

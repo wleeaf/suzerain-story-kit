@@ -362,6 +362,14 @@ are marked with `[LookupField("<Type>")]` in `Data` classes, which gives the edi
 - `NewsData` (2809): `Title`, `Description`, `Newspaper` (a `NewsCategoryData`), `IsEnabledVariable`, `TurnNo` and
   `Index` (stamped when enabled), `IsRead`, `IsNotificationActive`. `EnableNews(name)` (`News.Enable`) stamps the turn,
   assigns the index and sets the variable; the panel shows this turn's news per paper (`News.OfThisTurn`).
+- Order on the page: `Index` is a counter per newspaper (`News.AssignArticleIndex`: the paper's highest + 1);
+  `EntityDataManager.NewsData` is sorted by it, highest first (`OrderByDescending`, ties in database order), and the
+  panel lists the turn's articles in that order, so the newest is on top. An article published by its variable only
+  (most of the game's: `News_Turn04_V_... = true;` in a decision's end instruction) keeps `Index` -1 until
+  `News.SortByIndex` numbers the turn's enabled articles, which the game calls only in
+  `NewsPanel.OnNewsCategoryChanged`, after `NewsPanel.Setup` has built the list: such an article showed at the
+  bottom. The runtime calls `News.SortByIndex` before `Setup` (runtime/NewsOrder.cs; `Setup` runs after every story
+  fragment, through `Panels.UpdatePanels`), so every article is numbered right after the fragment that published it.
 - `NewsCategoryData` (8): a newspaper: logo and button image keys, `IsNewspaperDisabledCondition`. The panel builds a
   toggle per newspaper (`NewsPanel.CreateNewsCategoryToggle`). Data only: yes; a new newspaper needs images (reuse
   existing keys, or the image hook).
