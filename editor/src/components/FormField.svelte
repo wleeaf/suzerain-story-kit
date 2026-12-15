@@ -138,7 +138,7 @@
       {:else if f.kind === 'yesno'}
         <select id="{uid}-in" bind:value={() => item[f.key] ? 'yes' : 'no', v => (item[f.key] = v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>
       {:else if f.kind === 'select'}
-        <select id="{uid}-in" bind:value={item[f.key]}>{#each f.options as [v, l]}<option value={v}>{l}</option>{/each}</select>
+        <select id="{uid}-in" bind:value={() => item[f.key] ?? f.options[0]?.[0], v => (item[f.key] = v)}>{#each f.options as [v, l]}<option value={v}>{l}</option>{/each}</select>
       {:else if f.kind === 'image'}
         <ImageField id="{uid}-in" bind:value={item[f.key]} empty={f.empty} fit={f.fit} />
       {:else if f.kind === 'pick'}

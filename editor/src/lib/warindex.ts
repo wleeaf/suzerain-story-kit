@@ -62,6 +62,14 @@ function boundsOf(tiles: WarTile[]): [number, number, number, number] {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+/** What a board on a war map of the mod stands on when no war index is connected: the map comes from the mod, so only
+ *  the game's unit types (and its own operations, objectives and settings) are missing. */
+export const NO_WAR_INDEX = 'no war index';
+export const noWarIndex = (): WarIndex => ({ format: 1, stamp: '', source: NO_WAR_INDEX, map: { name: '', pack: WAR_PACK, bounds: [0, 0, 1, 1], tiles: [] },
+  unitTypes: [], objectives: [], operations: [], settings: {} });
+/** Whether a war index is the player's (and so knows the game's unit types), not the stand-in above. */
+export const knowsGame = (w: WarIndex | null | undefined) => !!w && w.source !== NO_WAR_INDEX;
+
 /** The war index the editor has (non-reactive; state.svelte.ts keeps a version to react to). */
 export const warStore: { current: WarIndex | null } = { current: null };
 export const getWar = () => warStore.current;
@@ -192,6 +200,8 @@ export function boardProblems(w: WarIndex, b: Board): { level: 'error' | 'warnin
     const ty = unitOf(w, u.unit);
     const tile = tileOf(w, u.tile);
     const name = ty ? unitLabel(w, u.unit) : u.unit;
+    // Without the war index the game's unit types are unknown: only where the unit stands can be checked.
+    if (!ty && !knowsGame(w)) { if (!inOp.has(u.tile)) err(`${where}: ${name} stands on tile ${u.tile}, which doesn’t take part.`); return; }
     if (!ty) { err(`${where}: “${u.unit}” isn’t a unit type of the game.`); return; }
     if (!inOp.has(u.tile)) { err(`${where}: ${name} stands on tile ${u.tile}, which doesn’t take part.`); return; }
     const sea = effectiveTile(w, b, u.tile).type === 'Sea' || tile?.type === 'Sea';

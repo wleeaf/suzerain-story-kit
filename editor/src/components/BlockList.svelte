@@ -129,7 +129,7 @@
         </div>
 
       {:else if b.t === 'choice'}
-        <label class="check repeat"><input type="checkbox" bind:checked={b.repeat} /> Come back to this menu after each answer (a question menu)</label>
+        <label class="check repeat"><input type="checkbox" bind:checked={() => !!b.repeat, v => (b.repeat = v)} /> Come back to this menu after each answer (a question menu)</label>
         <div class="options">
           {#each b.options as o, oi (o.id)}
             <div class="option">
@@ -149,9 +149,9 @@
                     <textarea bind:value={o.text} rows="2" placeholder="Leave empty to use the option text"></textarea></label>
                   <div class="field"><span>Show this option only if</span><RuleEditor bind:value={o.cond} empty="Always shown" /></div>
                   <div class="field"><span>When picked, change memory</span><ChangeEditor bind:value={o.effects} /></div>
-                  <label class="check"><input type="checkbox" bind:checked={o.action} /> An action, not words: shown in italics, like “Say nothing.”</label>
-                  <label class="check"><input type="checkbox" bind:checked={o.once} /> Only once: hide it after it has been picked</label>
-                  {#if b.repeat}<label class="check"><input type="checkbox" bind:checked={o.leave} /> Leaves the menu and goes on with the conversation</label>{/if}
+                  <label class="check"><input type="checkbox" bind:checked={() => !!o.action, v => (o.action = v)} /> An action, not words: shown in italics, like “Say nothing.”</label>
+                  <label class="check"><input type="checkbox" bind:checked={() => !!o.once, v => (o.once = v)} /> Only once: hide it after it has been picked</label>
+                  {#if b.repeat}<label class="check"><input type="checkbox" bind:checked={() => !!o.leave, v => (o.leave = v)} /> Leaves the menu and goes on with the conversation</label>{/if}
                 </div>
               </details>
               <div class="then picked"><span class="subno" aria-hidden="true">{num(i)}{LETTER(oi)}</span>If picked:</div>

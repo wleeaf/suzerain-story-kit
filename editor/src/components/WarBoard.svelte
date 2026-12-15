@@ -8,7 +8,7 @@
   import type { Item } from '../lib/model.ts';
   import {
     DEFENCES, FLAGS, boardCities, boardLayouts, boardLines, boardProblems, boardTiles, compareTiles, copyTemplate, effectiveTile,
-    newBoard, tileOf, unitLabel, unitOf, type Board, type KitUnit, type TileEdit,
+    newBoard, tileOf, unitLabel, unitOf, knowsGame, type Board, type KitUnit, type TileEdit,
   } from '../lib/warindex.ts';
   import { withModUnits } from '../lib/types/unittype.ts';
   import { MAP_PREFIX, boardWar, mapAspect, modMaps } from '../lib/types/warmap.ts';
@@ -17,7 +17,8 @@
   let { item = $bindable() }: { item: Item } = $props();
   const b = $derived(item.board as Board);
   // On a war map of the mod, the board is that map's tiles (and its picture under them).
-  const w = $derived(boardWar(withModUnits(warNow(), app.mod), app.mod, b.template));
+  // (without the war index, a board on a mod map stands on the map alone: the mod's own unit types are added to it)
+  const w = $derived.by(() => { const bw = boardWar(withModUnits(warNow(), app.mod), app.mod, b.template); return bw && !knowsGame(bw) ? withModUnits(bw, app.mod) : bw; });
   const modMap = $derived(b.template.startsWith(MAP_PREFIX) ? app.mod.items.find(i => i.type === 'warmap' && MAP_PREFIX + i.key === b.template) : undefined);
   const mapPic = $derived(modMap ? app.mod.images.find(i => i.name === modMap.picture) : undefined);
 
@@ -47,7 +48,9 @@
   const problems = $derived(w ? boardProblems(w, b) : []);
   const ops = $derived((w?.operations ?? []).filter(o => !o.operation.startsWith(MAP_PREFIX)));
   const maps = $derived(modMaps(app.mod));
-  const units = $derived((w?.unitTypes ?? []).filter(u => u.class === 'LandUnit' || u.class === 'NavalUnit' || u.class === 'City'));
+  // The game's cities stand on the Pales map; on a war map of the mod only its own cities can be placed.
+  const units = $derived((w?.unitTypes ?? []).filter(u => u.class === 'LandUnit' || u.class === 'NavalUnit' || (u.class === 'City' && (!modMap || (u as any).mine))));
+  $effect(() => { if (units.length && !units.some(u => u.name === unitType)) unitType = units[0].name; });
   const unitsHere = $derived(layouts[layout]?.units ?? []);
   // Fit the view to the tiles (the map's panels reach further than the board).
   const view = $derived.by(() => {
@@ -184,6 +187,9 @@
 {:else if !w}
   <div class="callout warn"><b>The war index isn’t connected.</b> The board is drawn from <code>war-index.json</code>, which the runtime writes next to the game index the first time you open a war in the game (or <code>tools/war-index.py</code> makes it from the game files). Connect it on the <a href="#/setup">Set up</a> page. Until then the operation uses the board of the game’s {b.template.replace('_', ' ')} as it is.</div>
 {:else}
+{#if !knowsGame(w)}
+  <div class="callout warn"><b>The war index isn’t connected.</b> This board is on your own war map, so it is drawn, checked and written out without it. Only the game’s unit types are missing: you can place your own unit types, and units already on the board stay as they are. Connect <code>war-index.json</code> on the <a href="#/setup">Set up</a> page to place the game’s units and check them.</div>
+{/if}
 <div class="board">
   <div class="bar">
     <label class="from">Starts from

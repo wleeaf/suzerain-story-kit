@@ -3,7 +3,7 @@
 // when a phase of an operation on this map opens. An operation picks the map under “The board” (Starts from).
 import type { Item, Mod } from '../model.ts';
 import { type ContentType } from './schema.ts';
-import { WAR_PACK, compareTiles, DEFENCES, type KitOp, type WarIndex, type WarTile } from '../warindex.ts';
+import { WAR_PACK, compareTiles, DEFENCES, noWarIndex, type KitOp, type WarIndex, type WarTile } from '../warindex.ts';
 
 export const MAP_PREFIX = 'map:';
 export interface MapTile {
@@ -58,9 +58,12 @@ export function autoNeighbours(tiles: MapTile[], aspect: number): Record<string,
 /** A mod map as the board sees it: a war index whose map is the mod's tiles (in the picture's height units, y up)
  *  and whose operations include the map itself as a template ("map:<key>"). Unit types come from `w`. */
 export function boardWar(w: WarIndex | null, mod: Mod, template: string): WarIndex | null {
-  if (!w || !template?.startsWith(MAP_PREFIX)) return w;
+  if (!template?.startsWith(MAP_PREFIX)) return w;
   const it = mod.items.find(i => i.type === 'warmap' && i.key === template.slice(MAP_PREFIX.length));
   if (!it) return w;
+  // The map is the mod's own, so the board needs no war index: without one it has the map and no game unit types
+  // (knowsGame says which), and compiles the same.
+  w ??= noWarIndex();
   const A = mapAspect(mod, it);
   const tiles: WarTile[] = (it.tiles as MapTile[]).filter(t => t.shape.length >= 3).map(t => {
     const xs = t.shape.map(p => p[0] * A), ys = t.shape.map(p => -p[1]);

@@ -5,7 +5,7 @@
 import { keyBody, modMigrators, modSet, uid, type Item, type Mod } from '../model.ts';
 import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } from './schema.ts';
 import { MAP_PREFIX, boardWar, type MapTile } from './warmap.ts';
-import { ACTIONS, WAR_PACK, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, newBoard, tileOf, unitLabel, type Board, type WarIndex } from '../warindex.ts';
+import { ACTIONS, WAR_PACK, boardCities, boardLayouts, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, knowsGame, newBoard, tileOf, unitLabel, type Board, type WarIndex } from '../warindex.ts';
 import { withModUnits } from './unittype.ts';
 
 export const SIDES: [string, string][] = [['Player', 'the player'], ['Enemy', 'the enemy']];
@@ -321,8 +321,12 @@ export const warop: ContentType = {
     const onMap = String(it.board?.template ?? '').startsWith(MAP_PREFIX);
     if (onMap && !ctx.mod.items.some(i => i.type === 'warmap' && MAP_PREFIX + i.key === it.board.template))
       ctx.err(`The board is on the war map “${it.board.template.slice(MAP_PREFIX.length)}”, which isn’t in your mod any more. Pick another under “The board”.`);
-    const w = boardWar(ctx.war, ctx.mod, it.board?.template);
+    // On a war map of the mod the board needs no war index; the game's unit types on it are then not checked.
+    const bw = boardWar(ctx.war, ctx.mod, it.board?.template);
+    const w = bw && !knowsGame(bw) ? withModUnits(bw, ctx.mod) : bw;
     if (!w) ctx.warn('The war index isn’t connected, so the board can’t be checked. Connect it on the Set up page (war-index.json, next to the game index).');
+    else if (!knowsGame(w) && [...boardLayouts(w, it.board).flatMap(g => g.units), ...boardCities(w, it.board)].some(u => !w.unitTypes.some(t => t.name === u.unit)))
+      ctx.warn('The war index isn’t connected, so the game’s unit types on the board can’t be checked. The rest of the board is checked, and it is written out the same. Connect it on the Set up page (war-index.json, next to the game index).');
     const inOp = w ? new Set(boardTiles(w, it.board)) : null;
     if (w) for (const p of boardProblems(w, it.board)) (p.level === 'error' ? ctx.err : ctx.warn)(p.text);
     const sceneKeys = new Set([...ctx.mod.items.filter(i => i.type === 'decision').map(i => i.key), ...ctx.mod.conversations.flatMap(c => [c.key, ...(c.repeats ?? []).map((r: any) => r.key)])]);
@@ -339,7 +343,7 @@ export const warop: ContentType = {
       if (e.on === 'land') {
         const units = (e.units ?? []) as { unit: string; when: string }[];
         if (!units.length) ctx.err(`${name} lands no units. Add the units that land.`);
-        const known = w ? new Map(withModUnits(w, ctx.mod)!.unitTypes.map(u => [u.name, u])) : null;
+        const known = w && knowsGame(w) ? new Map(withModUnits(w, ctx.mod)!.unitTypes.map(u => [u.name, u])) : null;
         units.forEach((u, j) => {
           if (!u.unit) ctx.err(`Unit ${j + 1} of ${name.toLowerCase()} has no unit type. Pick one.`);
           else if (known && !known.has(u.unit)) ctx.err(`Unit ${j + 1} of ${name.toLowerCase()} is “${u.unit}”, which is neither a unit type of the game nor one of yours.`);
@@ -357,8 +361,14 @@ export const warop: ContentType = {
       else if (!e.tile) ctx.err(`${name} has no tile. Pick the tile it happens on.`);
       else if (inOp && !inOp.has(e.tile)) ctx.err(`${name} happens on tile ${e.tile}, which doesn’t take part in the operation.`);
       else if (w && e.on === 'capture') {
+        // A side taking a tile it holds at the start is a retaking: fine when the operation also has the other side
+        // taking that tile (a pair of "lost" and "taken back" events), a likely mistake otherwise.
         const owner = effectiveTile(w, it.board, e.tile, -1).owner;
-        if (owner === e.to) ctx.warn(`${name} happens when ${e.to === 'Player' ? 'the player takes' : 'the enemy takes'} tile ${e.tile}, but ${e.to === 'Player' ? 'the player' : 'the enemy'} already holds it when the operation starts, so it only happens after the tile is lost and taken back.`);
+        const lost = it.events.some((x: any) => x !== e && x.on === 'capture' && x.tile === e.tile && x.to && x.to !== e.to);
+        if (owner === e.to && !lost) {
+          const who = e.to === 'Player' ? 'the player' : 'the enemy';
+          ctx.warn(`${name} happens when ${who} takes tile ${e.tile}, which ${who} already holds when the operation starts, so it can only happen after the tile has been lost. If you meant the first capture, pick a tile the other side holds.`);
+        }
       }
       if (e.on === 'unitAction') {
         if (!e.instruction.trim()) ctx.err(`${name} changes nothing. Add the change it makes.`);
