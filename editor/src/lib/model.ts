@@ -285,7 +285,8 @@ export function migrateMod(m: any): Mod {
     str(it, 'id', uid()); str(it, 'type'); str(it, 'key'); str(it, 'title');
     if (typeof it.autoKey !== 'boolean') it.autoKey = false;
     itemMigrators[it.type]?.(it);
-    fixOrder(it);
+    // A map paint's `order` is its drawn order (a number), not a scene order.
+    if (it.type !== 'mappaint') fixOrder(it);
   }
   for (const c of list(m, 'conversations')) {
     for (const k of ['key', 'title', 'subtitle', 'token', 'condition', 'onBegin', 'onEnd']) str(c, k);

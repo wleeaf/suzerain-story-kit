@@ -579,6 +579,14 @@ if (needIndex('model: older projects migrate instead of crashing; hand-typed int
     mg.conversations[0].condition === '' && mg.conversations[1].placement === null, 'migrateMod fills new fields and keeps typed names');
 }
 
+// migrateMod keeps a map paint's drawn order (a number), which is not a scene order.
+{
+  const pm = sampleMod();
+  pm.items.push({ ...newItem(pm, typeById('mappaint')!, 'Isles'), order: 1 } as any);
+  const mg = migrateMod(structuredClone(pm));
+  ok((mg.items.find((i: any) => i.type === 'mappaint') as any).order === 1, 'a map paint keeps its drawn order');
+}
+
 // gameindex: an index from an older runtime without newer lists doesn't crash the compiler.
 if (needIndex('gameindex: an index from an older runtime without newer lists doesn’t crash…')) {
   const partial = normalizeIndex({ ...structuredClone(ix), luaFunctions: undefined, gameflow: undefined } as any);
