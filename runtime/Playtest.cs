@@ -58,6 +58,7 @@ public static class Playtest
     static StreamWriter _tx;
     static MonoBehaviour _handler;
     static List<Choice> _choices;
+    static bool _choicesShot;
     static readonly Dictionary<string, int> _opened = new();
     static bool _inTarget;
     static List<string> _targets = new();
@@ -274,7 +275,7 @@ public static class Playtest
         _choices = new List<Choice>();
         foreach (var c in choices) if (c != null) _choices.Add(c);
         for (int i = 0; i < _choices.Count; i++) Say($"    [{i + 1}] {_choices[i].MenuText}");
-        if (_inTarget) Shot("choices");
+        _choicesShot = false;
     }
 
     public static void Update()
@@ -531,6 +532,9 @@ public static class Playtest
             var ch = _handler.TryCast<ConversationHandler>();
             bool shown = ch == null || ch.responsesAreShown;
             if (_retries > 1) Say($"    (attempt {_retries}: responses shown {shown})");
+            // The menu is photographed once its options are on screen (when offered, the last line is still showing),
+            // and answered on the next try, so the shot is taken before the answer closes it.
+            if (shown && _inTarget && !_choicesShot) { _choicesShot = true; Shot("choices"); _idle = 0; return; }
             if (shown) Respond(_handler, _chosen); else Continue(_handler);
             _idle = 0; return;
         }
