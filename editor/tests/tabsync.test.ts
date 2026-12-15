@@ -1,6 +1,6 @@
 // node --experimental-strip-types tests/tabsync.test.ts — the sync between tabs (src/lib/tabsync.ts), two or three
 // tabs simulated as the worker and the page do it: each page's state, its worker's copy, the edits between them.
-import { TabSync, diff, setAt, getAt, listAfter, mergeOrder, equal, type Op } from '../src/lib/tabsync.ts';
+import { TabSync, diff, setAt, getAt, movedKeys, withExtras, between, firstPlaces, equal, applyOp, type Op } from '../src/lib/tabsync.ts';
 
 let fails = 0, passes = 0;
 function ok(cond: unknown, what: string) { if (cond) passes++; else { fails++; console.error('FAIL ' + what); } }
@@ -12,7 +12,10 @@ class Tab {
   page: Record<string, any>;
   copy: Record<string, any>;
   out: Op[] = [];
-  constructor(id: string, start: Record<string, any>) { this.sync = new TabSync(id); this.page = clone(start); this.copy = clone(start); }
+  constructor(id: string, start: Record<string, any>) {
+    this.sync = new TabSync(id); this.page = clone(start); this.copy = clone(start);
+    this.sync.baseOf = (root, path, kf) => { const a = getAt(this.copy[root], path); return Array.isArray(a) ? a.map((x: any) => x?.[kf]) : undefined; };
+  }
   /** The page sends its changed parts to the worker (outside a batch: this tab's own edits). */
   flush() {
     for (const root of Object.keys(this.page)) {
@@ -27,7 +30,7 @@ class Tab {
   apply(batch: { n: number; ops: Op[] }) {
     for (const op of batch.ops) {
       if (this.page[op.root] === undefined) { if (!op.path.length) this.page[op.root] = clone(op.v); continue; }
-      if (!op.path.length) this.page[op.root] = clone(op.v); else setAt(this.page[op.root], op.path, clone(op.v), !!op.del);
+      if (!op.path.length && !op.lst) this.page[op.root] = clone(op.v); else applyOp(this.page[op.root], clone(op));
     }
     this.sync.echoing = batch.n;
     const fixes: Op[] = [];
@@ -35,7 +38,7 @@ class Tab {
       const old = this.copy[root];
       const d = old === undefined ? [{ path: [], v: this.page[root] }] : diff(old, this.page[root]);
       if (!d.length) continue;
-      const r = this.sync.echo(root, old, d);
+      const r = this.sync.echo(root, old, this.page[root], d);
       this.out.push(...r.local); fixes.push(...r.fix);
     }
     this.copy = clone(this.page);
@@ -75,15 +78,24 @@ const start = { 'c:x': conv(), 't:name': 'My mod' };
   ok(de.length === 1 && de[0].del && equal(de[0].path, ['title']), 'a removed field');
   ok(diff([1, 2], [1, 3]).length === 1 && equal(diff([1, 2], [1, 3])[0].path, [1]), 'arrays without ids, same length: by place');
   ok(equal(diff([1, 2], [1, 2, 3])[0], { path: [], v: [1, 2, 3] }), 'arrays of another length: whole');
+  const f = clone(a); f.body.splice(1, 0, { t: 'line', id: 'n', speaker: 'Vina', text: 'New' }); f.body[0].text = 'Uno';
+  const df = diff(a, f);
+  ok(df.length === 2 && equal(df[0].lst?.order, ['a', 'n', 'b', 'e']) && Object.keys(df[0].lst!.add).join() === 'n' && equal(df[1].path, ['body', '@id:a', 'text']),
+    'a named array: its change (order, the added element) and the edit of a kept element');
 }
 
-// mergeOrder, listAfter
+// movedKeys, places, withExtras
 {
-  ok(equal(mergeOrder(['a', 'b', 'c'], ['a', 'x', 'b']), ['a', 'x', 'b', 'c']), 'mergeOrder puts a new one after its neighbour');
-  ok(equal(mergeOrder(['a'], ['y', 'a']), ['y', 'a']), 'mergeOrder: first when nothing is before it');
-  ok(equal(listAfter(['a', 'b', 'L'], ['b', 'a', 'R'], new Set(), true), ['b', 'L', 'a', 'R']), 'listAfter: the later order, both additions kept');
-  ok(equal(listAfter(['a', 'b', 'L'], ['b', 'a', 'R'], new Set(), false), ['a', 'R', 'b', 'L']), 'listAfter: own order kept, the other addition comes in');
-  ok(equal(listAfter(['a', 'b', 'c'], ['a', 'c'], new Set(['b']), true), ['a', 'c']), 'listAfter: removed goes');
+  ok(movedKeys(['a', 'b', 'c', 'd'], ['b', 'a', 'c', 'd']).length === 1, 'movedKeys: one swap is one move');
+  ok(equal(movedKeys(['a', 'b', 'c'], ['a', 'x', 'b', 'c']), []), 'movedKeys: an addition moves nothing');
+  ok(equal(movedKeys(['a', 'b', 'c', 'd'], ['d', 'a', 'b', 'c']), ['d']), 'movedKeys: d to the top');
+  const ps = firstPlaces(5);
+  ok(ps.every((p, i) => !i || ps[i - 1] < p), 'firstPlaces: in order');
+  let lo = ps[0], hi = ps[1], fine = true;
+  for (let i = 0; i < 200; i++) { const m = between(lo, hi, 'ab'); if (!(lo < m && m < hi)) fine = false; if (i % 2) lo = m; else hi = m; }
+  ok(fine, 'between: always strictly between, 200 times at one spot');
+  ok(between('', '', 'x') !== '' && between('1', '', 'x') > '1' && between('', '1', 'x') < '1', 'between: open ends');
+  ok(equal(withExtras(['a', 'y', 'b'], ['a', 'x', 'b'], new Set()), ['a', 'x', 'y', 'b']), 'withExtras: this tab\'s new one after its neighbour');
 }
 
 // two tabs, different fields of one conversation at the same moment: both kept, everywhere
@@ -168,6 +180,105 @@ const start = { 'c:x': conv(), 't:name': 'My mod' };
   L.receive(A.sync.recent());
   ok(equal(L.page, A.page) && L.page['c:n'].title === 'Made, then renamed', 'a late tab: a new part and its later edit, together');
   ok(!L.send().length, 'a late tab sends nothing back');
+}
+
+// --- named arrays merged element by element: lines, options, sections, memory items, pictures ---
+const texts = (t: Tab) => t.page['c:x'].body.map((b: any) => b.id + (b.text ? '=' + b.text : ''));
+const line = (id: string, text: string) => ({ t: 'line', id, speaker: 'Hugo', text });
+
+// add / add: both tabs add a line after the same one at the same moment: both kept, same order everywhere
+{
+  const A = new Tab('A', start), B = new Tab('B', start), C = new Tab('C', start);
+  A.page['c:x'].body.splice(1, 0, line('x', 'from A'));
+  B.page['c:x'].body.splice(1, 0, line('y', 'from B'));
+  B.page['c:x'].body.push(line('z', 'B at the end'));
+  settle([A, B, C]);
+  ok(equal(A.page, B.page) && equal(B.page, C.page), 'add/add: the tabs agree');
+  ok(['x', 'y', 'z'].every(id => A.page['c:x'].body.some((b: any) => b.id === id)), 'add/add: both tabs\' new lines kept: ' + texts(A));
+  ok(A.page['c:x'].body.length === 6, 'add/add: nothing doubled');
+}
+// add / add into an empty list (a first memory item in each tab)
+{
+  const s0 = { 't:variables': [] as any[] };
+  const A = new Tab('A', s0), B = new Tab('B', s0);
+  A.page['t:variables'].push({ name: 'Mod.A', type: 'Boolean', value: 'False', description: '' });
+  B.page['t:variables'].push({ name: 'Mod.B', type: 'Integer', value: '0', description: '' });
+  settle([A, B]);
+  ok(equal(A.page, B.page) && A.page['t:variables'].length === 2, 'add/add into an empty memory list: both kept');
+}
+// add / remove: one tab removes a line while the other adds one next to it
+{
+  const A = new Tab('A', start), B = new Tab('B', start);
+  A.page['c:x'].body.splice(1, 1);                       // removes b
+  B.page['c:x'].body.splice(2, 0, line('y', 'after b'));  // adds y after b
+  settle([A, B]);
+  ok(equal(A.page, B.page) && equal(texts(A), ['a=One', 'y=after b', 'e']), 'add/remove: the removal and the addition both kept: ' + texts(A));
+}
+// remove / edit: one tab removes a line while the other edits it: the line stays removed (the edit is dropped)
+{
+  const A = new Tab('A', start), B = new Tab('B', start);
+  A.page['c:x'].body.splice(1, 1);
+  B.page['c:x'].body[1].text = 'edited while removed';
+  settle([A, B]);
+  ok(equal(A.page, B.page) && !A.page['c:x'].body.some((b: any) => b.id === 'b'), 'remove/edit: removed in both, not brought back');
+  // and the other order: the edit first, then the removal
+  const C = new Tab('C', start), D = new Tab('D', start);
+  D.page['c:x'].body[1].text = 'edited first'; D.flush(); C.receive(D.send());
+  C.page['c:x'].body.splice(1, 1);
+  settle([C, D]);
+  ok(equal(C.page, D.page) && C.page['c:x'].body.length === 2, 'edit then remove: removed in both');
+}
+// move / add: one tab moves a line while the other adds one
+{
+  const A = new Tab('A', start), B = new Tab('B', start);
+  const b = A.page['c:x'].body.splice(1, 1)[0]; A.page['c:x'].body.unshift(b);   // b to the top
+  B.page['c:x'].body.splice(2, 0, line('y', 'new'));                            // y before the end
+  settle([A, B]);
+  ok(equal(A.page, B.page) && equal(texts(A).map(t => t[0]), ['b', 'a', 'y', 'e']), 'move/add: the move and the addition both kept: ' + texts(A));
+}
+// move / move at the same moment: one order everywhere
+{
+  const A = new Tab('A', start), B = new Tab('B', start);
+  A.page['c:x'].body.reverse();
+  const bb = B.page['c:x'].body; [bb[0], bb[1]] = [bb[1], bb[0]];
+  settle([A, B]);
+  ok(equal(A.page, B.page) && A.page['c:x'].body.length === 3, 'move/move: the tabs agree on one order');
+}
+// options inside a choice: concurrent additions both kept; an edit inside an added option reaches the other tab
+{
+  const withChoice = { 'c:x': { title: 'T', body: [{ t: 'choice', id: 'ch', options: [{ id: 'o1', menu: 'Yes', body: [] }] }] } };
+  const A = new Tab('A', withChoice), B = new Tab('B', withChoice);
+  A.page['c:x'].body[0].options.push({ id: 'o2', menu: 'No', body: [] });
+  B.page['c:x'].body[0].options.push({ id: 'o3', menu: 'Maybe', body: [] });
+  settle([A, B]);
+  A.page['c:x'].body[0].options.find((o: any) => o.id === 'o3').menu = 'Perhaps';
+  settle([A, B]);
+  ok(equal(A.page, B.page) && B.page['c:x'].body[0].options.map((o: any) => o.menu).sort().join() === 'No,Perhaps,Yes', 'options: both added, then edited');
+}
+// many rounds of random edits in three tabs, delivered late: they always agree, and no added line is ever lost
+for (const startSeed of [7, 11, 23, 42, 99]) {
+  let seed = startSeed;
+  const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const tabs = [new Tab('A', start), new Tab('B', start), new Tab('C', start)];
+  const added: string[] = [];
+  const removed = new Set<string>();
+  for (let round = 0; round < 80; round++) {
+    for (const t of tabs) {
+      const body = t.page['c:x'].body;
+      const k = rnd(4);
+      if (k === 0 || body.length < 2) { const id = `n${round}${t.sync.tab}`; body.splice(rnd(body.length + 1), 0, line(id, id)); added.push(id); }
+      else if (k === 1) { const [x] = body.splice(rnd(body.length), 1); removed.add(x.id); }
+      else if (k === 2) { const [x] = body.splice(rnd(body.length), 1); body.splice(rnd(body.length + 1), 0, x); }
+      else body[rnd(body.length)].text = `t${round}`;
+    }
+    if (rnd(3) === 0) settle(tabs);
+    else for (const t of tabs) t.flush();   // edits pile up and cross
+  }
+  settle(tabs);
+  ok(equal(tabs[0].page, tabs[1].page) && equal(tabs[1].page, tabs[2].page), `random edits in three tabs (seed ${startSeed}): they agree`);
+  const ids = new Set(tabs[0].page['c:x'].body.map((b: any) => b.id));
+  ok(added.every(id => ids.has(id) || removed.has(id)), 'random edits: every added line is there unless a tab removed it');
+  ok(ids.size === tabs[0].page['c:x'].body.length, 'random edits: no line doubled');
 }
 
 // an older edit that arrives late doesn't undo a newer one

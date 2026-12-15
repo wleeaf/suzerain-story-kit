@@ -7,7 +7,7 @@
 // compiling and saving happen in the worker, so typing never waits for them.
 import { flushSync, untrack } from 'svelte';
 import { app, build, dx, givenGid, reloadProject, saveMode, saveNow, storeProject, tabIds, warNow } from './state.svelte.ts';
-import { listAfter, newTabId, setAt } from './tabsync.ts';
+import { applyOp, newTabId, withExtras } from './tabsync.ts';
 import type { PageOp } from './build.worker.ts';
 import { route } from './router.svelte.ts';
 import { goNow } from './write.svelte.ts';
@@ -199,11 +199,11 @@ function applyRemote(n: number, ops: PageOp[]) {
   const els: Partial<Record<ListKey, Map<number, object>>> = {};
   for (const op of ops) {
     if (op.order) continue;
-    if (op.root.startsWith('t:')) { setAt(mod, [op.root.slice(2), ...op.path], op.v, !!op.del); continue; }
+    if (op.root.startsWith('t:')) { applyOp(mod, { ...op, path: [op.root.slice(2), ...op.path] }); continue; }
     const key = op.key!;
     if (op.uid !== undefined) {
       const el = (els[key] ??= byUid(key)).get(op.uid);
-      if (el) setAt(el, op.path, op.v, !!op.del);
+      if (el) applyOp(el, op);
     } else if (op.gid && !made.has(op.gid)) {
       // a part new in the other tab
       const list = mod[key] as object[];
@@ -221,7 +221,8 @@ function applyRemote(n: number, ops: PageOp[]) {
     const have = byUid(key);
     const remote = op.order.map(x => (typeof x === 'number' ? x : made.get(x))).filter((u): u is number => u !== undefined && have.has(u));
     const local = list.map(uid);
-    const next = listAfter(local, remote, new Set(op.removed ?? []), !!op.take);
+    // the order it should have; parts of this tab's it doesn't know yet stay after the one before them
+    const next = withExtras(remote, local, new Set(op.removed ?? []));
     if (next.length !== local.length || next.some((u, i) => u !== local[i])) list.splice(0, list.length, ...next.map(u => have.get(u)!));
   }
   if (openConv) {

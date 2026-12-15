@@ -3,7 +3,7 @@
 // the changes and the indexes, and asks for graphs and files.
 import { Builder, LISTS, type ListKey, type ModMessage } from './builder.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
-import { TabSync, diff, elRoot, LIST_ROOT, loadGid, newTabId, type Op } from './tabsync.ts';
+import { TabSync, diff, elRoot, getAt, LIST_ROOT, loadGid, newTabId, type Op, type ListChange } from './tabsync.ts';
 import { warStore } from './warindex.ts';
 import { zip } from './zip.ts';
 import './types/index.ts';
@@ -28,7 +28,9 @@ export type ToWorker =
 
 /** An edit of another tab as the page applies it: a part named by its number in the page (`uid`) or, when it is new
  *  here, by its id (`gid`); a list's order in numbers (ids for the new ones). */
-export type PageOp = Omit<Op, 'order' | 'removed'> & { key?: ListKey; uid?: number; gid?: string; order?: (number | string)[]; removed?: number[]; take?: boolean };
+export type PageOp = Omit<Op, 'lst'> & { key?: ListKey; uid?: number; gid?: string; lst?: ListChange;
+  /** For the list of conversations or items: the parts in order (numbers; ids for the new ones), those removed. */
+  order?: (number | string)[]; removed?: number[] };
 
 export type FromWorker =
   | { t: 'result'; n: number; view: import('./builder.ts').BuildView | null; ms: number }
@@ -106,6 +108,14 @@ function save() {
 // --- The sync between tabs (tabsync.ts) ---
 const tab = newTabId();
 const sync = new TabSync(tab);
+// a list as the worker's copy has it (before the change being compared): for its places, the first time
+sync.baseOf = (root, path, kf) => {
+  if (root.startsWith('L:')) { const key = root.slice(2) as ListKey; return b.orderOf(key).map(u => gidFor(key, u)); }
+  const part = root.startsWith('t:') ? (b.wholeOf(root.slice(2)) ?? b.topOf(root.slice(2)))
+    : (() => { const key: ListKey = root[0] === 'c' ? 'conversations' : 'items'; const u = uids.get(root.slice(2)); return u === undefined ? undefined : b.elOf(key, u); })();
+  const arr = getAt(part, path);
+  return Array.isArray(arr) ? arr.map((x: any) => x?.[kf]) : undefined;
+};
 /** The project open now (its id across tabs), and whether this tab has just opened or started it (saved at once). */
 let proj = '';
 let forceSave = false;
@@ -163,16 +173,18 @@ function track(m: ModMessage) {
   const edits = (root: string, old: unknown, value: unknown) => {
     const d = old === undefined ? [{ path: [], v: value }] : diff(old, value);
     if (!d.length) return;
-    if (sync.echoing) { const r = sync.echo(root, old, d); broadcast(r.local); fixes.push(...r.fix); }
+    if (sync.echoing) { const r = sync.echo(root, old, value, d); broadcast(r.local); fixes.push(...r.fix); }
     else broadcast(sync.local(d.map(e => ({ ...e, root }))));
   };
   if (m.t === 'el') edits(elRoot(m.key, gidFor(m.key, m.uid)), b.elOf(m.key, m.uid), m.value);
   else if (m.t === 'list') {
     const was = b.orderOf(m.key).map(u => gidFor(m.key, u)), now = m.uids.map(u => gidFor(m.key, u));
-    if (initial.delete('list:' + m.key) || sync.echoing) return;
+    if (initial.delete('list:' + m.key)) return;
+    // applying another tab's order: this tab's goes back only if its merge kept something that order lacked
+    if (sync.echoing) { fixes.push(...sync.echoOrder(LIST_ROOT[m.key], now)); return; }
     if (was.length === now.length && was.every((g, i) => g === now[i])) return;
     const live = new Set(now);
-    broadcast(sync.local([{ root: LIST_ROOT[m.key], path: [], order: now, removed: was.filter(g => !live.has(g)) }]));
+    broadcast(sync.local([{ root: LIST_ROOT[m.key], path: [], lst: { kf: 'id', order: now, removed: was.filter(g => !live.has(g)), add: {} } }]));
   } else if (m.t === 'top') {
     if (initial.delete('top')) return;
     for (const [k, v] of Object.entries(m.value)) if (v !== undefined) edits('t:' + k, b.topOf(k), v);
@@ -187,24 +199,21 @@ function take(ops: Op[]) {
   const r = sync.remote(ops);
   toPage(r.n, r.ops);
 }
-function toPage(n: number, ops: (Op & { take?: boolean })[]) {
+function toPage(n: number, ops: Op[]) {
   const out: PageOp[] = [];
-  const listOp = (op: Op & { take?: boolean }): PageOp => {
-    const key = op.root.slice(2) as ListKey;
-    return { ...op, key, order: op.order!.map(g => uids.get(g) ?? g), removed: (op.removed ?? []).map(g => uids.get(g)).filter((u): u is number => u !== undefined) };
-  };
   for (const op of ops) {
-    if (op.order) { out.push(listOp(op)); continue; }
+    if (op.root.startsWith('L:')) {
+      // the list of conversations or items: in the page's numbers (ids for parts new there)
+      const key = op.root.slice(2) as ListKey, ch = op.lst!;
+      out.push({ s: op.s, root: op.root, path: [], key, order: ch.order.map(g => uids.get(g) ?? g),
+        removed: ch.removed.map(g => uids.get(g)).filter((u): u is number => u !== undefined) });
+      continue;
+    }
     if (op.root.startsWith('t:')) { out.push(op as PageOp); continue; }
     const key: ListKey = op.root.startsWith('c:') ? 'conversations' : 'items', gid = op.root.slice(2);
     const uid = uids.get(gid);
     if (uid !== undefined) out.push({ ...op, key, uid } as PageOp);
-    else if (!op.path.length) {
-      out.push({ ...op, key, gid } as PageOp);
-      // its place, when its list's order came before it
-      const last = sync.lastOrder.get(LIST_ROOT[key]) as (Op & { take?: boolean }) | undefined;
-      if (last && last.order!.includes(gid) && !ops.includes(last)) out.push(listOp(last));
-    }
+    else if (!op.path.length) out.push({ ...op, key, gid } as PageOp);   // a part new here (its place: its list's order)
   }
   if (out.length) post({ t: 'remote', n, ops: out });
   postClock();
@@ -215,7 +224,11 @@ bc?.addEventListener('message', (e: MessageEvent) => {
   if (!m || m.from === tab || !proj) return;
   if (m.t === 'switch') { if (m.proj !== proj) post({ t: 'switch' }); return; }
   if (m.proj !== proj) return;
-  if (m.t === 'hello') { const ops = sync.recent(); if (ops.length) bc!.postMessage({ t: 'ops', from: tab, proj, to: m.from, ops }); return; }
+  if (m.t === 'hello') {
+    const ops = sync.recent(), places = sync.placesNow();
+    if (ops.length || places.length) bc!.postMessage({ t: 'ops', from: tab, proj, to: m.from, ops, places });
+    return;
+  }
   if (m.t === 'ops') {
     if (m.to && m.to !== tab) return;
     if (m.seq) {
@@ -224,6 +237,8 @@ bc?.addEventListener('message', (e: MessageEvent) => {
       if (last !== undefined && m.seq > last + 1) hello();
       lastSeq.set(m.from, m.seq);
     }
+    // a catch-up: the lists' places as the other tab has them, then the edits of the last minute
+    if (m.places?.length) { const f = sync.adoptPlaces(m.places); toPage(sync.fixBatch(f).n, f); }
     take(m.ops);
   }
 });
