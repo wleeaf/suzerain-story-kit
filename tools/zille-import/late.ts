@@ -374,6 +374,9 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
     const cr = add('credits', 'The Zille War in the credits', 'ZilleWar_Credits', { at: 'start', rows: [
       { text: 'The Zille War (Wleeaf Edition)', kind: 'primary-group-title' }, { text: 'Wleeaf, Taceddin Sancak', kind: 'primary-name' }] });
     report.converted.push({ what: 'the credits line: the mod’s title and its makers at the head of Rizia’s credits', from: 'CreditsLine (CreditsLine.cs)', to: `credits lines ${cr.key}`, route: 'hand-mapped' });
+    // 3.1's mark on the main menu (MainMenuBadge.cs): its title block under the game's own SUZERAIN logo, which stays.
+    const look = add('menulook', 'The Zille War on the main menu', 'ZilleWar_MainMenuLook', { logo: '', heading: 'THE ZILLE WAR', subtitle: 'Wleeaf Edition', rules: true });
+    report.converted.push({ what: 'the main menu badge: “THE ZILLE WAR” between two gold rules and “Wleeaf Edition” beneath, under the SUZERAIN logo', from: 'MainMenuBadge (MainMenuBadge.cs)', to: `main menu look ${look.key}`, route: 'hand-mapped' });
   }
 }
 
