@@ -2,10 +2,18 @@
  "name": "Suzerain Story Kit",
  "author": "wleeaf",
  "version": "0.1.0",
- "category": "Utilities",
- "category_note": "Pick Utilities if Suzerain's category list has it; otherwise Modders Resources, then Miscellaneous. Nexus's list for the game wasn't checked (it needs a login).",
+ "category": "Miscellaneous",
+ "category_note": "Suzerain's mod section has a single category, Miscellaneous (checked on the live site).",
  "summary": "Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and ModKit Runtime) that you install once in the game folder, plus a free story editor website. Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with Torpor Games.",
- "tags": ["Utilities", "Modders Resources", "Framework", "Story", "Quests", "Linux", "Steam Deck", "Open Source"],
+ "tags": [
+  "Modders Resources",
+  "Framework",
+  "Story",
+  "Quests",
+  "Linux",
+  "Steam Deck",
+  "Open Source"
+ ],
  "tags_note": "Nexus offers a fixed tag list per game: pick those that exist, in this order of preference.",
  "language": "English",
  "install_method": "Manual (no Vortex)",
@@ -16,9 +24,9 @@
   "file_name": "Suzerain-Story-Kit-0.1.0.zip",
   "category": "Main files",
   "version": "0.1.0",
-  "size": "35.4 MB",
-  "bytes": 37122932,
-  "sha256": "351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d",
+  "size": "{ZIP-SIZE}",
+  "bytes": "{ZIP-BYTES}",
+  "sha256": "{ZIP-SHA256}",
   "description": "KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch option in the description."
  },
  "changelog": {
@@ -46,11 +54,26 @@
   "donation_points": "The user decides",
   "custom_text": "KitLoader and ModKit Runtime are open source under the MIT licence: use, change and share them, keeping the licence notice. The third-party components in KitLoader\\licenses keep their own licences (MIT, BSD-2-Clause, and LGPL-3.0 for Il2CppInterop). Story mods made with the kit have their own terms."
  },
- "source": ["https://github.com/wleeaf/suzerain-story-kit", "https://github.com/wleeaf/suzerain-kitloader"],
+ "source": [
+  "https://github.com/wleeaf/suzerain-story-kit",
+  "https://github.com/wleeaf/suzerain-kitloader"
+ ],
  "website": "https://storykit.wleeaf.dev",
  "virustotal": [
-  ["Suzerain-Story-Kit-0.1.0.zip", "351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d", "0 / 64"],
-  ["version.dll", "a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3", "0 / 69"],
-  ["KitLoader\\Mods\\ModKit.Runtime.dll", "751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319", "0 / 69"]
+  [
+   "Suzerain-Story-Kit-0.1.0.zip",
+   "{ZIP-SHA256}",
+   "{ZIP-VT}"
+  ],
+  [
+   "version.dll",
+   "a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3",
+   "0 / 69"
+  ],
+  [
+   "KitLoader\\Mods\\ModKit.Runtime.dll",
+   "751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319",
+   "0 / 69"
+  ]
  ]
 }

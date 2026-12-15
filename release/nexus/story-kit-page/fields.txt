@@ -6,9 +6,8 @@ description.bbcode by src/build-page.py; edit those, then run it again.
 Name:              Suzerain Story Kit
 Author:            wleeaf  (TODO: the Nexus account that uploads it)
 Version:           0.1.0
-Category:          Utilities
-                   Pick Utilities if Suzerain's category list has it; otherwise Modders Resources, then Miscellaneous.
-                   Nexus's list for the game wasn't checked (it needs a login).
+Category:          Miscellaneous
+                   Suzerain's mod section has a single category, Miscellaneous (checked on the live site).
 Language:          English
 Install method:    Manual (no Vortex)
 Adult content:     No
@@ -19,7 +18,7 @@ Summary (294 of 350 characters):
   Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with
   Torpor Games.
 
-Tags:              Utilities, Modders Resources, Framework, Story, Quests, Linux, Steam Deck, Open Source
+Tags:              Modders Resources, Framework, Story, Quests, Linux, Steam Deck, Open Source
                    Nexus offers a fixed tag list per game: pick those that exist, in this order of preference.
 
 AI content:        None. The images are real screenshots and HTML/CSS renders (src/); no AI-generated media, so no "AI
@@ -27,14 +26,14 @@ AI content:        None. The images are real screenshots and HTML/CSS renders (s
 
 FILE
 ----
-Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, 37,122,932 bytes)
+Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, {ZIP-BYTES} bytes)
 File name:         Suzerain Story Kit 0.1.0
 Category:          Main files
 Version:           0.1.0
 Description (205 chars): KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into
                    the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch
                    option in the description.
-SHA-256:           351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+SHA-256:           {ZIP-SHA256}
 
 CHANGELOG
 ---------
@@ -80,8 +79,8 @@ SOURCE / MIRRORS
 
 VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC)
 ----------
-  Suzerain-Story-Kit-0.1.0.zip: 0 / 64
-    https://www.virustotal.com/gui/file/351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+  Suzerain-Story-Kit-0.1.0.zip: {ZIP-VT}
+    https://www.virustotal.com/gui/file/{ZIP-SHA256}
   version.dll: 0 / 69
     https://www.virustotal.com/gui/file/a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3
   KitLoader\Mods\ModKit.Runtime.dll: 0 / 69
@@ -140,3 +139,5 @@ OTHER PLACEHOLDERS IN THE DESCRIPTION
   {URL:zille-war-nexus}  the Zille War's Nexus page (the existing 1.5.0 page, where 2.0.0 goes)
   {URL:sha256-list}      where Suzerain-Story-Kit-0.1.0.sha256 is published (a GitHub release of the kit,
                          or attach it as a second file); or drop that sentence
+  {ZIP-SHA256}, {ZIP-VT}  the rebuilt kit zip's SHA-256 and VirusTotal result (also in fields.json: file.sha256,
+                         file.size, file.bytes, virustotal[0]); version.dll and ModKit.Runtime.dll keep theirs

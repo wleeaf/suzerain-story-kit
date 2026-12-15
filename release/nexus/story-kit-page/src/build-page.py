@@ -49,7 +49,7 @@ L += [f"Name:              {f['name']}", f"Author:            {f['author']}  (TO
       'Tags:              ' + ', '.join(f['tags']), '                   ' + wrap(f['tags_note']), '',
       'AI content:        ' + wrap(f['ai_content']), '']
 fl = f['file']
-L += ['FILE', '----', f"Upload:            {fl['file_name']} (dist/, {fl['bytes']:,} bytes)", f"File name:         {fl['name']}",
+L += ['FILE', '----', f"Upload:            {fl['file_name']} (dist/, {fl['bytes']} bytes)", f"File name:         {fl['name']}",
       f"Category:          {fl['category']}", f"Version:           {fl['version']}",
       f"Description ({len(fl['description'])} chars): " + wrap(fl['description']), f"SHA-256:           {fl['sha256']}", '']
 L += ['CHANGELOG', '---------']
@@ -73,7 +73,9 @@ for k, v in imgmap.items(): L.append(f'    {{IMG:{k}}}  ->  {v}')
 L += ['', 'OTHER PLACEHOLDERS IN THE DESCRIPTION', '-------------------------------------',
       '  {URL:zille-war-nexus}  the Zille War\'s Nexus page (the existing 1.5.0 page, where 2.0.0 goes)',
       '  {URL:sha256-list}      where Suzerain-Story-Kit-0.1.0.sha256 is published (a GitHub release of the kit,',
-      '                         or attach it as a second file); or drop that sentence', '']
+      '                         or attach it as a second file); or drop that sentence',
+      '  {ZIP-SHA256}, {ZIP-VT}  the rebuilt kit zip\'s SHA-256 and VirusTotal result (also in fields.json: file.sha256,',
+      '                         file.size, file.bytes, virustotal[0]); version.dll and ModKit.Runtime.dll keep theirs', '']
 open(os.path.join(PAGE, 'fields.txt'), 'w').write('\n'.join(L))
 
 # ---- contact sheet
