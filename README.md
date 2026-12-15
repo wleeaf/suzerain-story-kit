@@ -375,15 +375,16 @@ a scene order holds some of them back:
 
 ```
 {"format": 1, "items": [
-  {"name": "MyMod_FirstCall", "before": ["Turn01_A_TorasPoliticalOverview"], "blocksTurnEnd": true},
+  {"name": "MyMod_FirstCall", "before": ["Turn01_A_TorasPoliticalOverview"]},
   {"name": "MyMod_SecondCall", "after": ["MyMod_FirstCall"]},
   {"name": "MyMod_Briefing", "blocksWar": true}]}
 ```
 
 `name` is a story fragment (conversation, decision, bill, narration or war fragment) of any mod or of the game.
 While it is enabled and not done: every fragment in its `before` list waits; it waits itself while any fragment of
-its `after` list is enabled and not done; with `blocksWar` the war fragments of the step wait; with `blocksTurnEnd` the
-end-turn button stays hidden and ending the turn is refused. A waiting fragment is taken out of the game's list of
+its `after` list is enabled and not done; with `blocksWar` the war fragments of the step wait. (The end-turn button
+waits for every fragment a mod adds, with or without an order: while one is enabled and not done, the button stays
+hidden and ending the turn is refused. The older `blocksTurnEnd` is still read and changes nothing.) A waiting fragment is taken out of the game's list of
 enabled fragments (`GameFlow.EnabledNotDoneStoryFragments`) each time the step is evaluated, so it is not on the map and
 does not count as open; it comes back as soon as nothing holds it. When every enabled fragment would wait (orders in
 a circle), the first one is let through. Orders naming fragments that don't exist are dropped and reported.
