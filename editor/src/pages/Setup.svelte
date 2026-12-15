@@ -137,7 +137,7 @@
     <ol class="do">
       <li><b>Start Suzerain from Steam</b> as usual{#if !win}{' '}(on a Steam Deck, Game Mode is fine){/if}.</li>
       <li><b>Wait for the main menu.</b> The first start takes longer, about one to two minutes, while KitLoader prepares itself from your copy of the game. No window shows this. It happens once, and once more after each game update.</li>
-      <li><b>Check the main menu.</b> At the bottom right, under the menu, a small line says <b>Suzerain Story Kit {KIT}</b>, followed by your story mods. Then you can quit.</li>
+      <li><b>Check the main menu.</b> In the top-left corner of the screen, a small label says <b>Suzerain Story Kit {KIT}</b>, followed by your story mods. Then you can quit.</li>
     </ol>
     <p>While the game starts, the runtime writes <code>game-index.json</code> and one <code>dialogue-index-….json</code> per story into the <code>StoryMods</code> folder. They describe <i>your</i> copy of the game (characters, places, turns, values and its own texts), so this editor can offer them in its lists. They stay on your computer.</p>
     <details class="more"><summary>No “Suzerain Story Kit” line on the main menu?</summary>

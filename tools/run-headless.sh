@@ -3,6 +3,9 @@
 # computer is in use. Stops when KitLoader.log (in the game folder) matches STOP_ON, or after TIMEOUT seconds.
 #   tools/run-headless.sh [STOP_ON regex] [TIMEOUT seconds]
 #   SEED_SAVES="TurnSave_01-12-2026_18-16-48.json /path/to/fixture.json" tools/run-headless.sh ...
+#   W=1920 H=1080 tools/run-headless.sh ...   the screen size (default 1280x720); the game runs fullscreen at it
+#   GAME_ARGS="-screen-fullscreen 0 -screen-width 1600 -screen-height 900" ...   more arguments for the game
+#       (Unity's player options: here a window smaller than the screen)
 # Linux + Steam only. Steam must be running (the game checks ownership through it). The game folder must be on
 # KitLoader (the Suzerain Story Kit): its version.dll and KitLoader/Mods/ModKit.Runtime.dll.
 #
@@ -31,6 +34,9 @@ SAVES=$TEST_PREFIX/$SAVES_IN_PFX
 FIXTURES=${FIXTURES:-$HOME/.local/share/modkit/test-fixtures}
 SEED_SAVES=${SEED_SAVES:-}
 KEEP_SAVES=${KEEP_SAVES:-0}
+W=${W:-1280}
+H=${H:-720}
+GAME_ARGS=${GAME_ARGS:--screen-fullscreen 1 -screen-width $W -screen-height $H}
 
 pgrep -x steam >/dev/null || { echo "Steam is not running." >&2; exit 2; }
 pgrep -x Suzerain.exe >/dev/null && { echo "Suzerain is already running." >&2; exit 2; }
@@ -100,8 +106,8 @@ start=$(date +%s)
 cd "$GAME"
 # The scope runs the command in place, as its own process group (systemd-run calls setsid), so $! and -$! still work.
 systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=$SWAP_MAX \
-  gamescope --backend headless -W 1280 -H 720 -- \
-  "$RUNTIME/_v2-entry-point" --verb=waitforexitandrun -- "$PROTON/proton" waitforexitandrun ./Suzerain.exe \
+  gamescope --backend headless -w "$W" -h "$H" -W "$W" -H "$H" -- \
+  "$RUNTIME/_v2-entry-point" --verb=waitforexitandrun -- "$PROTON/proton" waitforexitandrun ./Suzerain.exe $GAME_ARGS \
   >/tmp/suzerain-headless.out 2>&1 &
 pid=$!
 sleep 1

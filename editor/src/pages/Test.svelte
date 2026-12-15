@@ -230,7 +230,7 @@
       {/if}
       <h3>Other things to check</h3>
       <ul>
-        <li>Is the Suzerain Story Kit installed: <code>version.dll</code> next to <code>Suzerain.exe</code>, and <code>ModKit.Runtime.dll</code> in <code>{osPath('KitLoader/Mods')}</code>? Does the main menu show “Suzerain Story Kit” at the bottom right? On Linux or Steam Deck, is the launch option set? (<a href="#/setup">Set up</a>, step 1)</li>
+        <li>Is the Suzerain Story Kit installed: <code>version.dll</code> next to <code>Suzerain.exe</code>, and <code>ModKit.Runtime.dll</code> in <code>{osPath('KitLoader/Mods')}</code>? Does the main menu show “Suzerain Story Kit” in the top-left corner? On Linux or Steam Deck, is the launch option set? (<a href="#/setup">Set up</a>, step 1)</li>
         <li>No load report at all? KitLoader didn’t start the runtime. <code>KitLoader.log</code> in the game folder says why.</li>
         <li>Did you play to the right turn, in a campaign of {story}?</li>
         <li>Does it have a rule (“Only available if”, “Publish when”, …) that was false at that point?</li>
