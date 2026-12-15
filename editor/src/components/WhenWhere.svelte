@@ -101,7 +101,7 @@
     <details class="cond" open={ordered} ontoggle={e => { if (e.currentTarget.open && !order) order = newOrder(); }}>
       <summary><i aria-hidden="true">{n + (extra ? 4 : 3)}.</i>In its step… {ordered ? '(has an order)' : ''}</summary>
       <div class="inner">
-        <p class="hint">A step can hold several scenes, and the player opens them in any order. Here the {word} can wait for another scene, make another scene wait for it, or keep the player from the war table or the end of the turn until it is done.</p>
+        <p class="hint">A step can hold several scenes, and the player opens them in any order. Here the {word} can wait for another scene, make another scene wait for it, or keep the player from the war table until it is done. The turn never ends before it is done: as with the game’s own scenes, the end-turn button waits until every scene of your mod that has come up is done.</p>
         {#if order}
           {@const o = order}
           {#each [['after', 'Opens only after', 'Optional: a scene of the same step', 'and after'], ['before', 'Comes before', 'Optional: a scene that waits for this one', 'and before']] as [k, label, hint, more]}
@@ -116,7 +116,6 @@
             </div>
           {/each}
           <label class="chk"><input type="checkbox" bind:checked={order.blocksWar} /> The war table waits until it is done</label>
-          <label class="chk"><input type="checkbox" bind:checked={order.blocksTurnEnd} /> The player can’t end the turn until it is done</label>
         {/if}
       </div>
     </details>

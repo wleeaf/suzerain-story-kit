@@ -642,7 +642,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
         }
       }
       const item = { name: key, ...(lists.after.length ? { after: lists.after } : {}), ...(lists.before.length ? { before: lists.before } : {}),
-        ...(o.blocksWar ? { blocksWar: true } : {}), ...(o.blocksTurnEnd ? { blocksTurnEnd: true } : {}) };
+        ...(o.blocksWar ? { blocksWar: true } : {}) };
       ctx.kit('SceneOrder', item);
     },
     luaRule: src => exprLua(src, isEnum),

@@ -50,11 +50,13 @@ export interface ChoiceOption {
 
 export type Anchor = { mode: 'with' | 'before' | 'after'; fragment: string };
 /** The order of a scene within its step (kit/SceneOrder.json): it opens only once the scenes `after` names are done,
- *  the scenes `before` names wait until it is done, and it can hold the war table or the end of the turn until it is
- *  done. A name may be a conversation of the mod: it stands for every time that conversation comes up. */
-export interface Order { after: string[]; before: string[]; blocksWar: boolean; blocksTurnEnd: boolean }
-export const newOrder = (): Order => ({ after: [], before: [], blocksWar: false, blocksTurnEnd: false });
-export const hasOrder = (o: Order | null | undefined): o is Order => !!o && !!(o.after.some(x => x.trim()) || o.before.some(x => x.trim()) || o.blocksWar || o.blocksTurnEnd);
+ *  the scenes `before` names wait until it is done, and it can hold the war table until it is done. A name may be a
+ *  conversation of the mod: it stands for every time that conversation comes up. The end of the turn needs no order:
+ *  it always waits until every scene of a mod is done (`blocksTurnEnd` was that choice in older projects; it is
+ *  read as "no" and changes nothing). */
+export interface Order { after: string[]; before: string[]; blocksWar: boolean; /** Older projects only; no effect. */ blocksTurnEnd?: boolean }
+export const newOrder = (): Order => ({ after: [], before: [], blocksWar: false });
+export const hasOrder = (o: Order | null | undefined): o is Order => !!o && !!(o.after.some(x => x.trim()) || o.before.some(x => x.trim()) || o.blocksWar);
 
 export interface Conversation {
   key: string;           // NameInDatabase, unique in the game
@@ -252,7 +254,10 @@ function fixOrder(o: any) {
     const v = o.order[k];
     o.order[k] = typeof v === 'string' ? (v.trim() ? [v.trim()] : []) : Array.isArray(v) ? v.filter((x: unknown) => typeof x === 'string') : [];
   }
-  for (const k of ['blocksWar', 'blocksTurnEnd'] as const) o.order[k] = o.order[k] === true;
+  o.order.blocksWar = o.order.blocksWar === true;
+  // "Can't end the turn until it is done" is the rule for every scene of a mod now: an older project's choice is
+  // kept as "no" (the file reads as before; it changes nothing either way).
+  if ('blocksTurnEnd' in o.order) o.order.blocksTurnEnd = false;
 }
 
 export function migrateMod(m: any): Mod {

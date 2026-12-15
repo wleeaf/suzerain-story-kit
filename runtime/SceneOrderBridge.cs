@@ -10,8 +10,15 @@ namespace ModKit.Runtime;
 /// player can't open them yet. The game's counters are left alone: a waiting fragment still counts as enabled and not
 /// done, so the step can't end without it. The list is filtered when the game announces the evaluation
 /// (<c>GameFlowManager.OnCurrentStepEvaluatedInGameFlow</c>, before the panels redraw) and again after it.
-/// "Blocks the end of the turn": the End Turn button is not shown, and ending the turn is refused, while such a
-/// fragment waits (it can be enabled after the step's last fragment, by a change).
+///
+/// The end of the turn. The game ends a step, and on the last step of a turn shows the end-turn button
+/// (<c>GameFlowManager.ShowEndTurnButton</c>), only once every enabled story fragment of the step is done: it counts
+/// them in <c>EvaluateCurrentStep</c>; reports don't count, and no fragment has a flag of its own that makes it
+/// required or optional. A mod's fragments placed in the schedule are counted like the game's. The same rule is kept
+/// here for the mod fragments the count misses (one enabled by a change after the step's last scene, say): while any
+/// fragment a mod adds is enabled and not done (or held by an order), the button is not shown, is hidden again if it
+/// was already up, and ending the turn is refused. Once the last of them is done, the button comes back. Every mod
+/// fragment does this; the older per-scene "blocksTurnEnd" is no longer needed.
 /// </summary>
 static class SceneOrderBridge
 {
@@ -51,14 +58,73 @@ static class SceneOrderBridge
         if (said != _lastSaid) { _lastSaid = said; Plugin.Log.Msg(held.Count == 0 ? "Scene order: nothing waits." : $"Scene order: waiting: {said}."); }
     }
 
+    static HashSet<string> _mine;
+    static List<MergeRecord> _mineOf;
+    /// <summary>The story fragments the loaded mods add (worked out again after each merge).</summary>
+    static HashSet<string> Mine()
+    {
+        if (_mine == null || !ReferenceEquals(_mineOf, Plugin.LastMerge)) { _mine = SceneOrderKit.ModFragments(Plugin.LastMerge); _mineOf = Plugin.LastMerge; }
+        return _mine;
+    }
+
     /// <summary>The fragment that keeps the turn from ending, or null.</summary>
     public static string TurnEndBlocker()
     {
-        if (Kit.SceneOrders.Count == 0) return null;
+        var mine = Mine();
+        if (mine.Count == 0) return null;
         var names = new List<string>(_off);
         var list = GameFlow.EnabledNotDoneStoryFragmentsNames;
         if (list != null) foreach (var n in list) names.Add(n);
-        return SceneOrderKit.TurnEndBlocker(names, Kit.SceneOrders);
+        return SceneOrderKit.TurnEndBlocker(names, mine);
+    }
+
+    /// <summary>The turn and step where the end-turn button was kept back or hidden for a mod's fragment (it is shown
+    /// again there when the last of them is done).</summary>
+    static (int turn, int step) _heldAt = (-1, -1);
+    static (int, int) Here => (GameFlow.CurrentTurnNo, GameFlow.CurrentStepNo);
+
+    /// <summary>Whether the Continue panel would be the main map's end-turn button now: the last step of the turn, no
+    /// scene playing, not on the war map (where the same panel ends a war phase).</summary>
+    static bool EndTurnMoment()
+    {
+        var turn = GameFlow.CurrentTurn;
+        if (turn == null || GameFlow.CurrentStepNo < turn.Steps.Count || VeinsRuntimeManager.IsDialogueActive) return false;
+        var m = Managers.Instance;
+        if (m?.WarFlowManager?.currentWarFragmentData != null && m.MapManager != null && m.MapManager.GetCurrentMapType() == MapConfiguration.MapType.War) return false;
+        return true;
+    }
+
+    public static void Held(string blocker, string how)
+    {
+        if (_heldAt != Here) Plugin.Log.Msg($"Scene order: the end-turn button {how} at turn {Here.Item1} step {Here.Item2}; {blocker} waits.");
+        _heldAt = Here;
+    }
+
+    /// <summary>The Continue panel is about to show: false keeps the end-turn button back while a mod's fragment waits.</summary>
+    public static bool MayShowContinue()
+    {
+        if (Mine().Count == 0 || !EndTurnMoment()) return true;
+        var b = TurnEndBlocker();
+        if (b == null)
+        {
+            if (_heldAt == Here) Plugin.Log.Msg($"Scene order: the end-turn button is shown at turn {Here.Item1} step {Here.Item2}; no scene of a mod waits any more.");
+            _heldAt = (-1, -1);
+            return true;
+        }
+        Held(b, "is kept back");
+        return false;
+    }
+
+    /// <summary>After each evaluation of the step: the end-turn button hidden again while a mod's fragment waits (one
+    /// enabled after the button came up), and shown again once none waits.</summary>
+    public static void AfterEvaluation()
+    {
+        if (Mine().Count == 0 || !EndTurnMoment()) return;
+        var panel = UnityEngine.Object.FindObjectOfType<ContinueButtonPanel>();
+        if (panel == null) return;
+        var b = TurnEndBlocker();
+        if (b != null) { if (panel.IsShowing()) { panel.Hide(); Held(b, "is hidden again"); } return; }
+        if (_heldAt == Here && !panel.IsShowing()) panel.Show();
     }
 }
 
@@ -72,7 +138,12 @@ static class SceneOrderOnEvaluate
         using var _ = Perf.Time("SceneOrder");
         try { SceneOrderBridge.Reset(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); }
     }
-    static void Postfix() { using var _ = Perf.Time("SceneOrder"); try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
+    static void Postfix()
+    {
+        using var _ = Perf.Time("SceneOrder");
+        try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); }
+        try { SceneOrderBridge.AfterEvaluation(); } catch (Exception e) { Plugin.Log.Error("Scene order (end of the turn): " + e.Message); }
+    }
 }
 
 [HarmonyPatch(typeof(GameFlowManager), "OnCurrentStepEvaluatedInGameFlow")]
@@ -81,18 +152,14 @@ static class SceneOrderOnAnnounce
     static void Prefix() { using var _ = Perf.Time("SceneOrder"); try { SceneOrderBridge.Filter(); } catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); } }
 }
 
-[HarmonyPatch(typeof(GameFlowManager), "ShowEndTurnButton")]
+/// <summary>The game shows its end-turn button through the Continue panel (GameFlowManager.ShowEndTurnButton is not
+/// always called as a method of its own, so the panel is where it can be held, as the 3.1 Zille War's guard did).</summary>
+[HarmonyPatch(typeof(ContinueButtonPanel), nameof(ContinueButtonPanel.Show))]
 static class SceneOrderEndTurnButton
 {
     static bool Prefix()
     {
-        try
-        {
-            var b = SceneOrderBridge.TurnEndBlocker();
-            if (b == null) return true;
-            Plugin.Log.Msg($"Scene order: the End Turn button waits for {b}.");
-            return false;
-        }
+        try { return SceneOrderBridge.MayShowContinue(); }
         catch (Exception e) { Plugin.Log.Error("Scene order: " + e.Message); return true; }
     }
 }

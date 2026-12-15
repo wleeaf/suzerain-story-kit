@@ -274,8 +274,9 @@ public static class MapPlaceKit
 
 /// <summary>The order of a story fragment within a step (kit/SceneOrder.json): it waits until the fragments it comes
 /// after are done, keeps the fragments it comes before waiting until it is done, and can hold the war table (the
-/// step's war fragments) until it is done. "Blocks the end of the turn": the turn can't be ended while it waits.
-/// A held fragment stays enabled and counted, so the step still waits for it; it is only kept off the map.</summary>
+/// step's war fragments) until it is done. A held fragment stays enabled and counted, so the step still waits for it;
+/// it is only kept off the map. "blocksTurnEnd" is read and kept for older mods, but changes nothing: no fragment of a
+/// mod lets the turn end while it waits (<see cref="SceneOrderKit.TurnEndBlocker"/>).</summary>
 public sealed class SceneOrderSpec
 {
     public string Name, Mod;
@@ -299,7 +300,8 @@ public static class SceneOrderKit
             x.BlocksWar = KitDoc.Bool(o, "blocksWar", false);
             x.BlocksTurnEnd = KitDoc.Bool(o, "blocksTurnEnd", false);
             if (x.Name != null && (x.After.Contains(x.Name) || x.Before.Contains(x.Name))) p.Add("comes before or after itself");
-            if (x.After.Count == 0 && x.Before.Count == 0 && !x.BlocksWar && !x.BlocksTurnEnd) p.Add("says nothing about its order (give \"after\", \"before\", \"blocksWar\" or \"blocksTurnEnd\")");
+            // "blocksTurnEnd" alone is an older mod's order: every fragment of a mod blocks the end of the turn now.
+            if (x.After.Count == 0 && x.Before.Count == 0 && !x.BlocksWar && !x.BlocksTurnEnd) p.Add("says nothing about its order (give \"after\", \"before\" or \"blocksWar\")");
             return (x.Name, x);
         });
 
@@ -321,7 +323,30 @@ public static class SceneOrderKit
         return held;
     }
 
-    /// <summary>Whether a fragment that blocks the end of the turn is still waiting.</summary>
-    public static string TurnEndBlocker(IEnumerable<string> waiting, IReadOnlyDictionary<string, SceneOrderSpec> specs) =>
-        waiting.FirstOrDefault(n => specs.TryGetValue(n, out var s) && s.BlocksTurnEnd);
+    /// <summary>The fragment of a mod that keeps the turn from ending, or null: the first of the step's waiting
+    /// fragments (enabled, not done; those held by an order included) that a mod adds. This is the game's own rule for
+    /// the scenes of a step (it ends a step, and on the last step shows the end-turn button, only once every enabled
+    /// fragment of the step is done) kept for a mod's fragments that come up after the game has counted the step: one
+    /// enabled by a change after the step's last scene, or one the step was already finished without.</summary>
+    public static string TurnEndBlocker(IEnumerable<string> waiting, IReadOnlySet<string> modFragments) =>
+        waiting.FirstOrDefault(modFragments.Contains);
+
+    /// <summary>The story fragments (conversations, decisions, bills, narrations, war fragments) the loaded mods add,
+    /// by name: the new items of their fragment files. A mod's change to a game fragment doesn't make it the mod's.</summary>
+    public static HashSet<string> ModFragments(IEnumerable<MergeRecord> merges)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rec in merges)
+        {
+            if (rec.Error != null || rec.ModLeftOut || !FragmentFiles.Contains(rec.File)) continue;
+            var added = new HashSet<string>(rec.Added, StringComparer.Ordinal);
+            foreach (var it in rec.Items)
+            {
+                string S(string k) => it.ValueKind == JsonValueKind.Object && it.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                var name = S("NameInDatabase");
+                if (name != null && (added.Contains(name) || (S("Id") is string id && added.Contains(id)))) set.Add(name);
+            }
+        }
+        return set;
+    }
 }

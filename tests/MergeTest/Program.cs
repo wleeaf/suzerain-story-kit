@@ -1405,7 +1405,11 @@ static class SelfTest
             Ok(H("M1_Call1", "M1_Call2", "War_1") == "M1_Call2,War_1", "then call 1 is open; call 2 and the war table wait for it: " + H("M1_Call1", "M1_Call2", "War_1"));
             Ok(H("M1_Call2", "War_1") == "", "then call 2 and the war table");
             Ok(H("M1_Call3", "Conv_B") == "Conv_B", "a scene that comes before a game scene holds it");
-            Ok(SceneOrderKit.TurnEndBlocker(new[] { "Conv_B", "M1_Call3" }, specs) == "M1_Call3" && SceneOrderKit.TurnEndBlocker(new[] { "Conv_B" }, specs) == null, "call 3 blocks the end of the turn while it waits");
+            var mine = SceneOrderKit.ModFragments(recs);
+            Ok(string.Join(",", mine.OrderBy(x => x, StringComparer.Ordinal)) == "M1_Call1,M1_Call2,M1_Call3,M1_None,M1_Self", "the mod's fragments: the conversations it adds: " + string.Join(",", mine));
+            Ok(SceneOrderKit.TurnEndBlocker(new[] { "Conv_B", "M1_Call3" }, mine) == "M1_Call3" && SceneOrderKit.TurnEndBlocker(new[] { "Conv_B", "M1_None" }, mine) == "M1_None"
+                && SceneOrderKit.TurnEndBlocker(new[] { "Conv_B" }, mine) == null, "every fragment of a mod blocks the end of the turn while it waits, with or without an order; the game's own are the game's to count");
+            Ok(Kit.SceneOrders["M1_Call3"].BlocksTurnEnd && !r.Problems.Any(p => p.Contains("M1_Call3")), "an older order's \"blocksTurnEnd\" still loads");
             var circle = new Dictionary<string, SceneOrderSpec> { ["A"] = new() { Name = "A", After = { "B" } }, ["B"] = new() { Name = "B", After = { "A" } } };
             Ok(string.Join(",", SceneOrderKit.Held(new[] { "B", "A" }, circle, _ => false)) == "A", "in a circle the first one is let through");
         }

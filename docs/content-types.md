@@ -119,8 +119,20 @@ features, the same for every mod:
    after the merge. Drift (the anchor changed in a game update) is reported, never applied blind.
 3. **War operation registry** and per-operation settings; then **unit types**, **objectives**; then the **war map**.
 4. **Images** and **new map places**.
-5. **Ordering groups**: within a step, mod scenes can say "before/after this game scene" and "blocks the war table /
-   the end of the turn until done".
+5. **Ordering groups**: within a step, mod scenes can say "before/after this game scene" and "blocks the war table
+   until done".
+6. **The end of the turn**: no scene of a mod lets the turn end while it waits, as the game does for its own. The
+   game (checked in 4.0) ends a step, and on a turn's last step shows the end-turn button
+   (`GameFlowManager.ShowEndTurnButton`), only once every enabled story fragment of the step is done: `GameFlow`
+   counts enabled and done fragments when it evaluates the step. No fragment has a required or optional flag of its
+   own (`StoryFragmentProperties` has none); reports are never counted. A mod's fragments placed in the schedule are
+   counted like the game's (seen in a headless playtest: with two mod conversations in turn 1's last step, the
+   button came up only after both). For the ones the count misses (one enabled by a change after the button came
+   up), the runtime keeps the same rule: while any fragment a mod adds is enabled and not done, on the main map at the
+   last step, the button is kept back (`ContinueButtonPanel.Show`, the panel the end-turn button is; the game does not
+   always go through `ShowEndTurnButton` as a method) or hidden again after the step is evaluated, and `EndTurn` is
+   refused; when the last is done, the button comes back (`SceneOrderBridge`). The older per-scene "blocksTurnEnd" (a
+   checkbox, until 0.1.0) is still read and changes nothing; the editor reads it as no.
 
 ## 6. Editor work, in order
 

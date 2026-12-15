@@ -1741,8 +1741,16 @@ if (needIndex('Story types, scene order and endings (milestone 5)')) {
   // Scene order (the call scheduler)
   const ord = so.kit.SceneOrder?.items ?? [];
   ok(JSON.stringify(ord.map((o: any) => o.name)) === JSON.stringify(['HavasTreaty_CallFromWehlen', 'HavasTreaty_CallFromHavas', 'HavasTreaty_CallFromTheEngineers', 'HavasTreaty_WehlenCallsBack'])
-    && ord[0].before[0] === 'Turn01_A_TorasPoliticalOverview' && ord[0].blocksTurnEnd === true && ord[1].after[0] === 'HavasTreaty_CallFromWehlen' && ord[3].blocksWar === true && !('blocksWar' in ord[0]),
+    && ord[0].before[0] === 'Turn01_A_TorasPoliticalOverview' && ord[1].after[0] === 'HavasTreaty_CallFromWehlen' && ord[3].blocksWar === true && !('blocksWar' in ord[0]),
     'scene orders: written to kit/SceneOrder.json: ' + JSON.stringify(ord));
+  ok(!ord.some((o: any) => 'blocksTurnEnd' in o), 'scene orders: an older order’s “can’t end the turn” is left out (every scene of a mod holds the end of the turn now)');
+  {
+    // An older project whose only order was "can't end the turn": no order is left, nothing is written for it.
+    const m = structuredClone(story); m.conversations[0].order = { after: [], before: [], blocksWar: false, blocksTurnEnd: true };
+    const mm = migrateMod(structuredClone(m));
+    ok(!hasOrder(mm.conversations[0].order) && mm.conversations[0].order?.blocksTurnEnd === false, 'scene orders: an older “can’t end the turn” is read as no when the project opens: ' + JSON.stringify(mm.conversations[0].order));
+    ok(!(compile(m, ix, edx).kit.SceneOrder?.items ?? []).some((o: any) => o.name === m.conversations[0].key), 'scene orders: and an order of only that writes nothing');
+  }
   const selfish = structuredClone(story); selfish.conversations[0].order = { after: ['Nowhere_Scene'], before: [selfish.conversations[0].key], blocksWar: false, blocksTurnEnd: false };
   const sp = compile(selfish, ix, edx).problems.map(p => p.text).join(' / ');
   ok(sp.includes('comes before itself') && sp.includes('“Nowhere_Scene”, which is neither'), 'scene orders: problems in plain words: ' + sp);
