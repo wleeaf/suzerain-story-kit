@@ -1,8 +1,9 @@
 // The build worker: keeps the editor's copy of the project (lib/builder.ts), checks and compiles it a moment after it
 // changes, saves it in this browser, and writes the mod's files for a download. The page (lib/sync.svelte.ts) sends
 // the changes and the indexes, and asks for graphs and files.
-import { Builder, type ModMessage } from './builder.ts';
-import { kv, picturesSig } from './idb.ts';
+import { Builder, LISTS, type ListKey, type ModMessage } from './builder.ts';
+import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
+import { TabSync, diff, elRoot, LIST_ROOT, loadGid, newTabId, type Op } from './tabsync.ts';
 import { warStore } from './warindex.ts';
 import { zip } from './zip.ts';
 import './types/index.ts';
@@ -16,7 +17,18 @@ export type ToWorker =
   | { t: 'save'; local: boolean; pictures: string }
   | { t: 'graph'; key: string; v: number }
   | { t: 'files'; req: number }
-  | { t: 'zip'; req: number; name: string; prefix: string };
+  | { t: 'zip'; req: number; name: string; prefix: string }
+  /** The page applies another tab's edits (batch `n`): what it sends between begin and end is their echo. */
+  | { t: 'begin'; n: number }
+  | { t: 'end'; n: number }
+  /** A part the page made for another tab's new one, with that one's id. */
+  | { t: 'bind'; key: ListKey; uid: number; gid: string }
+  /** The tab is shown again: catch up with the others. */
+  | { t: 'wake' };
+
+/** An edit of another tab as the page applies it: a part named by its number in the page (`uid`) or, when it is new
+ *  here, by its id (`gid`); a list's order in numbers (ids for the new ones). */
+export type PageOp = Omit<Op, 'order' | 'removed'> & { key?: ListKey; uid?: number; gid?: string; order?: (number | string)[]; removed?: number[]; take?: boolean };
 
 export type FromWorker =
   | { t: 'result'; n: number; view: import('./builder.ts').BuildView | null; ms: number }
@@ -26,7 +38,15 @@ export type FromWorker =
   | { t: 'saveError'; n: number; message: string }
   | { t: 'files'; req: number; files: Record<string, string | Uint8Array> | null; error?: string }
   | { t: 'zip'; req: number; blob: Blob | null; error?: string }
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  /** Another tab's edits to apply (batch `n`). */
+  | { t: 'remote'; n: number; ops: PageOp[] }
+  /** The id given to a new part of this tab. */
+  | { t: 'gid'; key: ListKey; uid: number; gid: string }
+  /** The sync clock (for the page's own save on closing). */
+  | { t: 'clock'; clock: number }
+  /** Another project was opened in another tab: load it. */
+  | { t: 'switch' };
 
 const b = new Builder();
 const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
@@ -65,23 +85,167 @@ function save() {
   const at = n;
   const text = b.textWithoutPictures(mod);
   if (saving.local) { post({ t: 'saveText', n: at, text }); savedN = at; return; }
-  kv('readwrite', st => st.put(text, 'project'))
-    .then(() => { savedN = Math.max(savedN, at); post({ t: 'saved', n: at }); })
-    .catch(e => post({ t: 'saveError', n: at, message: e?.message ?? String(e) }));
+  const ids: SavedIds = { conversations: b.orderOf('conversations').map(u => gids.conversations.get(u) ?? ''), items: b.orderOf('items').map(u => gids.items.get(u) ?? '') };
+  const meta: SavedMeta = { proj: proj || 'p0', clock: sync.clock };
   const images = mod.images ?? [];
   const sig = picturesSig(images);
-  if (sig !== savedPictures && images.every(i => i.data)) {
-    savedPictures = sig;
-    kv('readwrite', st => st.put(Object.fromEntries(images.map(i => [i.name, i.data])), 'pictures'))
-      .catch(e => { savedPictures = ''; post({ t: 'saveError', n: at, message: 'pictures: ' + (e?.message ?? e) }); });
+  const pictures = sig !== savedPictures && images.every(i => i.data) ? Object.fromEntries(images.map(i => [i.name, i.data])) : null;
+  if (pictures) savedPictures = sig;
+  const force = forceSave;
+  forceSave = false;
+  saveProject(text, ids, meta, force, pictures)
+    .then(r => {
+      savedN = Math.max(savedN, at); post({ t: 'saved', n: at });
+      if (r === 'other') { if (pictures) savedPictures = ''; post({ t: 'switch' }); }
+      else if (r === 'stale' && pictures) savedPictures = '';
+      if (force) bc?.postMessage({ t: 'switch', from: tab, proj });
+    })
+    .catch(e => { if (pictures) savedPictures = ''; post({ t: 'saveError', n: at, message: e?.message ?? String(e) }); });
+}
+
+// --- The sync between tabs (tabsync.ts) ---
+const tab = newTabId();
+const sync = new TabSync(tab);
+/** The project open now (its id across tabs), and whether this tab has just opened or started it (saved at once). */
+let proj = '';
+let forceSave = false;
+/** Each part's id across tabs, by its number in the page, and back. */
+const gids: Record<ListKey, Map<number, string>> = { conversations: new Map(), items: new Map() };
+const uids = new Map<string, number>();
+let gidN = 0;
+function gidFor(key: ListKey, uid: number): string {
+  let g = gids[key].get(uid);
+  if (g === undefined) { g = `${tab}.${++gidN}`; gids[key].set(uid, g); uids.set(g, uid); post({ t: 'gid', key, uid, gid: g }); }
+  return g;
+}
+/** What the page sends just after a project is loaded is that project, not an edit. */
+let initial = new Set<string>();
+let fixes: Op[] = [];
+const bc: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel('modkit-sync') : null;
+let seq = 0;
+const lastSeq = new Map<string, number>();
+let outgoing: Op[] = [];
+let outTimer: ReturnType<typeof setTimeout> | undefined;
+let clockSent = -1;
+function postClock() { if (sync.clock !== clockSent) { clockSent = sync.clock; post({ t: 'clock', clock: sync.clock }); } }
+function broadcast(ops: Op[]) {
+  if (!ops.length) return;
+  outgoing.push(...ops);
+  // a new part comes as its list's order and then the part: sent together
+  outTimer ??= setTimeout(() => {
+    outTimer = undefined;
+    if (outgoing.length && bc && proj) bc.postMessage({ t: 'ops', from: tab, proj, seq: ++seq, ops: outgoing });
+    outgoing = [];
+  }, 15);
+  postClock();
+}
+const hello = () => bc?.postMessage({ t: 'hello', from: tab, proj });
+
+/** Compares what the page sent with the copy, before the copy takes it: this tab's edits go to the others. */
+function track(m: ModMessage) {
+  if (m.t === 'load') {
+    if (m.proj === undefined) return;
+    const was = proj;
+    proj = m.proj || 'p0';
+    if (proj !== was) { sync.reset(); lastSeq.clear(); }
+    sync.clock = Math.max(sync.clock, m.clock ?? 0);
+    uids.clear();
+    for (const key of LISTS) {
+      gids[key].clear();
+      (m.uids[key] ?? []).forEach((u, i) => { const g = m.gids?.[key]?.[i] || loadGid(proj, key, i); gids[key].set(u, g); uids.set(g, u); });
+    }
+    initial = new Set(['top', 'whole:variables', 'whole:images', 'list:conversations', 'list:items']);
+    if (m.fresh) forceSave = true; else hello();
+    postClock();
+    return;
+  }
+  if (!proj) return;
+  const edits = (root: string, old: unknown, value: unknown) => {
+    const d = old === undefined ? [{ path: [], v: value }] : diff(old, value);
+    if (!d.length) return;
+    if (sync.echoing) { const r = sync.echo(root, old, d); broadcast(r.local); fixes.push(...r.fix); }
+    else broadcast(sync.local(d.map(e => ({ ...e, root }))));
+  };
+  if (m.t === 'el') edits(elRoot(m.key, gidFor(m.key, m.uid)), b.elOf(m.key, m.uid), m.value);
+  else if (m.t === 'list') {
+    const was = b.orderOf(m.key).map(u => gidFor(m.key, u)), now = m.uids.map(u => gidFor(m.key, u));
+    if (initial.delete('list:' + m.key) || sync.echoing) return;
+    if (was.length === now.length && was.every((g, i) => g === now[i])) return;
+    const live = new Set(now);
+    broadcast(sync.local([{ root: LIST_ROOT[m.key], path: [], order: now, removed: was.filter(g => !live.has(g)) }]));
+  } else if (m.t === 'top') {
+    if (initial.delete('top')) return;
+    for (const [k, v] of Object.entries(m.value)) if (v !== undefined) edits('t:' + k, b.topOf(k), v);
+  } else if (m.t === 'whole') {
+    if (initial.delete('whole:' + m.key)) return;
+    edits('t:' + m.key, b.wholeOf(m.key), m.value);
   }
 }
+
+/** Another tab's edits: those this tab takes go to its page. */
+function take(ops: Op[]) {
+  const r = sync.remote(ops);
+  toPage(r.n, r.ops);
+}
+function toPage(n: number, ops: (Op & { take?: boolean })[]) {
+  const out: PageOp[] = [];
+  const listOp = (op: Op & { take?: boolean }): PageOp => {
+    const key = op.root.slice(2) as ListKey;
+    return { ...op, key, order: op.order!.map(g => uids.get(g) ?? g), removed: (op.removed ?? []).map(g => uids.get(g)).filter((u): u is number => u !== undefined) };
+  };
+  for (const op of ops) {
+    if (op.order) { out.push(listOp(op)); continue; }
+    if (op.root.startsWith('t:')) { out.push(op as PageOp); continue; }
+    const key: ListKey = op.root.startsWith('c:') ? 'conversations' : 'items', gid = op.root.slice(2);
+    const uid = uids.get(gid);
+    if (uid !== undefined) out.push({ ...op, key, uid } as PageOp);
+    else if (!op.path.length) {
+      out.push({ ...op, key, gid } as PageOp);
+      // its place, when its list's order came before it
+      const last = sync.lastOrder.get(LIST_ROOT[key]) as (Op & { take?: boolean }) | undefined;
+      if (last && last.order!.includes(gid) && !ops.includes(last)) out.push(listOp(last));
+    }
+  }
+  if (out.length) post({ t: 'remote', n, ops: out });
+  postClock();
+}
+
+bc?.addEventListener('message', (e: MessageEvent) => {
+  const m = e.data;
+  if (!m || m.from === tab || !proj) return;
+  if (m.t === 'switch') { if (m.proj !== proj) post({ t: 'switch' }); return; }
+  if (m.proj !== proj) return;
+  if (m.t === 'hello') { const ops = sync.recent(); if (ops.length) bc!.postMessage({ t: 'ops', from: tab, proj, to: m.from, ops }); return; }
+  if (m.t === 'ops') {
+    if (m.to && m.to !== tab) return;
+    if (m.seq) {
+      // a message of that tab missed (this tab slept): catch up
+      const last = lastSeq.get(m.from);
+      if (last !== undefined && m.seq > last + 1) hello();
+      lastSeq.set(m.from, m.seq);
+    }
+    take(m.ops);
+  }
+});
 
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   switch (m.t) {
     case 'top': case 'whole': case 'el': case 'list': case 'load':
-      b.apply(m); n = m.n; schedule(); break;
+      track(m); b.apply(m); n = m.n; schedule(); break;
+    case 'begin': sync.echoing = m.n; break;
+    case 'end': {
+      sync.done(m.n);
+      if (fixes.length) { const f = sync.fixBatch(fixes); fixes = []; toPage(f.n, f.ops); }
+      break;
+    }
+    case 'bind': gids[m.key].set(m.uid, m.gid); uids.set(m.gid, m.uid); break;
+    case 'wake':
+      // another tab may have opened another project meanwhile
+      kv<SavedMeta | undefined>('readonly', st => st.get('meta'))
+        .then(meta => { if (meta && proj && meta.proj !== proj) post({ t: 'switch' }); else hello(); })
+        .catch(() => hello());
+      break;
     case 'ix': b.ix = m.ix; b.stale(); schedule(0); break;
     case 'dx': for (const f of m.files) b.dx[f.pack] = f; b.stale(); schedule(0); break;
     case 'war': b.war = m.war; warStore.current = m.war; b.stale(); schedule(0); break;

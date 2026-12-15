@@ -5,8 +5,12 @@
 // conversation and each item has an effect of its own that copies only it, and runs again only when something in it
 // changes; the lists send their order, the project's own fields, its memory list and its pictures go apart. Checking,
 // compiling and saving happen in the worker, so typing never waits for them.
-import { untrack } from 'svelte';
-import { app, build, dx, saveMode, saveNow, storeProject, warNow } from './state.svelte.ts';
+import { flushSync, untrack } from 'svelte';
+import { app, build, dx, givenGid, reloadProject, saveMode, saveNow, storeProject, tabIds, warNow } from './state.svelte.ts';
+import { listAfter, newTabId, setAt } from './tabsync.ts';
+import type { PageOp } from './build.worker.ts';
+import { route } from './router.svelte.ts';
+import { goNow } from './write.svelte.ts';
 import { dxFiles } from './dialogue.ts';
 import { LISTS, type ListKey, type ModMessage } from './builder.ts';
 import type { FromWorker, ToWorker } from './build.worker.ts';
@@ -75,6 +79,10 @@ export function startSync() {
       case 'saveError': app.status = 'Your work could not be saved in this browser: ' + m.message; console.error(app.status); break;
       case 'files': case 'zip': waiting.get(m.req)?.(m); waiting.delete(m.req); break;
       case 'error': console.error('The check of your mod stopped: ' + m.message); break;
+      case 'remote': applyRemote(m.n, m.ops); break;
+      case 'gid': { const el = app.mod[m.key].find(x => uid(x) === m.uid); if (el) tabIds.of.set(el, m.gid); break; }
+      case 'clock': tabIds.clock = m.clock; break;
+      case 'switch': reloadProject().catch(e => console.error('The other tab’s project could not be loaded: ' + (e?.message ?? e))); break;
     }
   };
 
@@ -93,6 +101,11 @@ export function startSync() {
       // starts following the element, that it is still as given, and sends it only if not.
       const given = app.given as unknown as Record<string, any> | null;
       app.given = null;
+      // which project it is, for the sync between tabs: the saved one, or a new one (opened from a file, or started)
+      const saved = app.givenSaved;
+      app.givenSaved = null;
+      const proj = saved?.proj ?? newTabId();
+      tabIds.proj = proj;
       if (given) untrack(() => {
         const lists: Partial<Record<ListKey, unknown[]>> = {}, ids: Partial<Record<ListKey, number[]>> = {};
         for (const key of LISTS) {
@@ -101,7 +114,13 @@ export function startSync() {
           lists[key] = was;
           ids[key] = was.map((plain: object, i: number) => { const el = live[i]; givenAs.set(el, plain); return uid(el); });
         }
-        try { send({ t: 'load', lists, uids: ids }); }
+        const gids: Partial<Record<ListKey, string[]>> = {};
+        for (const key of LISTS) {
+          const live = mod[key] as object[] | undefined;
+          if (!ids[key] || !live) continue;
+          gids[key] = live.map((el, i) => { const g = saved ? givenGid(saved, key, i, live.length) : `${proj}.${key[0]}${i}`; tabIds.of.set(el, g); return g; });
+        }
+        try { send({ t: 'load', lists, uids: ids, proj, gids, clock: saved?.clock ?? 0, fresh: !saved }); }
         catch { for (const key of LISTS) for (let i = 0; i < (ids[key]?.length ?? 0); i++) givenAs.delete(mod[key][i]); }
       });
       // its own fields, and the order of all of them
@@ -164,6 +183,59 @@ export const modFilesNow = () => ask<Record<string, string | Uint8Array> | null>
 /** The mod folder as a zip, under the folder `prefix`. */
 export const modZipNow = (prefix: string) => ask<Blob | null>({ t: 'zip', name: '', prefix });
 
+/**
+ * Applies another tab's edits (batch `n`, from the worker). What the page then sends the worker, between begin and end,
+ * is their echo, not edits of this tab: the page's own changes waiting to be sent go first.
+ */
+function applyRemote(n: number, ops: PageOp[]) {
+  flushSync();
+  post({ t: 'begin', n });
+  const mod = app.mod as unknown as Record<string, any>;
+  // the conversation open now, to follow it should its place change
+  const parts = route.path.split('/').filter(Boolean);
+  const openConv = parts[0] === 'write' && /^\d+$/.test(parts[1] ?? '') ? mod.conversations[Number(parts[1])] : undefined;
+  const made = new Map<string, number>();
+  const byUid = (key: ListKey) => new Map<number, object>((mod[key] as object[]).map(el => [uid(el), el]));
+  const els: Partial<Record<ListKey, Map<number, object>>> = {};
+  for (const op of ops) {
+    if (op.order) continue;
+    if (op.root.startsWith('t:')) { setAt(mod, [op.root.slice(2), ...op.path], op.v, !!op.del); continue; }
+    const key = op.key!;
+    if (op.uid !== undefined) {
+      const el = (els[key] ??= byUid(key)).get(op.uid);
+      if (el) setAt(el, op.path, op.v, !!op.del);
+    } else if (op.gid && !made.has(op.gid)) {
+      // a part new in the other tab
+      const list = mod[key] as object[];
+      list.push(op.v as object);
+      const el = list[list.length - 1], u = uid(el);
+      made.set(op.gid, u);
+      tabIds.of.set(el, op.gid);
+      els[key]?.set(u, el);
+      post({ t: 'bind', key, uid: u, gid: op.gid });
+    }
+  }
+  for (const op of ops) {
+    if (!op.order) continue;
+    const key = op.key!, list = mod[key] as object[];
+    const have = byUid(key);
+    const remote = op.order.map(x => (typeof x === 'number' ? x : made.get(x))).filter((u): u is number => u !== undefined && have.has(u));
+    const local = list.map(uid);
+    const next = listAfter(local, remote, new Set(op.removed ?? []), !!op.take);
+    if (next.length !== local.length || next.some((u, i) => u !== local[i])) list.splice(0, list.length, ...next.map(u => have.get(u)!));
+  }
+  if (openConv) {
+    const i = mod.conversations.indexOf(openConv);
+    if (i >= 0 && String(i) !== parts[1]) goNow(`/write/${i}${parts.length > 2 ? '/' + parts.slice(2).join('/') : ''}`, true);
+  }
+  flushSync();
+  post({ t: 'end', n });
+}
+
 // Closing or hiding the tab with a change the worker hasn't saved yet would lose it: save it from here, at once.
 addEventListener('pagehide', () => { if (worker && saved < sent) saveNow(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && worker && saved < sent) saveNow(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && worker && saved < sent) saveNow();
+  // shown again: catch up with the other tabs (and load another project, if one of them opened one)
+  if (document.visibilityState === 'visible') post({ t: 'wake' });
+});

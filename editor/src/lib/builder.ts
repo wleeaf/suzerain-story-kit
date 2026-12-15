@@ -22,8 +22,10 @@ export type ModMessage =
   | { t: 'top'; value: Record<string, unknown>; keys: string[] }
   /** A field sent whole, apart from the others (the memory list, the pictures). */
   | { t: 'whole'; key: string; value: unknown }
-  /** The lists of a project just opened, all at once, with the numbers of their elements. */
-  | { t: 'load'; lists: Partial<Record<ListKey, unknown[]>>; uids: Partial<Record<ListKey, number[]>> }
+  /** The lists of a project just opened, all at once, with the numbers of their elements. For the sync between tabs
+   *  (tabsync.ts): which project it is, its elements' ids across tabs, its clock when saved, and whether it is a new
+   *  one this tab opened or started (`fresh`; the other tabs then load it). */
+  | { t: 'load'; lists: Partial<Record<ListKey, unknown[]>>; uids: Partial<Record<ListKey, number[]>>; proj?: string; gids?: Partial<Record<ListKey, string[]>> | null; clock?: number; fresh?: boolean }
   /** One element of a list. */
   | { t: 'el'; key: ListKey; uid: number; value: unknown }
   /** The elements of a list, in order. */
@@ -86,6 +88,12 @@ export class Builder {
     }
     this.mod = null;
   }
+
+  /** The parts as last sent (for the sync between tabs, which compares a part sent again with them). */
+  elOf(key: ListKey, uid: number): unknown { return this.els[key].get(uid); }
+  orderOf(key: ListKey): number[] { return this.order[key]; }
+  topOf(key: string): unknown { return this.top?.[key]; }
+  wholeOf(key: string): unknown { return this.whole.get(key); }
 
   /** The project as the page has it, or null while a part of it is still on its way. */
   project(): Mod | null {

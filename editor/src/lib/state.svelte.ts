@@ -3,7 +3,8 @@
 import { type Mod, migrateMod, newMod } from './model.ts';
 import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
-import { kv, picturesSig } from './idb.ts';
+import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
+import { loadGid } from './tabsync.ts';
 
 /** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
@@ -43,6 +44,9 @@ class AppState {
   /** The project as it was last given (opened, loaded, started), before it was made reactive: the build worker takes
    *  its first copy from it, which is much cheaper than copying it out of the reactive state (lib/sync.svelte.ts). */
   given: Mod | null = null;
+  /** The project just given is the saved one (loaded, or loaded again because another tab opened another): its id
+   *  across tabs, its parts' ids and its clock. Otherwise (opened from a file, or started) it is a new one. */
+  givenSaved: { proj: string; ids: SavedIds | null; clock: number } | null = null;
   get mod(): Mod { return this.#mod; }
   set mod(v: Mod) { this.given = v; this.#mod = v; }
   index = $state.raw<GameIndex | null>(null);
@@ -77,16 +81,23 @@ export function saveNow() {
   const mod = $state.snapshot(app.mod) as Mod;
   const images = mod.images ?? [];
   const text = JSON.stringify({ ...mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) });
-  if (local) store(MOD_KEY, text);
-  else kv('readwrite', st => st.put(text, 'project'))
-    .catch(e => { app.status = 'Your work could not be saved in this browser: ' + (e?.message ?? e); console.error(app.status); });
+  if (local) { store(MOD_KEY, text); return; }
   const sig = picturesSig(images);
-  if (sig !== savedPictures && images.every(i => i.data)) {
-    savedPictures = sig;
-    kv('readwrite', st => st.put(Object.fromEntries(images.map(i => [i.name, i.data])), 'pictures'))
-      .catch(e => { savedPictures = ''; app.status = 'Your pictures could not be saved in this browser: ' + (e?.message ?? e); });
-  }
+  const pictures = sig !== savedPictures && images.every(i => i.data) ? Object.fromEntries(images.map(i => [i.name, i.data])) : null;
+  // Not over another tab's newer save, nor over another project another tab opened.
+  saveProject(text, tabIds.ids(), { proj: tabIds.proj, clock: tabIds.clock }, false, pictures)
+    .then(r => { if (r === 'saved' && pictures) savedPictures = sig; })
+    .catch(e => { app.status = 'Your work could not be saved in this browser: ' + (e?.message ?? e); console.error(app.status); });
 }
+/** The sync between tabs, as the page knows it (lib/sync.svelte.ts keeps it): the project's id, its parts' ids by
+ *  their numbers in the page, and the clock. Used to save from the page when the tab closes. */
+export const tabIds = {
+  proj: '', clock: 0,
+  of: new WeakMap<object, string>(),
+  ids(): SavedIds {
+    return { conversations: app.mod.conversations.map(c => this.of.get(c) ?? ''), items: app.mod.items.map(i => this.of.get(i) ?? '') };
+  },
+};
 /** Puts the saved pictures' files back into the mod. */
 async function loadPictures() {
   const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
@@ -103,18 +114,26 @@ const readMod = (text: string): Mod | null => {
  * IndexedDB: it is written there, read back, and only then taken out of localStorage.
  */
 export async function loadProject() {
-  let saved: string | undefined;
-  try { saved = await kv<string | undefined>('readonly', st => st.get('project')); }
+  let saved: string | undefined, meta: SavedMeta | undefined, ids: SavedIds | undefined;
+  try {
+    saved = await kv<string | undefined>('readonly', st => st.get('project'));
+    meta = await kv<SavedMeta | undefined>('readonly', st => st.get('meta')).catch(() => undefined);
+    ids = await kv<SavedIds | undefined>('readonly', st => st.get('ids')).catch(() => undefined);
+  }
   catch (e: any) {
     local = true;
     app.status = 'This browser can’t keep your project in IndexedDB, so it is kept in localStorage, which holds only a few megabytes. ' + (e?.message ?? '');
   }
   const legacy = (() => { try { return localStorage.getItem(MOD_KEY); } catch { return null; } })();
   const text = local ? legacy : typeof saved === 'string' ? saved : legacy;
-  if (text) {
+  // A project saved before tabs were kept in sync has no id: every tab gives it the same one.
+  app.givenSaved = { proj: meta?.proj || 'p0', ids: ids ?? null, clock: meta?.clock ?? 0 };
+  // nothing saved: a new project, given as the saved one (so every tab that starts empty has the same)
+  if (!text) app.mod = newMod();
+  else {
     const m = readMod(text);
-    if (m) app.mod = m;
-    else {
+    app.mod = m ?? newMod();
+    if (!m) {
       // Unreadable: keep a copy aside rather than write over it.
       if (!local) await kv('readwrite', st => st.put(text, 'project-unreadable')).catch(() => {});
       app.status = 'Your saved project could not be read, so the editor starts a new one. A copy of the old one is kept in this browser.';
@@ -129,6 +148,28 @@ export async function loadProject() {
   await loadPictures().catch(() => {});
   loaded = true;
 }
+/** Another tab opened or started another project: this tab loads it too. */
+export async function reloadProject() {
+  if (local) return;
+  const [text, meta, ids] = await Promise.all([
+    kv<string | undefined>('readonly', st => st.get('project')),
+    kv<SavedMeta | undefined>('readonly', st => st.get('meta')),
+    kv<SavedIds | undefined>('readonly', st => st.get('ids')),
+  ]);
+  const m = typeof text === 'string' ? readMod(text) : null;
+  // (the project this tab has already: nothing to do)
+  if (!m || !meta || (meta.proj || 'p0') === tabIds.proj) return;
+  // the pictures' files first, so the project is given whole
+  const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
+  for (const i of m.images ?? []) if (!i.data && typeof files?.[i.name] === 'string') i.data = files[i.name];
+  savedPictures = picturesSig(m.images ?? []);
+  app.givenSaved = { proj: meta.proj || 'p0', ids: ids ?? null, clock: meta.clock };
+  app.mod = m;
+  app.status = 'Another tab opened a different mod, so this tab shows it too.';
+}
+/** The id across tabs of the i-th part of a list of the project just given. */
+export const givenGid = (g: { proj: string; ids: SavedIds | null }, key: 'conversations' | 'items', i: number, n: number) =>
+  (g.ids && Array.isArray(g.ids[key]) && g.ids[key].length === n && g.ids[key][i]) || loadGid(g.proj, key, i);
 
 // --- IndexedDB (lib/idb.ts): the project, its pictures, the game index and the StoryMods folder ---
 export const saveIndex = (ix: GameIndex) => kv('readwrite', s => s.put(ix, 'index'));
@@ -139,7 +180,7 @@ export const loadHandle = () => kv<FileSystemDirectoryHandle | undefined>('reado
 export function setIndex(ix: GameIndex) {
   if (!ix || !ix.entities || !ix.variables || !ix.storypacks) throw new Error('That file isn’t the game index. Pick the file called game-index.json in the StoryMods folder.');
   app.index = normalizeIndex(ix);
-  saveIndex(ix).catch(e => { app.status = 'The game index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+  saveIndex(ix).then(() => tabs?.postMessage('index')).catch(e => { app.status = 'The game index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
 }
 
 // The mod as last checked by the build worker (lib/sync.svelte.ts): its problems, which graphs it has, and the memory
@@ -160,7 +201,7 @@ export function setDx(file: unknown) {
   const f = checkDx(file);
   dxFiles[f.pack] = f;
   refreshDx();
-  saveDx(f).catch(e => { app.status = 'The dialogue index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+  saveDx(f).then(() => tabs?.postMessage('dx')).catch(e => { app.status = 'The dialogue index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
 }
 /** The dialogue index of a story (reading dx.version, so it updates when one is connected). */
 export function dxFor(pack: string): DxFile | null { void dx.version; return dxFiles[pack] ?? null; }
@@ -179,8 +220,21 @@ export function setWar(file: unknown) {
   const w = checkWar(file);
   warStore.current = w;
   refreshWar();
-  saveWar(w).catch(e => { app.status = 'The war index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+  saveWar(w).then(() => tabs?.postMessage('war')).catch(e => { app.status = 'The war index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
 }
 /** The war index (reading war.version, so it updates when one is connected). */
 export function warNow(): WarIndex | null { void war.version; return warStore.current; }
 loadWar().then(w => { if (w && !warStore.current) { warStore.current = w; refreshWar(); } }).catch(() => {});
+
+// --- The other tabs: a game index, dialogue index or war index connected in one is loaded in the others; the set-up
+// progress and the lessons done follow too. (The project itself is synced by the build worker: lib/tabsync.ts.) ---
+const tabs: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? new BroadcastChannel('modkit-tabs') : null;
+if (tabs) tabs.onmessage = (e: MessageEvent) => {
+  if (e.data === 'index') loadIndex().then(ix => { if (ix) app.index = ix; }).catch(() => {});
+  else if (e.data === 'dx') loadAllDx().then(list => { for (const f of list) dxFiles[f.pack] = f; refreshDx(); }).catch(() => {});
+  else if (e.data === 'war') loadWar().then(w => { if (w) { warStore.current = w; refreshWar(); } }).catch(() => {});
+};
+addEventListener('storage', e => {
+  if (e.key === SETUP_KEY) app.setup = loadSetup();
+  else if (e.key === 'modkit.lessons') app.lessonsDone = loadLessons();
+});
