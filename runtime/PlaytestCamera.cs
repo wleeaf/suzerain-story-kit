@@ -231,17 +231,23 @@ static class PlaytestCamera
                         // Could a player click the tile? The pointer onto it, a moment for the game's own hover test
                         // (WarTileRaycaster.HoverRaycast: every hit along the ray, the tile whose mask is opaque at the
                         // hit, nothing while the pointer is over UI), then ask the tile; a few points on it in turn.
-                        if (_clickPts == null) { _clickPts = ClickPoints(_target); _clickIdx = -1; _clickOk = false; _clickNote = null; }
+                        if (_clickPts == null)
+                        {
+                            // As a player does: a unit chosen in the panel first (the game's hover enters a tile at the
+                            // deployment only if the chosen unit can deploy there), then the pointer onto the tile.
+                            _clickPts = SelectUnitFor(_target) ? ClickPoints(_target) : new List<Vector2>();
+                            _clickIdx = -1; _clickOk = false; _clickNote = _clickPts.Count == 0 ? "no available unit can deploy there" : null;
+                        }
                         else
                         {
                             if (now - _stepAt < 0.3f) return true;
                             bool hov = false;
                             try { hov = _target.IsHoveringOverTile(); } catch { }
                             if (hov) { _clickOk = true; _clickNote = $"the game hovers {_target.name} with the pointer at {_clickPts[_clickIdx]}"; }
-                            else _clickNote = $"the game hovers {HoveredTile()} with the pointer at {_clickPts[_clickIdx]} (under it: {UnderPointer()})";
+                            else _clickNote = $"the game hovers {HoveredTile()} with the pointer at {_clickPts[_clickIdx]} (under it: {UnderPointer()}; {CursorGates()})";
                         }
                         if (!_clickOk && ++_clickIdx < _clickPts.Count) { MouseTo(_clickPts[_clickIdx]); _stepAt = now; return true; }
-                        if (_clickPts.Count == 0) _clickNote = "no point of it on screen free of UI";
+                        if (_clickPts.Count == 0) _clickNote ??= "no point of it on screen free of UI";
                         _clickPts = null;
                         MouseTo(_home);
                         _beforeDeploy = Look;
@@ -538,6 +544,28 @@ static class PlaytestCamera
             if (!OverUi(px)) pts.Add(px);
         }
         return pts;
+    }
+
+    /// <summary>Chooses in the deployment panel the first available unit that can deploy to the tile.</summary>
+    static bool SelectUnitFor(WarTile tile)
+    {
+        var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
+        if (dp == null || !dp.IsShowing()) return false;
+        foreach (var u in dp.availableDeploymentUnits.ToArray())
+        {
+            if (u == null) continue;
+            dp.OnDeploymentUnitSelected(u);
+            if (tile.IsSelectedDeploymentUnitDeployableToTile()) return true;
+        }
+        try { dp.CancelUnitDeployment(); } catch { }
+        return false;
+    }
+
+    /// <summary>The game's gates on its tile hover besides UI (WarTileRaycaster.HoverRaycast).</summary>
+    static string CursorGates()
+    {
+        try { var gm = GameManager.Instance; return gm == null ? "no GameManager" : $"cursor visible {gm.IsCursorVisible()}, outside the window {gm.IsCursorOutsideWindow()}"; }
+        catch (Exception e) { return "cursor gates: " + e.Message; }
     }
 
     /// <summary>The tile the game hovers now, if any.</summary>
