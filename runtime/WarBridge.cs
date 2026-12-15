@@ -600,13 +600,18 @@ static class WarBridge
         if (all == null) return;
         var have = new HashSet<string>(StringComparer.Ordinal);
         foreach (var o in all) if (o != null) have.Add(o.name);
-        var onMap = new HashSet<string>(StringComparer.Ordinal);
-        try { foreach (var t in UnityEngine.Object.FindObjectsOfType<WarTile>()) if (t != null) onMap.Add(TileName(t)); } catch { }
+        // The tiles on the table, looked up only when there is an objective to add (a scene-wide search of 260 tiles).
+        HashSet<string> onMap = null;
         int added = 0;
         var skipped = new List<string>();
         void Add(ObjectiveSpec x)
         {
             if (have.Contains(x.Name)) return;
+            if (onMap == null)
+            {
+                onMap = new HashSet<string>(StringComparer.Ordinal);
+                try { foreach (var t in UnityEngine.Object.FindObjectsOfType<WarTile>()) if (t != null) onMap.Add(TileName(t)); } catch { }
+            }
             if (onMap.Count > 0 && !onMap.Contains(x.Tile)) { skipped.Add($"{x.Name} (tile {x.Tile})"); return; }
             var o = ScriptableObject.CreateInstance<WarObjectiveData>();
             o.name = x.Name;

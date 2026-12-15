@@ -313,6 +313,16 @@ static class MapPaintBridge
         if (_regions.TryGetValue(k, out var have)) return have.px;
         using var _r = Perf.Time("MapPaint/regions");
         if (!Kit.Images.TryGetValue(spec.Regions, out var path)) { Once("img:" + spec.Name, $"{spec.Mod}: {spec.Name}: no loaded mod has the region picture {spec.Regions}; not drawn."); return null; }
+        // decoded in the background once the mods loaded (ImagePrep): an RGBA picture is used as it is
+        var pre = ImagePrep.Take(spec.Regions);
+        if (pre != null && pre.Channels == 4)
+        {
+            _regionSize[spec.Regions] = (pre.W, pre.H);
+            var rp = MapPaintKit.Resample(pre.Data, pre.W, pre.H, w, h);
+            _regions[k] = (rp, w, h);
+            if (pre.W != w || pre.H != h) Log($"{spec.Mod}: {spec.Name}: the region picture ({pre.W}x{pre.H}) is stretched to the layer's {w}x{h}.");
+            return rp;
+        }
         var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
         {

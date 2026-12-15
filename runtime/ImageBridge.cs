@@ -36,12 +36,19 @@ static class ImageBridge
             if (_missing.Add(key)) Plugin.Log.Warning($"Images: no loaded mod has the picture {key} (StoryMods/<mod>/images/<name>.png); the game shows nothing there.");
             return null;
         }
-        var bytes = File.ReadAllBytes(file);
-        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        if (!ImageConversion.LoadImage(tex, new Il2CppStructArray<byte>(bytes)))
+        Texture2D tex;
+        // a big picture decoded in the background once the mods loaded (ImagePrep) is only uploaded here
+        var pre = ImagePrep.Take(key);
+        if (pre != null) tex = ImagePrep.Texture(pre);
+        else
         {
-            if (_missing.Add(key)) Plugin.Log.Warning($"Images: {key} ({file}) could not be read as a picture.");
-            return null;
+            var bytes = File.ReadAllBytes(file);
+            tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!ImageConversion.LoadImage(tex, new Il2CppStructArray<byte>(bytes)))
+            {
+                if (_missing.Add(key)) Plugin.Log.Warning($"Images: {key} ({file}) could not be read as a picture.");
+                return null;
+            }
         }
         tex.name = key;
         tex.wrapMode = TextureWrapMode.Clamp;

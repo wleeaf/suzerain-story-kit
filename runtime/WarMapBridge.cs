@@ -151,7 +151,7 @@ static class WarMapBridge
         var tilesScope = Perf.Time("WarMap/tiles");
         foreach (var spec in map.Tiles)
         {
-            var q = WarMapKit.Quad(spec, aspect);
+            var q = WarMapPrep.Quad(map, spec, aspect);
             float side = (float)(q.side * h), f = side / Math.Max(1e-6f, tplSide);
             var go = UnityEngine.Object.Instantiate(template.gameObject, _tiles.transform);
             go.name = "Tile_" + spec.Name;
@@ -162,25 +162,14 @@ static class WarMapBridge
             var wt = go.GetComponent<WarTile>();
             wt.adjacentWarTiles = new IlList.List<WarTile>();
             wt.tokenCenterPositionOverride = null;
-            var key = map.Mod + "/" + map.Name + "/" + spec.Name;
-            if (!_masks.TryGetValue(key, out var mask) || mask == null)
-            {
-                using var _m = Perf.Time("WarMap/masks");
-                var px = WarMapKit.Mask(spec, aspect, q);
-                int n = WarMapKit.MaskSize;
-                mask = new Texture2D(n, n, TextureFormat.RGBA32, false, true) { name = "ModKit tile " + key, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-                var flipped = new byte[px.Length];
-                for (int row = 0; row < n; row++) Buffer.BlockCopy(px, row * n * 4, flipped, (n - 1 - row) * n * 4, n * 4);   // Unity rows start at the bottom
-                mask.LoadRawTextureData(new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<byte>(flipped));
-                mask.Apply(false, false);
-                mask.hideFlags = HideFlags.DontUnloadUnusedAsset;
-                _masks[key] = mask;
-            }
+            Texture2D mask;
+            using (Perf.Time("WarMap/masks")) mask = MaskTexture(map, spec, null, aspect, q);
             var r = go.GetComponent<MeshRenderer>();
             if (r != null) r.material.SetTexture(WarTileManager.tileTextureReference, mask);
             made[spec.Name] = wt;
         }
         tilesScope.Dispose();
+        WarMapPrep.Built(map);
         foreach (var spec in map.Tiles)
             foreach (var nb in spec.Neighbours)
                 if (made.TryGetValue(nb, out var other)) made[spec.Name].adjacentWarTiles.Add(other);
@@ -229,6 +218,24 @@ static class WarMapBridge
         Log($"{map.Mod}: {map.Name} laid on the war table: picture {(tex != null ? $"{tex.width}x{tex.height}" : "missing")} over {w:0.##}x{h:0.##} table units ({swapped} texture slot(s)), " +
             $"{made.Count} tiles, {map.Tiles.Sum(x => x.Neighbours.Count) / 2} borders; {_hidden.Count} Pales panel(s) and the {_renamed.Count} Pales tiles hidden; " +
             $"operation at {(Operation != null ? V(Operation.transform.position) : "?")}, camera at {(Camera.main != null ? V(Camera.main.transform.position) : "?")}.");
+    }
+
+    /// <summary>A tile's mask texture, kept for the session: made from <paramref name="px"/> (rows from the bottom) or
+    /// from the masks made in the background once the mods loaded (<see cref="WarMapPrep"/>), else worked out now.</summary>
+    public static Texture2D MaskTexture(WarMapSpec map, WarMapTile spec, byte[] px, double aspect = 0, (double cx, double cy, double side) q = default)
+    {
+        var key = map.Mod + "/" + map.Name + "/" + spec.Name;
+        if (_masks.TryGetValue(key, out var mask) && mask != null) return mask;
+        px ??= WarMapPrep.Mask(map, spec, aspect, q);
+        int n = WarMapKit.MaskSize;
+        mask = new Texture2D(n, n, TextureFormat.RGBA32, false, true) { name = "ModKit tile " + key, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { mask.LoadRawTextureData(pin.AddrOfPinnedObject(), px.Length); }
+        finally { pin.Free(); }
+        mask.Apply(false, false);
+        mask.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        _masks[key] = mask;
+        return mask;
     }
 
     /// <summary>The mod map picture's four corners on the table (x, z), in order round its edge, while a mod map is

@@ -134,6 +134,7 @@ public static class Playtest
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
                 _menuOnly = r.TryGetProperty("menuOnly", out var mo) && mo.ValueKind == JsonValueKind.True;
                 _perf = r.TryGetProperty("perf", out var pf) && pf.ValueKind == JsonValueKind.True;
+                WarMapPrep.Disabled = r.TryGetProperty("noPrep", out var np) && np.ValueKind == JsonValueKind.True;
                 Bare = r.TryGetProperty("bare", out var br) && br.ValueKind == JsonValueKind.True;
                 NoMods = Bare || r.TryGetProperty("noMods", out var nm) && nm.ValueKind == JsonValueKind.True;
                 _prefer = StrList(r, "prefer");
