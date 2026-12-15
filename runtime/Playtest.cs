@@ -233,7 +233,30 @@ public static class Playtest
         if (_chosen != null) { _choices = null; _chosen = null; _retries = 0; }
         var who = line.IsPlayerLine ? "YOU" : ConversationHandler.ResolveSpeaker(line.Speaker)?.CharacterProperties?.CharacterName ?? line.Speaker;
         Say($"  {who}: {line.Text}");
+        if (_inTarget && _audioSaidFor != _current) { _audioSaidFor = _current; Say("    ♪ playing: " + AudioState()); }
         if (_inTarget) Shot("line");
+    }
+
+    static string _audioSaidFor;
+    /// <summary>The music the game is playing (its music sources and the map's), for the transcript of a target's first
+    /// line: what a conversation's music setting did.</summary>
+    static string AudioState()
+    {
+        try
+        {
+            var am = UnityEngine.Object.FindObjectOfType<AudioManager>();
+            if (am == null) return "no audio manager";
+            static string Of(TemplateAudioSource t)
+            {
+                var a = t != null ? t.GetAudioSource() : null;
+                return a == null ? null : $"{(a.clip != null ? a.clip.name : "?")}{(a.isPlaying ? "" : " (stopped)")}";
+            }
+            var music = new List<string>();
+            if (am.currentMusicSources != null) foreach (var t in am.currentMusicSources) { var x = Of(t); if (x != null) music.Add(x); }
+            var map = Of(am.currentMapMusicAudioSource);
+            return $"music [{string.Join(", ", music)}]; map music {map ?? "none"}";
+        }
+        catch (Exception e) { return "unknown (" + e.Message + ")"; }
     }
 
     public static void OnChoices(MonoBehaviour handler, Il2CppSystem.Collections.Generic.List<Choice> choices)
@@ -515,6 +538,9 @@ public static class Playtest
         bool panelUp = Find<DecisionPanel>()?.IsShowing() == true || Find<BillPanel>()?.IsShowing() == true;
         if (VeinsRuntimeManager.IsDialogueActive && _handler != null && !panelUp)
         {
+            // A tutorial the game opens over a conversation (turn 1's war production one, at the turn's end) holds it.
+            var tutorial = Find<TutorialPanel>();
+            if (tutorial != null && tutorial.IsShowing() && now - _lastLineAt > 3) { Say("  closing a tutorial panel over the conversation"); tutorial.OnCloseButtonClick(); _at = now + 1; return; }
             // OnContinue restarts the game's continue coroutine, so calling it every frame would never let it finish.
             if (now - _lastLineAt > 20 && now - _stallShotAt > 20)
             {

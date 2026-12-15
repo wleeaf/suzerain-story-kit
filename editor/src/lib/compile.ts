@@ -7,6 +7,7 @@ import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
 import { ACTIONS, gameAudio } from './rules.ts';
+import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
@@ -532,6 +533,15 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     for (const s of c.sections) { if (names.has(s.name.trim())) warn(`Two sections are called “${s.name}”. Rename one, so “Continue at” is clear.`); names.add(s.name.trim()); }
     let startId = start[0];
     if (start.length !== 1) startId = mk('FlowHub', id(`conv/${c.key}/start`), [start], { DisplayName: 'Start' }, 0);
+    // Its music: the first step of the dialogue, as the game's own conversations play theirs.
+    const play = musicInstruction(c.music, mod.pack, c.type);
+    if (play) {
+      const track = conversationTrack(c.music, mod.pack, c.type);
+      if (typeof track === 'string' && track !== 'stop' && music && !music.has(track))
+        warn(`Its music “${track}” is not a track the game's scenes play, so the conversation may be silent. Pick one from the list under “Music”.`);
+      startId = mk('FlowInstruction', id(`conv/${c.key}/music`), [[startId]], { DisplayName: play.slice(0, 40), Expression: play }, 0);
+    }
+    else if (c.music === MUSIC_USUAL) warn(`The editor doesn't know the usual music of ${storyName}'s conversations, so this one keeps the music that is playing. Pick a track under “Music”.`);
     nodes[startId].IsStartNode = true;
 
     graphs[c.key] = { dialogueId: dlgId, start: startId, nodes };

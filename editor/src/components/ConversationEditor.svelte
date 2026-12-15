@@ -6,6 +6,9 @@
   import { type Conversation, newRepeat, uniqueKey } from '../lib/model.ts';
   import { app } from '../lib/state.svelte.ts';
   import DocHead from './DocHead.svelte';
+  import { gameAudio } from '../lib/rules.ts';
+  import { dxFor } from '../lib/state.svelte.ts';
+  import { MUSIC_KEEP, MUSIC_SILENCE, MUSIC_USUAL, conversationTrack, trackName, usualMusic } from '../lib/music.ts';
 
   let { conv = $bindable() }: { conv: Conversation } = $props();
 
@@ -29,6 +32,14 @@
     conv.repeats.push(newRepeat(key, conv));
   }
   const uid = $props.id();
+
+  // Music: the tracks the game's own scenes play (named by their intro; each has a "_Loop"), this story's first.
+  const tracks = $derived(gameAudio((app.index as any)?.audio, [dxFor(app.mod.pack)].filter(Boolean) as any[]).music.filter(t => !t.endsWith('_Loop')));
+  const usual = $derived(usualMusic(app.mod.pack, conv.type));
+  const prefix = $derived(usual?.match(/^[A-Z]+_/)?.[0] ?? '');
+  const ownTracks = $derived(tracks.filter(t => prefix && t.startsWith(prefix)));
+  const otherTracks = $derived(tracks.filter(t => !ownTracks.includes(t)));
+  const playing = $derived(conversationTrack(conv.music ?? MUSIC_KEEP, app.mod.pack, conv.type));
 </script>
 
 <article class="conv">
@@ -75,6 +86,23 @@
     <h3 class="part"><span class="pn" aria-hidden="true">Part B</span>What happens</h3>
     <p class="hint top">Steps play from top to bottom. Use <b>Play</b> on the right to try it.</p>
   </div>
+  <div class="music">
+    <label class="box"><span>Music</span>
+      <select bind:value={() => conv.music ?? MUSIC_KEEP, v => (conv.music = v)} aria-label="Music">
+        <option value={MUSIC_USUAL}>{usual ? `Usual for its kind: ${trackName(usual)}` : 'Usual for its kind (none known for this story)'}</option>
+        <option value={MUSIC_KEEP}>None of its own: the map’s music goes on</option>
+        <option value={MUSIC_SILENCE}>Silence</option>
+        {#if conv.music && ![MUSIC_USUAL, MUSIC_KEEP, MUSIC_SILENCE].includes(conv.music) && !tracks.includes(conv.music)}
+          <option value={conv.music}>{trackName(conv.music)} ({conv.music})</option>
+        {/if}
+        {#if ownTracks.length}<optgroup label="This story’s tracks">{#each ownTracks as t}<option value={t}>{trackName(t)} ({t})</option>{/each}</optgroup>{/if}
+        {#if otherTracks.length}<optgroup label={ownTracks.length ? 'Other stories’ tracks' : 'The game’s tracks'}>{#each otherTracks as t}<option value={t}>{trackName(t)} ({t})</option>{/each}</optgroup>{/if}
+      </select>
+      <small>{playing === 'stop' ? 'The music fades out when the conversation opens.'
+        : playing ? `Plays “${trackName(playing)}” (${playing}) from the first line, looping, until other music plays. The game’s own conversations each start with a track like this.`
+        : 'It plays no music of its own: the map’s music goes on, as before it opened.'}</small>
+    </label>
+  </div>
   <BlockList bind:blocks={conv.body} sections={conv.sections} />
   <SectionList bind:sections={conv.sections} lists={[conv.body]} />
 
@@ -106,6 +134,8 @@
   .inner { animation: open .25s var(--ease); }
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
   .script .hint.top { margin: -.4rem 0 1.1rem; }
+  .music { margin: -.3rem 0 1.4rem; max-width: 34rem; }
+  .music select { width: 100%; }
   .adv { margin-top: 2.6rem; }
   .adv > summary { gap: .6rem; padding: .3rem 0 .45rem; border-bottom: 1px solid var(--line); font-size: 1.2rem; font-weight: 700; color: var(--text); }
   .adv > summary:hover { color: var(--accent-2); }

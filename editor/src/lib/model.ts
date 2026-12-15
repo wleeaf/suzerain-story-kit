@@ -1,5 +1,7 @@
 // The authoring model: what a writer edits. Compiled into the game's own database records by compile.ts.
 
+import { MUSIC_KEEP, MUSIC_USUAL } from './music.ts';
+
 export type VarType = 'Boolean' | 'Integer' | 'String';
 
 export interface Variable {
@@ -65,6 +67,9 @@ export interface Conversation {
   condition: string;     // story fragment condition (optional)
   onBegin: string;
   onEnd: string;
+  /** The music it plays (lib/music.ts): 'auto' the usual track of the game's conversations of its kind (new
+   *  conversations), 'keep' (or no field, as in older projects) none of its own, the map's music goes on, 'silence', or a track the game's scenes play. */
+  music?: string;
   body: Block[];
   /** Its order within its step (optional). */
   order?: Order | null;
@@ -198,7 +203,7 @@ export function uniqueKey(mod: Mod, title: string, fallback: string, except?: ob
 export function newConversation(key: string): Conversation {
   return {
     key, autoKey: true, title: 'New conversation', subtitle: '', type: 'Administration', token: '', placement: null,
-    condition: '', onBegin: '', onEnd: '',
+    condition: '', onBegin: '', onEnd: '', music: MUSIC_USUAL,
     body: [{ t: 'line', id: uid(), speaker: '', text: '' }], sections: [],
   };
 }
@@ -291,6 +296,8 @@ export function migrateMod(m: any): Mod {
   for (const c of list(m, 'conversations')) {
     for (const k of ['key', 'title', 'subtitle', 'token', 'condition', 'onBegin', 'onEnd']) str(c, k);
     str(c, 'type', 'Administration');
+    // A conversation saved before the music field plays none of its own, as before (no field: MUSIC_KEEP).
+    if (c.music != null && typeof c.music !== 'string') c.music = MUSIC_KEEP;
     if (!c.placement || typeof c.placement.fragment !== 'string') c.placement = null;
     blocks(list(c, 'body'));
     c.sections = list(c, 'sections').filter((x: any) => x && typeof x === 'object');

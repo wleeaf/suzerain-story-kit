@@ -37,7 +37,8 @@ import { sampleMapWar } from './war-sample.ts';
 import { MAP_PREFIX, autoNeighbours, boardWar, newMapTile } from '../src/lib/types/warmap.ts';
 import { sampleStory } from './sample-story.ts';
 import { LESSONS } from '../src/lib/lessons.ts';
-import { newMod } from '../src/lib/model.ts';
+import { newMod, newConversation, hasOrder } from '../src/lib/model.ts';
+import { usualMusic, trackName, conversationTrack } from '../src/lib/music.ts';
 import { recountOf } from '../src/lib/types/lasting.ts';
 import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 import { paintPreview } from '../src/lib/mappaint.ts';
@@ -1776,6 +1777,34 @@ if (needIndex('Story types, scene order and endings (milestone 5)')) {
     ok(!cx.problems.some(p => p.text.includes('R_Crisis')) && cx.problems.some(p => p.text.includes('“Nowhere”, which is not a place')), 'cues: a known track passes, an unknown place is a warning: ' + cx.problems.map(p => p.text).join(' / '));
     const cy = compile({ ...m, conversations: [{ ...m.conversations[0], body: [{ t: 'set', id: 'cue2', code: 'PlayMusic("R_Nope", "R_Nope_Loop");' } as any, ...m.conversations[0].body] }, ...m.conversations.slice(1)] }, { ...ix, audio: { music: ['R_Crisis'], sounds: [] } }, edx);
     ok(cy.problems.some(p => p.level === 'warning' && p.text.includes('“R_Nope”')), 'cues: a track no scene of the game plays is a warning');
+  }
+  {
+    // A conversation's music: the first step of its dialogue, as the game's own conversations play theirs.
+    const aud = { ...ix, audio: { music: ['R_ByThePeople', 'R_ByThePeople_Loop', 'R_Sunrise', 'R_Sunrise_Loop', 'R_Crisis', 'R_Crisis_Loop'], sounds: [] } };
+    const first = (cx: any, key: string) => {
+      const g = cx.graphs[key];
+      return g?.nodes[g.start];
+    };
+    const m = structuredClone(story);
+    const [a, b, c] = m.conversations;
+    a.music = 'auto'; a.type = 'Personal';
+    b.music = 'R_Crisis';
+    c.music = 'silence';
+    const cx = compile(m, aud, edx);
+    ok(first(cx, a.key)?.Expression === 'PlayMusic("R_Sunrise", "R_Sunrise_Loop");' && first(cx, a.key).IsStartNode, 'music: “usual for its kind” plays the track the game’s conversations of that kind start with most (Personal: R_Sunrise), first: ' + JSON.stringify(first(cx, a.key)));
+    ok(first(cx, b.key)?.Expression === 'PlayMusic("R_Crisis", "R_Crisis_Loop");' && first(cx, c.key)?.Expression === 'StopMusic();', 'music: a picked track, and silence');
+    const g = cx.graphs[a.key];
+    ok(g.nodes[g.start].OutputPins[0].NextNodeIds.length === 1 && g.nodes[g.nodes[g.start].OutputPins[0].NextNodeIds[0]] && Object.values(g.nodes).filter((n: any) => n.IsStartNode).length === 1, 'music: then the conversation goes on from its first step, and it has one start');
+    ok(!cx.problems.some(p => /music/i.test(p.text)), 'music: known tracks need no warning: ' + cx.problems.filter(p => /music/i.test(p.text)).map(p => p.text).join(' / '));
+    const bad = structuredClone(m); bad.conversations[1].music = 'R_Nope';
+    ok(compile(bad, aud, edx).problems.some(p => p.level === 'warning' && p.text.includes('“R_Nope”') && p.text.includes('Music')), 'music: a track the game’s scenes don’t play is a warning');
+    // Older projects play nothing of their own: their files are as before.
+    const old = migrateMod(JSON.parse(JSON.stringify(story)));
+    ok(old.conversations.every(x => x.music === undefined) && conversationTrack(undefined, 'StoryPack_Rizia', 'Personal') === null, 'music: a conversation saved before the field has none, and plays nothing of its own');
+    ok(JSON.stringify(compile(old, aud, edx).files) === JSON.stringify(compile(story, aud, edx).files), 'music: and compiles exactly as before');
+    ok(newConversation('X').music === 'auto' && usualMusic('StoryPack_Main', 'SecurityAndOrder') === 'S_Security' && usualMusic('StoryPack_Rizia', 'Nonsense') === 'R_ByThePeople' && usualMusic('StoryPack_Galmland', 'Personal') === null,
+      'music: a new conversation plays the usual music of its kind; each story has its own');
+    ok(trackName('R_ByThePeople') === 'By the People' && trackName('TNL_Break1') === 'Break 1' && trackName('R_UpInTheAir') === 'Up in the Air', 'music: track names read as words: ' + trackName('R_UpInTheAir'));
   }
   {
     // Routines: once (a yes/no of its own) and once every turn (the turn it last ran), checked after scenes and steps.
