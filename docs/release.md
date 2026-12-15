@@ -68,16 +68,16 @@ again after every deployment, and the runtime centred the camera on every show. 
 Details: `docs/zille-port.md`, "After 0.1.0's camera fix". Test runs now run in a Proton prefix of their own, so they
 can no longer leak saves into the player's game through Steam Cloud (same section).
 
-Built from modkit adc1eee (with 0d07897: a later phase's capture changes on tiles handed back without events; and
-0af5bab: the Kreleck isles map paints keep their drawn order 1),
-loader c7a899f, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
+Built from modkit 4897dad (adds to adc1eee: c6fe129, the newspaper lists the turn's newest article on top, the game's
+own too; da37b24, map paint pictures kept across map loads; 88dbc4d, war map masks and pictures made in the background,
+so starting an operation no longer stalls; the redesigned editor), loader 487b880, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
 game's files (`cd9a520abf00…`). Built twice: same bytes (both zips and both `.sha256` lists).
 
 | file | size | sha256 |
 |---|---|---|
-| Suzerain-Story-Kit-0.1.0.zip | 37,099,858 | dee48d5962c44980d04520f9639445a024c9e4443e4ab019c2a4996a9329b7e1 |
+| Suzerain-Story-Kit-0.1.0.zip | 37,107,714 | bb2ee9156f994bf3c252a023958076242d118cadf5221889944a4a6bcee4c87c |
 | Suzerain-The-Zille-War-2.0.0.zip | 12,436,445 | 23356cea7eb1f28c29ec9f378b96c910ddcea0497a68ebaf28f2e1821db1c0c3 |
-| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 514,048 | fc465ab67959006d6d9b42647832d33a071bdd23f9564c065d4b4926c2b051cd |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 531,456 | d37f0ea0948718e61692c42ebc06be484fdadb7e875319e42c82b44c66d1bc1e |
 | in the kit: version.dll | 66,048 | 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94 (unchanged) |
 
 What changed against the build before: in the kit, ModKit.Runtime.dll only; in the Zille War zip, `kit/MapPaint.json`
