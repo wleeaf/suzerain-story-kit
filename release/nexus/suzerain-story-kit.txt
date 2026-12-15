@@ -13,7 +13,7 @@ Summary (<= 350):  The free, open-source loader that lets Suzerain 4.0 play stor
 Requirements:      none (Suzerain on Steam, game version 4.0)
 Permissions:       open source, MIT licence (see below); "Allow others to upload/modify": yes under the MIT licence
 Files:             Suzerain-Story-Kit-0.1.0.zip (main file)
-                   sha256 a9c96c1e0f50809960e1ad83a5f4d05eada9cc7fe7b84199426dad46c5aefdb9
+                   sha256 63feebcfb698e7f4a435875946511ef038f1b9d7b2d6692a86ca1bf4ed0fab3a
 Source link:       TODO: the public repository link, once the source is published
 
 ----- description (BBCode) -----
@@ -66,12 +66,12 @@ To switch mods off without uninstalling: create an empty file named [font=Courie
 [*][b]Never touches the store[/b], DLC ownership, purchases or ads.
 [*][b]VirusTotal[/b] (detections / engines, scanned 2026-12-15):
 [list]
-[*]Suzerain-Story-Kit-0.1.0.zip: 0 / 65 (no engine flagged it; 1 timed out) ([url=https://www.virustotal.com/gui/file/a9c96c1e0f50809960e1ad83a5f4d05eada9cc7fe7b84199426dad46c5aefdb9]report[/url])
-sha256 a9c96c1e0f50809960e1ad83a5f4d05eada9cc7fe7b84199426dad46c5aefdb9
+[*]Suzerain-Story-Kit-0.1.0.zip: 0 / 66 (no engine flagged it; 1 timed out) ([url=https://www.virustotal.com/gui/file/63feebcfb698e7f4a435875946511ef038f1b9d7b2d6692a86ca1bf4ed0fab3a]report[/url])
+sha256 63feebcfb698e7f4a435875946511ef038f1b9d7b2d6692a86ca1bf4ed0fab3a
 [*]version.dll: 0 / 67 ([url=https://www.virustotal.com/gui/file/8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94]report[/url])
 sha256 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94
-[*]KitLoader\Mods\ModKit.Runtime.dll: 0 / 69 ([url=https://www.virustotal.com/gui/file/290e8ccee8915befe559c385244a8317ae58a52d418e0e540d2109e834b2dcf3]report[/url])
-sha256 290e8ccee8915befe559c385244a8317ae58a52d418e0e540d2109e834b2dcf3
+[*]KitLoader\Mods\ModKit.Runtime.dll: 0 / 68 ([url=https://www.virustotal.com/gui/file/df0e1c2bc78ebf618aca7a031558c3954f68fc36e88b4bdfedd58ae5e0f3508a]report[/url])
+sha256 df0e1c2bc78ebf618aca7a031558c3954f68fc36e88b4bdfedd58ae5e0f3508a
 [*]Every other DLL in the zip: 0 detections (KitLoader's own files and the unmodified third-party libraries; the .NET runtime files are Microsoft's, byte for byte).
 [/list]
 The sha256 of every file in the zip is listed in Suzerain-Story-Kit-0.1.0.sha256 (TODO: attach it to the page or the source release).

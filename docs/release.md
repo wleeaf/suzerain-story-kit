@@ -61,6 +61,35 @@ KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip ta
 README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
 `dist/<zip>.sha256` lists every file in each zip.
 
+## Release 0.1.0 with The Zille War 2.0.0: war map camera fix and the main-menu line (2026-12-15)
+
+The camera could not move on the war map's deployment (player report; the scroller kept following the middle tile, so
+the front tiles were out of reach and the war was blocked), the mod map's camera bounds let the view slide off the
+picture, and the main menu now shows the kit and its story mods. Details: `docs/zille-port.md`, "After 2.0.0".
+
+Built from modkit 3b2cd76, loader 2e93c1b, zille-war kit-port a35c6c0; game index 4.0.0.1.218; war index from the
+game's files (`cd9a520abf00…`). Built twice: same bytes (both zips and both `.sha256` lists).
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.1.0.zip | 37,097,032 | 63feebcfb698e7f4a435875946511ef038f1b9d7b2d6692a86ca1bf4ed0fab3a |
+| Suzerain-The-Zille-War-2.0.0.zip | 12,436,453 | 64e110d991098ac6422fd9a5ea0a17f82ab18c595b4c248d0b557734f1825f8d (unchanged) |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 505,856 | df0e1c2bc78ebf618aca7a031558c3954f68fc36e88b4bdfedd58ae5e0f3508a |
+| in the kit: version.dll | 66,048 | 8e11186c95bc254a3b84bb26c57d0ca4c2ce4778f7eabe2abb41cf1fe6a3ae94 (unchanged) |
+
+What changed against the build before: ModKit.Runtime.dll and `README - Suzerain Story Kit.txt` (it describes the
+menu line); every other file of both zips has the bytes of the build before.
+
+VirusTotal (2026-12-15): kit zip 0 / 66 (uploaded; 1 timeout), ModKit.Runtime.dll 0 / 68 (uploaded), Zille War zip
+0 / 65 (known, the same file as before); loader `docs/av-notes.md`.
+
+In the game (closed), the two changed files were copied over the install; afterwards the game folder matched both
+zips' `.sha256` lists. Proof runs on KitLoader: see `docs/zille-port.md` (camera checks G, final run R below).
+
+| run | what | result |
+|---|---|---|
+| R | the release build as installed: the main menu, then the playtest campaign's turn 4 save to Operation Northern Crown's deployment (checks `deploy1-0` with the camera centred as 2.0.0 did, `deploy1-1` as the runtime does now, `turn1-2` on phase 1's first turn) | menu line "Suzerain Story Kit 0.1.0 · The Zille War 2.0.0" under the menu panel, right-aligned with the version line (1280x720 screenshot); 2.0.0's centring: edge, drag and keys move nothing, the front tile never comes into view (FAIL, as players saw); now: wheel, edge 0.225, right-button drag 0.036, D 0.121, front tile Tile_80 in view, Infantry deployed onto it by a click there, "War: deployed 13 unit(s)", phase 1 turn 1; turn 1: edge, drag, keys and zoom PASS, then turn 2; no warning or error in the log; game peak 3.4 GB |
+
 ## Release 0.1.0 with The Zille War 2.0.0, KitLoader only (2026-12-15)
 
 MelonLoader retired: the runtime has no MelonLoader build any more, the guides and the editor say the kit needs the
