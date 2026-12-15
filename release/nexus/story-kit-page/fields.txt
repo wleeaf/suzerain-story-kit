@@ -35,6 +35,17 @@ Description (205 chars): KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty
                    option in the description.
 SHA-256:           {ZIP-SHA256}
 
+OPTIONAL FILE
+-------------
+Upload:            the-silent-bell-1.0.0.zip (showcase/the-silent-bell-1.0.0.zip, 934334 bytes)
+File name:         The Silent Bell (showcase story mod) 1.0.0
+Category:          Optional files
+Version:           1.0.0
+Description (242 chars): The small story mod the gallery's first images come from: a turn-1 beat in Rizia about a cracked
+                   cathedral bell. Extract it into the game folder's StoryMods, with the Story Kit
+                   installed, or open it in the editor to see how each part is made.
+Note:              Optional. If it is not uploaded, drop the sentence about it in the For modders section.
+
 CHANGELOG
 ---------
 0.1.0:
@@ -90,28 +101,37 @@ IMAGES, IN UPLOAD ORDER (images/)
 ---------------------------------
   Header image:  header-2600x744.jpg (header-1300x372.jpg if Nexus asks for the smaller size)
   Main image:    main-image-1920x1080.jpg, set as the primary image (thumbnail). Caption: "Suzerain Story Kit"
-   1. gallery/01-write-a-conversation.jpg
-      Title:   Write a conversation, play it on the spot
-      Caption: Lines, choices and what they change. Try it plays the scene as the game does.
-   2. gallery/02-in-the-game.jpg
-      Title:   A story mod, played by the game itself
-      Caption: The Zille War's declaration at the Alliance of Nations, in the game's own dialogue panel.
-   3. gallery/03-main-menu.jpg
-      Title:   The main menu says what's loaded
-      Caption: The kit and every story mod, with their versions, in the top-left corner.
-   4. gallery/04-war-map.jpg
+   1. gallery/01-change-a-conversation.jpg
+      Title:   Change the game's own conversations
+      Caption: Hugo's overview, with one line rewritten and a new answer added to the game's own menu.
+   2. gallery/02-new-event.jpg
+      Title:   Add new events, with their own place on the map
+      Caption: A new place beside Porte Drazon opens a new scene. You write it in the editor and try it there first.
+   3. gallery/03-news-reports-codex.jpg
+      Title:   News, reports and codex entries, with pictures
+      Caption: Each one is a form in the editor; the game shows it in its own panels.
+   4. gallery/04-decree.jpg
+      Title:   New decrees for the decree panel
+      Caption: Its cost, councillors' reactions and effects are set in its form.
+   5. gallery/05-numbers.jpg
+      Title:   Choices that change the numbers
+      Caption: Paying for the bronze costs 1 Budget. When the conversation ends, the HUD shows it.
+   6. gallery/06-war-map.jpg
       Title:   Wars on a map of their own
       Caption: Operation Northern Crown, phase 1, on The Zille War's own war map.
-   5. gallery/05-news.jpg
-      Title:   Mod news in the game's papers
-      Caption: The Royal Herald prints the declaration of war, beside the game's own articles.
-   6. gallery/06-pickers.jpg
+   7. gallery/07-main-menu.jpg
+      Title:   The main menu says what's loaded
+      Caption: The kit and every story mod, with their versions, in the top-left corner.
+   8. gallery/08-write-a-conversation.jpg
+      Title:   Write a conversation, play it on the spot
+      Caption: Lines, choices and what they change. Try it plays the scene as the game does.
+   9. gallery/09-pickers.jpg
       Title:   Pick from your own game
       Caption: Characters, places, turns and values: browse them or type to search.
-   7. gallery/07-learn.jpg
+  10. gallery/10-learn.jpg
       Title:   Learn by making a mod
       Caption: 50 short lessons, from naming your mod to seeing it in the game.
-   8. gallery/08-set-up.jpg
+  11. gallery/11-set-up.jpg
       Title:   Set up, step by step
       Caption: Install guide for Windows, Linux and Steam Deck, checked with you as you go.
 
@@ -125,14 +145,17 @@ IMAGES, IN UPLOAD ORDER (images/)
     {IMG:header-safety}  ->  images/sections/header-safety.png
     {IMG:header-faq}  ->  images/sections/header-faq.png
     {IMG:header-credits}  ->  images/sections/header-credits.png
-    {IMG:gallery-01-write-a-conversation}  ->  images/gallery/01-write-a-conversation.jpg
-    {IMG:gallery-02-in-the-game}  ->  images/gallery/02-in-the-game.jpg
-    {IMG:gallery-03-main-menu}  ->  images/gallery/03-main-menu.jpg
-    {IMG:gallery-04-war-map}  ->  images/gallery/04-war-map.jpg
-    {IMG:gallery-05-news}  ->  images/gallery/05-news.jpg
-    {IMG:gallery-06-pickers}  ->  images/gallery/06-pickers.jpg
-    {IMG:gallery-07-learn}  ->  images/gallery/07-learn.jpg
-    {IMG:gallery-08-set-up}  ->  images/gallery/08-set-up.jpg
+    {IMG:gallery-01-change-a-conversation}  ->  images/gallery/01-change-a-conversation.jpg
+    {IMG:gallery-02-new-event}  ->  images/gallery/02-new-event.jpg
+    {IMG:gallery-03-news-reports-codex}  ->  images/gallery/03-news-reports-codex.jpg
+    {IMG:gallery-04-decree}  ->  images/gallery/04-decree.jpg
+    {IMG:gallery-05-numbers}  ->  images/gallery/05-numbers.jpg
+    {IMG:gallery-06-war-map}  ->  images/gallery/06-war-map.jpg
+    {IMG:gallery-07-main-menu}  ->  images/gallery/07-main-menu.jpg
+    {IMG:gallery-08-write-a-conversation}  ->  images/gallery/08-write-a-conversation.jpg
+    {IMG:gallery-09-pickers}  ->  images/gallery/09-pickers.jpg
+    {IMG:gallery-10-learn}  ->  images/gallery/10-learn.jpg
+    {IMG:gallery-11-set-up}  ->  images/gallery/11-set-up.jpg
 
 OTHER PLACEHOLDERS IN THE DESCRIPTION
 -------------------------------------

@@ -1,24 +1,244 @@
 [
  {
-  "id": "01-write-a-conversation",
-  "web": "#/write",
-  "shot": "web-write.png",
-  "title": "Write a conversation, play it on the spot",
-  "sub": "Lines, choices and what they change. Try it plays the scene as the game does."
+  "whereTitle": "The Silent Bell",
+  "where": "a showcase mod, turn 1 of Rizia",
+  "id": "01-change-a-conversation",
+  "title": "Change the game's own conversations",
+  "sub": "Hugo's overview, with one line rewritten and a new answer added to the game's own menu.",
+  "panels": [
+   {
+    "shot": "sc-before-menu.png",
+    "tag": "Before",
+    "label": "the game as it ships",
+    "src": [
+     530,
+     150,
+     780,
+     780
+    ]
+   },
+   {
+    "shot": "sc-after-menu.png",
+    "tag": "After",
+    "on": true,
+    "label": "with the mod: a new line and a fourth answer",
+    "src": [
+     530,
+     150,
+     780,
+     780
+    ]
+   }
+  ]
  },
  {
-  "id": "02-in-the-game",
-  "shot": "game-conversation.png",
-  "crop": [
-   133,
-   0
-  ],
+  "whereTitle": "The Silent Bell",
+  "where": "a showcase mod, turn 1 of Rizia",
+  "id": "02-new-event",
+  "title": "Add new events, with their own place on the map",
+  "sub": "A new place beside Porte Drazon opens a new scene. You write it in the editor and try it there first.",
+  "arrows": true,
+  "panels": [
+   {
+    "shot": "ed-conv.png",
+    "tag": "Editor",
+    "label": "Try it, in the editor",
+    "src": [
+     1440,
+     170,
+     470,
+     860
+    ],
+    "web": true,
+    "flex": 0.8
+   },
+   {
+    "shot": "sc-place.png",
+    "tag": "Map",
+    "on": true,
+    "label": "a new place on the map",
+    "src": [
+     290,
+     110,
+     710,
+     940
+    ],
+    "fit": "cover",
+    "flex": 1.15,
+    "align": [
+     0.5,
+     0.5
+    ]
+   },
+   {
+    "shot": "sc-founder-menu.png",
+    "tag": "Game",
+    "on": true,
+    "label": "the same scene in the game",
+    "src": [
+     630,
+     400,
+     700,
+     400
+    ],
+    "flex": 1.05
+   }
+  ]
+ },
+ {
+  "whereTitle": "The Silent Bell",
+  "where": "a showcase mod, turn 1 of Rizia",
+  "id": "03-news-reports-codex",
+  "title": "News, reports and codex entries, with pictures",
+  "sub": "Each one is a form in the editor; the game shows it in its own panels.",
+  "panels": [
+   {
+    "shot": "sc-news.png",
+    "tag": "News",
+    "on": true,
+    "label": "Royal Herald",
+    "src": [
+     590,
+     46,
+     720,
+     930
+    ],
+    "fit": "cover",
+    "align": [
+     0.5,
+     0
+    ]
+   },
+   {
+    "shot": "sc-report.png",
+    "tag": "Report",
+    "on": true,
+    "label": "from the foundry",
+    "src": [
+     592,
+     46,
+     720,
+     930
+    ],
+    "fit": "cover",
+    "align": [
+     0.5,
+     0
+    ]
+   },
+   {
+    "shot": "sc-codex.png",
+    "tag": "Codex",
+    "on": true,
+    "label": "Landmarks",
+    "src": [
+     1278,
+     24,
+     620,
+     940
+    ],
+    "fit": "cover",
+    "align": [
+     0.5,
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "whereTitle": "The Silent Bell",
+  "where": "a showcase mod, turn 1 of Rizia",
+  "id": "04-decree",
+  "title": "New decrees for the decree panel",
+  "sub": "Its cost, councillors' reactions and effects are set in its form.",
+  "arrows": true,
+  "panels": [
+   {
+    "shot": "ed-decree.png",
+    "tag": "Editor",
+    "label": "Ring the Bells for the New Reign",
+    "src": [
+     385,
+     40,
+     1020,
+     960
+    ],
+    "web": true,
+    "flex": 1.25
+   },
+   {
+    "shot": "sc-decree.png",
+    "tag": "Game",
+    "on": true,
+    "label": "ready to sign",
+    "src": [
+     570,
+     20,
+     780,
+     1060
+    ]
+   }
+  ]
+ },
+ {
+  "whereTitle": "The Silent Bell",
+  "where": "a showcase mod, turn 1 of Rizia",
+  "id": "05-numbers",
+  "title": "Choices that change the numbers",
+  "sub": "Paying for the bronze costs 1 Budget. When the conversation ends, the HUD shows it.",
+  "panels": [
+   {
+    "shot": "sc-bronze-menu.png",
+    "tag": "Before",
+    "label": "the choice",
+    "src": [
+     0,
+     0,
+     1060,
+     1060
+    ],
+    "inset": [
+     230,
+     0,
+     400,
+     48,
+     24,
+     110,
+     1.9
+    ]
+   },
+   {
+    "shot": "sc-map-foundry.png",
+    "tag": "After",
+    "on": true,
+    "label": "after the conversation: Budget 4 → 3",
+    "src": [
+     0,
+     0,
+     1060,
+     1060
+    ],
+    "inset": [
+     230,
+     0,
+     400,
+     48,
+     24,
+     110,
+     1.9
+    ]
+   }
+  ]
+ },
+ {
+  "id": "06-war-map",
+  "shot": "game-war-map.png",
   "where": "The Zille War 2.0.0",
-  "title": "A story mod, played by the game itself",
-  "sub": "The Zille War's declaration at the Alliance of Nations, in the game's own dialogue panel."
+  "title": "Wars on a map of their own",
+  "sub": "Operation Northern Crown, phase 1, on The Zille War's own war map."
  },
  {
-  "id": "03-main-menu",
+  "id": "07-main-menu",
   "shot": "game-menu.png",
   "where": "Suzerain 4.0 with the kit",
   "title": "The main menu says what's loaded",
@@ -34,35 +254,28 @@
   ]
  },
  {
-  "id": "04-war-map",
-  "shot": "game-war-map.png",
-  "where": "The Zille War 2.0.0",
-  "title": "Wars on a map of their own",
-  "sub": "Operation Northern Crown, phase 1, on The Zille War's own war map."
+  "id": "08-write-a-conversation",
+  "web": "#/write",
+  "shot": "web-write.png",
+  "title": "Write a conversation, play it on the spot",
+  "sub": "Lines, choices and what they change. Try it plays the scene as the game does."
  },
  {
-  "id": "05-news",
-  "shot": "game-news.png",
-  "where": "The Zille War 2.0.0",
-  "title": "Mod news in the game's papers",
-  "sub": "The Royal Herald prints the declaration of war, beside the game's own articles."
- },
- {
-  "id": "06-pickers",
+  "id": "09-pickers",
   "web": "#/write",
   "shot": "web-picker-when.png",
   "title": "Pick from your own game",
   "sub": "Characters, places, turns and values: browse them or type to search."
  },
  {
-  "id": "07-learn",
+  "id": "10-learn",
   "web": "#/learn",
   "shot": "web-learn.png",
   "title": "Learn by making a mod",
   "sub": "50 short lessons, from naming your mod to seeing it in the game."
  },
  {
-  "id": "08-set-up",
+  "id": "11-set-up",
   "web": "#/setup",
   "shot": "web-setup.png",
   "title": "Set up, step by step",

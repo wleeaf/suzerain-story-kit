@@ -1,0 +1,56 @@
+{
+ "pack": "StoryPack_Rizia",
+ "campaign": "ModKit Playtest",
+ "load": 1,
+ "seed": 0,
+ "fast": true,
+ "maxMinutes": 30,
+ "target": "TheSilentBell_TheBellfounder",
+ "play": [
+  "Turn01_A_TorasPoliticalOverview"
+ ],
+ "prefer": [
+  "cathedral bell",
+  "Pay for the bronze",
+  "Mine\\. Let the city"
+ ],
+ "actions": [
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "map": "main"
+  },
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "shot": "map-foundry"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "map": "main"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "shot": "map-after"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "show": "news:TheSilentBell_ANewVoiceForTheCathedral"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "show": "report:TheSilentBell_TheMouldIsReady"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "show": "codex:TheSilentBell_TheGreatBell"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "show": "decree:TheSilentBell_RingTheBells"
+  },
+  {
+   "at": "after TheSilentBell_TheBellfounder",
+   "shot": "end",
+   "stop": true
+  }
+ ]
+}

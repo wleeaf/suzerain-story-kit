@@ -30,6 +30,18 @@
   .zoom { position: absolute; border-radius: 50%; overflow: hidden; border: 6px solid var(--cream); box-shadow: 0 20px 50px rgba(0,0,0,.5); background-repeat: no-repeat; }
   .zoomrect { position: absolute; border: 5px solid var(--cream); border-radius: 8px; box-shadow: 0 22px 50px rgba(0,0,0,.6); background-repeat: no-repeat; }
   .note { position: absolute; background: var(--cream-2); color: var(--text); border-radius: 8px; padding: 14px 20px; font-size: 24px; font-weight: 600; box-shadow: 0 16px 36px rgba(0,0,0,.35); border-left: 6px solid var(--accent); max-width: 560px; line-height: 1.3; }
+  /* panels: two or three shots side by side, each with a label (before / after, the editor / the game) */
+  .panels { flex: none; margin: 22px auto 0; width: 1664px; height: 868px; display: flex; gap: 30px; position: relative; }
+  .panel { display: flex; flex-direction: column; min-width: 0; }
+  .plabel { height: 54px; flex: none; display: flex; align-items: center; gap: 14px; font-size: 24px; color: #e8f4f2; white-space: nowrap; }
+  .tag { font-family: var(--script); font-weight: 700; font-size: 21px; letter-spacing: .06em; text-transform: uppercase; padding: 5px 12px 3px; border-radius: 6px;
+         border: 2px solid rgba(243,234,208,.55); color: var(--cream); }
+  .tag.on { background: var(--cream); color: var(--accent-2); border-color: var(--cream); }
+  .pbox { flex: 1; position: relative; overflow: hidden; border-radius: 10px; background: #111; box-shadow: 0 26px 50px rgba(0,0,0,.45); }
+  .pbox.web { background: #fff; }
+  .pbox img { position: absolute; display: block; max-width: none; }
+  .arrow { position: absolute; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: var(--cream); color: var(--accent-2);
+           font-size: 38px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 30px rgba(0,0,0,.45); z-index: 2; }
 </style></head>
 <body>
 <div class="ground">
@@ -42,6 +54,7 @@
       <div class="where" id="where"></div>
     </div>
     <div class="shot" id="shot"></div>
+    <div class="panels" id="panels" hidden></div>
   </div>
 </div>
 <script type="module">
@@ -54,7 +67,39 @@
   document.getElementById('num').textContent = String(n).padStart(2, '0');
   document.getElementById('title').textContent = g.title;
   document.getElementById('sub').textContent = g.sub;
-  document.getElementById('where').innerHTML = g.web ? `<b>storykit.wleeaf.dev</b>the website` : `<b>In the game</b>${g.where ?? 'with the Story Kit'}`;
+  document.getElementById('where').innerHTML = g.whereTitle ? `<b>${g.whereTitle}</b>${g.where ?? ''}` : g.web ? `<b>storykit.wleeaf.dev</b>the website` : `<b>In the game</b>${g.where ?? 'with the Story Kit'}`;
+  if (g.panels) {
+    // each panel: {shot, tag, on, label, src: [x, y, w, h] of the shot (default all), flex, fit: 'contain' | 'cover', align: [ax, ay] 0..1}
+    document.getElementById('shot').remove();
+    const box = document.getElementById('panels'); box.hidden = false;
+    const els = g.panels.map(p => {
+      const el = document.createElement('div'); el.className = 'panel'; el.style.flex = p.flex ?? 1;
+      el.innerHTML = `<div class="plabel"><span class="tag${p.on ? ' on' : ''}">${p.tag}</span><span>${p.label ?? ''}</span></div><div class="pbox${p.web ? ' web' : ''}"></div>`;
+      box.append(el); return el;
+    });
+    for (const [i, p] of g.panels.entries()) {
+      const pb = els[i].querySelector('.pbox'), img = new Image(); img.src = 'shots/' + p.shot; await img.decode();
+      const [x, y, w, h] = p.src ?? [0, 0, img.naturalWidth, img.naturalHeight];
+      const W = pb.clientWidth, H = pb.clientHeight, f = (p.fit === 'cover' ? Math.max : Math.min)(W / w, H / h);
+      const [ax, ay] = p.align ?? [.5, .5];
+      Object.assign(img.style, { width: img.naturalWidth * f + 'px', height: img.naturalHeight * f + 'px',
+        left: (W - w * f) * ax - x * f + 'px', top: (H - h * f) * ay - y * f + 'px' });
+      pb.append(img);
+      // inset: [sx, sy, sw, sh, dx, dy, f]: a part of the shot (its own px) shown f times larger at dx, dy of the panel
+      if (p.inset) {
+        const [sx, sy, sw, sh, dx, dy, k] = p.inset, el = document.createElement('div');
+        el.className = 'zoomrect'; Object.assign(el.style, { left: dx + 'px', top: dy + 'px', width: sw * k + 'px', height: sh * k + 'px',
+          backgroundImage: `url(shots/${p.shot})`, backgroundSize: `${img.naturalWidth * k}px ${img.naturalHeight * k}px`, backgroundPosition: `${-sx * k}px ${-sy * k}px` });
+        pb.append(el);
+      }
+      for (const t of p.notes ?? []) { const el = document.createElement('div'); el.className = 'note'; el.textContent = t.text; Object.assign(el.style, t.style); pb.append(el); }
+    }
+    if (g.arrows) for (let i = 1; i < els.length; i++) {
+      const a = document.createElement('div'); a.className = 'arrow'; a.textContent = '→';
+      a.style.left = els[i].offsetLeft - 15 + 'px'; a.style.top = 54 + (box.clientHeight - 54) / 2 + 'px'; box.append(a);
+    }
+    await document.fonts.ready; document.body.dataset.ready = '1';
+  } else {
   const shot = document.getElementById('shot');
   if (g.pos) shot.style.setProperty('--pos', g.pos);
   if (g.web) { shot.classList.add('web'); shot.innerHTML = `<span class="dots"><i></i><i></i><i></i></span><span class="url">storykit.wleeaf.dev/${g.web}</span>`; }
@@ -82,5 +127,6 @@
   for (const t of g.notes ?? []) { const el = document.createElement('div'); el.className = 'note'; el.textContent = t.text; Object.assign(el.style, t.style); shot.append(el); }
   await img.decode(); await document.fonts.ready;
   document.body.dataset.ready = '1';
+  }
 </script>
 </body></html>

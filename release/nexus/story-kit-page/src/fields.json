@@ -75,5 +75,15 @@
    "751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319",
    "0 / 69"
   ]
- ]
+ ],
+ "optional_file": {
+  "name": "The Silent Bell (showcase story mod) 1.0.0",
+  "file_name": "the-silent-bell-1.0.0.zip",
+  "path": "showcase/the-silent-bell-1.0.0.zip",
+  "category": "Optional files",
+  "version": "1.0.0",
+  "bytes": "934334",
+  "description": "The small story mod the gallery's first images come from: a turn-1 beat in Rizia about a cracked cathedral bell. Extract it into the game folder's StoryMods, with the Story Kit installed, or open it in the editor to see how each part is made.",
+  "note": "Optional. If it is not uploaded, drop the sentence about it in the For modders section."
+ }
 }

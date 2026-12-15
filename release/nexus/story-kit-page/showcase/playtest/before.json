@@ -1,0 +1,15 @@
+{
+ "pack": "StoryPack_Rizia",
+ "campaign": "ModKit Playtest",
+ "load": 1,
+ "seed": 0,
+ "fast": true,
+ "maxMinutes": 20,
+ "noMods": true,
+ "target": "Turn01_A_TorasPoliticalOverview",
+ "prefer": [
+  "cathedral bell",
+  "Pay for the bronze",
+  "Mine\\. Let the city"
+ ]
+}

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Showcase art</title>
+<style>html,body{margin:0;background:transparent} svg{display:block}</style></head>
+<body>
+<script>
+// Engraving-style pictures for the showcase story mod, drawn with SVG: sepia paper, ink lines, hatching for shade.
+// ?id=bell_foundry (512x512, map place and codex) or ?id=new_bell (960x540, the news article).
+const id = new URLSearchParams(location.search).get('id') || 'bell_foundry';
+const INK = '#33291f', PAPER = '#e8dcbc', PAPER2 = '#d9c9a0';
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const W = id === 'new_bell' ? 960 : 512, H = id === 'new_bell' ? 540 : 512;
+
+// hatching: parallel lines at an angle, clipped to a shape
+function hatch(clip, angle, gap, w = 1, op = .9) {
+  const d = Math.hypot(W, H); let s = '';
+  for (let t = -d; t < d; t += gap) {
+    const c = Math.cos(angle), n = Math.sin(angle);
+    const x1 = W / 2 + c * -d - n * t, y1 = H / 2 + n * -d + c * t, x2 = W / 2 + c * d - n * t, y2 = H / 2 + n * d + c * t;
+    s += `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  }
+  return `<path d="${s}" stroke="${INK}" stroke-width="${w}" opacity="${op}" clip-path="url(#${clip})" fill="none"/>`;
+}
+// a bell outline centred at cx, top at y, of width w
+function bellPath(cx, y, w) {
+  const h = w * 1.05, r = w / 2;
+  return `M${cx - r * .34} ${y + h * .08} C${cx - r * .36} ${y - h * .06} ${cx + r * .36} ${y - h * .06} ${cx + r * .34} ${y + h * .08}
+    C${cx + r * .52} ${y + h * .22} ${cx + r * .52} ${y + h * .55} ${cx + r * .72} ${y + h * .8}
+    C${cx + r * .86} ${y + h * .92} ${cx + r * 1.02} ${y + h * .94} ${cx + r} ${y + h}
+    L${cx - r} ${y + h} C${cx - r * 1.02} ${y + h * .94} ${cx - r * .86} ${y + h * .92} ${cx - r * .72} ${y + h * .8}
+    C${cx - r * .52} ${y + h * .55} ${cx - r * .52} ${y + h * .22} ${cx - r * .34} ${y + h * .08} Z`;
+}
+function bell(cx, y, w, clip) {
+  const h = w * 1.05, p = bellPath(cx, y, w);
+  return `<clipPath id="${clip}"><path d="${p}"/></clipPath>
+    <clipPath id="${clip}s"><rect x="${cx - w}" y="${y - 10}" width="${w * .86}" height="${h + 20}"/></clipPath>
+    <path d="${p}" fill="${PAPER}" stroke="${INK}" stroke-width="2.4"/>
+    ${hatch(clip, 1.25, 3.2, .9, .55)}
+    <g clip-path="url(#${clip})">${hatch(clip + "s", -.35, 2.4, 1.1, .9)}</g>
+    <path d="M${cx - w * .47} ${y + h * .86} Q${cx} ${y + h * .9} ${cx + w * .47} ${y + h * .86}" stroke="${INK}" stroke-width="1.6" fill="none"/>
+    <path d="M${cx - w * .44} ${y + h * .8} Q${cx} ${y + h * .84} ${cx + w * .44} ${y + h * .8}" stroke="${INK}" stroke-width="1.2" fill="none"/>
+    <path d="M${cx - w * .2} ${y + h * .2} Q${cx} ${y + h * .23} ${cx + w * .2} ${y + h * .2}" stroke="${INK}" stroke-width="1.1" fill="none"/>
+    <path d="M${cx - w * .11} ${y + h * .02} Q${cx} ${y - h * .16} ${cx + w * .11} ${y + h * .02}" stroke="${INK}" stroke-width="5" fill="none"/>
+    <circle cx="${cx}" cy="${y + h * 1.02}" r="${w * .06}" fill="${INK}"/>`;
+}
+function paper() {
+  return `<defs><radialGradient id="vg" cx="50%" cy="46%" r="70%"><stop offset="55%" stop-color="${PAPER}"/><stop offset="100%" stop-color="${PAPER2}"/></radialGradient></defs>
+    <rect width="${W}" height="${H}" fill="url(#vg)"/>`;
+}
+function ground(y) {
+  let s = ''; for (let i = 0; i < 26; i++) { const x = rnd() * W, l = 10 + rnd() * 40; s += `M${x} ${y + 6 + rnd() * (H - y - 10)}h${l}`; }
+  return `<path d="M0 ${y}H${W}" stroke="${INK}" stroke-width="2"/><path d="${s}" stroke="${INK}" stroke-width="1" opacity=".6"/>`;
+}
+let svg = paper();
+if (id === 'bell_foundry') {
+  // a new bell hanging from a timber frame in the foundry yard, the furnace behind it
+  svg += `<clipPath id="fur"><path d="M330 190 h120 v220 h-120z"/></clipPath>
+    <path d="M330 190 h120 v220 h-120z" fill="none" stroke="${INK}" stroke-width="2"/>${hatch('fur', .0, 5, 1, .5)}
+    <path d="M360 410 v-70 a30 30 0 0 1 60 0 v70" fill="${PAPER}" stroke="${INK}" stroke-width="2"/>
+    <path d="M375 120 h30 v70 h-30z" fill="${PAPER}" stroke="${INK}" stroke-width="2"/>
+    <path d="M385 60 q-20 -20 0 -40 M398 70 q20 -25 -4 -50" stroke="${INK}" stroke-width="1.4" fill="none" opacity=".7"/>`;
+  svg += `<path d="M70 420 L150 70 L230 420 M140 70 H360 M300 70 L330 160" stroke="${INK}" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M240 72 v40" stroke="${INK}" stroke-width="3"/>`;
+  svg += bell(240, 120, 200, 'b1');
+  svg += ground(420);
+} else {
+  // the cathedral tower, the bell raised on ropes, the square below
+  svg += `<clipPath id="tw"><path d="M120 540 V180 L200 90 L280 180 V540Z"/></clipPath>
+    <path d="M120 540 V180 L200 90 L280 180 V540Z" fill="${PAPER}" stroke="${INK}" stroke-width="2.4"/>${hatch('tw', -.3, 4, 1, .55)}
+    <path d="M200 90 V40 M186 56 H214" stroke="${INK}" stroke-width="3"/>
+    <path d="M170 210 a30 30 0 0 1 60 0 v60 h-60z" fill="${INK}"/>
+    <path d="M150 330 h100 M150 336 h100" stroke="${INK}" stroke-width="1.5"/>
+    <clipPath id="nv"><path d="M280 540 V300 L470 230 L660 300 V540Z"/></clipPath>
+    <path d="M280 540 V300 L470 230 L660 300 V540Z" fill="${PAPER}" stroke="${INK}" stroke-width="2"/>${hatch('nv', .2, 6, 1, .4)}
+    <circle cx="470" cy="350" r="40" fill="${PAPER}" stroke="${INK}" stroke-width="2"/><path d="M470 310v80M430 350h80M442 322l56 56M498 322l-56 56" stroke="${INK}" stroke-width="1.2"/>`;
+  svg += `<path d="M640 40 L800 40 M720 40 L720 46 M690 40 L600 520 M750 40 L840 520" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>
+    <path d="M720 46 V150 M690 120 L250 175" stroke="${INK}" stroke-width="2"/>`;
+  svg += bell(720, 150, 150, 'b2');
+  svg += ground(480);
+  // the crowd: heads and shoulders along the bottom
+  let c = ''; for (let i = 0; i < 34; i++) { const x = 300 + i * 19 + rnd() * 8, y = 500 + rnd() * 10; c += `<circle cx="${x}" cy="${y}" r="6" fill="${INK}"/><path d="M${x - 10} ${y + 26} q10 -22 20 0z" fill="${INK}"/>`; }
+  svg += c;
+}
+document.body.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${svg}
+  <rect x="6" y="6" width="${W - 12}" height="${H - 12}" fill="none" stroke="${INK}" stroke-width="2" opacity=".7"/></svg>`;
+document.body.dataset.ready = '1';
+</script></body></html>

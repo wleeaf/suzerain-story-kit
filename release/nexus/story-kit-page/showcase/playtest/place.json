@@ -1,0 +1,37 @@
+{
+ "pack": "StoryPack_Rizia",
+ "campaign": "ModKit Playtest",
+ "load": 1,
+ "seed": 0,
+ "fast": true,
+ "maxMinutes": 20,
+ "target": "Turn01_A_TorasPoliticalOverview",
+ "prefer": [
+  "cathedral bell",
+  "Pay for the bronze",
+  "Mine\\. Let the city"
+ ],
+ "actions": [
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "map": "main"
+  },
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "select": "TheSilentBell_TheBellFoundry"
+  },
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "shot": "place-selected"
+  },
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "click": "Information"
+  },
+  {
+   "at": "after Turn01_A_TorasPoliticalOverview",
+   "shot": "place-info",
+   "stop": true
+  }
+ ]
+}
