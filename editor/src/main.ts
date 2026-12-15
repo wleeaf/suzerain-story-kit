@@ -9,7 +9,9 @@ import '@fontsource/courier-prime/700'
 import './app.css'
 import App from './App.svelte'
 import { loadProject } from './lib/state.svelte.ts'
+import { selectTitles } from './lib/dropdown.ts'
 
 // The saved project is read before the editor starts, so the first save can't write an empty project over it.
 await loadProject()
+selectTitles()
 export default mount(App, { target: document.getElementById('app')! })

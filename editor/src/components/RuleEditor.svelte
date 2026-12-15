@@ -52,7 +52,7 @@
     {#each rows.items as r, i}
       {@const t = typeOf(r.v)}
       <div class="test">
-        <div class="v"><VarPicker decrees placeholder="Type to search: Turn number, Budget, a decree, your memory…" bind:value={() => r.v, v => setVar(i, v)} /></div>
+        <div class="v"><VarPicker decrees placeholder="Pick: Turn number, Budget, a decree…" bind:value={() => r.v, v => setVar(i, v)} /></div>
         <select class="op" aria-label="Comparison" bind:value={r.op} onchange={commit}>
           {#each OPS[t] ?? OPS.Integer as [k, label]}<option value={k}>{label}</option>{/each}
         </select>

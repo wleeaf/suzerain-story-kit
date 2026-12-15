@@ -21,7 +21,8 @@ export function fitDropdown(el: HTMLElement) {
   const place = () => {
     if (!field || !field.isConnected) return;
     const r = field.getBoundingClientRect();
-    const most = 22 * rem(), gap = 4;
+    // a list to browse (Typeahead's starting view, a group) may take more of the window than a list of suggestions
+    const most = (el.dataset.tall ? 34 : 22) * rem(), gap = 4;
     const { up, max } = placeList(r, { top: 0, bottom: window.innerHeight }, Math.min(el.scrollHeight + 2, most), 8);
     const h = Math.max(max, Math.min(6 * rem(), most));
     const width = Math.min(Math.max(r.width, 16 * rem()), 36 * rem(), window.innerWidth - 16);
@@ -50,4 +51,16 @@ export function fitDropdown(el: HTMLElement) {
     window.removeEventListener('scroll', later, true); window.removeEventListener('resize', later);
     el.remove();
   } };
+}
+
+/** Native selects show their chosen option's full text on hover (a title), kept up to date as it changes: a select
+ *  can't wrap, so a long option in a narrow column is still readable. Installed once for the whole page. */
+export function selectTitles(doc: Document = document) {
+  const set = (e: Event) => {
+    const s = e.target;
+    if (!(s instanceof HTMLSelectElement) || (s.title && !s.dataset.autoTitle)) return;
+    const text = s.selectedOptions[0]?.text.trim() ?? '';
+    s.title = text; s.dataset.autoTitle = '1';
+  };
+  for (const ev of ['pointerover', 'focusin', 'change']) doc.addEventListener(ev, set, true);
 }

@@ -13,6 +13,7 @@ import { artImage, sampleMod } from './sample-mod.ts';
 import { addImage, fromBase64, imageName, pngSize } from '../src/lib/images.ts';
 import { TYPES, FAMILIES, newItem, typeById } from '../src/lib/types/index.ts';
 import { placeList } from '../src/lib/dropdown.ts';
+import { autoGroups, commonOf, facetsOf, gameValueInfo, groupsMatching, nameWords, peopleTokens, searchOptions, valueKind, valueTurn, type PickOption } from '../src/lib/pick.ts';
 import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
@@ -1895,6 +1896,54 @@ if (needIndex('The folder name follows the mod’s name while it is the editor�
   ok(up.up && up.max === 300, 'near the bottom: it opens upward');
   const tight = placeList({ top: 300, bottom: 336 }, { top: 70, bottom: 500 }, 300);
   ok(tight.up && tight.max === 218, 'little room either way: the larger side, capped to it: ' + JSON.stringify(tight));
+}
+
+// Pickers: a long list is browsed by groups and searched by plain words (lib/pick.ts).
+{
+  ok(nameWords('RiziaDLC.RD_RNCDecreesPassed') === 'rizia dlc rd rnc decrees passed', 'internal names split into words: ' + nameWords('RiziaDLC.RD_RNCDecreesPassed'));
+  const opts: PickOption[] = [
+    { value: 'G.Resources_Budget', label: 'Budget', detail: 'Budget, shown at the top of the screen', common: true, groups: { Kind: 'Authority, Budget, Energy' } },
+    { value: 'G.Relations_Hugo', label: 'Relationship with Hugo Toras', detail: 'How much Hugo Toras likes and trusts you', common: true, groups: { Kind: 'Relationships', Character: 'Hugo Toras' } },
+    { value: 'G.News_Turn03_X', label: 'News Turn 03 X', detail: 'Yes when the newspaper article “Budget Crisis” is on', groups: { Kind: 'Newspaper articles', Turn: 'Turn 3' } },
+    { value: 'G.News_Turn10_Y', label: 'News Turn 10 Y', groups: { Kind: 'Newspaper articles', Turn: 'Turn 10' } },
+    { value: 'G.Turn02_Z', label: 'Turn 02 Z', groups: { Kind: 'Choices in a turn', Turn: 'Turn 2', Character: 'Hugo Toras' } },
+    { value: 'G.Other', label: 'Something', groups: { Kind: 'Other' } },
+    { value: 'G.Resources_Budget', label: 'Budget again' },
+  ];
+  const vals = (l: PickOption[]) => l.map(o => o.value).join(',');
+  ok(vals(searchOptions(opts, 'trust hugo')) === 'G.Relations_Hugo', 'words in any order, found in the description: ' + vals(searchOptions(opts, 'trust hugo')));
+  ok(vals(searchOptions(opts, 'budget')) === 'G.Resources_Budget,G.News_Turn03_X', 'names first, then descriptions; each value once: ' + vals(searchOptions(opts, 'budget')));
+  ok(vals(searchOptions(opts, 'relations hugo')) === 'G.Relations_Hugo', 'the internal name’s words match too');
+  ok(vals(searchOptions(opts, 'newspaper turn 10')) === 'G.News_Turn10_Y', 'groups are searched as words: ' + vals(searchOptions(opts, 'newspaper turn 10')));
+  ok(vals(searchOptions(opts, '', { facet: 'Character', group: 'Hugo Toras' })) === 'G.Relations_Hugo,G.Turn02_Z', 'a group holds its options');
+  ok(vals(searchOptions(opts, 'z', { facet: 'Character', group: 'Hugo Toras' })) === 'G.Turn02_Z', 'typing narrows inside a group');
+  ok(vals(searchOptions(opts, '')).startsWith('G.Resources_Budget,G.Relations_Hugo'), 'the common ones lead the whole list');
+  const fs = facetsOf(opts);
+  ok(fs.map(f => f.name).join() === 'Kind,Turn', 'facets of the list (Character has one group only): ' + fs.map(f => f.name).join());
+  ok(!fs.some(f => f.name === 'Character' && f.groups.length < 2), 'a facet with one group is no way to browse, and is left out');
+  ok(fs.find(f => f.name === 'Turn')!.groups.map(g => g.name).join() === 'Turn 2,Turn 3,Turn 10', 'turns in time order: ' + fs.find(f => f.name === 'Turn')!.groups.map(g => g.name).join());
+  const kinds = fs.find(f => f.name === 'Kind')!.groups.map(g => g.name);
+  ok(kinds[0] === 'Authority, Budget, Energy' && kinds[1] === 'Relationships' && kinds.at(-1) === 'Other', 'the kinds writers reach for first, Other last: ' + kinds.join(' | '));
+  ok(fs.find(f => f.name === 'Kind')!.groups.find(g => g.name === 'Newspaper articles')!.count === 2, 'groups count their options');
+  ok(groupsMatching(opts, 'news').map(g => g.name).join() === 'Newspaper articles', 'a search offers the groups it names');
+  ok(vals(commonOf(opts)) === 'G.Resources_Budget,G.Relations_Hugo', 'the common ones, each once');
+  // a list without groups is grouped by the first part of its descriptions, when that makes real groups
+  const events: PickOption[] = Array.from({ length: 60 }, (_, i) => ({ value: 'E' + i, detail: `Turn ${1 + (i % 6)}, step ${i % 4}` }));
+  const ag = autoGroups(events);
+  ok(!!ag && ag[0].Group[0] === 'Turn 1' && facetsOf(events)[0].groups.length === 6, 'events grouped by turn');
+  ok(autoGroups(events.map(e => ({ ...e, detail: 'Conversation' }))) === null, 'one group for all is no grouping');
+  ok(autoGroups(events.slice(0, 10)) === null, 'a short list is not grouped');
+  // the game's values: kind, turn, characters and places from their names; a description from the record they name
+  ok(valueKind('News_Turn09_RH_X') === 'Newspaper articles' && valueKind('Budget_Modifier_DrugTax') === 'Authority, Budget, Energy' && valueKind('Turn05_SnO_X') === 'Choices in a turn' && valueKind('Foo') === 'Other', 'kinds by the first word');
+  ok(valueTurn('News_Turn09_X') === 'Turn 9' && valueTurn('Turn5_A') === 'Turn 5' && valueTurn('Prologue_X') === 'Prologue' && valueTurn('Returning') === undefined, 'turns from the name');
+  const people = peopleTokens([{ title: 'Hugo Toras' }, { title: 'Vina Toras' }, { title: 'Russello "Rusty" Montoro', also: ['Rusty', 'Montoro'] }, { title: 'Boy' }, { title: 'Hugo Toras (S)', also: ['Hugo', 'Toras'] }]);
+  ok(people.get('Hugo') === 'Hugo Toras' && !people.has('Toras') && people.get('Rusty') === 'Russello "Rusty" Montoro' && people.get('Montoro') === 'Russello "Rusty" Montoro' && !people.has('Boy'), 'first names, nicknames and rare family names: ' + JSON.stringify([...people]));
+  const ctx = { people, places: peopleTokens([{ title: 'Zille' }]), titles: new Map([['NewsData', new Map([['Turn03_RH_Zille', 'Zille Burns']])]]) };
+  const news = gameValueInfo('RiziaDLCSupport.News_Turn03_RH_Zille', 'Boolean', '', ctx);
+  ok(news.describe === 'Yes when the newspaper article “Zille Burns” is on' && news.groups.Kind[0] === 'Newspaper articles' && news.groups.Turn[0] === 'Turn 3' && news.groups.Place[0] === 'Zille', 'a news value: ' + JSON.stringify(news));
+  const rel = gameValueInfo('RiziaDLC.Relations_Hugo', 'Integer', '', ctx);
+  ok(rel.person === 'Hugo Toras' && rel.describe === 'How much Hugo Toras likes and trusts you' && rel.groups.Character[0] === 'Hugo Toras', 'a relationship: ' + JSON.stringify(rel));
+  ok(gameValueInfo('RiziaDLC.Rusty_LoanAmount', 'Integer', 'Own words', ctx).describe === 'Own words', 'the game’s own description is kept');
 }
 
 // zip: a large mod with non-ASCII names is a valid zip (checked with python's zipfile).

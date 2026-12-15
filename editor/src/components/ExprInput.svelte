@@ -78,7 +78,7 @@
     <ul class="dropdown" bind:this={list} use:fitDropdown onscroll={more}>
       {#if shown.length > 8}<li class="count">{shown.length.toLocaleString('en')} matches{shown.length > limit ? ' · scroll for more, or keep typing' : ''}</li>{/if}
       {#each shown.slice(0, limit) as s, i (s.name)}
-        <li class:active={i === active} data-i={i}><button type="button" tabindex="-1" onmousedown={() => insert(s.name, s.fn)} onmousemove={() => (active = i)}><code class:fn={s.fn}>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
+        <li class:active={i === active} data-i={i}><button type="button" tabindex="-1" title={s.detail ? `${s.name}${s.fn ? "()" : ""}: ${s.detail}` : s.name} onmousedown={() => insert(s.name, s.fn)} onmousemove={() => (active = i)}><code class:fn={s.fn}>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
       {/each}
     </ul>
   {/if}
@@ -91,7 +91,8 @@
   .err { display: flex; gap: .35rem; align-items: baseline; color: var(--bad); font-size: .86rem; margin-top: .25rem; }
   .err::before { content: "●"; font-size: .6rem; }
   li { border-bottom: 1px solid var(--line-2); }
-  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .4rem .8rem .4rem .9rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* a long suggestion wraps instead of being cut */
+  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .4rem .8rem .4rem .9rem; cursor: pointer; overflow-wrap: anywhere; }
   li.active button { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
   .count { position: sticky; top: -.25rem; z-index: 1; margin-top: -.25rem; padding: .35rem .9rem; font-size: .8rem; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--line); }
   code { background: transparent; border: none; padding: 0; color: var(--text); font-weight: 700; }

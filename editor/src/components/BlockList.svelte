@@ -33,12 +33,14 @@
     const pack = app.mod.pack;
     const rank = (c: any) => (c.packs?.includes(pack) ? 0 : c.name === 'Narrator' ? 1 : 2);
     const all = ix.entities.CharacterData ?? [];
+    const story = 'This story';
+    const storyOf = (c: any) => rank(c) === 2 ? (c.packs ?? []).map((p: string) => ix.storypacks.find(s => s.NameInDatabase === p)?.DisplayName ?? p.replace('StoryPack_', '')) : [story];
     const me = all.filter(c => c.player && c.packs?.includes(pack) && !/italic/i.test(c.name))
-      .map(c => ({ value: c.name, label: 'You (the player character)', detail: 'The person the player plays' }));
+      .map(c => ({ value: c.name, label: 'You (the player character)', detail: 'The person the player plays', common: true, groups: { Story: [story] } }));
     return [...me, ...[...all].filter(c => !c.player)
       .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-      .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? c.title : c.name,
-        detail: [c.characterTitle && c.characterTitle !== '-' ? c.characterTitle : '', rank(c) === 2 ? `from ${c.packs?.map(p => p.replace('StoryPack_', '')).join(', ')}` : ''].filter(Boolean).join(' · ') }))];
+      .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? c.title : c.name, common: rank(c) === 1, groups: { Story: storyOf(c) },
+        detail: [c.characterTitle && c.characterTitle !== '-' ? c.characterTitle : '', rank(c) === 2 ? `from ${storyOf(c).join(', ')}` : ''].filter(Boolean).join(' · ') }))];
   });
 
   /** The speaker of the last line above position i (new lines start with it). */
