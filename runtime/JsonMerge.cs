@@ -15,6 +15,9 @@ public class MergeRecord
     public List<string> Placed = new(), NotPlaced = new();
     /// <summary>Items skipped and other things the mod author should know (collisions, case mismatches, ...).</summary>
     public List<string> Problems = new();
+    /// <summary>What the mod author should know that is not wrong (a main menu look another mod's replaced, ...): in the
+    /// load report and the log, never counted as a problem.</summary>
+    public List<string> Notes = new();
     /// <summary>Set when the whole file could not be merged; nothing of it reached the game.</summary>
     public string Error;
     /// <summary>Set on every file of a mod that was left out whole (one of its files failed).</summary>
@@ -58,7 +61,7 @@ public class MergeRecord
     {
         Error = error;
         ItemKeys.Clear(); Items.Clear(); Added.Clear(); Replaced.Clear(); Patched.Clear(); Removed.Clear(); Missing.Clear();
-        Placed.Clear(); NotPlaced.Clear(); NotExpected.Clear(); Edits = null;
+        Placed.Clear(); NotPlaced.Clear(); NotExpected.Clear(); Notes.Clear(); Edits = null;
     }
 
     public override string ToString() =>
@@ -68,7 +71,8 @@ public class MergeRecord
         (Placed.Count > 0 ? $"; placed: {string.Join("; ", Placed)}" : "") +
         (NotPlaced.Count > 0 ? $"; NOT placed: {string.Join("; ", NotPlaced)}" : "") +
         (NotExpected.Count > 0 ? $"; NOT changed (the game changed what they edit): {string.Join("; ", NotExpected.Take(5))}" : "") +
-        (Problems.Count > 0 ? $"; {Problems.Count} problem(s): {string.Join(" | ", Problems.Take(5))}" : "");
+        (Problems.Count > 0 ? $"; {Problems.Count} problem(s): {string.Join(" | ", Problems.Take(5))}" : "") +
+        (Notes.Count > 0 ? $"; note: {string.Join(" | ", Notes)}" : "");
 }
 
 /// <summary>

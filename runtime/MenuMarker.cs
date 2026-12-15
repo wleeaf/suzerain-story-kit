@@ -26,15 +26,24 @@ static class MenuMarker
     static readonly Color BoxColour = new(0.05f, 0.04f, 0.03f, 0.62f);
     static GameObject _box;
     static TextMeshProUGUI _text;
+    /// <summary>The label's box, while it exists (the main menu look checks it never covers it).</summary>
+    public static RectTransform Box => _box != null ? _box.GetComponent<RectTransform>() : null;
 
     public static void Refresh()
     {
         try
         {
             var p = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
-            if (p != null) Place(p);
+            if (p != null) { Place(p); Look(p); }
         }
         catch (Exception e) { Plugin.Log.Warning("Main menu line: " + e.Message); }
+    }
+
+    /// <summary>The mods' main menu look (MainMenuLook), put on after the label so it can check the two apart.</summary>
+    public static void Look(MainMenuPanel panel)
+    {
+        try { MainMenuLook.Apply(panel); }
+        catch (Exception e) { Plugin.Log.Warning("Main menu look: " + e.Message); }
     }
 
     public static void Hide()
@@ -148,6 +157,7 @@ static class MenuMarkerOnShow
     {
         try { MenuMarker.Place(__instance); }
         catch (Exception e) { Plugin.Log.Warning("Main menu line: " + e.Message); }
+        MenuMarker.Look(__instance);
     }
 }
 
@@ -159,6 +169,7 @@ static class MenuMarkerOnPage
     {
         try { MenuMarker.Place(__instance); }
         catch (Exception e) { Plugin.Log.Warning("Main menu line: " + e.Message); }
+        MenuMarker.Look(__instance);
     }
 }
 

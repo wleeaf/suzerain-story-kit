@@ -175,7 +175,7 @@ older index offline.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`, `SaveImport`; pictures go in `images/`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`, `SaveImport`, `MainMenuLook`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -403,6 +403,26 @@ The game reads a story's credits from a CSV of `Text,Type` rows; the runtime giv
 after the header row (`at: "start"`) or after the last row (`"end"`), each mod in load order. A row's type is one the
 game styles: `primary-group-title` (a heading), `primary-name` or `primary-role`. A row with a comma is quoted for the
 game's reader. A row of another type, a row over several lines or a story that doesn't exist is reported at load.
+
+### MainMenuLook (format 1)
+
+How the main menu shows the mod (the editor's **Main menu look**):
+
+```
+{"format": 1, "items": [
+  {"name": "MyMod_MainMenuLook", "logo": "mod:mymod/logo", "title": "THE BRIDGE", "subtitle": "A story mod", "rules": true}]}
+```
+
+On the maroon band at the top of the main menu: `logo`, a picture of the mod (`images/<name>.png`), in place of the
+SUZERAIN logo, its aspect kept inside the logo's place (402×78 in the menu's units, pixels at 1920×1080; the game's own
+logo picture is 650×126, and a PNG with a transparent background of about that size fits best); `title`, in the
+menu header's font and the game's gold, between two fine gold rules (`rules`, on unless `false`), and `subtitle` in
+italics beneath it, at the bottom of the band, at most 40 and 60 characters on one line (a long one is made smaller to
+fit). Every field is optional; one with none is reported. The logo moves up only as far as the title block needs, and
+becomes smaller only if it can't fit; the rest of the menu is left as it is. Placed in the band's own units whenever
+the menu shows or changes page, so the game's canvas scaling keeps it right at any resolution; the log says where, and
+that it is clear of the Story Kit's line in the top-left corner. The menu has one logo: when several mods have a look,
+the last mod in load order wins, and the load report of that mod says whose look it replaces.
 
 ### SaveImport (format 1)
 

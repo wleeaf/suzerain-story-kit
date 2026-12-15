@@ -24,6 +24,7 @@
     <Compile Include="../../runtime/KitTypes.cs" />
     <Compile Include="../../runtime/MapPaintKit.cs" />
     <Compile Include="../../runtime/CreditsKit.cs" />
+    <Compile Include="../../runtime/MainMenuLookKit.cs" />
     <Compile Include="../../runtime/SaveImportKit.cs" />
     <Compile Include="../../runtime/MenuMarkerText.cs" />
   </ItemGroup>

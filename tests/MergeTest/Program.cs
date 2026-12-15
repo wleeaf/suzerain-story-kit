@@ -1476,6 +1476,50 @@ static class SelfTest
             Ok(CreditsKit.Compose(csv, "StoryPack_Other", cs) == null, "another story's roll is left alone");
         }
 
+        Case("main menu look: kit/MainMenuLook.json reads; the last mod in load order wins and says so; the layout");
+        {
+            var probs = new List<string>();
+            using var doc = JsonDocument.Parse("""
+{"format": 1, "items": [
+  {"name": "A_Look", "logo": "mod:a/logo", "title": "THE BRIDGE", "subtitle": "A story mod"},
+  {"name": "A_Plain", "title": "T", "rules": false},
+  {"name": "A_Empty"},
+  {"name": "A_GameLogo", "logo": "Codex Entries/c_x"},
+  {"name": "A_Two", "title": "one\ntwo"},
+  {"name": "A_Long", "title": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"}
+]}
+""");
+            var ls = MainMenuLookKit.Parse(doc.RootElement, "a", probs);
+            Ok(ls.Count == 2 && ls[0].Logo == "mod:a/logo" && ls[0].Rules && ls[0].HasBlock && !ls[1].Rules && ls[1].Subtitle == null,
+                "two looks read, rules on unless said: " + string.Join(" | ", probs));
+            Ok(probs.Count == 4 && probs.Any(p => p.Contains("A_Empty") && p.Contains("changes nothing")) && probs.Any(p => p.Contains("A_GameLogo") && p.Contains("mod picture"))
+                && probs.Any(p => p.Contains("A_Two") && p.Contains("more than one line")) && probs.Any(p => p.Contains("A_Long") && p.Contains("at most 40")), "the rest are reported");
+
+            var sm = NewStoryMods("kit-looks");
+            var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 2, 0x8A, 0, 0, 0, 0x7E, 8, 6, 0, 0, 0 };
+            var a = KitMod(sm, "01_a", M("a"), new[] { ("MainMenuLook.json", """{"format": 1, "items": [{"name": "A_Look", "logo": "mod:a/logo", "title": "THE BRIDGE"}]}""") });
+            Directory.CreateDirectory(Path.Combine(a, "images"));
+            File.WriteAllBytes(Path.Combine(a, "images", "logo.png"), png);
+            KitMod(sm, "02_b", M("b"), new[] { ("MainMenuLook.json", """{"format": 1, "items": [{"name": "B_Look", "title": "THE OTHER", "logo": "mod:b/none"}]}""") });
+            var (_, recs, _) = Load(sm);
+            var ra = recs.First(x => x.ModId == "a" && x.File == "kit/MainMenuLook");
+            var rb = recs.First(x => x.ModId == "b" && x.File == "kit/MainMenuLook");
+            Ok(ra.Added.SequenceEqual(new[] { "A_Look" }) && ra.Problems.Count == 0, "the first mod's look loads cleanly: " + string.Join(" | ", ra.Problems));
+            Ok(rb.Added.SequenceEqual(new[] { "B_Look" }) && rb.Notes.Count == 1 && rb.Notes[0].Contains("replaces 'A_Look' of a") && rb.Notes[0].Contains("last in load order")
+                && rb.Problems.Count == 1 && rb.Problems[0].Contains("mod:b/none") && rb.Problems[0].Contains("game's logo stays"),
+                "the second replaces it, and the load report says so as a note, not a problem: " + rb);
+            Ok(MainMenuLookKit.Shown(Kit.MenuLooks)?.Name == "B_Look" && Kit.MenuLooks.Count == 2, "the menu shows the last mod's look");
+
+            // 3.1's badge on the game's band (160 high, the logo 78 high and centred): the title at 44, the subtitle at
+            // 19, the logo up about 20; with no block it stays; a band too small for both makes the logo smaller.
+            var bl = MainMenuLookKit.BlockFor(160, true, true);
+            Ok(bl.Height == 61 && bl.TitleY == 43 && bl.SubtitleY == 19 && bl.TitleSize == 20 && bl.SubtitleSize == 14, "the block on the game's band: " + bl);
+            Ok(MainMenuLookKit.LogoPlace(160, 41, 119, 61) == (1f, 24f) && MainMenuLookKit.LogoPlace(160, 41, 119, 0) == (1f, 0f), "the logo moves up as far as the block needs, and not at all without one");
+            var (sc, up) = MainMenuLookKit.LogoPlace(160, 10, 150, 61);
+            Ok(sc < 1 && Math.Abs(10 + up + (140 * (1 - sc)) / 2 - 65) < 0.01, $"a logo too tall for the space left is made smaller, its bottom over the block ({sc}, {up})");
+            Ok(MainMenuLookKit.Overlap((0, 0, 10, 10), (5, 5, 20, 20)) && !MainMenuLookKit.Overlap((0, 0, 10, 10), (10, 0, 20, 10)), "overlap of two screen boxes");
+        }
+
         Case("older saves: kit/SaveImport.json reads; which saves are carried over; the older values as Lua");
         {
             var probs = new List<string>();

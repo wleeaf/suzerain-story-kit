@@ -67,13 +67,14 @@ public static class LoadReport
                 if (lost.Count > 0) line += $"; missing {string.Join(", ", lost.Take(8))}";
                 if (badExpr.Count > 0) line += $"; {badExpr.Count} problem(s): {string.Join(" | ", badExpr.Take(3))}";
                 if (modDialogues != null) line += $"; dialogue keys: {string.Join(", ", modDialogues)}";
+                if (rec.Notes.Count > 0) line += $"; note: {string.Join(" | ", rec.Notes)}";
             }
             if (rec.Error != null || lost.Count > 0 || badExpr.Count > 0) log.Warning(line); else log.Msg(line);
             report.Add(new
             {
                 mod = rec.ModId, file = rec.File, items = rec.Items.Count, found, missing = lost, conditionErrors = badExpr,
                 added = rec.Added, replaced = rec.Replaced, patched = rec.Patched, removed = rec.Removed, notFound = rec.Missing, dialogues = modDialogues,
-                placed = rec.Placed, notPlaced = rec.NotPlaced, problems = rec.Problems, notChanged = rec.NotExpected,
+                placed = rec.Placed, notPlaced = rec.NotPlaced, problems = rec.Problems, notes = rec.Notes, notChanged = rec.NotExpected,
                 edits = rec.Edits?.Select(e => new { id = e.Id, op = e.Op, conversation = e.Conversation, anchor = e.Anchor, applied = e.Applied, reason = e.Reason, alsoEditedBy = e.AlsoEditedBy, nodes = e.Nodes }).ToList(),
                 error = rec.Error,
             });
