@@ -29,6 +29,7 @@ import { warFixture } from './war-fixture.ts';
 import { checkWar, copyTemplate, boardToKit, boardProblems, effectiveTile, newBoard, warStore, compareTiles } from '../src/lib/warindex.ts';
 import { keptFlagBase, newEvent, newOutcome, phaseKey, warFacts } from '../src/lib/types/warop.ts';
 import { runsOn, partsLua, type TextParts } from '../src/lib/textvariants.ts';
+import { gameText, formatValue, firstReading } from '../src/lib/gametext.ts';
 import { makeWar, planWar } from '../src/lib/warwizard.ts';
 import { tmpdir } from 'node:os';
 import { sampleMapWar } from './war-sample.ts';
@@ -1910,6 +1911,19 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
   } catch (e: any) { console.log('skip zip check (no python3):', e.message); }
   finally { rmSync(path, { force: true }); }
 })();
+
+// A long text as the game prints it (previews): line breaks kept, rich text tags read, values found.
+{
+  const r = gameText('Lead <b>bold <i>both</i></b> {Set.A}\n\n Next <color=#a33>red</color> <wink> {Set.N:N0}<br><noparse><b></noparse>');
+  const plain = r.map(x => x.k === 'text' ? x.text : `[${x.name}${x.format ? ':' + x.format : ''}]`).join('');
+  ok(plain === 'Lead bold both [Set.A]\n\n Next red <wink> [Set.N:N0]\n<b>', 'a game text keeps line breaks and spaces, prints unknown tags, finds values: ' + JSON.stringify(plain));
+  const both = r.find(x => x.k === 'text' && x.text === 'both');
+  ok(!!both && both.look.b === true && both.look.i === true && r.find(x => x.k === 'text' && x.text === 'red')?.look.color === '#a33', 'rich text tags nest and colour the words');
+  ok(gameText('a < b and c > d').map(x => x.k === 'text' ? x.text : '').join('') === 'a < b and c > d', 'a lone < is not a tag');
+  ok(formatValue('1850', 'N0') === '1,850' && formatValue('-1234567', 'N0') === '-1,234,567' && formatValue('14', 'R') === 'XIV' && formatValue('x', '') === 'x', 'values in the editor’s formats');
+  const read = firstReading([{ para: false, choices: [{ text: 'They took Zille' }] }, { para: false, choices: [{ text: ', at last.' }, { text: 'no' }] }, { para: true, choices: [{ text: '' }] }, { para: true, choices: [{ text: 'Then peace.' }] }]);
+  ok(read === 'They took Zille, at last.\n\nThen peace.', 'a text of parts read with each part’s first choice: ' + JSON.stringify(read));
+}
 
 if (skipped.length) console.log(`note: ${skipped.length} groups of tests need the game's index and were skipped (npm test -- <game folder>/StoryMods/game-index.json runs them):\n${skipped.map(x => '  skipped: ' + x).join('\n')}`);
 console.log(fails ? `${fails} FAILED` : skipped.length ? 'all passed (the tests that need the game index were skipped)' : 'all passed');

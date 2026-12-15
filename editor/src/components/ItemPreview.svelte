@@ -11,9 +11,11 @@
   import { ACTIONS, CUES, describeCondition, describeChanges, type ActionId, type CueId } from '../lib/rules.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { friendly } from '../lib/vars.svelte.ts';
-  import { councillors, readable, sources } from '../lib/types/schema.ts';
+  import { councillors, madeOfParts, readable, sources } from '../lib/types/schema.ts';
   import type { Reaction } from '../lib/types/decree.ts';
   import Stamp from './Stamp.svelte';
+  import GameText from './GameText.svelte';
+  import { firstReading } from '../lib/gametext.ts';
   import { imageUrl } from '../lib/images.ts';
   import { MAP_PREFIX, mapAspect } from '../lib/types/warmap.ts';
   import { STATUS_COLORS } from '../lib/types/mapstatus.ts';
@@ -56,6 +58,11 @@
   const afterText = $derived(item.type !== 'textedit' ? '' : item.mode === 'append' ? gv(item.field) + sep(item.field) + item.text : item.text);
   const D = 'DecreeProperties.';
   const pic = (name: string) => { const i = name ? app.mod.images.find(x => x.name === name) : undefined; return i?.data ? imageUrl(i) : ''; };
+  // A news article: its newspaper (one of the mod's prints its masthead), its picture and its text as the game shows it.
+  const paper = $derived(item.type === 'news' ? app.mod.items.find(i => i.type === 'newspaper' && i.key === item.newspaper) : undefined);
+  const paperLogo = $derived(paper ? pic(paper.logo) : '');
+  const newsPic = $derived(item.type === 'news' && item.picture ? app.mod.images.find(i => i.name === item.picture && i.data) : undefined);
+  const newsText = $derived(item.type !== 'news' ? '' : madeOfParts(item, 'text') ? firstReading(item.assembly.text.parts) : item.text);
   const word = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
   const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`;
   // A game number reads better by its description ("Loyalty of House Azaro") than by its name, when that is short.
@@ -112,9 +119,13 @@
     </div>
   {:else if item.type === 'news'}
     <div class="card paper">
-      <div class="mast">{readable(item.newspaper || 'Newspaper')}</div>
-      <h5>{item.title || 'Untitled'}</h5>
-      <div class="cols">{#each paras(item.text) as p}<p>{p}</p>{/each}</div>
+      <div class="mast">{#if paperLogo}<img src={paperLogo} alt={paper?.title || 'Your newspaper'} />{:else}{paper ? paper.title || 'Your newspaper' : item.newspaper ? readable(item.newspaper) : 'No newspaper picked'}{/if}</div>
+      <div class="article">
+        <h5>{item.title || 'Untitled'}</h5>
+        {#if newsPic}<img class="npic" src={imageUrl(newsPic)} alt="" style:aspect-ratio={Math.max(newsPic.w / newsPic.h, 1 / .6)} />{/if}
+        <GameText text={newsText} />
+      </div>
+      {#if madeOfParts(item, 'text')}<p class="foot">Made of parts: shown with each part’s first choice</p>{/if}
       <p class="foot">{item.publish === 'rule' ? `Published when ${rule(item.rule) || '…'}` : 'Published by a change elsewhere'}</p>
     </div>
   {:else if item.type === 'report'}
@@ -277,18 +288,18 @@
           {#if p.each}
             <p class="foot">{p.para && i > 0 ? '¶ ' : ''}Told for {p.each.pick === 'all' ? 'each phase played' : p.each.pick === 'first' ? 'the first phase it tells' : 'the last phase it tells'} of {p.each.op || '(no operation)'}{p.each.para ? ', each a paragraph' : ''}:</p>
             {#each p.each.parts ?? [] as q}
-              {#each q.choices as c, j}<p class="txt each">{#if j === 0 && q.para}¶ {/if}{c.text || '(no text)'}<br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
+              {#each q.choices as c, j}<p class="txt each">{#if j === 0 && q.para}{'¶ '}{/if}<GameText text={c.text} inline /><br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
             {/each}
           {:else}
-            {#each p.choices as c, j}<p class="txt">{#if j === 0 && p.para && i > 0}¶ {/if}{c.text || '(no text)'}<br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
+            {#each p.choices as c, j}<p class="txt">{#if j === 0 && p.para && i > 0}{'¶ '}{/if}<GameText text={c.text} inline /><br /><small class="cond">{c.rule.trim() ? `${j ? 'else, ' : ''}only if ${rule(c.rule)}` : j ? 'otherwise' : 'always'}</small></p>{/each}
           {/if}
         {/each}</div>
     {/if}
   {/each}
   {#each Object.entries((item.variants ?? {}) as Record<string, TextVariant[]>) as [k, list]}
     {#each list as v, i}
-      <div class="card version"><p class="foot">Version {i + 1} of {k}, shown while {v.rule.trim() ? rule(v.rule) : '(no rule yet)'}</p>
-        {#each paras(v.text) as p}<p class="txt">{p}</p>{/each}</div>
+      <div class="card version" class:paper={item.type === 'news'}><p class="foot">Version {i + 1} of {k}, shown while {v.rule.trim() ? rule(v.rule) : '(no rule yet)'}</p>
+        <div class="txt" class:article={item.type === 'news'}><GameText text={v.text} /></div></div>
     {/each}
   {/each}
 </div>
@@ -311,10 +322,17 @@
   .up .mark { color: var(--good); } .down .mark { color: var(--bad); } .flat .mark { color: var(--muted); }
   .enact { display: flex; justify-content: flex-end; }
   .enact span { font: 700 .8rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--c-white); background: var(--form); padding: .4rem .8rem; }
-  .paper .mast { font: 800 1.35rem/1 var(--display); text-transform: uppercase; letter-spacing: .04em; text-align: center; border-bottom: 3px double var(--typed); padding-bottom: .35rem; }
-  .paper h5 { font: 800 1.2rem/1.15 var(--body); }
-  .cols { columns: 2; column-gap: 1rem; font: 400 .8rem/1.45 var(--body); }
-  .cols p { margin: 0 0 .5rem; }
+  /* a news article, as the game's news panel prints it: one column on parchment, the headline in tall capitals over the
+     picture, the text in a book face with its line breaks kept */
+  .paper { background: #e4dbc2; border-color: #c9bd9c; }
+  .paper .mast { font: 800 1.35rem/1 var(--display); text-transform: uppercase; letter-spacing: .04em; text-align: center; border-bottom: 3px double #5f5a4b; padding-bottom: .35rem; color: #3c3a33; overflow-wrap: anywhere; }
+  .paper .mast img { display: block; width: 100%; height: auto; max-height: 4rem; object-fit: contain; }
+  .article { color: #55524a; font: 400 .9rem/1.6 "Lora", Georgia, "Times New Roman", serif; }
+  .article h5 { margin: .7rem 0 .55rem; text-align: center; text-transform: uppercase; color: #5f5a4b; letter-spacing: .02em;
+    font: 700 1.3rem/1.3 "Oswald", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", var(--display); font-stretch: condensed; overflow-wrap: anywhere; }
+  .npic { display: block; width: 100%; object-fit: contain; margin: 0 0 .6rem; }
+  .paper .foot { color: #6f6a5a; border-top-color: #b9ad8c; }
+  .version .article { font-size: .88rem; }
   .opmap { display: block; width: 100%; height: auto; margin: .2rem 0 .7rem; background: #e9e4d2; box-shadow: inset 0 0 0 1px var(--rule-2); }
   .opmap polygon { fill: none; stroke: #2a2a2a55; stroke-width: .004; }
   .opmap polygon.on { fill: #b0412a1f; stroke: #7a2a1acc; stroke-width: .005; }
