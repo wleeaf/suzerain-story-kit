@@ -1,0 +1,104 @@
+// Opening a mod again from what the writer has of it: its zip as downloaded, its folder (in StoryMods, say), or the
+// project file inside them (project.modkit.json). The project file holds the whole project, pictures included; a
+// picture it lacks is taken from the mod's images folder.
+import { migrateMod, newMod, type Mod } from './model.ts';
+import { toBase64 } from './images.ts';
+
+export const PROJECT_FILE = 'project.modkit.json';
+
+/** Whether a parsed JSON value is a Story Kit project. */
+export const isProject = (m: any) => !!m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? []) && Array.isArray(m.items ?? [])
+  && ['id', 'name', 'version', 'description', 'pack', 'idSeed'].every(k => m[k] === undefined || typeof m[k] === 'string')
+  && m.conversations.every((c: any) => c && typeof c.key === 'string' && Array.isArray(c.body))
+  && (m.variables ?? []).every((v: any) => v && typeof v.name === 'string');
+
+/** A file of what was picked: its path (inside the zip or the folder) and how to read it. */
+export interface Picked { path: string; read: () => Promise<Uint8Array> }
+
+/** The files of a zip (stored or deflated entries; folders left out). */
+export async function readZip(bytes: Uint8Array): Promise<Picked[]> {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // the end of the central directory: its signature, searched from the end (a comment may follow it)
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) throw new OpenError('That file isn’t a zip, or it is cut short (a download that didn’t finish?).');
+  const count = dv.getUint16(end + 10, true);
+  let at = dv.getUint32(end + 16, true);
+  const dec = new TextDecoder();
+  const out: Picked[] = [];
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(at, true) !== 0x02014b50) throw new OpenError('That zip is damaged: its list of files can’t be read.');
+    const method = dv.getUint16(at + 10, true), size = dv.getUint32(at + 20, true);
+    const nameLen = dv.getUint16(at + 28, true), extraLen = dv.getUint16(at + 30, true), commentLen = dv.getUint16(at + 32, true);
+    const local = dv.getUint32(at + 42, true);
+    const path = dec.decode(bytes.subarray(at + 46, at + 46 + nameLen)).replace(/\\/g, '/');
+    at += 46 + nameLen + extraLen + commentLen;
+    if (path.endsWith('/')) continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    const data = bytes.subarray(start, start + size);
+    out.push({
+      path,
+      read: async () => {
+        if (method === 0) return data;
+        if (method === 8 && typeof DecompressionStream === 'function') {
+          const s = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+          return new Uint8Array(await new Response(s).arrayBuffer());
+        }
+        throw new OpenError('That zip is packed in a way this browser can’t open. Unzip it first, then open its folder or the project.modkit.json inside it.');
+      },
+    });
+  }
+  return out;
+}
+
+/** A problem with what was picked, in words for the writer. */
+export class OpenError extends Error {}
+
+const NOT_A_PROJECT = 'That isn’t a Story Kit project. Pick your mod’s zip as you downloaded it, its folder (in StoryMods in the game folder), or the project.modkit.json inside them.';
+
+/** The project among the files of a zip or a folder: the project file nearest the top, its pictures filled in. */
+export async function modFromFiles(files: Picked[], what: 'zip' | 'folder'): Promise<Mod> {
+  const projects = files.filter(f => f.path === PROJECT_FILE || f.path.endsWith('/' + PROJECT_FILE));
+  if (!projects.length) throw new OpenError(what === 'zip'
+    ? 'That zip has no project.modkit.json, so it isn’t a mod made with the Story Kit. Pick the zip you downloaded from Write, or your mod’s folder in StoryMods.'
+    : 'That folder has no project.modkit.json. Pick your mod’s own folder (for example StoryMods/my-mod), not the folder around it.');
+  const depth = (p: string) => p.split('/').length;
+  const top = Math.min(...projects.map(f => depth(f.path)));
+  const atTop = projects.filter(f => depth(f.path) === top);
+  if (atTop.length > 1) {
+    const names = atTop.map(f => f.path.split('/').slice(-2, -1)[0] || f.path).join(', ');
+    throw new OpenError(`That ${what} holds several mods (${names}). Pick the folder of the one you want.`);
+  }
+  const pf = atTop[0];
+  const mod = parseProject(new TextDecoder().decode(await pf.read()));
+  // pictures the project file lacks: from the mod's images folder beside it
+  const dir = pf.path.slice(0, pf.path.length - PROJECT_FILE.length);
+  for (const img of mod.images ?? []) {
+    if (img.data) continue;
+    const f = files.find(x => x.path === `${dir}images/${img.name}.png`);
+    if (f) img.data = toBase64(await f.read());
+  }
+  return mod;
+}
+
+/** A project from the text of its project file. */
+export function parseProject(text: string): Mod {
+  let m: any;
+  try { m = JSON.parse(text); } catch { throw new OpenError(NOT_A_PROJECT); }
+  if (!isProject(m)) throw new OpenError(NOT_A_PROJECT);
+  return migrateMod({ ...newMod(typeof m.pack === 'string' ? m.pack : undefined), ...m, variables: m.variables ?? [] });
+}
+
+const bytesOf = async (f: Blob) => new Uint8Array(await f.arrayBuffer());
+/** The project from what the writer picked: a zip, a project file, or the files of a folder (webkitdirectory). */
+export async function modFromPick(list: File[]): Promise<Mod> {
+  if (!list.length) throw new OpenError(NOT_A_PROJECT);
+  const folder = list.length > 1 || !!(list[0] as any).webkitRelativePath;
+  if (folder) return modFromFiles(list.map(f => ({ path: ((f as any).webkitRelativePath || f.name).replace(/\\/g, '/'), read: () => bytesOf(f) })), 'folder');
+  const f = list[0], head = await bytesOf(f.slice(0, 4));
+  if (head[0] === 0x50 && head[1] === 0x4b) return modFromFiles(await readZip(await bytesOf(f)), 'zip');
+  return parseProject(await f.text());
+}
+
+/** Whether this browser lets a page pick a whole folder. */
+export const canPickFolder = () => typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype;

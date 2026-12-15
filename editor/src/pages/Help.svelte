@@ -1,3 +1,7 @@
+<script lang="ts">
+  import OpenMod from '../components/OpenMod.svelte';
+</script>
+
 
 <div class="page">
   <h1>Help</h1>
@@ -50,9 +54,10 @@
     <section><h3>How do I turn mods off?</h3>
       <p>One mod: move its folder out of <code>StoryMods</code>. All of them: create an empty file named <code>disabled</code> in the <code>KitLoader</code> folder. <a href="#/setup">Set up</a> also says how to uninstall.</p></section>
     <section><h3>Where is my work saved?</h3>
-      <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2). The zip includes <code>project.modkit.json</code>, which you can open again from the Write page.</p></section>
+      <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2): the zip is your backup, pictures included.</p>
+      <OpenMod /></section>
     <section><h3>Can I work on two mods?</h3>
-      <p>One at a time. Download the current one, then click <b>Start a new mod</b> at the bottom of your mod’s overview in Write. Open the old one again with its project file.</p></section>
+      <p>One at a time. Download the current one, then click <b>Start a new mod</b> at the bottom of your mod’s overview in Write. Open the old one again from its zip or its folder in <code>StoryMods</code>.</p></section>
     <section><h3>The game updated and my lists look wrong.</h3>
       <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 3.</p></section>
     <section><h3>My conversation doesn’t appear.</h3>

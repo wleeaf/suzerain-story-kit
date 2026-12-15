@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OpenMod from '../components/OpenMod.svelte';
   import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war } from '../lib/state.svelte.ts';
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
@@ -195,6 +196,11 @@
       <div class="row"><a class="btn primary" href="#/learn/basics">Start the first lesson</a><a class="btn" href="#/write">Go straight to writing</a></div>
     </div>
   {/if}
+
+  <section class="reopen">
+    <h2>Coming back to a mod you made?</h2>
+    <OpenMod />
+  </section>
 
   <h2 class="ref" id="reference">Good to know</h2>
 

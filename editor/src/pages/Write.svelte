@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, build, dxFor } from '../lib/state.svelte.ts';
   import { route } from '../lib/router.svelte.ts';
-  import { newMod, migrateMod, renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
+  import { newMod, renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
   import { TYPES, typeById, type ContentType } from '../lib/types/index.ts';
   import { forgetToggles, goNow, addItem, addConversation, panel, setPanel } from '../lib/write.svelte.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
@@ -9,6 +9,7 @@
   import ItemPreview from '../components/ItemPreview.svelte';
   import PreviewPanel from '../components/PreviewPanel.svelte';
   import Problems from '../components/Problems.svelte';
+  import OpenMod from '../components/OpenMod.svelte';
   import Memory from '../components/Memory.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
@@ -30,21 +31,6 @@
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
   $effect(() => { if (sub && sub !== 'memory' && sub !== 'war' && sub !== 'narrativewar' && !conv && !item) goNow('/write', true); });
-  const isProject = (m: any) => m && m.format === 1 && Array.isArray(m.conversations) && Array.isArray(m.variables ?? []) && Array.isArray(m.items ?? [])
-    && ['id', 'name', 'version', 'description', 'pack', 'idSeed'].every(k => m[k] === undefined || typeof m[k] === 'string')
-    && m.conversations.every((c: any) => c && typeof c.key === 'string' && Array.isArray(c.body))
-    && (m.variables ?? []).every((v: any) => v && typeof v.name === 'string');
-  async function openProject(e: Event) {
-    const input = e.target as HTMLInputElement, f = input.files?.[0];
-    input.value = ''; // so the same file can be chosen again
-    if (!f) return;
-    try {
-      const m = JSON.parse(await f.text());
-      if (!isProject(m)) throw new Error();
-      if ((app.mod.conversations.length || app.mod.items.length) && !confirm('Open this project? It replaces the mod you are editing now.')) return;
-      app.mod = migrateMod({ ...newMod(typeof m.pack === 'string' ? m.pack : undefined), ...m, variables: m.variables ?? [] }); forgetToggles(); goNow('/write');
-    } catch { alert('That file isn’t a Story Kit project. Pick the file called project.modkit.json from inside a mod folder.'); }
-  }
   // The folder name: lowercase letters, digits and dashes, never empty.
   const folderId = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   function fresh() {
@@ -138,7 +124,8 @@
             <p class="hint">New to this? <button class="linkish" onclick={() => follow('first')}>Follow the lesson step by step</button>: its steps stay at the top of this page while you work.</p>
           </li>
         </ol>
-        <p class="else">Something else in mind? <button class="linkish" onclick={() => showFull(true)}>Show the whole page</button>, with every kind of content and the download. Or <label class="linkish">open a project file…<input type="file" accept=".json" class="vh" onchange={openProject} /></label></p>
+        <p class="else">Something else in mind? <button class="linkish" onclick={() => showFull(true)}>Show the whole page</button>, with every kind of content and the download.</p>
+        <OpenMod />
       </section>
     {:else}
       <section class="overview">
@@ -201,9 +188,9 @@
           <a class="btn" href="#/test">How to install and test it</a>
         </div>
         {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>{/if}
-        <p>Your work also saves in this browser by itself. The zip holds a project file, <code>project.modkit.json</code>, that you can open here again on any computer.</p>
+        <p class="hint">Your work is kept only in this browser, so the zip you download is your backup: download it now and then. It holds the whole project, pictures too, and you can open it here again on any computer.</p>
+        <OpenMod />
         <div class="row">
-          <label class="btn">Open a project file…<input type="file" accept=".json" class="vh" onchange={openProject} /></label>
           <button class="ghost" onclick={fresh}>Start a new mod</button>
         </div>
       </section>
