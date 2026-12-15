@@ -7,6 +7,14 @@
   let { value = $bindable(''), kind = 'condition', placeholder = '' }: { value?: string; kind?: 'condition' | 'instruction'; placeholder?: string } = $props();
   let el: HTMLTextAreaElement;
   let word = $state(''), open = $state(false), active = $state(0);
+  let list: HTMLUListElement | undefined = $state();
+  $effect(() => {
+    const el = open ? list?.querySelector<HTMLElement>(`[data-i="${active}"]`) : undefined;
+    if (!el || !list) return;
+    const head = list.querySelector<HTMLElement>('.count')?.offsetHeight ?? 0;
+    if (el.offsetTop - head < list.scrollTop) list.scrollTop = el.offsetTop - head;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+  });
 
   const vocab = $derived.by(() => {
     const out: { name: string; detail: string; fn?: boolean }[] = [];
@@ -24,8 +32,15 @@
     const q = word.toLowerCase();
     const starts = vocab.filter(v => v.name.toLowerCase().startsWith(q));
     const has = vocab.filter(v => !v.name.toLowerCase().startsWith(q) && v.name.toLowerCase().includes(q));
-    return [...starts, ...has].slice(0, 30);
+    return [...starts, ...has];
   });
+  // every match is reachable: the first rows are drawn, scrolling to the end draws the next ones
+  let limit = $state(150);
+  $effect(() => { void word; limit = 150; });
+  function more(e: Event) {
+    const ul = e.currentTarget as HTMLElement;
+    if (limit < shown.length && ul.scrollTop + ul.clientHeight > ul.scrollHeight - 160) limit += 150;
+  }
   const error = $derived.by(() => {
     if (!value.trim()) return '';
     try { const s = parse(value); return kind === 'condition' && s.length > 1 ? 'A condition is one expression.' : ''; }
@@ -47,7 +62,7 @@
   }
   function key(e: KeyboardEvent) {
     if (!open || !shown.length) return;
-    if (e.key === 'ArrowDown') { active = Math.min(active + 1, shown.length - 1); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { active = Math.min(active + 1, shown.length - 1); if (active >= limit - 1) limit += 150; e.preventDefault(); }
     else if (e.key === 'ArrowUp') { active = Math.max(active - 1, 0); e.preventDefault(); }
     else if (e.key === 'Enter' || e.key === 'Tab') { insert(shown[active].name, shown[active].fn); e.preventDefault(); }
     else if (e.key === 'Escape') open = false;
@@ -60,9 +75,10 @@
     oninput={update} onkeydown={key} onclick={update} onblur={() => setTimeout(() => (open = false), 150)}></textarea>
   {#if error}<div class="err">{error}</div>{/if}
   {#if open && shown.length}
-    <ul class="dropdown" use:fitDropdown>
-      {#each shown as s, i (s.name)}
-        <li class:active={i === active}><button type="button" tabindex="-1" onmousedown={() => insert(s.name, s.fn)} onmouseenter={() => (active = i)}><code class:fn={s.fn}>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
+    <ul class="dropdown" bind:this={list} use:fitDropdown onscroll={more}>
+      {#if shown.length > 8}<li class="count">{shown.length.toLocaleString('en')} matches{shown.length > limit ? ' · scroll for more, or keep typing' : ''}</li>{/if}
+      {#each shown.slice(0, limit) as s, i (s.name)}
+        <li class:active={i === active} data-i={i}><button type="button" tabindex="-1" onmousedown={() => insert(s.name, s.fn)} onmousemove={() => (active = i)}><code class:fn={s.fn}>{s.name}{s.fn ? '()' : ''}</code> <small>{s.detail}</small></button></li>
       {/each}
     </ul>
   {/if}
@@ -70,17 +86,15 @@
 
 <style>
   .ex { position: relative; }
-  textarea {
-    width: 100%; font-family: var(--type); font-size: .92rem; resize: vertical; line-height: 1.6; color: var(--typed);
-    background: #fffffff0 repeating-linear-gradient(transparent 0 calc(1.6em - 1px), #6f9fc240 calc(1.6em - 1px) 1.6em); background-position: 0 .48rem;
-  }
+  textarea { width: 100%; font-family: var(--mono); font-size: .9rem; resize: vertical; line-height: 1.6; color: var(--text); }
   .bad textarea { border-color: var(--bad); }
-  .err { display: flex; gap: .35rem; align-items: baseline; color: var(--bad); font-size: .84rem; margin-top: .25rem; font-family: var(--type); }
+  .err { display: flex; gap: .35rem; align-items: baseline; color: var(--bad); font-size: .86rem; margin-top: .25rem; }
   .err::before { content: "●"; font-size: .6rem; }
-  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .38rem .8rem .38rem 1rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  li.active button { background: #f6e04f8c; }
-  li.active button::before { content: "▶"; position: absolute; left: .3rem; top: .55rem; font-size: .5rem; color: var(--red); }
-  code { background: transparent; border: none; padding: 0; color: var(--typed); font-weight: 700; }
+  li { border-bottom: 1px solid var(--line-2); }
+  li button { all: unset; position: relative; display: block; width: 100%; box-sizing: border-box; padding: .4rem .8rem .4rem .9rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li.active button { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .count { position: sticky; top: -.25rem; z-index: 1; margin-top: -.25rem; padding: .35rem .9rem; font-size: .8rem; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  code { background: transparent; border: none; padding: 0; color: var(--text); font-weight: 700; }
   code.fn { color: var(--k-choice); }
   small { color: var(--muted); }
 </style>

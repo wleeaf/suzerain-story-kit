@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NumberInput from './NumberInput.svelte';
   // "New war": a few questions, then the whole war is written for you (lib/warwizard.ts).
   import DocHead from './DocHead.svelte';
   import { app, warNow } from '../lib/state.svelte.ts';
@@ -36,7 +37,7 @@
 </script>
 
 <section class="wiz">
-  <DocHead no="7X" label="Declaration of hostilities" />
+  <DocHead label="New war" />
   <p class="eyebrow">New war</p>
   <h1>Write a war</h1>
   <p class="lead">Answer a few questions and the editor writes the whole war: the operation with its phases on the Pales war map, the reports for winning and losing, a decision that declares the war, and news of how it ended. You can change everything afterwards.</p>
@@ -66,7 +67,7 @@
       <div class="box wide"><span>4. What winning means</span>
         <select bind:value={win} aria-label="What winning means">{#each WIN_KINDS as [v, l]}<option value={v}>{l}</option>{/each}</select>
         {#if win === 'cities'}
-          <label class="inline">Cities to take <input type="number" min="1" max="8" bind:value={cities} /></label>
+          <label class="inline">Cities to take <NumberInput min={1} max={8} bind:value={() => cities, v => (cities = v ?? 1)} /></label>
         {:else if win === 'city'}
           {#if cityList.length}
             <label class="inline">City <select bind:value={city}>{#each cityList as c}<option value={c.name}>{unitLabel(w, c.name).replace(/ \(city\)$/, '')}</option>{/each}</select></label>
@@ -93,7 +94,7 @@
 <style>
   .turns { margin: .2rem 0 .4rem; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .3rem; }
   .inline { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; }
-  .inline input { width: 5rem; }
+  .inline :global(input) { width: 5rem; }
   .plan { margin: 0 0 1rem; padding-left: 1.2rem; }
   .bad { color: var(--bad); }
   .row { margin-top: 1rem; }

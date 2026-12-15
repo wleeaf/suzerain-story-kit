@@ -29,11 +29,12 @@
   const rows = $derived(graph ? scriptRows(graph) : []);
   let count = $state(250);
   let find = $state('');
-  const visible = $derived.by(() => {
+  const matching = $derived.by(() => {
     const q = find.trim().toLowerCase();
-    if (!q) return rows.slice(0, count).map((r, i) => ({ r, i }));
-    return rows.map((r, i) => ({ r, i })).filter(({ r }) => (r.text ?? '').toLowerCase().includes(q) || (r.menu ?? '').toLowerCase().includes(q)).slice(0, 200);
+    const all = rows.map((r, i) => ({ r, i }));
+    return q ? all.filter(({ r }) => (r.text ?? '').toLowerCase().includes(q) || (r.menu ?? '').toLowerCase().includes(q)) : all;
   });
+  const visible = $derived(matching.slice(0, count));
   const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'You' : (c.title || c.name)])));
   const nodes = $derived(dx && conv?.root ? dxNodes(dx, conv.root) : null);
   const editsAt = $derived.by(() => {
@@ -227,7 +228,7 @@
           </li>
         {/each}
       </ol>
-      {#if !find.trim() && rows.length > count}<button class="small more" onclick={() => (count += 250)}>Show more of the script ({rows.length - count} rows left)</button>{/if}
+      {#if matching.length > count}<button class="small more" onclick={() => (count += 250)}>{find.trim() ? `Show more matching rows (${matching.length - count} left)` : `Show more of the script (${rows.length - count} rows left)`}</button>{/if}
     {/if}
   {/if}
 
@@ -329,33 +330,33 @@
   .stage { color: #6d6a5e; }
   .meta { display: block; padding: .12rem .3rem .12rem 2.9rem; font: italic 400 .86rem/1.35 var(--body); color: var(--form); }
   .meta.chg { color: #3d6b3a; }
-  .k-menu .meta { font: 700 .72rem/1.4 var(--caps); letter-spacing: .14em; text-transform: uppercase; font-style: normal; }
+  .k-menu .meta { font: 700 .82rem/1.4 var(--caps); font-style: normal; }
   .edited > .line, .edited > .meta { box-shadow: inset 3px 0 0 var(--red); }
-  .mark { font: 700 .72rem/1.4 var(--caps); letter-spacing: .06em; color: #fff; background: var(--red); padding: 0 .35rem; border-radius: 2px; align-self: start; white-space: nowrap; }
+  .mark { font: 700 .82rem/1.4 var(--caps); color: #fff; background: var(--red); padding: 0 .35rem; border-radius: 2px; align-self: start; white-space: nowrap; }
   .mark.new { background: var(--violet); }
-  .endmark { font: 600 .7rem/1.4 var(--caps); color: #8d8a7c; text-transform: uppercase; align-self: start; }
+  .endmark { font: 600 .82rem/1.4 var(--caps); color: #8d8a7c; align-self: start; }
   .acthint { flex-basis: 100%; color: var(--muted); font: 400 .84rem/1.35 var(--body); }
   .hits { list-style: none; margin: .4rem 0 0; padding: 0; max-height: 16rem; overflow: auto; border: 1px solid var(--rule); background: #fffdf3; }
   .hits li + li { border-top: 1px dashed var(--rule-2); }
   .hit { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: .35rem .6rem; white-space: normal; }
-  .hit b { font: 700 .76rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); }
+  .hit b { font: 700 .82rem/1.2 var(--caps); color: var(--form); }
   .hit span { font: 400 .9rem/1.35 var(--type); color: var(--typed); }
   .acts { display: flex; flex-wrap: wrap; gap: .3rem; padding: .35rem .3rem .5rem 2.9rem; font-family: var(--body); }
   .more { margin-top: .5rem; }
-  .edits-h { margin: 1.4rem 0 .5rem; font: 800 1.1rem/1 var(--display); text-transform: uppercase; color: var(--form-2); }
+  .edits-h { margin: 1.4rem 0 .5rem; font: 800 1.1rem/1 var(--display); color: var(--form-2); }
   .none { margin: 0 0 .5rem; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
   .edits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
   .edit { border-left: 4px solid var(--red); padding-left: .55rem; }
   .ehead { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   /* a long line of the game wraps (two lines at most) instead of running under the tools */
   .etitle { flex: 1; min-width: 0; white-space: normal; text-align: left; padding: .2rem .3rem; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-  .en { font: 800 .95rem/1 var(--stencil); letter-spacing: .06em; text-transform: uppercase; color: var(--red); margin-right: .3rem; }
+  .en { font: 800 .95rem/1 var(--stencil); color: var(--red); margin-right: .3rem; }
   .at { color: var(--muted); font: 400 .9rem/1.3 var(--type); }
   .tools { display: flex; gap: .1rem; flex: none; }
   .tools .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
   .ebody { margin-top: .4rem; }
   .blocks { padding: .5rem 0; }
-  .sub { margin: 0 0 .3rem; font: 700 .78rem/1.2 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--form); }
+  .sub { margin: 0 0 .3rem; font: 700 .82rem/1.2 var(--caps); color: var(--form); }
   .target { font-family: var(--type); color: var(--typed); margin-right: .5rem; }
   .callout.small { padding: .45rem .6rem; font-size: .9rem; margin: .4rem 0; }
 </style>

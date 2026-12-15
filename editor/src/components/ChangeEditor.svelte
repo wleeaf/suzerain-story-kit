@@ -23,6 +23,8 @@
   });
   function commit() { written = formatChanges(rows); value = written; }
   const typeOf = (v: string) => vars.find(v)?.type ?? 'Integer';
+  /** The text of a quoted value, as typed (a quote or backslash typed in it is escaped in the rule, not shown). */
+  const unquote = (s: string) => { try { const v = JSON.parse(s); return typeof v === 'string' ? v : s; } catch { return s.replace(/^"|"$/g, ''); } };
   const OPS: Record<string, [ChangeOp, string][]> = {
     Boolean: [['set', 'becomes']],
     Integer: [['add', 'goes up by'], ['sub', 'goes down by'], ['set', 'becomes']],
@@ -104,7 +106,7 @@
         {#if t === 'Boolean'}
           <select class="val" aria-label="New value or amount" bind:value={r.val} onchange={commit}><option value="true">yes</option><option value="false">no</option></select>
         {:else if t === 'String'}
-          <input class="val" aria-label="New value or amount" value={r.val.replace(/^"|"$/g, '')} oninput={e => { r.val = JSON.stringify((e.target as HTMLInputElement).value); commit(); }} />
+          <input class="val" aria-label="New value or amount" value={unquote(r.val)} oninput={e => { r.val = JSON.stringify((e.target as HTMLInputElement).value); commit(); }} />
         {:else}
           <input class="val" aria-label="New value or amount" type="number" bind:value={() => r.val === '' ? null : Number(r.val), v => { if (v == null) { r.val = ''; return; } r.val = String(v); commit(); }}
             onblur={() => { if (r.val === '') { r.val = '0'; commit(); } }} />
@@ -137,7 +139,7 @@
   .ch:hover, .ch:focus-within { background: #ffffffa8; }
   .op { width: auto; }
   .act { grid-template-columns: auto minmax(12rem, 1fr) auto; align-items: center; }
-  .actlab { font: 700 .8rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--k-set); white-space: nowrap; }
+  .actlab { font: 700 .82rem/1.2 var(--caps); color: var(--k-set); white-space: nowrap; }
   select.actlab { width: auto; }
   .addact { width: auto; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
   .iff { grid-template-columns: 1fr; gap: .3rem; border: 1px solid var(--rule-2); border-left: 3px solid var(--k-set); border-radius: 3px; margin: .1rem 0; padding: .5rem .6rem; }

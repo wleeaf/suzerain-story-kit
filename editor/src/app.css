@@ -170,14 +170,15 @@ details > summary::before {
 }
 details[open] > summary::before { transform: none; }
 
-/* suggestion lists (Typeahead, ExprInput) */
+/* suggestion lists (Typeahead, ExprInput): placed by lib/dropdown.ts, fixed to the window so no box clips them */
 .dropdown {
-  position: absolute; z-index: 40; left: 0; top: calc(100% + 4px); margin: 0; padding: .25rem 0; list-style: none;
-  max-height: 19rem; overflow: auto; overscroll-behavior: contain; width: max(100%, 19rem); max-width: min(30rem, 86vw);
+  position: fixed; z-index: 1000; left: 0; top: 0; margin: 0; padding: .25rem 0; list-style: none;
+  max-height: 22rem; overflow: auto; overscroll-behavior: contain; min-width: 16rem;
   background: var(--surface); border: 1px solid var(--field-line); border-radius: 8px;
   box-shadow: 0 12px 28px -10px #1a1f1d4d, 0 2px 6px -2px #1a1f1d26;
+  scrollbar-width: auto;
 }
-.dropdown.up { top: auto; bottom: calc(100% + 4px); }
+.dropdown:not(.placed) { visibility: hidden; }
 
 /* the game's words, as a preview prints them */
 .telex { position: relative; color: var(--text); font-family: var(--script); font-size: .98rem; line-height: 1.5; padding: 1rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }

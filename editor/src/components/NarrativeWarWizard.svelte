@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NumberInput from './NumberInput.svelte';
   // "New war told in decisions": a few questions, then the war is written for you (lib/narrativewar.ts). No war map.
   import DocHead from './DocHead.svelte';
   import { app } from '../lib/state.svelte.ts';
@@ -33,7 +34,7 @@
 </script>
 
 <section class="wiz">
-  <DocHead no="7Y" label="Declaration of hostilities, without a map" />
+  <DocHead label="New war, told in decisions" />
   <p class="eyebrow">New war told in decisions</p>
   <h1>Write a war without a war map</h1>
   <p class="lead">Some wars are told, not fought on a board: the player reads news from the front and gives orders in decisions, and a war score decides how it ends. Answer a few questions and the editor writes the decision that declares the war, one decision for each front, a card in the overview while the war lasts, and the decision that ends it in victory or defeat, with news of each. It works in any story. You can change everything afterwards.</p>
@@ -64,7 +65,7 @@
       <label class="box"><span>5. The war ends in</span>
         <select bind:value={end} aria-label="Turn the war ends in">{#each turnList as [n, label]}<option value={n}>{label}</option>{/each}</select>
         <small>The enemy sends envoys in this turn.</small></label>
-      <label class="box"><span>6. Score to win</span><input type="number" min="1" max="40" bind:value={win} /><small>At or above it the war is won; below it, lost.</small></label>
+      <label class="box"><span>6. Score to win</span><NumberInput min={1} max={40} bind:value={() => win, v => (win = v ?? 1)} /><small>At or above it the war is won; below it, lost.</small></label>
     </div>
 
     {#if plan}

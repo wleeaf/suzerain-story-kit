@@ -14,6 +14,7 @@
   import WarMapEditor from './WarMapEditor.svelte';
   import MapPaintPreview from './MapPaintPreview.svelte';
   import ImageField from './ImageField.svelte';
+  import NumberInput from './NumberInput.svelte';
   import TextVersions from './TextVersions.svelte';
   import { app, dxFor, warNow } from '../lib/state.svelte.ts';
   import { fpValue } from '../lib/fingerprint.ts';
@@ -128,13 +129,13 @@
     <div class="sctl">
       {#if f.kind === 'text'}
         <input id="{uid}-in" bind:value={item[f.key]} placeholder={f.placeholder} />
+        {#if f.swatch}<input class="swatch" type="color" aria-label="Pick the colour" value={/^#[0-9a-f]{6}$/i.test(item[f.key] ?? '') ? item[f.key] : '#000000'} oninput={e => (item[f.key] = (e.target as HTMLInputElement).value)} />{/if}
       {:else if f.kind === 'longtext'}
         <!-- a text made of parts isn't shown from this box: it is left out of the form while the parts are there -->
         <div class="grow">{#if !(item.assembly?.[f.key]?.parts?.length)}<textarea id="{uid}-in" bind:value={item[f.key]} rows={f.rows ?? 4} placeholder={f.placeholder}></textarea>{/if}
           {#if top}<TextVersions bind:item key={f.key} label={f.label} />{/if}</div>
       {:else if f.kind === 'number'}
-        <input id="{uid}-in" class="num" type="number" min={f.min} max={f.max} step={f.step ?? 1} placeholder={f.placeholder}
-          bind:value={() => item[f.key] ?? null, v => (item[f.key] = v == null || (v as any) === '' ? (f.blank ? null : 0) : Number(v))} />
+        <NumberInput id="{uid}-in" class="num" min={f.min} max={f.max} step={f.step ?? 1} placeholder={f.placeholder} blank={!!f.blank} bind:value={item[f.key]} />
       {:else if f.kind === 'yesno'}
         <select id="{uid}-in" bind:value={() => item[f.key] ? 'yes' : 'no', v => (item[f.key] = v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>
       {:else if f.kind === 'select'}
@@ -160,14 +161,15 @@
 
 <style>
   .tall .slab { padding-top: .8rem; }
-  .num { flex: 0 0 8rem !important; min-width: 0 !important; }
+  :global(.sctl > input.num) { flex: 0 0 9rem; min-width: 0; }
   textarea { min-height: 5rem; }
+  .sctl > .swatch { flex: 0 0 3rem; min-width: 0; padding: .2rem; cursor: pointer; }
   .shint.bad { color: var(--bad); font-weight: 600; }
   /* a clause band: a full-width section of the form with its own sub-rows */
   .band { border: 1px solid var(--rule); border-top: none; background: #ffffff40; padding: .6rem .7rem .8rem; }
   :global(.srows) > .band:first-child { border-top: none; }
   .bandhead { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .55rem; }
-  .slab-in { font: 700 .8rem/1.2 var(--caps); letter-spacing: .1em; text-transform: uppercase; color: var(--form); }
+  .slab-in { font: 700 .82rem/1.2 var(--caps); color: var(--form); }
   .slab-in i { font-style: normal; margin-right: .35rem; }
   .bandhead small { color: var(--muted); font-size: .84rem; }
   .none { margin: 0 0 .5rem; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
@@ -178,7 +180,7 @@
   .sub { position: relative; border-left: 4px solid var(--k-choice); padding-left: .55rem; animation: rise .25s var(--ease) backwards; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
   .subhead { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
-  .subno { font: 800 1rem/1 var(--stencil); letter-spacing: .06em; text-transform: uppercase; color: var(--k-choice); }
+  .subno { font: 800 1rem/1 var(--stencil); color: var(--k-choice); }
   .tools { display: flex; gap: .1rem; }
   .tools button { padding: .2rem .45rem; color: var(--muted); }
   .tools .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }

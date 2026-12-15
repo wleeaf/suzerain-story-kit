@@ -28,7 +28,7 @@ export const mappaint: ContentType = {
       { key: 'layer', kind: 'pick', source: mapLayers, label: 'Over the map layer', hint: 'The game’s layer it is drawn in: the paint takes its shape and, if you like, its colours. Pick the layer that shows the region as you want it painted (for a region won by your country, the layer that shows it as yours).', placeholder: 'Pick a layer, e.g. Zille Brenas' },
       { key: 'regions', kind: 'image', label: 'Region picture', hint: 'A PNG the shape of the layer’s picture (it is stretched to it): each part of the region in its own red value (red 1 for part 1, 2 for part 2, ...), the rest black or clear.', empty: 'No region picture' },
       { key: 'fill', kind: 'select', options: PAINT_FILLS, label: 'Painted in', hint: 'The layer’s own colours keep its look (a province’s colour, its borders and names); its main colour paints the parts flat in it.' },
-      { key: 'colour', kind: 'text', label: 'Colour', hint: 'As #rrggbb, e.g. #6b8f5a.', placeholder: '#6b8f5a', show: it => it.fill === 'colour' },
+      { key: 'colour', kind: 'text', swatch: true, label: 'Colour', hint: 'As #rrggbb, e.g. #6b8f5a.', placeholder: '#6b8f5a', show: it => it.fill === 'colour' },
       { key: 'outside', kind: 'select', options: PAINT_OUTSIDE, label: 'Outside the parts', hint: 'What happens to the layer’s pixels that are in no part of the region picture.' },
     ] },
     { title: 'When it is painted', fields: [

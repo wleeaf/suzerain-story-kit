@@ -14,6 +14,8 @@
   });
   function commit() { written = formatCondition(rows); value = written; }
   const typeOf = (v: string) => vars.find(v)?.type ?? 'Integer';
+  /** The text of a quoted value, as typed (a quote or backslash typed in it is escaped in the rule, not shown). */
+  const unquote = (s: string) => { try { const v = JSON.parse(s); return typeof v === 'string' ? v : s; } catch { return s.replace(/^"|"$/g, ''); } };
   const OPS: Record<string, [CondOp, string][]> = {
     Boolean: [['is', 'is'], ['isnot', 'is not']],
     Integer: [['is', 'is'], ['isnot', 'is not'], ['atleast', 'is at least'], ['atmost', 'is at most'], ['over', 'is more than'], ['under', 'is less than']],
@@ -57,7 +59,7 @@
         {#if t === 'Boolean'}
           <select class="val" aria-label="Value to compare with" bind:value={r.val} onchange={commit}><option value="true">yes</option><option value="false">no</option></select>
         {:else if t === 'String'}
-          <input class="val" aria-label="Value to compare with" value={r.val.replace(/^"|"$/g, '')} oninput={e => { r.val = JSON.stringify((e.target as HTMLInputElement).value); commit(); }} />
+          <input class="val" aria-label="Value to compare with" value={unquote(r.val)} oninput={e => { r.val = JSON.stringify((e.target as HTMLInputElement).value); commit(); }} />
         {:else}
           <input class="val" aria-label="Value to compare with" type="number" bind:value={() => r.val === '' ? null : Number(r.val), v => { if (v == null) { r.val = ''; return; } r.val = String(v); commit(); }}
             onblur={() => { if (r.val === '') { r.val = '0'; commit(); } }} />
@@ -77,7 +79,7 @@
   .rule { display: flex; flex-direction: column; gap: .45rem; container-type: inline-size; position: relative; }
   .rule:focus-within { z-index: 6; }
   .none { margin: 0; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
-  .join { font: 700 .82rem/1.2 var(--caps); letter-spacing: .08em; text-transform: uppercase; color: var(--form); display: flex; align-items: center; gap: .5rem; }
+  .join { font: 700 .82rem/1.2 var(--caps); color: var(--form); display: flex; align-items: center; gap: .5rem; }
   .join select { width: auto; text-transform: none; letter-spacing: 0; }
   .test { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; padding: .4rem; margin: 0 -.4rem; border-bottom: 1px dashed var(--rule-2); transition: background-color .15s; }
   .test:hover, .test:focus-within { background: #ffffffa8; }

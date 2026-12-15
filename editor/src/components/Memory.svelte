@@ -29,12 +29,13 @@
   }
   let search = $state('');
   const found = $derived(search.trim().length < 2 ? [] :
-    storyVariables().filter(v => (v.name + ' ' + v.description).toLowerCase().includes(search.toLowerCase())).slice(0, 80));
+    storyVariables().filter(v => (v.name + ' ' + v.description).toLowerCase().includes(search.trim().toLowerCase())));
+  let limit = $state(80);
+  $effect(() => { void search; limit = 80; });
 </script>
 
 <section class="mem">
-  <DocHead no="3M" label="Schedule of story memory" />
-  <p class="eyebrow">Your mod</p>
+  <DocHead label="Your mod" />
   <h1>Story memory</h1>
   <p class="lead">Things your mod remembers during a campaign. Use them in rules (“only if…”) and change them when the player chooses.</p>
 
@@ -47,7 +48,7 @@
           <span class="kind" aria-hidden="true"><small>Item</small>{String(i + 1).padStart(2, '0')}<em>{v.type === 'Boolean' ? 'Y/N' : v.type === 'Integer' ? 'No.' : 'Text'}</em></span>
           <div class="boxes grid">
             <label class="box name"><span>Name</span>
-              <input value={short(v.name)} oninput={e => setShort(i, (e.target as HTMLInputElement).value)} spellcheck="false" />
+              <input value={short(v.name)} oninput={e => { const t = e.target as HTMLInputElement; setShort(i, t.value); if (t.value !== short(v.name)) t.value = short(v.name); }} spellcheck="false" />
               {#if nameProblem(i)}<small class="bad">{nameProblem(i)}</small>
               {:else}<small>Shown as “{friendly(v.name)}”. Letters and digits, no spaces.</small>{/if}</label>
             <label class="box"><span>Kind</span>
@@ -76,23 +77,24 @@
   {#if found.length}
     <table>
       <thead><tr><th>Value</th><th>Kind</th><th>Starts as</th></tr></thead>
-      <tbody>{#each found as v}<tr><td><b>{friendly(v.name)}</b><br /><code>{v.name}</code>{#if v.description}<br /><small class="muted">{v.description}</small>{/if}</td>
+      <tbody>{#each found.slice(0, limit) as v}<tr><td><b>{friendly(v.name)}</b><br /><code>{v.name}</code>{#if v.description}<br /><small class="muted">{v.description}</small>{/if}</td>
         <td>{v.type === 'Boolean' ? 'yes/no' : v.type === 'Integer' ? 'number' : 'text'}</td><td>{v.value === 'True' ? 'yes' : v.value === 'False' ? 'no' : v.value}</td></tr>{/each}</tbody>
     </table>
+    <p class="muted">{found.length > limit ? `Showing ${limit} of ${found.length.toLocaleString('en')} matches.` : `${found.length.toLocaleString('en')} match${found.length === 1 ? '' : 'es'}.`}
+      {#if found.length > limit}<button class="small" onclick={() => (limit += 200)}>Show more</button>{/if}</p>
   {:else if search.trim().length >= 2}<p class="muted">Nothing matches “{search}”.</p>{/if}
 </section>
 
 <style>
   .mem { max-width: 56rem; margin: 0 auto; }
-  .eyebrow { font: 700 .74rem/1 var(--caps); letter-spacing: .2em; text-transform: uppercase; color: var(--red); margin: .2rem 0 .5rem; }
   .items { display: flex; flex-direction: column; gap: 1rem; margin: 1.4rem 0 1.1rem; }
   .item { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; animation: rise .3s var(--ease) backwards; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   .kind { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; border: 1px solid var(--rule); border-right: none; background: var(--k-set);
           color: #fbfaf2; font: 800 1.6rem/1 var(--stencil); }
   .bool .kind { background: var(--k-choice); }
-  .kind small { font: 700 .58rem/1 var(--caps); letter-spacing: .18em; text-transform: uppercase; opacity: .85; }
-  .kind em { font: 700 .72rem/1 var(--caps); font-style: normal; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
+  .kind small { font: 700 .82rem/1 var(--caps); opacity: .85; }
+  .kind em { font: 700 .82rem/1 var(--caps); font-style: normal; opacity: .9; }
   .grid { grid-template-columns: 1.4fr .9fr .8fr; background: #ffffff59; }
   .note { grid-column: 1 / -1; }
   .box small.bad { color: var(--bad); }
