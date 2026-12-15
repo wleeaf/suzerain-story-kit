@@ -14,11 +14,11 @@ namespace ModKit.Runtime;
 /// the map with no UI on it; the wheel in and out (zoom; one way may be at the end of the zoom range); the screen edge
 /// towards the target (edge scrolling); a drag with the right button (the game's) over free map; W/A/S/D held, then until the target
 /// tile is in the middle of the view (or the camera stops at its bounds); the scroller inside its bounds and the
-/// middle of the view on the map picture; then at deployment one unit onto that tile, if the tile is on screen and a
-/// click on it lands on it, and more units one after another (each onto an empty deployable tile in view, the camera
+/// middle of the view on the map picture; then at deployment one unit onto that tile, if a player could click it (the
+/// pointer on it, the game's own hover test picks it), and more units one after another (each onto an empty deployable tile in view, the camera
 /// moved by the keys before each): after every deployment the view must stay where it was (the game rebuilds and
 /// shows the deployment panel after each unit; 0.1.0 put the camera back on the middle tile there), and the keys must
-/// still move it. Each step is logged with what blocks the camera, if anything, and where the input system
+/// still move it (the pointer put back on a spot with no UI under it first, as the game ignores keys over UI). Each step is logged with what blocks the camera, if anything, and where the input system
 /// has the pointer; the result goes to playtest/camera-&lt;label&gt;.json.
 /// </summary>
 static class PlaytestCamera
@@ -35,6 +35,11 @@ static class PlaytestCamera
     static int _deploysLeft, _deployNo;
     static Vector3 _beforeDeploy;
     static WarTile _deployed;
+    /// <summary>The click test before the first deployment: points on the target tile to put the pointer on.</summary>
+    static List<Vector2> _clickPts;
+    static int _clickIdx;
+    static bool _clickOk, _homed;
+    static string _clickNote;
     static Vector3 _start, _last;
     static readonly List<string> _fails = new();
     static readonly Dictionary<string, object> _result = new();
@@ -57,6 +62,7 @@ static class PlaytestCamera
         _label = label; _want = string.IsNullOrWhiteSpace(want) ? "front" : want.Trim(); _deploy = deploy; _dir = dir;
         _deploysLeft = Math.Max(0, deploys - 1); _deployNo = 0;
         _say = say; _shot = shot; _fails.Clear(); _result.Clear(); _probed = false; _notches = 0; _keyDir = Vector2.zero;
+        _clickPts = null; _homed = false;
         _step = 1; _t0 = _stepAt = Time.realtimeSinceStartup;
         _say($"Camera check {_label}: {Blockers()}");
         _result["before"] = Blockers();
@@ -151,6 +157,7 @@ static class PlaytestCamera
                     }
                 case 10:  // the keys (the game's Move action is W/A/S/D): 0.6 s one way, towards the target or where there is room
                     {
+                        if (_keyDir == Vector2.zero && !PointerHome(dt)) return true;
                         if (_keyDir == Vector2.zero)
                         {
                             var vp0 = Vp(_target);
@@ -218,12 +225,30 @@ static class PlaytestCamera
                     }
                     Next(now); return true;
                 case 13:  // deployment: a unit onto the target tile, as a click on it would
-                    if (!_deploy) { Finish(); return false; }
-                    if (dt < 0.5f) return true;
-                    _beforeDeploy = Look;
-                    _deployed = Deploy(_target, true) ? _target : null;
-                    if (_deployed == null) { Finish(); return false; }
-                    Next(now); return true;
+                    {
+                        if (!_deploy) { Finish(); return false; }
+                        if (_clickPts == null && dt < 0.5f) return true;
+                        // Could a player click the tile? The pointer onto it, a moment for the game's own hover test
+                        // (WarTileRaycaster.HoverRaycast: every hit along the ray, the tile whose mask is opaque at the
+                        // hit, nothing while the pointer is over UI), then ask the tile; a few points on it in turn.
+                        if (_clickPts == null) { _clickPts = ClickPoints(_target); _clickIdx = -1; _clickOk = false; _clickNote = null; }
+                        else
+                        {
+                            if (now - _stepAt < 0.3f) return true;
+                            bool hov = false;
+                            try { hov = _target.IsHoveringOverTile(); } catch { }
+                            if (hov) { _clickOk = true; _clickNote = $"the game hovers {_target.name} with the pointer at {_clickPts[_clickIdx]}"; }
+                            else _clickNote = $"the game hovers {HoveredTile()} with the pointer at {_clickPts[_clickIdx]} (under it: {UnderPointer()})";
+                        }
+                        if (!_clickOk && ++_clickIdx < _clickPts.Count) { MouseTo(_clickPts[_clickIdx]); _stepAt = now; return true; }
+                        if (_clickPts.Count == 0) _clickNote = "no point of it on screen free of UI";
+                        _clickPts = null;
+                        MouseTo(_home);
+                        _beforeDeploy = Look;
+                        _deployed = Deploy(_target, _clickOk, _clickNote) ? _target : null;
+                        if (_deployed == null) { Finish(); return false; }
+                        Next(now); return true;
+                    }
                 case 14:  // the view stays where it was after the deployment (the game shows the panel again)
                     if (dt < 1.5f) return true;
                     Stayed(now);
@@ -232,6 +257,7 @@ static class PlaytestCamera
                     Next(now); return true;
                 case 15:  // the keys move the camera again (somewhere the player leaves it), 0.5 s the way with most room
                     {
+                        if (_keyDir == Vector2.zero && !PointerHome(dt)) return true;
                         if (_keyDir == Vector2.zero)
                         {
                             var bb = Scroller.bounds; var q = Pos;
@@ -253,7 +279,7 @@ static class PlaytestCamera
                         var t = NextDeployTile();
                         if (t == null) { _say("  no further empty deployable tile in view (or no unit left): deployments done"); Finish(); return false; }
                         _beforeDeploy = Look;
-                        _deployed = Deploy(t, false) ? t : null;
+                        _deployed = Deploy(t, null, null) ? t : null;
                         if (_deployed == null) { Finish(); return false; }
                         _deploysLeft--;
                         _step = 14; _stepAt = now; return true;
@@ -273,7 +299,26 @@ static class PlaytestCamera
 
     static bool InView(Vector3 vp) => vp.z > 0 && vp.x > 0.05f && vp.x < 0.95f && vp.y > 0.05f && vp.y < 0.95f;
 
-    static void Next(float now) { _step++; _stepAt = now; }
+    static void Next(float now) { _step++; _stepAt = now; _homed = false; }
+
+    /// <summary>The pointer back on a spot of the map with no UI under it before the keys: the game ignores them while
+    /// the pointer is over UI, and as the map moves a tile's status icon can come under a pointer left still (run S1,
+    /// 2026-12-15: Fort Moridia's fort icon). True once the pointer has had a moment there.</summary>
+    static bool PointerHome(float dt)
+    {
+        if (!_homed)
+        {
+            _homed = true;
+            if (OverUi(_home))
+            {
+                var f = FreeSpot(new Vector2(0.5f, 0.5f));
+                if (f != null) { _say($"  UI under the pointer at {_home}: the pointer to {f.Value}"); _home = f.Value; }
+            }
+            MouseTo(_home);
+            return false;
+        }
+        return dt >= 0.25f;
+    }
 
     /// <summary>The pointer as the input system has it (against where the check put it), the devices, and the
     /// game's input type (drag needs mouse and keyboard).</summary>
@@ -474,27 +519,47 @@ static class PlaytestCamera
 
     /// <summary>A unit onto a tile, as a click there would (the game's WarDeploymentPanel.DeployToken, which rebuilds
     /// and shows the panel); with <paramref name="click"/> the tile must be on screen and a click on it land on it.</summary>
-    static bool Deploy(WarTile tile, bool click)
+    /// <summary>Points on a tile where a player would click it, in pixels: the middle of the tile as drawn (its
+    /// collider's bounds), then towards its corners; only points on screen with no UI over them.</summary>
+    static List<Vector2> ClickPoints(WarTile tile)
+    {
+        var pts = new List<Vector2>();
+        var cam = Camera.main;
+        if (cam == null || tile == null) return pts;
+        var col = tile.GetComponentInChildren<Collider>();
+        var b = col != null ? col.bounds : new Bounds(tile.transform.position, Vector3.zero);
+        var top = new Vector3(b.center.x, b.max.y, b.center.z);
+        foreach (var (fx, fz) in new[] { (0f, 0f), (0.3f, 0f), (-0.3f, 0f), (0f, 0.3f), (0f, -0.3f), (0.3f, 0.3f), (-0.3f, -0.3f), (0.3f, -0.3f), (-0.3f, 0.3f) })
+        {
+            var w = top + new Vector3(fx * b.size.x, 0, fz * b.size.z);
+            var vp = cam.WorldToViewportPoint(w);
+            if (!InView(vp)) continue;
+            var px = new Vector2(vp.x * Screen.width, vp.y * Screen.height);
+            if (!OverUi(px)) pts.Add(px);
+        }
+        return pts;
+    }
+
+    /// <summary>The tile the game hovers now, if any.</summary>
+    static string HoveredTile()
+    {
+        try
+        {
+            foreach (var t in Managers.Instance?.WarTileManager?.allTiles?.ToArray() ?? Array.Empty<WarTile>())
+                if (t != null && t.IsHoveringOverTile()) return t.name;
+        }
+        catch { }
+        return "no tile";
+    }
+
+    /// <summary>One unit onto the tile, as the deployment panel does on a click. clicked: the click test's result
+    /// (null: none for this one).</summary>
+    static bool Deploy(WarTile tile, bool? clicked, string clickNote)
     {
         var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
         if (dp == null || !dp.IsShowing()) { Fail("deploy: the deployment panel is not showing"); return false; }
-        // Where a player clicks: the middle of the tile as drawn (its collider's bounds), not its transform's
-        // origin, which lies off the tile's surface: in perspective, away from the middle of the view, a ray through
-        // the origin meets the table on a neighbour (run C, 2026-12-15: Tile_80 at viewport (0.35, 0.35) hit Tile_26).
-        var col = tile.GetComponentInChildren<Collider>();
-        var at = col != null ? col.bounds.center : tile.transform.position;
-        var vp = Camera.main != null ? Camera.main.WorldToViewportPoint(at) : Vector3.zero;
-        if (!InView(vp)) { Fail($"deploy: {tile.name} is not on screen ({vp.x:0.##}, {vp.y:0.##}); a player could not click it"); return false; }
-        // A click there: the ray through the tile's point on screen hits the tile first.
-        var cam = Camera.main;
-        var ray = cam.ViewportPointToRay(new Vector3(vp.x, vp.y, 0));
-        string hit = "nothing";
-        bool onTile = false;
-        if (Physics.Raycast(ray, out var rh, 100f))
-        {
-            hit = rh.collider != null ? rh.collider.gameObject.name : "?";
-            onTile = rh.collider != null && (rh.collider.gameObject == tile.gameObject || rh.collider.transform.IsChildOf(tile.transform));
-        }
+        var vp = Camera.main != null ? Camera.main.WorldToViewportPoint(tile.transform.position) : Vector3.zero;
+        if (clicked == null && !InView(vp)) { Fail($"deploy: {tile.name} is not on screen ({vp.x:0.##}, {vp.y:0.##}); a player could not click it"); return false; }
         foreach (var u in dp.availableDeploymentUnits.ToArray())
         {
             if (u == null) continue;
@@ -504,10 +569,10 @@ static class PlaytestCamera
             var tok = tile.GetCurrentToken();
             _deployNo++;
             _result[$"deployed {_deployNo}"] = tok != null ? $"{u.name} on {tile.name}" : "none";
-            bool ok = tok != null && (onTile || !click);
-            _say($"  deploy {_deployNo}: {u.name} onto {tile.name} (on screen at {vp.x:0.##}, {vp.y:0.##}; a click there lands on {hit}): {(ok ? "PASS" : "FAIL")}");
+            bool ok = tok != null && clicked != false;
+            _say($"  deploy {_deployNo}: {u.name} onto {tile.name} (on screen at {vp.x:0.##}, {vp.y:0.##}{(clicked == null ? "" : "; click test: " + clickNote)}): {(ok ? "PASS" : "FAIL")}");
             if (tok == null) Fail($"deploy {_deployNo}: {u.name} not placed on {tile.name}");
-            if (click && !onTile) Fail($"deploy: a click on {tile.name}'s point on screen lands on {hit}");
+            if (clicked == false) Fail($"deploy: a player could not click {tile.name}: {clickNote}");
             try { dp.CancelUnitDeployment(); } catch { }
             _shot($"camera-{_label}-deployed{_deployNo}");
             return tok != null;
