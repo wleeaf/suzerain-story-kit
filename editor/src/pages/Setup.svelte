@@ -16,7 +16,8 @@
   const KIT = __KIT_VERSION__;
   const LAUNCH = 'WINEDLLOVERRIDES="version=n,b" %command%';
   function setOs(v: 'windows' | 'linux' | 'mac') { app.setup.os = v; saveSetup(); }
-  const steps = $derived([app.setup.kit, app.setup.started, !!app.index]);
+  // a connected game index shows the kit is installed and the game was started with it
+  const steps = $derived([app.setup.kit || !!app.index, app.setup.started || !!app.index, !!app.index]);
   const done = $derived(steps.filter(Boolean).length);
   const current = $derived(steps.findIndex(s => !s));
 
@@ -111,7 +112,7 @@
       {#if win}
         <li><b>Extract the zip into that folder.</b> Right-click <code>Suzerain-Story-Kit.zip</code> in your Downloads folder → <b>Extract All…</b> → <b>Browse…</b> → choose the game folder from the step above → <b>Select Folder</b> → <b>Extract</b>. If Windows asks whether to replace files, choose <b>Replace</b>.</li>
       {:else}
-        <li><b>Extract the zip into that folder.</b> {#if os === 'linux'}On a Steam Deck, switch to <b>Desktop Mode</b> first (Steam button → Power → Switch to Desktop). {/if}Open the zip with your file manager and extract everything into the game folder, or in a terminal:
+        <li><b>Extract the zip into that folder.</b> {#if os === 'linux'}On a Steam Deck, switch to <b>Desktop Mode</b> first (Steam button → Power → Switch to Desktop).{' '}{/if}Open the zip with your file manager and extract everything into the game folder, or in a terminal:
           <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} /></li>
       {/if}
       <li><b>Check the result.</b> <code>version.dll</code> must sit right next to <code>Suzerain.exe</code>, with the folders <code>KitLoader</code> and <code>StoryMods</code> beside it:
@@ -128,7 +129,7 @@
           <span class="hint">Without it, Proton ignores <code>version.dll</code> and the game starts without mods. If the box already has something with <code>%command%</code>, put <code>WINEDLLOVERRIDES="version=n,b"</code> in front of it.</span></li>
       {/if}
     </ol>
-    <label class="check"><input type="checkbox" checked={app.setup.kit} onchange={e => tick('kit', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
+    <label class="check"><input type="checkbox" checked={steps[0]} onchange={e => tick('kit', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
   </section>
 
   <section class="step" class:done={steps[1]} id="start">
@@ -146,7 +147,7 @@
         <li>KitLoader runs only with Suzerain 4.0. After a game update, the first start is slow again.</li>
       </ul>
     </details>
-    <label class="check"><input type="checkbox" checked={app.setup.started} onchange={e => tick('started', (e.target as HTMLInputElement).checked)} /> I’ve done this, and the menu shows “Suzerain Story Kit”</label>
+    <label class="check"><input type="checkbox" checked={steps[1]} onchange={e => tick('started', (e.target as HTMLInputElement).checked)} /> I’ve done this, and the menu shows “Suzerain Story Kit”</label>
   </section>
 
   <section class="step" class:done={steps[2]} id="connect">

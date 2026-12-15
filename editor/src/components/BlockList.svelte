@@ -258,7 +258,8 @@
   /* a line: two boxes, a speaker and the words spoken */
   .line { display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); }
   .line > .box { margin: 0 -1px 0 0; }
-  .who { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: .45rem; align-items: start; padding-top: 1.35rem; }
+  .who { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: .45rem; align-items: center; align-content: start; }
+  .who .cap { grid-column: 1 / -1; }
   .pick { min-width: 0; }
   .pick :global(input) { border-color: transparent; background-color: transparent; padding-left: .1rem; font-weight: 700; }
   .pick :global(input:focus) { box-shadow: none; border-color: transparent; }
@@ -267,7 +268,6 @@
     font: 800 .95rem/1 var(--caps); box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent);
   }
   .ava.narr { border-style: dashed; color: var(--muted); border-color: var(--muted); box-shadow: none; font-family: var(--body); }
-  .said { padding-top: 1.35rem; }
   .say { font-size: 1.04rem; line-height: 1.55; border-color: transparent; background-color: transparent; padding: .1rem .15rem; }
   .say:focus { box-shadow: none; border-color: transparent; }
 
