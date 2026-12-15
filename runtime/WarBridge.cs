@@ -362,6 +362,7 @@ static class WarBridge
         var wf = Managers.Instance?.WarFlowManager;
         if (wf == null) return;
         int phase = wf.currentPhaseNo, turn = wf.GetCurrentWarTurn();
+        Reopen(phase);
         CountTiles();
         TrackPhase(phase);
         // One look at the board for all landings due now: the game places tokens a frame later (a coroutine), so tiles
@@ -469,6 +470,24 @@ static class WarBridge
             Log($"{_current}: phase {phase} begins with {board.Count} land tiles held.");
         }
         PhaseFacts();
+    }
+
+    /// <summary>
+    /// A phase after the first opens (the runtime sees its board for the first time, before it is counted): the game
+    /// has handed tiles over without running events (every deployment tile with no unit goes back to the player), so the
+    /// changes of capture events run for each land tile whose side differs from the board the last phase left (the
+    /// operation's "held tiles", which still holds it). Needs the operation's "phase start" and "held tiles" items.
+    /// </summary>
+    static void Reopen(int phase)
+    {
+        if (phase <= 1 || _plan?.PhaseStart == null || string.IsNullOrEmpty(_plan.HeldTiles)) return;
+        if (!WarKit.ReadSnapshot(GetText(_plan.PhaseStart), out int was, out _, out _, out _) || was >= phase) return;
+        var now = HeldTiles();
+        if (now == null) return;
+        var before = new HashSet<string>(GetText(_plan.HeldTiles).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.Ordinal);
+        foreach (var (tile, to, instruction) in WarKit.ReopenChanges(_plan.Events, before, new HashSet<string>(now, StringComparer.Ordinal)))
+            try { VeinsLuaHelper.RunInstant(instruction); Log($"{_current}: phase {phase} opens with tile {tile} held by {to}: changes run."); }
+            catch (Exception x) { Warn($"{_current}: the changes when tile {tile} is taken failed: {x.Message}"); }
     }
 
     /// <summary>Brings the phase's war facts up to date against where it began.</summary>

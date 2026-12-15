@@ -535,6 +535,27 @@ public static class WarKit
         return (now.Count(t => !atStart.Contains(t)), atStart.Count(t => !now.Contains(t)));
     }
 
+    /// <summary>
+    /// The changes of capture events that are due when a phase after the first opens. The game opens the phase on the
+    /// board the last one left, but hands tiles over on the way without running any event: every deployment tile with no
+    /// unit on it goes back to the player. A change made "when tile X is taken" (a yes/no kept in step with the tile)
+    /// would then be stale for the whole phase. For each land tile held now and not when the last phase ended
+    /// (<paramref name="heldBefore"/>, the operation's "held tiles" as it was left), or the other way round, the changes of
+    /// its capture events for its new side, in event order. Scenes are not opened: the game doesn't open them either.
+    /// Game-independent, so MergeTest checks it.
+    /// </summary>
+    public static List<(string Tile, string To, string Instruction)> ReopenChanges(IEnumerable<WarEvent> events, ISet<string> heldBefore, ISet<string> heldNow)
+    {
+        var r = new List<(string, string, string)>();
+        foreach (var e in events)
+        {
+            if (e.On != "capture" || e.Tile == null || string.IsNullOrWhiteSpace(e.Instruction)) continue;
+            bool was = heldBefore.Contains(e.Tile), now = heldNow.Contains(e.Tile);
+            if (was != now && e.To == (now ? "Player" : "Enemy")) r.Add((e.Tile, e.To, e.Instruction));
+        }
+        return r;
+    }
+
     /// <summary>A tile of the board as a landing sees it.</summary>
     public sealed class BoardTile
     {

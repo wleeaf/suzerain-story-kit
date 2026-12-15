@@ -1141,6 +1141,24 @@ static class SelfTest
                 "an empty or broken start is not one; no tiles held is");
             var (taken, lost) = WarKit.PhaseGround(sh, new[] { "3", "12", "20", "21" });
             Ok(taken == 2 && lost == 1, $"taken and lost against the start: {taken} taken, {lost} lost");
+            // A phase opens: the game hands tile 52 (a deployment tile the enemy took) back to the player without events.
+            // The changes kept in step with 52 and wall tile 9 run for their new side only; a scene (fragment-only event,
+            // run by the game) and a tile that didn't change hands run nothing.
+            var capEvents = new List<WarEvent>
+            {
+                new() { On = "capture", Tile = "52", To = "Player", Instruction = "Set.Moridia = true;" },
+                new() { On = "capture", Tile = "52", To = "Enemy", Instruction = "Set.Moridia = false;" },
+                new() { On = "capture", Tile = "9", To = "Player", Instruction = "Set.Wall9 = true;" },
+                new() { On = "capture", Tile = "9", To = "Enemy", Instruction = "Set.Wall9 = false;" },
+                new() { On = "capture", Tile = "1", To = "Player", Fragment = "Zille_Captured" },
+                new() { On = "capture", Tile = "1", To = "Enemy", Fragment = "Zille_Lost" },
+                new() { On = "capture", Tile = "46", To = "Enemy", Instruction = "Set.Mave = false;" },
+            };
+            var reopen = WarKit.ReopenChanges(capEvents, new HashSet<string> { "9", "46", "61" }, new HashSet<string> { "52", "46", "61", "1" });
+            Ok(reopen.Select(c => $"{c.Tile}>{c.To}:{c.Instruction}").SequenceEqual(new[] { "52>Player:Set.Moridia = true;", "9>Enemy:Set.Wall9 = false;" }),
+                "a phase opening on a board handed over without events runs the changes of the tiles that changed sides, never a scene: " +
+                string.Join(" | ", reopen.Select(c => $"{c.Tile}>{c.To}")));
+            Ok(WarKit.ReopenChanges(capEvents, new HashSet<string> { "52", "9" }, new HashSet<string> { "52", "9" }).Count == 0, "the same board runs nothing");
 
             // A strip of land 1-2-3-4-5-6 with sea S1 off 5 and 6: the player holds 1 and 2, the enemy the rest; a city on 6.
             WarKit.BoardTile T(string n, string owner, string unit, params string[] nb) => new() { Name = n, Owner = owner, Sea = n.StartsWith("S"), Unit = unit, Neighbours = nb.ToList() };

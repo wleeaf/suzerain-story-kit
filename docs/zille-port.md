@@ -515,7 +515,7 @@ was those values, and the general feature that closes it is facts that keep text
 | the cities held and left ("Zille and Nanta"), the occupied Rizian towns, the ports left | lists of names |
 | the last phase: its aim, result ("won", "partial", "other", "missed"), the cities won and lost, extra cities taken, the ground | first that holds; lists; yes/no per city |
 | its dead and the loss tier | copies of the totals minus those at the phase's start; first that holds |
-| the old wall broken, Fort Moridia ours | yes/no kept by capture events on the 9 wall tiles and the fort's tile |
+| the old wall broken, Fort Moridia ours | yes/no kept by capture events on the 9 wall tiles and the fort's tile (also run when a phase opens and the game has handed the fort's deployment tile back without events) |
 | the war plan's form for the next aim and why it changed (`WarCouncil.Form`) | first that holds, on the unit totals |
 | the progress meeting's matter, in rotation | first that holds (`%` on the meetings) |
 
