@@ -478,7 +478,12 @@ static class PlaytestCamera
     {
         var dp = UnityEngine.Object.FindObjectOfType<WarDeploymentPanel>();
         if (dp == null || !dp.IsShowing()) { Fail("deploy: the deployment panel is not showing"); return false; }
-        var vp = Vp(tile);
+        // Where a player clicks: the middle of the tile as drawn (its collider's bounds), not its transform's
+        // origin, which lies off the tile's surface: in perspective, away from the middle of the view, a ray through
+        // the origin meets the table on a neighbour (run C, 2026-12-15: Tile_80 at viewport (0.35, 0.35) hit Tile_26).
+        var col = tile.GetComponentInChildren<Collider>();
+        var at = col != null ? col.bounds.center : tile.transform.position;
+        var vp = Camera.main != null ? Camera.main.WorldToViewportPoint(at) : Vector3.zero;
         if (!InView(vp)) { Fail($"deploy: {tile.name} is not on screen ({vp.x:0.##}, {vp.y:0.##}); a player could not click it"); return false; }
         // A click there: the ray through the tile's point on screen hits the tile first.
         var cam = Camera.main;
