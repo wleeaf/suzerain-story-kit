@@ -1,5 +1,7 @@
-# nothing generated yet
+# Build outputs
 bin/
 obj/
-__pycache__/
 dist/
+node_modules/
+__pycache__/
+*.pyc
