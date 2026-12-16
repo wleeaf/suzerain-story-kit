@@ -1,0 +1,28 @@
+To: support@nexusmods.com
+Subject: Review request: quarantined file on Suzerain Story Kit (Suzerain mod 22)
+
+Hello,
+
+My new mod page "Suzerain Story Kit" (https://www.nexusmods.com/suzerain/mods/22, still unpublished)
+has its main file quarantined by the automated checks:
+
+  File:    Suzerain-Story-Kit-0.1.0.zip ("Suzerain Story Kit 0.1.0", Main files)
+  SHA-256: 351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+  VirusTotal: 0/64 https://www.virustotal.com/gui/file/351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+
+It is a mod loader for Suzerain 4.0, so it contains compiled code: KitLoader's version.dll proxy
+(VirusTotal 0/69), a portable .NET 6 runtime from Microsoft, and the ModKit Runtime DLL (0/69).
+Everything is open source under the MIT licence:
+
+  Loader:          https://github.com/wleeaf/suzerain-kitloader (tag v0.1.0)
+  Runtime, editor: https://github.com/wleeaf/suzerain-story-kit (tag v0.1.0)
+  Same zip on GitHub, with its SHA-256 list:
+                   https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.1.0
+
+Build steps: docs/release.md in suzerain-story-kit. release/build.sh builds the zip reproducibly from the
+tagged commits (it is deterministic, so the same commits give the same SHA-256). The .NET runtime files are
+Microsoft's unmodified redistributables.
+
+Could you review the file and release it? Thank you.
+
+wleeaf
