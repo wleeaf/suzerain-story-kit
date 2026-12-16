@@ -37,7 +37,7 @@
   .col { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
   .line { display: flex; gap: .4rem; align-items: center; }
   .line select { flex: 1; min-width: 0; }
-  img { width: 5.5rem; max-height: 5.5rem; object-fit: contain; border: 1px solid var(--rule); background: #ffffff80; flex: 0 0 auto; }
+  img { width: 5.5rem; max-height: 5.5rem; object-fit: contain; border: 1px solid var(--rule); background: var(--img-bg); flex: 0 0 auto; }
   .bad { color: var(--bad); font-weight: 600; }
   .size { color: var(--muted); }
 </style>

@@ -251,19 +251,19 @@
   .seg { display: inline-flex; border: 1px solid var(--field-line); border-radius: var(--radius); overflow: hidden; }
   .seg button { border: none; border-radius: 0; min-height: 2.3rem; font-weight: 600; }
   .seg button + button { border-left: 1px solid var(--field-line); }
-  .seg .sel, .seg .sel:hover:not(:disabled) { background: var(--accent); color: #fff; }
+  .seg .sel, .seg .sel:hover:not(:disabled) { background: var(--accent); color: var(--on-fill); }
 
   .progress { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: .7rem 1rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
   .progress li { display: flex; align-items: center; gap: .5rem; font-weight: 600; color: var(--muted); }
   .progress .dot { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 1.5px solid currentColor; font-size: .85rem; }
   .progress .now { color: var(--accent-2); }
-  .progress .now .dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .progress .now .dot { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .progress .done { color: var(--good); }
-  .progress .done .dot { background: var(--good); border-color: var(--good); color: #fff; }
+  .progress .done .dot { background: var(--good); border-color: var(--good); color: var(--on-fill); }
 
   .step { padding: 1.4rem 0 1.6rem; border-top: 1px solid var(--line); }
   .step h2 { display: flex; align-items: center; gap: .7rem; margin: 0 0 .6rem; font-size: 1.35rem; }
-  .num { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1rem; }
+  .num { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: var(--on-fill); font-size: 1rem; }
   .done .num { background: var(--good); }
   .do { margin: .8rem 0 1rem; padding-left: 1.4rem; }
   .do > li { margin: .7rem 0; padding-left: .3rem; }
@@ -282,7 +282,7 @@
   .files { margin: 1rem 0 .6rem; }
   .files td:first-child { width: 42%; }
   .files code { font-size: .82rem; }
-  .next { margin: 1.6rem 0 0; padding: 1.1rem 1.3rem; border: 1px solid #c4e2cf; border-left: 4px solid var(--good); border-radius: 8px; background: var(--good-soft); }
+  .next { margin: 1.6rem 0 0; padding: 1.1rem 1.3rem; border: 1px solid var(--good-line); border-left: 4px solid var(--good); border-radius: 8px; background: var(--good-soft); }
   .next h2 { margin: 0 0 .3rem; }
   .ref { margin-top: 3rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
   .plain { padding-left: 1.2rem; }

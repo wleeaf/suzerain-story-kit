@@ -38,7 +38,7 @@
   .lesson { display: grid; grid-template-columns: 2.4rem 1fr auto; gap: 1rem; align-items: center; padding: .85rem 1.1rem; text-decoration: none; color: var(--text); }
   .lesson:hover { background: var(--accent-soft); color: var(--text); }
   .n { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 1.5px solid var(--accent); color: var(--accent-2); font-weight: 700; }
-  .done .n { background: var(--good); border-color: var(--good); color: #fff; }
+  .done .n { background: var(--good); border-color: var(--good); color: var(--on-fill); }
   .txt { display: flex; flex-direction: column; min-width: 0; }
   .txt b { font-size: 1.05rem; color: var(--accent-2); }
   .txt span { color: var(--text-2); font-size: .93rem; }

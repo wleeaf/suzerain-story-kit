@@ -119,7 +119,7 @@
   {/if}
   {#if note}<p class="note" role="status">{note}</p>{/if}
 
-  <div class="map">
+  <div class="map game-look">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <svg bind:this={svg} viewBox="0 0 {A} 1" role="img" aria-label="The war map: click to draw or pick tiles" onclick={onClick} class:drawmode={mode === 'draw' || mode === 'centre'}>
       {#if img?.data}<image href={imageUrl(img)} x="0" y="0" width={A} height="1" preserveAspectRatio="none" />{:else}<rect x="0" y="0" width={A} height="1" class="blank" />{/if}
@@ -163,7 +163,7 @@
 <style>
   .wm { display: flex; flex-direction: column; gap: .5rem; }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-  .tools button.on { background: var(--form); color: #fff; border-color: var(--form); }
+  .tools button.on { background: var(--form); color: var(--on-fill); border-color: var(--form); }
   .lab { font: 700 .82rem/1 var(--caps); color: var(--form); }
   .hint, .note { margin: 0; font-size: .86rem; color: var(--muted); }
   .note { color: var(--form); font-weight: 600; }
@@ -182,7 +182,7 @@
   .spot { fill: #7a1712; pointer-events: none; }
   .drawing { fill: none; stroke: #1b1b1b; stroke-width: .003; stroke-dasharray: .01 .006; pointer-events: none; }
   .corner { fill: #f6e04f; stroke: #1b1b1b; stroke-width: .0015; pointer-events: none; }
-  .inspect { border: 1px solid var(--rule); padding: .5rem .6rem; background: #ffffff70; display: flex; flex-direction: column; gap: .4rem; }
+  .inspect { border: 1px solid var(--rule); padding: .5rem .6rem; background: color-mix(in srgb, var(--surface) 44%, transparent); display: flex; flex-direction: column; gap: .4rem; }
   h5 { margin: .2rem 0 0; font: 700 1rem/1.2 var(--type); }
   h5 small { font-weight: 400; color: var(--muted); }
   .grid { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }

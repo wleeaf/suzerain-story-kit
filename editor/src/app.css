@@ -2,23 +2,36 @@
    One accent colour (the ministry's teal-green ink), readable type, white work surfaces, a light grey sidebar.
    The old "ministry form" survives only as a light touch: the seal in the logo and the typewriter face of the
    conversation preview. Component styles use the variables below, so the names of the older theme are kept and
-   mapped onto the new palette (--form is the accent, --rule a border, --type the text of what the writer types). */
+   mapped onto the new palette (--form is the accent, --rule a border, --type the text of what the writer types).
+   Two themes, light and dark, share these names: components use only the variables, never a colour of their own, except
+   in the game previews, which keep the game's look in both themes. */
 
-:root {
+:root, .telex, .game-look {
   /* surfaces */
   --bg: #f3f5f4; --surface: #ffffff; --surface-2: #f7f8f7;
   --line: #d3d9d6; --line-2: #e4e8e6; --field-line: #7f8a86;
 
-  /* the one accent */
-  --accent: #11645c; --accent-2: #0b4a44; --accent-soft: #e4f1ef; --accent-ink: #ffffff;
+  /* the one accent; --on-fill is the text on any strong fill (the accent, a state, a clause colour) */
+  --accent: #11645c; --accent-2: #0b4a44; --accent-3: #083a35; --accent-soft: #e4f1ef; --accent-line: #c6e0dc;
+  --on-fill: #ffffff; --accent-ink: var(--on-fill);
 
   /* text */
-  --text: #1a1f1d; --text-2: #39423e; --muted: #56615c; --typed: var(--text);
+  --text: #1a1f1d; --text-2: #39423e; --muted: #56615c; --placeholder: #6b7672; --faint: #8d8a7c; --typed: var(--text);
 
   /* states */
-  --good: #1d6b3f; --good-soft: #e6f3ea; --warn: #7a4f00; --warn-soft: #fff5d6; --bad: #b3261e; --bad-soft: #fdecea;
-  --focus: #1d4ed8;
+  --good: #1d6b3f; --good-soft: #e6f3ea; --good-line: #c4e2cf;
+  --warn: #7a4f00; --warn-soft: #fff5d6; --warn-line: #f0dfa8; --warn-mark: #b7791f;
+  --bad: #b3261e; --bad-soft: #fdecea; --bad-line: #f3c6c1; --live: #d9372b;
+  --focus: #1d4ed8; --focus-ring: #1d4ed833;
   --red: #b3261e; --red-2: #8f1e18; --violet: #5a3e9e; --violet-2: #45307a;
+  --selection: #cfe6e2;
+  /* a highlighter on a line of the game's script (hover, picked) */
+  --hl: #f6e04f40; --hl-on: #f6e04f8c;
+  --pop-shadow: 0 12px 28px -10px #1a1f1d4d, 0 2px 6px -2px #1a1f1d26;
+  /* how far hue colours (a speaker's initial) are lifted towards the text colour: none on white */
+  --ink-lift: 0%;
+  /* behind a picture the writer adds, so a transparent logo stays legible */
+  --img-bg: #ffffff80;
 
   /* the ink colours of the clause types (conversation steps) */
   --k-line: #262a28; --k-choice: #2f4f9a; --k-if: #8a5a07; --k-set: #1f6b40; --k-end: #b3261e;
@@ -26,7 +39,7 @@
   /* the names the components use, mapped onto the palette */
   --form: var(--accent); --form-2: var(--accent-2); --form-3: #2f7b72;
   --rule: var(--line); --rule-2: var(--line-2); --rule-3: #eef1ef;
-  --paper: var(--surface); --paper-2: var(--surface-2);
+  --paper: var(--surface); --paper-2: var(--surface-2); --paper-cream: #fffdf3;
   --c-white: #ffffff; --c-yellow: #fbf8ea; --c-pink: #ffffff; --c-blue: #ffffff; --c-green: #ffffff; --c-buff: #ffffff; --c-card: var(--bg);
   --desk: var(--bg); --desk-2: var(--bg); --desk-3: var(--bg); --desk-text: var(--text); --desk-muted: var(--muted);
   --grain: none; --fibre: none; --lino: none; --ink-mask: none;
@@ -44,13 +57,48 @@
   color-scheme: light;
 }
 
+/* The dark theme: the same names, calm dark grey-green surfaces, the teal lifted so it reads on them. index.html sets
+   data-theme before the first paint from the writer's choice (System, Light, Dark) or the system's preference, and
+   lib/theme.svelte.ts keeps it up to date. The game previews (.telex, .game-look) take the light values above again,
+   since they imitate how the game prints its words. */
+:root[data-theme="dark"] {
+  --bg: #151918; --surface: #1c2120; --surface-2: #232927;
+  --line: #3b4441; --line-2: #2d3432; --field-line: #75817d;
+
+  --accent: #6cbfb2; --accent-2: #93d4c9; --accent-3: #b4e2da; --accent-soft: #1e3532; --accent-line: #2f5550;
+  --on-fill: #101514;
+
+  --text: #e2e7e5; --text-2: #c0c9c5; --muted: #9aa5a1; --placeholder: #87938f; --faint: #8c9793;
+
+  --good: #7fca98; --good-soft: #1b3124; --good-line: #2e5039;
+  --warn: #e2b864; --warn-soft: #33291a; --warn-line: #5a4826; --warn-mark: #c99a45;
+  --bad: #f2928a; --bad-soft: #3a2120; --bad-line: #5e3431; --live: #f07a6e;
+  --focus: #82a8ff; --focus-ring: #82a8ff40;
+  --red: #f2928a; --red-2: #f6b0a9; --violet: #bda8ee; --violet-2: #d2c4f4;
+  --selection: #2e5a53;
+  --hl: #f6e04f1c; --hl-on: #f6e04f3d;
+  --pop-shadow: 0 14px 30px -10px #000000b3, 0 2px 6px -2px #00000080;
+  --ink-lift: 45%;
+  --img-bg: #dfe4e2;
+
+  --k-line: #aeb7b3; --k-choice: #93acf0; --k-if: #ddb25e; --k-set: #7cc797; --k-end: #f2928a;
+
+  --form-3: #58a89c; --rule-3: #283030; --paper-cream: var(--surface-2);
+  --tri: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c0c9c5' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  color-scheme: dark;
+}
+
+.game-look { color: var(--text); }
+/* a game preview: a clear frame so it sits well on the dark page */
+:root[data-theme="dark"] .telex, :root[data-theme="dark"] .game-look { box-shadow: 0 0 0 1px #000, 0 6px 18px -8px #000; }
+
 * { box-sizing: border-box; }
 html { font-size: 16px; }
 body {
   margin: 0; min-height: 100vh; color: var(--text); background: var(--surface); font-family: var(--body); line-height: 1.55; font-weight: 400;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
-::selection { background: #cfe6e2; color: var(--text); }
+::selection { background: var(--selection); color: var(--text); }
 
 h1, h2, h3, h4 { font-family: var(--body); color: var(--text); line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
 h1 { font-size: 1.9rem; margin: 0 0 .6rem; text-wrap: balance; }
@@ -79,14 +127,14 @@ input, textarea, select {
 textarea { resize: vertical; line-height: 1.5; }
 input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--text-2); }
 input:focus, textarea:focus, select:focus, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px #1d4ed833;
+  outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring);
 }
 select {
   appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 2rem;
   background-image: var(--tri); background-repeat: no-repeat; background-position: right .65rem center; background-size: .7rem auto;
 }
 select:disabled, input:disabled, textarea:disabled { background-color: var(--surface-2); color: var(--muted); cursor: not-allowed; }
-input::placeholder, textarea::placeholder { color: #6b7672; opacity: 1; }
+input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
 input[type=number] { font-variant-numeric: tabular-nums; }
 input[type=checkbox], input[type=radio] { width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; padding: 0; flex: none; cursor: pointer; accent-color: var(--accent); box-shadow: none; }
 input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }
@@ -103,8 +151,8 @@ button:hover:not(:disabled), .btn:hover { background: var(--surface-2); border-c
 button:active:not(:disabled), .btn:active { background: var(--line-2); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.primary:hover:not(:disabled), .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
-.primary:active:not(:disabled), .btn.primary:active { background: #083a35; }
+.primary:hover:not(:disabled), .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); color: var(--accent-ink); }
+.primary:active:not(:disabled), .btn.primary:active { background: var(--accent-3); }
 .ghost, .btn.ghost { background: transparent; border-color: transparent; color: var(--accent); }
 .ghost:hover:not(:disabled), .btn.ghost:hover { background: var(--accent-soft); border-color: transparent; color: var(--accent-2); }
 .small { font-size: .88rem; min-height: 2rem; padding: .25rem .65rem; }
@@ -121,10 +169,10 @@ label.btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* notes */
 .callout { position: relative; padding: .8rem 1rem; margin: 1.1rem 0; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: var(--radius); background: var(--surface-2); line-height: 1.55; }
-.callout.tip { border-left-color: var(--accent); background: var(--accent-soft); border-color: #c6e0dc; }
-.callout.warn { border-left-color: #b7791f; background: var(--warn-soft); border-color: #f0dfa8; }
-.callout.good { border-left-color: var(--good); background: var(--good-soft); border-color: #c4e2cf; }
-.callout.bad { border-left-color: var(--bad); background: var(--bad-soft); border-color: #f3c6c1; }
+.callout.tip { border-left-color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.callout.warn { border-left-color: var(--warn-mark); background: var(--warn-soft); border-color: var(--warn-line); }
+.callout.good { border-left-color: var(--good); background: var(--good-soft); border-color: var(--good-line); }
+.callout.bad { border-left-color: var(--bad); background: var(--bad-soft); border-color: var(--bad-line); }
 .callout > :first-child { margin-top: 0; }
 .callout > :last-child { margin-bottom: 0; }
 
@@ -141,8 +189,8 @@ label.btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* a small tag */
 .pill { display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; font-weight: 600; line-height: 1.3; padding: .1rem .5rem; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; }
-.pill.red { color: var(--bad); background: var(--bad-soft); border-color: #f3c6c1; }
-.pill.good { color: var(--good); background: var(--good-soft); border-color: #c4e2cf; }
+.pill.red { color: var(--bad); background: var(--bad-soft); border-color: var(--bad-line); }
+.pill.good { color: var(--good); background: var(--good-soft); border-color: var(--good-line); }
 
 /* a path or a line to type or paste */
 .path { font-family: var(--mono); font-size: .9rem; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
@@ -175,7 +223,7 @@ details[open] > summary::before { transform: none; }
   position: fixed; z-index: 1000; left: 0; top: 0; margin: 0; padding: .25rem 0; list-style: none;
   max-height: 22rem; overflow: auto; overscroll-behavior: contain; min-width: 16rem;
   background: var(--surface); border: 1px solid var(--field-line); border-radius: 8px;
-  box-shadow: 0 12px 28px -10px #1a1f1d4d, 0 2px 6px -2px #1a1f1d26;
+  box-shadow: var(--pop-shadow);
   scrollbar-width: auto;
 }
 .dropdown:not(.placed) { visibility: hidden; }
@@ -189,7 +237,7 @@ details[open] > summary::before { transform: none; }
 .telex .tx-head { white-space: nowrap; overflow: hidden; display: flex; justify-content: space-between; gap: .6rem; font: 600 .78rem/1 var(--body); color: var(--muted); border-bottom: 1px solid var(--line-2); padding-bottom: .5rem; margin-bottom: .85rem; }
 .telex .tx-ballot { list-style: none; margin: .2rem 0 .9rem; padding: 0; counter-reset: b; }
 .telex .tx-ballot li { counter-increment: b; position: relative; padding: .18rem 0 .18rem 3rem; }
-.telex .tx-ballot li::before { content: ""; position: absolute; left: .15rem; top: .38rem; width: .95rem; height: .95rem; border: 1.5px solid var(--text-2); border-radius: 3px; background: #fff; }
+.telex .tx-ballot li::before { content: ""; position: absolute; left: .15rem; top: .38rem; width: .95rem; height: .95rem; border: 1.5px solid var(--text-2); border-radius: 3px; background: var(--surface); }
 .telex .tx-ballot li::after { content: counter(b, upper-alpha) "."; position: absolute; left: 1.55rem; top: .18rem; font-weight: 700; }
 .telex .tx-ballot li.picked::before { content: "✓"; display: grid; place-items: center; font: 700 .8rem/1 var(--body); color: var(--accent); }
 .telex .tx-ballot li.faded { opacity: .45; }

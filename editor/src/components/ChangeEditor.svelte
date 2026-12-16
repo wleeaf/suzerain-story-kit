@@ -136,7 +136,7 @@
   .changes:focus-within { z-index: 6; }
   .none { margin: 0; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
   .ch { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; padding: .4rem; margin: 0 -.4rem; border-bottom: 1px dashed var(--rule-2); transition: background-color .15s; }
-  .ch:hover, .ch:focus-within { background: #ffffffa8; }
+  .ch:hover, .ch:focus-within { background: color-mix(in srgb, var(--surface) 66%, transparent); }
   .op { width: auto; }
   .act { grid-template-columns: auto minmax(12rem, 1fr) auto; align-items: center; }
   .actlab { font: 700 .82rem/1.2 var(--caps); color: var(--k-set); white-space: nowrap; }

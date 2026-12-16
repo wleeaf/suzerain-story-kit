@@ -52,7 +52,7 @@
 <style>
   .secs { display: flex; flex-direction: column; gap: .6rem; margin: 1.2rem 0; }
   .hint { color: var(--muted); font-size: .88rem; margin: 0; }
-  .sec { border: 1px solid var(--rule); border-left: 3px solid var(--k-choice); background: #ffffff8c; }
+  .sec { border: 1px solid var(--rule); border-left: 3px solid var(--k-choice); background: color-mix(in srgb, var(--surface) 55%, transparent); }
   .sec.unused { border-left-color: var(--muted); }
   .shead { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: .5rem; align-items: center; padding: .35rem .5rem; }
   .sno { font: 700 .9rem/1 var(--type); color: var(--k-choice); }

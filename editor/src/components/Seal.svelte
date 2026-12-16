@@ -44,7 +44,7 @@
       {#each BIG.core as d}<path {d} stroke-width=".4" />{/each}
       <path d={BIG.star} stroke-width=".8" />
     {/snippet}
-    <g fill="none" stroke="#ffffff" stroke-opacity=".75" transform="translate(-.7 -.7)">{@render art()}</g>
+    <g class="emboss" fill="none" stroke-opacity=".75" transform="translate(-.7 -.7)">{@render art()}</g>
     <g fill="none" stroke="currentColor">{@render art()}</g>
     <text class="ringtext" fill="currentColor"><textPath href="#{uid}-ring" startOffset="0">STORY KIT PRINTING OFFICE ✦ UNOFFICIAL FAN TOOL ✦ REV. 4.0 ✦</textPath></text>
   </svg>
@@ -61,5 +61,6 @@
 <style>
   .seal { flex: none; display: block; }
   .big { color: var(--form); }
+  .emboss { stroke: var(--surface); }
   .ringtext { font: 700 11.4px var(--caps); letter-spacing: 1.55px; }
 </style>

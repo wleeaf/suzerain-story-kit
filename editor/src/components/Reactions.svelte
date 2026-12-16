@@ -55,7 +55,7 @@
   .none { margin: 0; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
   .council { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; border-top: 1px dashed var(--rule-2); container-type: inline-size; }
   li { display: grid; grid-template-columns: minmax(9rem, 1fr) auto auto; align-items: center; gap: .4rem .6rem; padding: .4rem .3rem .4rem .7rem; border-bottom: 1px dashed var(--rule-2); border-left: 4px solid var(--rule-2); transition: background-color .15s; }
-  li:hover, li:focus-within { background: #ffffffa8; }
+  li:hover, li:focus-within { background: color-mix(in srgb, var(--surface) 66%, transparent); }
   li.up { border-left-color: var(--good); }
   li.down { border-left-color: var(--bad); }
   .who { display: flex; flex-direction: column; min-width: 0; }

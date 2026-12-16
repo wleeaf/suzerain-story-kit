@@ -45,7 +45,7 @@
 {/if}
 
 <style>
-  .guide { position: sticky; top: 0; z-index: 15; max-width: 56rem; margin: -1rem auto 1.4rem; padding: .5rem .9rem .6rem; background: var(--surface); border: 1px solid #c6e0dc; border-left: 4px solid var(--accent); border-radius: 0 0 8px 8px; box-shadow: 0 4px 14px #0001; }
+  .guide { position: sticky; top: 0; z-index: 15; max-width: 56rem; margin: -1rem auto 1.4rem; padding: .5rem .9rem .6rem; background: var(--surface); border: 1px solid var(--accent-line); border-left: 4px solid var(--accent); border-radius: 0 0 8px 8px; box-shadow: 0 4px 14px #0001; }
   .gh { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .8rem; }
   .gl { font-weight: 650; font-size: .92rem; }
   .gn { font-size: .85rem; color: var(--muted); }

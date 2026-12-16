@@ -107,13 +107,13 @@
   .plat { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: 1rem 0 .2rem; }
   .plat span { font-weight: 650; margin-right: .3rem; }
   .plat button { min-height: 2.1rem; }
-  .plat .sel, .plat .sel:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .plat .sel, .plat .sel:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .back { font-weight: 600; }
   .dots { display: flex; flex-wrap: wrap; gap: .25rem; }
   .dots a { width: 1.9rem; height: 1.9rem; display: grid; place-items: center; font-size: .82rem; font-weight: 600; color: var(--text-2); text-decoration: none; border: 1px solid var(--line); border-radius: 50%; }
   .dots a.read { border-color: var(--good); color: var(--good); }
-  .dots a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .dots a.on { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .dots a:hover:not(.on) { background: var(--accent-soft); }
   .meta { font-size: .9rem; color: var(--muted); margin: 1.6rem 0 .3rem; }
   h1 { font-size: clamp(1.8rem, 3vw, 2.3rem); }
@@ -130,7 +130,7 @@
   dt { font-weight: 650; background: var(--surface-2); }
   dd { margin: 0; color: var(--text-2); }
   dt:last-of-type, dd:last-of-type { border-bottom: none; }
-  .try { margin: 2.4rem 0 1rem; padding: 1.2rem 1.4rem; border: 1px solid #c6e0dc; border-left: 4px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+  .try { margin: 2.4rem 0 1rem; padding: 1.2rem 1.4rem; border: 1px solid var(--accent-line); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
   .try h3 { margin: 0 0 .3rem; font-size: 1.25rem; }
   .try p { max-width: 36rem; }
   .hint { color: var(--muted); font-size: .9rem; }

@@ -66,7 +66,7 @@
   .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
   .steps a { height: 100%; display: flex; flex-direction: column; gap: .35rem; padding: 1.1rem 1.2rem; border: 1px solid var(--line); border-radius: 10px; color: var(--text); text-decoration: none; }
   .steps a:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-  .n { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; margin-bottom: .2rem; }
+  .n { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: var(--on-fill); font-weight: 700; margin-bottom: .2rem; }
   .steps b { font-size: 1.15rem; color: var(--accent-2); }
   .steps span:not(.n):not(.pill) { flex: 1; color: var(--text-2); font-size: .95rem; }
   .steps .pill { align-self: flex-start; margin-top: .5rem; }

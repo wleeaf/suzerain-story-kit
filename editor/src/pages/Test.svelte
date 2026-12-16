@@ -254,7 +254,7 @@
   .step { padding: 1.4rem 0 1.6rem; border-top: 1px solid var(--line); }
   .body { min-width: 0; }
   .step h2 { display: flex; align-items: center; gap: .7rem; margin: 0 0 .6rem; font-size: 1.35rem; }
-  .num { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1rem; }
+  .num { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: var(--on-fill); font-size: 1rem; }
   ol { padding-left: 1.4rem; }
   ol > li { margin: .7rem 0; padding-left: .3rem; }
   ol > li::marker { font-weight: 700; color: var(--accent-2); }

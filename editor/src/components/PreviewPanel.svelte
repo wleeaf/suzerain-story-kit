@@ -174,12 +174,12 @@
   /* the controls under the preview */
   .machine { flex: none; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: 0 0 8px 8px; background: var(--surface-2); }
   .keys { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-  .play { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .play:hover:not(:disabled) { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
+  .play { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
+  .play:hover:not(:disabled) { background: var(--accent-2); color: var(--on-fill); border-color: var(--accent-2); }
   .vbtn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-2); }
   .lamp { margin-left: auto; display: inline-flex; align-items: center; gap: .4rem; font-size: .82rem; font-weight: 600; color: var(--muted); }
   .lamp i { width: .6rem; height: .6rem; border-radius: 50%; background: var(--line); }
-  .lamp.live i { background: #d9372b; }
+  .lamp.live i { background: var(--live); }
   .lamp.done i { background: var(--good); }
 
   .vars { flex: none; margin: .5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem .8rem; display: grid; gap: .35rem; font-size: .9rem; color: var(--text); max-height: 40vh; overflow: auto; }

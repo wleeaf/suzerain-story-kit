@@ -235,7 +235,7 @@
   .fs { list-style: none; padding: 0; margin: 1.4rem 0 0; display: flex; flex-direction: column; gap: 1rem; }
   .fs > li { padding: 1rem 1.2rem 1.2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
   .fs h2 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .6rem; font-size: 1.25rem; }
-  .fsn { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: .95rem; }
+  .fsn { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--accent); color: var(--on-fill); font-size: .95rem; }
   .fs p { margin: 0 0 .8rem; }
   .fs .hint { margin: .8rem 0 0; }
   .else { margin-top: 1.4rem; color: var(--text-2); }
@@ -256,7 +256,7 @@
   h2.part { margin-top: 2.4rem; }
   .form { margin-top: .4rem; }
   .wide { grid-column: 1 / -1; }
-  .box .note { display: block; margin-top: .4rem; padding: .4rem .6rem; border-left: 3px solid #b7791f; background: var(--warn-soft); color: var(--text); border-radius: 4px; }
+  .box .note { display: block; margin-top: .4rem; padding: .4rem .6rem; border-left: 3px solid var(--warn-mark); background: var(--warn-soft); color: var(--text); border-radius: 4px; }
   h3.group { margin: 1.2rem 0 .4rem; font-size: .95rem; color: var(--text-2); }
   .convs { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .convs li + li { border-top: 1px solid var(--line-2); }

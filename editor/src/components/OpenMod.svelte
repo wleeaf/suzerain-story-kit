@@ -44,8 +44,8 @@
   .openmod { margin: .5rem 0; }
   .why { margin: 0 0 .4rem; }
   .row { display: flex; flex-wrap: wrap; gap: .5rem; }
-  .hint { color: var(--muted, #666); font-size: .9em; margin: .35rem 0 0; }
-  .ok { color: var(--ok, #2d6a3e); margin: .35rem 0 0; }
-  .err { color: var(--bad, #a12a1f); margin: .35rem 0 0; }
+  .hint { color: var(--muted); font-size: .9em; margin: .35rem 0 0; }
+  .ok { color: var(--good); margin: .35rem 0 0; }
+  .err { color: var(--bad); margin: .35rem 0 0; }
   .disabled { opacity: .6; pointer-events: none; }
 </style>

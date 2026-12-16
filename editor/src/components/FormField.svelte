@@ -166,7 +166,7 @@
   .sctl > .swatch { flex: 0 0 3rem; min-width: 0; padding: .2rem; cursor: pointer; }
   .shint.bad { color: var(--bad); font-weight: 600; }
   /* a clause band: a full-width section of the form with its own sub-rows */
-  .band { border: 1px solid var(--rule); border-top: none; background: #ffffff40; padding: .6rem .7rem .8rem; }
+  .band { border: 1px solid var(--rule); border-top: none; background: color-mix(in srgb, var(--surface) 25%, transparent); padding: .6rem .7rem .8rem; }
   :global(.srows) > .band:first-child { border-top: none; }
   .bandhead { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .55rem; }
   .slab-in { font: 700 .82rem/1.2 var(--caps); color: var(--form); }
@@ -175,7 +175,7 @@
   .none { margin: 0 0 .5rem; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
   .preview { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; max-height: 18rem; overflow: auto; }
   .preview li { padding: .2rem .45rem; border-left: 3px solid transparent; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
-  .preview li.on { border-left-color: var(--k-choice); color: var(--text); background: #ffffff90; }
+  .preview li.on { border-left-color: var(--k-choice); color: var(--text); background: color-mix(in srgb, var(--surface) 56%, transparent); }
   .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
   .sub { position: relative; border-left: 4px solid var(--k-choice); padding-left: .55rem; animation: rise .25s var(--ease) backwards; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }

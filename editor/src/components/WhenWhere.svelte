@@ -125,7 +125,7 @@
 <style>
   .cond > summary { display: flex; align-items: center; padding: .7rem .7rem; font: 700 .82rem/1.2 var(--caps); color: var(--form); transition: background-color .15s; }
   .cond > summary i { font-style: normal; margin-right: .35rem; }
-  .cond > summary:hover { background: #16625b0f; }
+  .cond > summary:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
   .cond .inner { padding: .2rem .9rem .9rem; border-top: 1px dashed var(--rule-2); animation: open .25s var(--ease); }
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
   .chk { display: flex; gap: .5rem; align-items: center; margin: .45rem 0 0; font-size: .92rem; }

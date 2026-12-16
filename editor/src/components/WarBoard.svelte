@@ -259,7 +259,7 @@
   {/if}
   {#if note}<p class="note" role="status">{note}</p>{/if}
 
-  <div class="map">
+  <div class="map game-look">
     <!-- Keyboard: pick a tile in the field under the map, then Enter here applies the tool to it; Escape stops a line. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <svg viewBox="{view.x} {view.y} {view.w} {view.h}" role="application" aria-label="The war map: click a tile" tabindex="0"
@@ -353,7 +353,7 @@
   .bar, .layer, .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
   .from { display: flex; align-items: center; gap: .4rem; font: 700 .82rem/1 var(--caps); color: var(--form); }
   .from select { text-transform: none; letter-spacing: 0; font: inherit; font-family: var(--body); font-weight: 400; }
-  .tools button.on { background: var(--form); color: #fff; border-color: var(--form); }
+  .tools button.on { background: var(--form); color: var(--on-fill); border-color: var(--form); }
   .lab { font: 700 .82rem/1 var(--caps); color: var(--form); }
   .hint, .note { margin: 0; font-size: .86rem; color: var(--muted); }
   .note { color: var(--bad); font-weight: 600; }
@@ -386,7 +386,7 @@
   .sw { display: inline-block; width: .8rem; height: .8rem; margin-right: .25rem; vertical-align: -.1rem; border: 1px solid #2b3a42; }
   .sw.player { background: #6e93c9; } .sw.enemy { background: #c7615a; } .sw.emptysea { background: #9cc3dc; } .sw.off { background: #c9ced1; }
   .lk { color: #b48a10; font-weight: 700; }
-  .inspect { border: 1px solid var(--rule); padding: .5rem .6rem; background: #ffffff70; display: flex; flex-direction: column; gap: .4rem; }
+  .inspect { border: 1px solid var(--rule); padding: .5rem .6rem; background: color-mix(in srgb, var(--surface) 44%, transparent); display: flex; flex-direction: column; gap: .4rem; }
   .goto { display: flex; align-items: center; gap: .5rem; }
   .grow { flex: 1; }
   h5 { margin: .2rem 0 0; font: 700 1rem/1.2 var(--type); }
@@ -398,5 +398,5 @@
   .here { margin: 0; font-size: .88rem; }
   .lines { margin: 0; padding-left: 1.2rem; font-size: .88rem; }
   .probs { margin: 0; padding-left: 1.1rem; font-size: .88rem; }
-  .probs .error { color: var(--bad); } .probs .warning { color: #8a5a00; }
+  .probs .error { color: var(--bad); } .probs .warning { color: var(--warn); }
 </style>

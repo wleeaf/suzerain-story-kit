@@ -54,7 +54,7 @@
   .warning .icon, .legend .warning { color: var(--warn); }
   li a { font-weight: 650; }
   .ok { display: flex; align-items: center; gap: .55rem; color: var(--good); font-weight: 650; margin: 0; }
-  .tick { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--good); color: #fff; font-size: .75rem; }
+  .tick { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--good); color: var(--on-fill); font-size: .75rem; }
   .legend { font-size: .8rem; color: var(--muted); margin: .5rem 0 0; display: flex; gap: 1rem; flex-wrap: wrap; }
   .small { font-size: .9rem; }
   .compact { padding: .6rem .8rem .7rem; }

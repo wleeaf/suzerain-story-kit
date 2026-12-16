@@ -39,6 +39,6 @@
   .none { margin: .3rem 0; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
   .orig { max-height: 18rem; overflow: auto; white-space: pre-wrap; margin: 0; }
   .tx-head { margin-top: .4rem; }
-  .empty { color: #8d8a7c; font-style: italic; }
+  .empty { color: var(--faint); font-style: italic; }
   .bad { color: var(--bad); font: 600 .9rem/1.4 var(--body); }
 </style>

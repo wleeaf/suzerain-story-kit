@@ -91,11 +91,11 @@
   .item { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; animation: rise .3s var(--ease) backwards; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   .kind { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; border: 1px solid var(--rule); border-right: none; background: var(--k-set);
-          color: #fbfaf2; font: 800 1.6rem/1 var(--stencil); }
+          color: var(--on-fill); font: 800 1.6rem/1 var(--stencil); }
   .bool .kind { background: var(--k-choice); }
   .kind small { font: 700 .82rem/1 var(--caps); opacity: .85; }
   .kind em { font: 700 .82rem/1 var(--caps); font-style: normal; opacity: .9; }
-  .grid { grid-template-columns: 1.4fr .9fr .8fr; background: #ffffff59; }
+  .grid { grid-template-columns: 1.4fr .9fr .8fr; background: color-mix(in srgb, var(--surface) 35%, transparent); }
   .note { grid-column: 1 / -1; }
   .box small.bad { color: var(--bad); }
   .del { position: absolute; right: .2rem; top: -1.7rem; }

@@ -105,7 +105,7 @@
       </ol>
     </div>
   {:else if item.type === 'decree'}
-    <div class="card decree">
+    <div class="card game-look decree">
       <div class="dtop"><span class="cat">{item.category}</span>{#if item.unlock === 'change'}<span class="lock">Unlocked by a change</span>{/if}</div>
       <h5>{item.title || 'Untitled'}</h5>
       {#each paras(item.description) as p}<p class="txt">{p}</p>{/each}
@@ -125,7 +125,7 @@
       <div class="enact"><span>Enact</span></div>
     </div>
   {:else if item.type === 'news'}
-    <div class="card paper">
+    <div class="card game-look paper">
       <div class="mast">{#if paperLogo}<img src={paperLogo} alt={paper?.title || 'Your newspaper'} />{:else}{paper ? paper.title || 'Your newspaper' : item.newspaper ? readable(item.newspaper) : 'No newspaper picked'}{/if}</div>
       <div class="article">
         <h5>{item.title || 'Untitled'}</h5>
@@ -136,14 +136,14 @@
       <p class="foot">{item.publish === 'rule' ? `Published when ${rule(item.rule) || '…'}` : 'Published by a change elsewhere'}</p>
     </div>
   {:else if item.type === 'report'}
-    <div class="card report" class:letter={item.kind === 'Letter'}>
+    <div class="card game-look report" class:letter={item.kind === 'Letter'}>
       <div class="dtop"><span class="cat">{item.kind === 'Letter' ? 'Letter' : 'Report'}</span><span class="place">{placeName(item.token) || 'no place'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       {#each paras(item.text) as p}<p class="txt">{p}</p>{/each}
       <p class="foot">{item.show === 'rule' ? `Shown when ${rule(item.rule) || '…'}` : 'Shown by a change elsewhere'}</p>
     </div>
   {:else if item.type === 'warop'}
-    <div class="card report">
+    <div class="card game-look report">
       <div class="dtop"><span class="cat">War operation</span><span class="place">{String(item.board?.template ?? '').startsWith('map:') ? (app.mod.items.find(i => 'map:' + i.key === item.board.template)?.title || 'Mod war map') : 'Pales war map'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       {#if opMap}
@@ -161,7 +161,7 @@
       <p class="foot">{item.resultRule ? `Won if ${rule(item.resultRule)}` : 'No rule for winning yet'}</p>
     </div>
   {:else if item.type === 'situation'}
-    <div class="card overview">
+    <div class="card game-look overview">
       <div class="dtop"><span class="cat">{item.kind === 'policy' ? 'Policy' : 'Situation'} · {item.category}</span></div>
       {#if item.kind !== 'policy'}<span class="sev"><Stamp text={item.severity} tone={item.severity === 'High' ? 'red' : item.severity === 'Low' ? 'green' : 'violet'} rot={-5} size={.7} /></span>{/if}
       <h5>{item.title || 'Untitled'}</h5>
@@ -171,7 +171,7 @@
   {:else if item.type === 'textedit'}
     {#if !rec}<p class="nothing">Pick a text of the game to see it here.</p>
     {:else}
-      <div class="card report">
+      <div class="card game-look report">
         <div class="dtop"><span class="cat">{GAME_FILES[rec.file] ?? rec.file}</span><span class="place">{fieldLabel(item.field || 'text')}</span></div>
         {#if item.field && /Title$/.test(item.field)}<h5>{afterText || '(empty)'}</h5>{#each paras(gv(item.field.replace(/Title$/, 'Description'))) as p}<p class="txt">{p}</p>{/each}
         {:else}<h5>{gv(item.field.replace(/Description$/, 'Title')) || rec.name}</h5>{#each paras(afterText) as p}<p class="txt">{p}</p>{/each}{/if}
@@ -181,7 +181,7 @@
   {:else if item.type === 'decreeedit'}
     {#if !rec}<p class="nothing">Pick a decree of the game to see it here.</p>
     {:else}
-      <div class="card decree">
+      <div class="card game-look decree">
         <div class="dtop"><span class="cat">{item.category || gv(D + 'DecreeCategoryString')}</span><span class="lock">Game decree, changed</span></div>
         <h5>{item.newTitle.trim() || gv(D + 'Title')}</h5>
         {#each paras(item.newDescription.trim() ? item.newDescription : gv(D + 'Description')) as p}<p class="txt">{p}</p>{/each}
@@ -201,7 +201,7 @@
       </div>
     {/if}
   {:else if item.type === 'bill'}
-    <div class="card bill">
+    <div class="card game-look bill">
       <div class="dtop"><span class="cat">Bill</span><span class="place">{placeName(item.token) || 'no place'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       {#each paras(item.description) as p}<p class="txt">{p}</p>{/each}
@@ -211,14 +211,14 @@
       </div>
     </div>
   {:else if item.type === 'mapstatus'}
-    <div class="card status st-{item.color}">
+    <div class="card game-look status st-{item.color}">
       <div class="dtop"><span class="cat">Status · {placeName(item.place) || 'no place'}</span><span>{word(STATUS_COLORS, item.color)}</span></div>
       <div class="badge"><span class="ico" aria-hidden="true">{String(item.icon).replace(/^Icons\/ui_icon_/, '').slice(0, 2).toUpperCase()}</span><div><h5>{item.title || 'Untitled'}</h5><p class="txt">{item.text || '(no text)'}</p></div></div>
       {#if item.progress}<div class="bar"><span style:width="35%"></span></div><p class="txt"><small>Fills in {item.turns} turn{Number(item.turns) === 1 ? '' : 's'}{#each changes(item.onFull) as c}; then {c}{/each}</small></p>{/if}
       <p class="foot">{item.show === 'rule' ? `Shown while ${rule(item.rule) || '…'}` : 'Shown from the start of the story'}</p>
     </div>
   {:else if item.type === 'choicepanel'}
-    <div class="card panel">
+    <div class="card game-look panel">
       <div class="dtop"><span class="cat">Choice panel</span><span>{item.pages.length} page{item.pages.length === 1 ? '' : 's'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       {#if item.description.trim()}<p class="txt">{item.description}</p>{/if}
@@ -242,7 +242,7 @@
       {/each}
     </div>
   {:else if item.type === 'codex'}
-    <div class="card codex">
+    <div class="card game-look codex">
       <div class="dtop"><span class="cat">Codex · {topics(app.index, app.mod).find(t => t.value === item.topic)?.label ?? 'no topic'}</span>{#if item.unlock !== 'start'}<span class="lock">{item.unlock === 'rule' ? 'Unlocked by a rule' : 'Unlocked by a change'}</span>{/if}</div>
       <div class="cx">
         {#if pic(item.picture)}<img src={pic(item.picture)} alt="" />{/if}
@@ -279,7 +279,7 @@
     </div>
     <p class="foot">The band at the top of the main menu, to scale. {pic(item.logo) ? 'Your picture keeps its shape inside the logo’s place.' : 'The game’s own logo stays.'} The Story Kit’s line is in the screen’s top-left corner, away from it.</p>
   {:else if item.type === 'relation'}
-    <div class="card overview">
+    <div class="card game-look overview">
       <div class="dtop"><span class="cat">Foreign relation</span><span>{countries(app.index, app.mod).find(c => c.value === item.country)?.label ?? 'no country'}</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       <ul class="txt rows">
@@ -291,7 +291,7 @@
       <p class="foot">Checked after every scene</p>
     </div>
   {:else if item.type === 'ending'}
-    <div class="card ending">
+    <div class="card game-look ending">
       <div class="dtop"><span class="cat">Ending</span></div>
       <h5>{item.title || 'Untitled'}</h5>
       <p class="txt"><small>{item.rule.trim() ? `If ${rule(item.rule)}` : 'In every playthrough'}</small></p>
@@ -304,13 +304,13 @@
     </div>
   {:else if item.type === 'lasting'}
     {@const n = Number(item.amount) || 0}
-    <div class="card hud">
+    <div class="card game-look hud">
       <div class="stat"><b>{lastingName}</b><span class:neg={n < 0}>{signed(n)}</span></div>
       <p class="line">{recount ? 'One more cause in the game’s own count of this number.' : 'Changed when the rule becomes true, changed back when it stops.'}</p>
       <p class="foot">{item.rule.trim() ? `While ${rule(item.rule)}` : 'Always'}</p>
     </div>
   {:else if item.type === 'resource'}
-    <div class="card hud">
+    <div class="card game-look hud">
       <div class="stat"><b>{statName}</b><span class:neg={amount < 0}>{amount > 0 ? '+' : ''}{amount} / turn</span></div>
       <p class="line">{(item.reason.trim() || `{amount} per turn from ${item.title}`).replaceAll('{amount}', `${amount > 0 ? '+' : ''}${amount}`)}</p>
       <p class="foot">{item.rule.trim() ? `While ${rule(item.rule)}` : 'Every turn'}</p>
@@ -318,7 +318,7 @@
   {/if}
   {#each Object.entries((item.assembly ?? {}) as Record<string, TextParts>) as [k, a]}
     {#if a?.parts?.length}
-      <div class="card version"><p class="foot">{k}, made of {a.parts.length} part{a.parts.length === 1 ? '' : 's'}, {a.written?.trim() ? `written once, when ${rule(a.written)}` : 'kept up to date'}</p>
+      <div class="card game-look version"><p class="foot">{k}, made of {a.parts.length} part{a.parts.length === 1 ? '' : 's'}, {a.written?.trim() ? `written once, when ${rule(a.written)}` : 'kept up to date'}</p>
         {#each a.parts as p, i}
           {#if p.each}
             <p class="foot">{p.para && i > 0 ? '¶ ' : ''}Told for {p.each.pick === 'all' ? 'each phase played' : p.each.pick === 'first' ? 'the first phase it tells' : 'the last phase it tells'} of {p.each.op || '(no operation)'}{p.each.para ? ', each a paragraph' : ''}:</p>
@@ -333,7 +333,7 @@
   {/each}
   {#each Object.entries((item.variants ?? {}) as Record<string, TextVariant[]>) as [k, list]}
     {#each list as v, i}
-      <div class="card version" class:paper={item.type === 'news'}><p class="foot">Version {i + 1} of {k}, shown while {v.rule.trim() ? rule(v.rule) : '(no rule yet)'}</p>
+      <div class="card game-look version" class:paper={item.type === 'news'}><p class="foot">Version {i + 1} of {k}, shown while {v.rule.trim() ? rule(v.rule) : '(no rule yet)'}</p>
         <div class="txt" class:article={item.type === 'news'}><GameText text={v.text} /></div></div>
     {/each}
   {/each}
