@@ -26,14 +26,14 @@ AI content:        None. The images are real screenshots and HTML/CSS renders (s
 
 FILE
 ----
-Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, 37122932 bytes)
+Upload:            Suzerain-Story-Kit-0.1.0.zip (dist/, 37091723 bytes)
 File name:         Suzerain Story Kit 0.1.0
 Category:          Main files
 Version:           0.1.0
 Description (205 chars): KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into
                    the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch
                    option in the description.
-SHA-256:           351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
+SHA-256:           247ba7c69c484f640246c561c211fd5f7ec097fa9b6c3eb1c197324ffaac27fe
 
 OPTIONAL FILE
 -------------
@@ -91,12 +91,12 @@ SOURCE / MIRRORS
 
 VIRUSTOTAL (looked up by hash on 2026-12-16; analysis date 2026-12-15 UTC; detections / engines)
 ----------
-  Suzerain-Story-Kit-0.1.0.zip: 0 / 64
-    https://www.virustotal.com/gui/file/351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d
-  version.dll: 0 / 69
-    https://www.virustotal.com/gui/file/a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3
-  KitLoader\Mods\ModKit.Runtime.dll: 0 / 69
-    https://www.virustotal.com/gui/file/751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319
+  Suzerain-Story-Kit-0.1.0.zip: 0 / 56
+    https://www.virustotal.com/gui/file/247ba7c69c484f640246c561c211fd5f7ec097fa9b6c3eb1c197324ffaac27fe
+  version.dll: 0 / 68
+    https://www.virustotal.com/gui/file/bf37a82d4bb7836de1b104ae71f88ebaa7201a4c6549414ce425c7ad905de4c1
+  KitLoader\Mods\ModKit.Runtime.dll: 0 / 66
+    https://www.virustotal.com/gui/file/7868845e4dd6d6b892c04b30114b266d745ece7a31fc496c14a62e84b6730253
 
 IMAGES, IN UPLOAD ORDER (images/)
 ---------------------------------

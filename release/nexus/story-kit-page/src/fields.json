@@ -25,8 +25,8 @@
   "category": "Main files",
   "version": "0.1.0",
   "size": "35.4 MB",
-  "bytes": "37122932",
-  "sha256": "351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d",
+  "bytes": "37091723",
+  "sha256": "247ba7c69c484f640246c561c211fd5f7ec097fa9b6c3eb1c197324ffaac27fe",
   "description": "KitLoader 0.1.0 and ModKit Runtime 0.1.0, with an empty StoryMods folder. Extract everything into the game folder, next to Suzerain.exe. Linux and Steam Deck also need the launch option in the description."
  },
  "changelog": {
@@ -63,18 +63,18 @@
  "virustotal": [
   [
    "Suzerain-Story-Kit-0.1.0.zip",
-   "351e4fed1032784462525fc72b5212c2e90f9622e2020902cb3a65b83e06ef0d",
-   "0 / 64"
+   "247ba7c69c484f640246c561c211fd5f7ec097fa9b6c3eb1c197324ffaac27fe",
+   "0 / 56"
   ],
   [
    "version.dll",
-   "a78b4fd67ce941bf9f2de9b310b25410de1bb8ffcf0b261c454a8f26a1ab52b3",
-   "0 / 69"
+   "bf37a82d4bb7836de1b104ae71f88ebaa7201a4c6549414ce425c7ad905de4c1",
+   "0 / 68"
   ],
   [
    "KitLoader\\Mods\\ModKit.Runtime.dll",
-   "751a42a135bc63fd6fe9b33c136774607c394f3f8d3f3205fcb704aacaf29319",
-   "0 / 69"
+   "7868845e4dd6d6b892c04b30114b266d745ece7a31fc496c14a62e84b6730253",
+   "0 / 66"
   ]
  ],
  "optional_file": {
