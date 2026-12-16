@@ -78,7 +78,7 @@ const edits: ConvEdit[] = [
 ];
 
 const mod: Mod = {
-  format: 1, id: 'the-silent-bell', name: 'The Silent Bell', version: '1.0.0', pack: 'StoryPack_Rizia', idSeed: '5B11',
+  format: 1, id: 'the-silent-bell', name: 'The Silent Bell', version: '1.0.1', pack: 'StoryPack_Rizia', idSeed: '5B11',
   description: 'A Story Kit showcase: the cathedral bell of Porte Drazon is cracked, and King Romus can pay for a new one. A fan-made example, not part of the game.',
   images: ['bell_foundry', 'new_bell'].map(picture),
   variables: [
@@ -136,12 +136,24 @@ const mod: Mod = {
   ],
 };
 
+// Credits for what the mod borrows, written next to mod.json (the runtime reads only mod.json, data, kit and images).
+const CREDITS = `The Silent Bell ${mod.version}: a Suzerain Story Kit showcase mod. Fan-made, not part of the game.
+
+News picture (images/new_bell.png): "Casting the Suffrage 'Liberty Bell' at Troy", Bain News Service, 1910s.
+Library of Congress, Prints and Photographs Division, George Grantham Bain Collection, https://lccn.loc.gov/2014698748
+(no known restrictions on publication; public domain). Copy used:
+https://commons.wikimedia.org/wiki/File:Casting_the_Suffrage_%22Liberty_Bell%22_at_Troy_LCCN2014698748.jpg
+Cropped, the foundry's name painted out of its sign, toned to newsprint.
+
+The foundry picture (images/bell_foundry.png) and all text: made for this mod; MIT licence, as the Story Kit.
+`.replace(/\n/g, '\r\n');
+
 const out = compile(mod, ix, dx, null);
 for (const p of out.problems) console.log(p.level.toUpperCase(), p.text);
 writeFileSync(`${here}/project.modkit.json`, JSON.stringify(mod, null, 1));
 const target = `${outDir}/${mod.id}`;
 rmSync(target, { recursive: true, force: true });
-const files = modFiles(mod, out);
+const files: Record<string, string | Uint8Array> = { ...modFiles(mod, out), 'CREDITS.txt': CREDITS };
 for (const [path, content] of Object.entries(files)) {
   mkdirSync(dirname(`${target}/${path}`), { recursive: true });
   writeFileSync(`${target}/${path}`, content);

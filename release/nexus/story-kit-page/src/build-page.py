@@ -56,7 +56,7 @@ ofl = f.get('optional_file')
 if ofl:
     L += ['OPTIONAL FILE', '-------------', f"Upload:            {ofl['file_name']} ({ofl['path']}, {ofl['bytes']} bytes)",
           f"File name:         {ofl['name']}", f"Category:          {ofl['category']}", f"Version:           {ofl['version']}",
-          f"Description ({len(ofl['description'])} chars): " + wrap(ofl['description']), 'Note:              ' + wrap(ofl['note']), '']
+          f"Description ({len(ofl['description'])} chars): " + wrap(ofl['description']), 'Note:              ' + wrap(ofl['note'])] + ([f"SHA-256:           {ofl['sha256']}"] if ofl.get('sha256') else []) + ([f"VirusTotal:        {ofl['virustotal']}"] if ofl.get('virustotal') else []) + ([f"Changelog:         " + wrap(ofl['changelog'])] if ofl.get('changelog') else []) + ['']
 L += ['CHANGELOG', '---------']
 for v, lines in f['changelog'].items():
     L += [f'{v}:'] + ['  - ' + wrap(x, '    ') for x in lines]

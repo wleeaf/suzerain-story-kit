@@ -45,7 +45,7 @@
   "note": "After The Zille War 2.0.0 is uploaded, it lists this page as a requirement (\"Install the Story Kit first.\")."
  },
  "permissions": {
-  "credits": "KitLoader and ModKit Runtime by the Suzerain Story Kit contributors. Built with Il2CppInterop (BepInEx), HarmonyX, MonoMod, Cpp2IL, AsmResolver, Mono.Cecil, Iced, MinHook and the .NET runtime.",
+  "credits": "KitLoader and ModKit Runtime by the Suzerain Story Kit contributors. Built with Il2CppInterop (BepInEx), HarmonyX, MonoMod, Cpp2IL, AsmResolver, Mono.Cecil, Iced, MinHook and the .NET runtime. The Silent Bell's newspaper photo: Bain News Service, Library of Congress (public domain).",
   "upload": "Yes, with credit (the MIT licence asks to keep its notice with the files)",
   "modification": "Yes",
   "conversion": "Yes",
@@ -78,14 +78,17 @@
   ]
  ],
  "optional_file": {
-  "name": "The Silent Bell (showcase story mod) 1.0.0",
-  "file_name": "the-silent-bell-1.0.0.zip",
-  "path": "showcase/the-silent-bell-1.0.0.zip",
+  "name": "The Silent Bell (showcase story mod) 1.0.1",
+  "file_name": "the-silent-bell-1.0.1.zip",
+  "path": "showcase/the-silent-bell-1.0.1.zip",
   "category": "Optional files",
-  "version": "1.0.0",
-  "bytes": "934334",
+  "version": "1.0.1",
+  "bytes": "1854278",
   "description": "The small story mod the gallery's first images come from: a turn-1 beat in Rizia about a cracked cathedral bell. Extract it into the game folder's StoryMods, with the Story Kit installed, or open it in the editor to see how each part is made.",
-  "note": "Optional. If it is not uploaded, drop the sentence about it in the For modders section."
+  "note": "Optional. If it is not uploaded, drop the sentence about it in the For modders section.",
+  "sha256": "9283efd48a3e77ea7b0a0e4d3454490453a2ef9aae4972f84f98ca2f5e8d494e",
+  "changelog": "1.0.1: the newspaper picture is now a public-domain photograph (Bain News Service, Library of Congress); CREDITS.txt added. Nothing else changed.",
+  "virustotal": "0 / 63 (analysed 2026-12-16): https://www.virustotal.com/gui/file/9283efd48a3e77ea7b0a0e4d3454490453a2ef9aae4972f84f98ca2f5e8d494e"
  },
  "author_note": "Nexus uploader: wleeaf"
 }
