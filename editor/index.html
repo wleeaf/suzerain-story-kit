@@ -5,6 +5,16 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Suzerain Story Kit (unofficial)</title>
+    <!-- The theme before the first paint, so a dark page never flashes white: the writer's choice, else the system's
+         (src/lib/theme.svelte.ts keeps it up to date). -->
+    <script>
+      (function () {
+        var c = null;
+        try { c = localStorage.getItem('storykit-theme'); } catch (e) {}
+        var dark = c === 'dark' || (c !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

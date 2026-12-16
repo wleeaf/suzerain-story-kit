@@ -11,6 +11,7 @@
   import Help from './pages/Help.svelte';
   import Seal from './components/Seal.svelte';
   import ProjectNav from './components/ProjectNav.svelte';
+  import ThemeSwitch from './components/ThemeSwitch.svelte';
 
   loadIndex().then(ix => { if (ix && !app.index) app.index = ix; }).catch(() => {});
 
@@ -60,6 +61,7 @@
         <i aria-hidden="true"></i>{app.index ? `Game connected · ${app.index.gameVersion}` : 'Game not connected'}
       </a>
       {#if section === 'write'}<div class="project"><ProjectNav /></div>{/if}
+      <div class="themebox"><ThemeSwitch /></div>
     </div>
   </aside>
 
@@ -95,7 +97,7 @@
   .name b { font-size: 1rem; line-height: 1.15; font-weight: 750; letter-spacing: -.01em; }
   .name small { font-size: .75rem; color: var(--muted); }
   .menubtn { display: none; }
-  .body { display: flex; flex-direction: column; gap: .6rem; padding: 0 .75rem 1rem; }
+  .body { flex: 1; display: flex; flex-direction: column; gap: .6rem; padding: 0 .75rem 1rem; }
   .sections { display: flex; flex-direction: column; gap: .1rem; }
   .sections a { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: .4rem; padding: .4rem .6rem; border-radius: var(--radius); color: var(--text); text-decoration: none; }
   .sections a:hover { background: var(--line-2); color: var(--text); }
@@ -106,17 +108,18 @@
   /* in Write, the list of the mod needs the room: one line per section */
   .compact a { padding: .3rem .6rem; }
   .compact small { display: none; }
-  .todo { font-size: .72rem; font-weight: 700; color: var(--warn); background: var(--warn-soft); border: 1px solid #f0dfa8; border-radius: 99px; padding: 0 .45rem; }
-  .count { font-size: .75rem; font-weight: 700; color: #fff; background: var(--bad); border-radius: 99px; padding: 0 .45rem; min-width: 1.4rem; text-align: center; }
-  .status { display: flex; align-items: center; gap: .5rem; padding: .45rem .6rem; border-radius: var(--radius); font-size: .85rem; font-weight: 600; color: var(--warn); background: var(--warn-soft); border: 1px solid #f0dfa8; text-decoration: none; }
+  .todo { font-size: .72rem; font-weight: 700; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: 99px; padding: 0 .45rem; }
+  .count { font-size: .75rem; font-weight: 700; color: var(--on-fill); background: var(--bad); border-radius: 99px; padding: 0 .45rem; min-width: 1.4rem; text-align: center; }
+  .status { display: flex; align-items: center; gap: .5rem; padding: .45rem .6rem; border-radius: var(--radius); font-size: .85rem; font-weight: 600; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); text-decoration: none; }
   .status i { width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; flex: none; }
-  .status.ok { color: var(--good); background: var(--good-soft); border-color: #c4e2cf; }
+  .status.ok { color: var(--good); background: var(--good-soft); border-color: var(--good-line); }
   .status:hover { text-decoration: underline; }
   .project { border-top: 1px solid var(--line); padding-top: .6rem; }
+  .themebox { margin-top: auto; padding-top: .8rem; }
 
   .content { min-width: 0; background: var(--surface); }
   .content:focus { outline: none; }
-  .notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .8rem 1.2rem 0; padding: .6rem .8rem; font-size: .9rem; color: var(--warn); background: var(--warn-soft); border: 1px solid #f0dfa8; border-radius: var(--radius); }
+  .notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .8rem 1.2rem 0; padding: .6rem .8rem; font-size: .9rem; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius); }
   footer { max-width: 54rem; margin: 0 auto; padding: 1.5rem 2.5rem 2.5rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line-2); }
   footer p { margin: 0; }
   footer b { color: var(--text-2); }
