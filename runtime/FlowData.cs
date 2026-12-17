@@ -12,7 +12,11 @@ namespace ModKit.Runtime;
 ///   Norm(s)  = s with "\r\n" turned into "\n" and spaces, tabs and line breaks (only those four) trimmed at both ends.
 ///   Text(s)  = FNV-1a 32-bit over the UTF-8 bytes of Norm(s), as 8 lowercase hex digits.
 ///   Node(n)  = FNV-1a 32-bit over the UTF-8 bytes of Norm(type) + US + Norm(Speaker) + US + Norm(Text) + US +
-///              Norm(MenuText) + US + Norm(Expression), US = "\u001f" (not normalised again).
+///              Norm(MenuText) + US + Norm(Expression), US = "\u001f" (not normalised again); from dialogue format 11
+///              (Story Kit 0.3.0) followed by US + Norm(StageDirections) when a line has stage directions, so an edit
+///              notices when the game changes who joins, the music or an achievement of the line. A line without stage
+///              directions keeps the fingerprint it had. NodeBefore11(n) is the older form (no stage directions), which
+///              an edit written against an older index carries: the runtime and the editor accept both.
 ///   Value(v) = Text(v) for a string; for any other JSON value, Text of its canonical form (see Canonical).
 /// </summary>
 public static class Fingerprint
@@ -29,12 +33,25 @@ public static class Fingerprint
         return h.ToString("x8", CultureInfo.InvariantCulture);
     }
 
-    public static string Node(string type, string speaker, string text, string menuText, string expression) =>
-        Fnv(string.Join("\u001f", Norm(type), Norm(speaker), Norm(text), Norm(menuText), Norm(expression)));
+    public static string Node(string type, string speaker, string text, string menuText, string expression, string stage = null)
+    {
+        var s = string.Join("\u001f", Norm(type), Norm(speaker), Norm(text), Norm(menuText), Norm(expression));
+        var sd = Norm(stage);
+        return Fnv(sd.Length > 0 ? s + "\u001f" + sd : s);
+    }
 
     /// <summary>A flow node record's fingerprint ("FlowDialogueFragment" for an item of FlowDialogueFragmentData).</summary>
     public static string Node(string type, JsonObject n) =>
+        Node(type, Str(n, "Speaker"), Str(n, "Text"), Str(n, "MenuText"), Str(n, "Expression"), Str(n, "StageDirections"));
+
+    /// <summary>The fingerprint a dialogue index before format 11 gave the node (its stage directions left out).</summary>
+    public static string NodeBefore11(string type, JsonObject n) =>
         Node(type, Str(n, "Speaker"), Str(n, "Text"), Str(n, "MenuText"), Str(n, "Expression"));
+
+    /// <summary>Whether an edit's fingerprint fits the node: the current form, or the older one an edit written against
+    /// a dialogue index before format 11 carries.</summary>
+    public static bool NodeFits(string type, JsonObject n, string expect) =>
+        !string.IsNullOrEmpty(expect) && (Node(type, n) == expect || NodeBefore11(type, n) == expect);
 
     public static string Value(JsonNode v) => v is JsonValue jv && jv.TryGetValue<string>(out var s) ? Text(s) : Text(Canonical(v));
 

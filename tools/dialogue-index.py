@@ -66,8 +66,11 @@ def fp_text(s):
     return fnv(norm(s))
 
 
-def fp_node(typ, speaker, text, menu, expr):
-    return fnv('\x1f'.join(norm(x) for x in (typ, speaker, text, menu, expr)))
+def fp_node(typ, speaker, text, menu, expr, stage=None):
+    """Fingerprint.Node: from dialogue format 11 a line's stage directions follow, when it has any."""
+    s = '\x1f'.join(norm(x) for x in (typ, speaker, text, menu, expr))
+    sd = norm(stage)
+    return fnv(s + '\x1f' + sd if sd else s)
 
 
 def dumps(v):
@@ -275,7 +278,7 @@ def outline(n, typ, kind, parent, players):
     if kind == 'line' and speaker in players and isinstance(n.get('Position'), dict):
         g = lambda k: n['Position'].get(k) if isinstance(n['Position'].get(k), (int, float)) and not isinstance(n['Position'].get(k), bool) else 0
         o.append(('pos', [math.floor(g('x')), math.floor(g('y'))]))
-    o.append(('f', fp_node(typ, speaker, s('Text'), s('MenuText'), s('Expression'))))
+    o.append(('f', fp_node(typ, speaker, s('Text'), s('MenuText'), s('Expression'), s('StageDirections') if kind == 'line' else None)))
     return '{' + ','.join('%s:%s' % (dumps(k), dumps(v)) for k, v in o) + '}'
 
 

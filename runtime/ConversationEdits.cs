@@ -26,7 +26,8 @@ public class EditResult
 /// to the game's flow graph as it is when the game loads (after the mod's other files are merged, before the game parses
 /// anything), so a game update never silently breaks a mod: every edit names its anchor node by Id with a fingerprint
 /// of its type, speaker and text (<see cref="Fingerprint.Node(string, string, string, string, string)"/>), and an edit
-/// whose anchor is gone or changed is not applied and is reported.
+/// whose anchor is gone or changed is not applied and is reported. From dialogue format 11 a line's fingerprint includes
+/// its stage directions; a fingerprint of the older form (without them) is still accepted (Fingerprint.NodeFits).
 ///
 /// An edit: {"id": "unique, for the report", "op": ..., "conversation": "ConversationData NameInDatabase",
 ///   "anchor": "0x…", "expect": "fingerprint", "pin": 0, "nodes": [new nodes], "entry": "0x…",
@@ -44,6 +45,9 @@ public class EditResult
 ///   gate, hide, replaceText with a rule: every link to the anchor (and a jump's target, and its start flag) goes to
 ///       "entry" instead; "$anchor" in the new nodes stands for the anchor, "$next" for what followed it.
 ///   replaceText without nodes: the anchor's Text (and "menuText", "speaker" when given) change in place.
+///   setCode with "field": "StageDirections" (Story Kit 0.3.0): the anchor is a line; its stage directions (the calls
+///       the game runs when it shows: who joins and leaves, music, sounds, achievements) change in place: "mode" "set"
+///       (the default; "" leaves none), "append", or "remove" (the one call "expression" names). See SetStage.
 ///   setCode (Story Kit 0.3.0): the anchor is an instruction or a condition of the game; its Expression changes in place:
 ///       "mode" "set" (the default) replaces it with "expression" ("" for an instruction: it does nothing any more; "true"
 ///       for a condition: it always holds), "append" adds "expression" after an instruction's own, "and" / "or" combine a
@@ -53,6 +57,10 @@ public class EditResult
 ///       same conversation) give its new target. Any other node: on output pin "pin", the link to "from" goes to "to"
 ///       instead; with only "to" a link is added; with only "from" that link is removed (a pin left with no link at all
 ///       is refused, except a condition's: the flow then has nowhere to go). "to" is beside the anchor, like a redirect's.
+///       With "only" (a rule) and "entry" (the id of a new condition), the change holds only while the rule does: the
+///       condition takes the link's place and leads to "to" where the rule holds, to "from" where it doesn't. A link
+///       added or removed this way must be an answer in a menu (where the rule fails, the condition leads nowhere: the
+///       answer isn't offered); a jump's new target, only beside its old one.
 /// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment);
 /// a missing Parent (or "$parent") is the anchor's container. "$copyOf": "$anchor" starts a node as a copy of the
 /// anchor. Speaker "$player" is the story's player character, "$action" its player character for actions (italic). "$option": true marks the new option of an addOption.
@@ -71,7 +79,12 @@ public static class ConversationEdits
         public readonly Dictionary<string, List<string>> EditedBy = new(StringComparer.Ordinal);
         /// <summary>Nodes whose text a mod replaced: the first mod that did, and the node's fingerprint before (so a
         /// later edit of the same mod still fits, and one of a later mod can name who changed it).</summary>
-        public readonly Dictionary<string, (string mod, string before)> TextChangedBy = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, (string mod, string before, string beforeOld)> TextChangedBy = new(StringComparer.Ordinal);
+
+        /// <summary>Notes that <paramref name="mod"/> is about to change node <paramref name="id"/> in place (the first
+        /// mod to do so is kept), with its fingerprints before the change (both forms, see Fingerprint.NodeFits).</summary>
+        public void Changing(string id, string mod, string type, JsonObject node) =>
+            TextChangedBy.TryAdd(id, (mod, Fingerprint.Node(type, node), Fingerprint.NodeBefore11(type, node)));
     }
 
     /// <summary>Applies one mod's edits. Throws only when the file itself is unusable; each edit that cannot be applied
@@ -149,7 +162,7 @@ public static class ConversationEdits
         }
         else if (r.Op == "redirect") throw new EditFailed("a redirect needs \"to\": the line to continue at");
 
-        if (r.Op == "relink") { Relink(e, r, store, conv, anchor, parent, pin, to, shared, modId); return; }
+        if (r.Op == "relink") { Relink(e, r, store, world, conv, anchor, parent, pin, to, shared, modId); return; }
         if (r.Op == "setCode") { SetCode(e, r, store, shared, modId); return; }
 
         // Lines of the game the new nodes link to ("links"), and the other menus an added option joins ("also"):
@@ -233,7 +246,7 @@ public static class ConversationEdits
                 if (text == null && Str(e, "menuText") == null) throw new EditFailed("a replaceText needs \"text\" or \"menuText\" (or new nodes and a rule)");
                 var speaker = Str(e, "speaker") is string sp ? world.Speaker(sp, conv, "the replaced line") : null;
                 var a = store.Edit(r.Anchor);
-                shared.TextChangedBy.TryAdd(r.Anchor, (modId, Fingerprint.Node(store.TypeOf(r.Anchor), a)));
+                shared.Changing(r.Anchor, modId, store.TypeOf(r.Anchor), a);
                 if (text != null) a["Text"] = text;
                 if (Str(e, "menuText") is string mt) a["MenuText"] = mt;
                 if (speaker != null) a["Speaker"] = speaker;
@@ -254,6 +267,9 @@ public static class ConversationEdits
     static void SetCode(JsonElement e, EditResult r, FlowStore store, Shared shared, string modId)
     {
         var type = store.TypeOf(r.Anchor);
+        var field = Str(e, "field") ?? "Expression";
+        if (field == "StageDirections") { SetStage(e, r, store, shared, modId, type); return; }
+        if (field != "Expression") throw new EditFailed($"\"{field}\" is not code the runtime can change (Expression, StageDirections)");
         bool cond = type == "FlowCondition";
         if (!cond && type != "FlowInstruction") throw new EditFailed("only an instruction's changes or a condition's rule can be changed this way");
         var mode = Str(e, "mode") ?? "set";
@@ -262,10 +278,79 @@ public static class ConversationEdits
         if (cond ? mode == "append" : mode is "and" or "or") throw new EditFailed(cond ? "a condition's rule can be set, or combined with \"and\" or \"or\"" : "an instruction's changes can be set, or added to with \"append\"");
         if (cond && add.Trim().Length == 0) throw new EditFailed("a condition needs a rule (\"true\" for one that always holds)");
         var a = store.Edit(r.Anchor);
-        shared.TextChangedBy.TryAdd(r.Anchor, (modId, Fingerprint.Node(type, a)));
+        shared.Changing(r.Anchor, modId, type, a);
         var old = Str(a, "Expression") ?? "";
         a["Expression"] = Combine(cond, mode, old, add, (Str(e, "only") ?? "").Trim());
         if (cond) r.Conditions.Add((r.Anchor, Str(a, "Expression")));
+    }
+
+    /// <summary>setCode on a line's stage directions (Story Kit 0.3.0): the calls the game runs when the line shows
+    /// (AddConversant, RemoveConversant, PlayMusic, PlaySoundEffect, UnlockAchievement, SetRichPresence…), a list
+    /// separated by ";" that the game turns into Lua call by call. "set" puts "expression" in their place ("" for none),
+    /// "append" adds it after them, "remove" takes out the one call "expression" names (it must be there). Not "only":
+    /// the stage directions are calls, not Lua with rules (a rule goes on a copy of the line, as a replaced text's).</summary>
+    static void SetStage(JsonElement e, EditResult r, FlowStore store, Shared shared, string modId, string type)
+    {
+        if (type != "FlowDialogueFragment") throw new EditFailed("only a line has stage directions");
+        var mode = Str(e, "mode") ?? "set";
+        var add = Str(e, "expression") ?? throw new EditFailed("a setCode needs \"expression\"");
+        if (mode is not ("set" or "append" or "remove")) throw new EditFailed($"\"{mode}\" is not a way to change stage directions the runtime knows (set, append, remove)");
+        if ((Str(e, "only") ?? "").Trim().Length > 0) throw new EditFailed("stage directions can't wait on a rule (\"only\"); put the rule on a copy of the line instead");
+        var anchor = store.Get(r.Anchor);
+        // An edit written against an index before format 11 has a fingerprint without the stage directions: it can't
+        // tell whether the game changed them, so it can't change them either.
+        var expect = Str(e, "expect");
+        var old = Str(anchor, "StageDirections") ?? "";
+        if (old.Trim().Length > 0 && Fingerprint.Node(type, anchor) != expect && !(shared.TextChangedBy.TryGetValue(r.Anchor, out var c) && c.mod == modId && c.before == expect))
+            throw new EditFailed("its fingerprint of the line leaves out the line's stage directions (written against an older dialogue index), so the runtime can't tell whether the game changed them");
+        var calls = StageCalls(old);
+        var mine = StageCalls(add);
+        string next;
+        if (mode == "set") next = string.Join("; ", mine);
+        else if (mode == "append")
+        {
+            if (mine.Count == 0) throw new EditFailed("it adds no stage directions");
+            next = string.Join("; ", calls.Concat(mine));
+        }
+        else
+        {
+            if (mine.Count != 1) throw new EditFailed("a removal names one call of the stage directions");
+            int at = calls.FindIndex(x => SameCall(x, mine[0]));
+            if (at < 0) throw new EditFailed($"the line's stage directions no longer have {mine[0]}");
+            calls.RemoveAt(at);
+            next = string.Join("; ", calls);
+        }
+        var a = store.Edit(r.Anchor);
+        shared.Changing(r.Anchor, modId, type, a);
+        a["StageDirections"] = next;
+    }
+
+    /// <summary>The calls of stage directions: split at ";" outside quotes, trimmed, empty ones left out.</summary>
+    internal static List<string> StageCalls(string sd)
+    {
+        var list = new List<string>();
+        var cur = new StringBuilder();
+        bool quoted = false;
+        foreach (var ch in sd ?? "")
+        {
+            if (ch == '"') quoted = !quoted;
+            if (ch == ';' && !quoted) { if (cur.ToString().Trim().Length > 0) list.Add(cur.ToString().Trim()); cur.Clear(); continue; }
+            cur.Append(ch);
+        }
+        if (cur.ToString().Trim().Length > 0) list.Add(cur.ToString().Trim());
+        return list;
+    }
+
+    /// <summary>Two calls are the same when they differ only in spaces outside quotes.</summary>
+    internal static bool SameCall(string a, string b)
+    {
+        static string Squeeze(string s)
+        {
+            var sb = new StringBuilder(); bool q = false;
+            foreach (var ch in s) { if (ch == '"') q = !q; if (!q && char.IsWhiteSpace(ch)) continue; sb.Append(ch); }
+            return sb.ToString();
+        }
+        return Squeeze(a) == Squeeze(b);
     }
 
     /// <summary>An instruction's or condition's new Lua: "add" set in place of "old", added to it, or combined with it;
@@ -286,17 +371,55 @@ public static class ConversationEdits
         return none ? $"if {only} then\n{Block(add)}\nend" : $"if {only} then\n{Block(add)}\nelse\n{Block(old)}\nend";
     }
 
-    /// <summary>relink: where the anchor leads changes (a jump's target, or one link of an output pin).</summary>
-    static void Relink(JsonElement e, EditResult r, FlowStore store, World.Conv conv, JsonObject anchor, string parent, int pin, string to, Shared shared, string modId)
+    /// <summary>relink: where the anchor leads changes (a jump's target, or one link of an output pin). With "only" (a
+    /// rule) and "entry" (an id for it), the change holds only while the rule does: a new condition beside the anchor
+    /// takes the link's place, leading to the new node where the rule holds and to the old one where it doesn't.</summary>
+    static void Relink(JsonElement e, EditResult r, FlowStore store, World world, World.Conv conv, JsonObject anchor, string parent, int pin, string to, Shared shared, string modId)
     {
         var from = Str(e, "from");
+        var only = (Str(e, "only") ?? "").Trim();
         if (e.TryGetProperty("nodes", out _)) throw new EditFailed("a relink adds no nodes");
+        string cond = null;
+        if (only.Length > 0)
+        {
+            cond = Str(e, "entry");
+            if (string.IsNullOrEmpty(cond)) throw new EditFailed("a relink that waits on a rule (\"only\") needs \"entry\": the id of the condition it adds");
+            if (store.Get(cond) != null) throw new EditFailed($"the new node {cond} has an Id the game (or a mod) already uses");
+        }
+        bool Option(string id) => store.TypeOf(id) == "FlowDialogueFragment" && world.IsPlayer(Str(store.Get(id), "Speaker") ?? "");
+        JsonObject Condition(string where, List<string> yes, List<string> no)
+        {
+            var (x, y) = store.PositionOf(r.Anchor);
+            var c = Complete("FlowCondition", new JsonObject
+            {
+                ["Id"] = cond, ["Parent"] = where, ["Expression"] = only, ["DisplayName"] = only.Split('\n')[0],
+                ["Position"] = new JsonObject { ["x"] = x + 40, ["y"] = y + 260 },
+                ["OutputPins"] = new JsonArray(new JsonObject { ["NextNodeIds"] = new JsonArray(yes.Select(i => (JsonNode)i).ToArray()) },
+                    new JsonObject { ["NextNodeIds"] = new JsonArray(no.Select(i => (JsonNode)i).ToArray()) }),
+            });
+            return c;
+        }
+        void AddCondition(JsonObject c)
+        {
+            store.Add("FlowCondition", c);
+            r.Nodes.Add(cond); r.Conditions.Add((cond, only));
+        }
         if (store.TypeOf(r.Anchor) == "FlowJump")
         {
             if (to == null) throw new EditFailed("a jump's new target needs \"to\"");
             if (from == null) throw new EditFailed("a jump's relink needs \"from\", the node it jumps to now");
             if ((Str(anchor, "Target") ?? "") != from) throw new EditFailed($"the jump no longer goes to {from}, as the edit expects");
             if (to == r.Anchor) throw new EditFailed("a jump can't jump to itself");
+            if (cond != null)
+            {
+                // The condition sits beside both places the jump can go, so both must be in one part of the conversation.
+                var where = Str(store.Get(to), "Parent") ?? "";
+                if ((Str(store.Get(from), "Parent") ?? "") != where)
+                    throw new EditFailed("a jump can wait on a rule only when the place it goes now and the new one are in the same part of the conversation");
+                AddCondition(Condition(where, new() { to }, new() { from }));
+                store.Edit(r.Anchor)["Target"] = cond;
+                return;
+            }
             store.Edit(r.Anchor)["Target"] = to;
             return;
         }
@@ -312,8 +435,28 @@ public static class ConversationEdits
         else next = ids.Where(x => x != from).ToList();
         if (next.Count == 0 && store.TypeOf(r.Anchor) != "FlowCondition")
             throw new EditFailed("removing that link leaves the node with nowhere to go; end the conversation there, or continue at another line, instead");
+        JsonObject c0 = null;
+        if (cond != null)
+        {
+            // Changed: the condition leads to the new node or the old one, so the flow always goes on. Added or removed:
+            // where the rule doesn't hold (or holds) the condition leads nowhere, which the game reads as "not offered"
+            // only for an answer in a menu; a step of the flow that led nowhere would stop the conversation.
+            if (from != null && to != null) { c0 = Condition(parent, new() { to }, new() { from }); next = ids.Select(x => x == from ? cond : x).Distinct(StringComparer.Ordinal).ToList(); }
+            else if (to != null)
+            {
+                if (!Option(to)) throw new EditFailed("a way on that is added only while a rule holds must be an answer in a menu (a line of the player); a step of the conversation would stop it where the rule doesn't hold");
+                if (ids.Contains(to)) throw new EditFailed($"{r.Anchor} already leads to {to}");
+                c0 = Condition(parent, new() { to }, new()); next = ids.Append(cond).ToList();
+            }
+            else
+            {
+                if (!Option(from)) throw new EditFailed("a way on that is removed only while a rule holds must be an answer in a menu (a line of the player); a step of the conversation would stop it where the rule holds");
+                c0 = Condition(parent, new(), new() { from }); next = ids.Select(x => x == from ? cond : x).ToList();
+            }
+        }
         // A node no link reaches any more could become a start of its container: pin the starts first.
         if (from != null) store.PinStarts(parent);
+        if (c0 != null) AddCondition(c0);
         var a = store.Edit(r.Anchor);
         pins = Pins(a);
         while (pins.Count <= pin) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
@@ -344,10 +487,10 @@ public static class ConversationEdits
     {
         if (string.IsNullOrEmpty(expect)) throw new EditFailed($"it has no fingerprint for the {what} ({id}), so the runtime can't tell whether the game changed it");
         var node = store.Get(id);
-        var actual = Fingerprint.Node(store.TypeOf(id), node);
-        if (actual == expect) return;
+        // The fingerprint as the index writes it now, or as an index before format 11 did (without stage directions).
+        if (Fingerprint.NodeFits(store.TypeOf(id), node, expect)) return;
         var changed = shared.TextChangedBy.TryGetValue(id, out var c);
-        if (changed && c.mod == modId && c.before == expect) return;
+        if (changed && c.mod == modId && (c.before == expect || c.beforeOld == expect)) return;
         throw new EditFailed(changed && c.mod != modId
             ? $"mod '{c.mod}' (loaded earlier) changed the {what} ({id}), so this edit no longer fits it"
             : $"the game changed the {what} ({id}) since the edit was written");
@@ -555,6 +698,7 @@ public static class ConversationEdits
         }
 
         public Conv Conversation(string name) => _convs.TryGetValue(name, out var c) ? c : null;
+        public bool IsPlayer(string id) => _chars.TryGetValue(id, out var c) && c.player;
 
         /// <summary>The speaker id for a new line: "$player" is the story's player character; a player character of
         /// another story is refused (the game would never make the option clickable).</summary>

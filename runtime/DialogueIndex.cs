@@ -22,7 +22,8 @@ namespace ModKit.Runtime;
 ///   s (speaker id), r (1: a player response), t (text), m (menu text), sd (stage directions) for lines;
 ///   x (expression) for if and do; n (display name) for hub, link and box; j (target) for jump;
 ///   o (output pins, lists of node ids); st (1: start node); ex (1: exit node); pos ([x, y], whole numbers, for
-///   responses: the game orders a menu by it); f (the node's fingerprint, see Fingerprint.Node).
+///   responses: the game orders a menu by it); f (the node's fingerprint, see Fingerprint.Node; from dialogue format 11 a line's
+///   stage directions are part of it).
 /// An entity: {"file", "name", "fields": {"Group.Field": value}} with the fields a text or decree edit can change.
 /// </summary>
 public static class DialogueIndex
@@ -336,7 +337,8 @@ public static class DialogueIndex
             sb.Append(",\"pos\":[").Append(((long)Math.Floor(Get("x"))).ToString(CultureInfo.InvariantCulture)).Append(',')
               .Append(((long)Math.Floor(Get("y"))).ToString(CultureInfo.InvariantCulture)).Append(']');
         }
-        sb.Append(",\"f\":"); JsonText.String(sb, Fingerprint.Node(type, speaker, FlowItems.Str(n, "Text"), FlowItems.Str(n, "MenuText"), FlowItems.Str(n, "Expression")));
+        sb.Append(",\"f\":"); JsonText.String(sb, Fingerprint.Node(type, speaker, FlowItems.Str(n, "Text"), FlowItems.Str(n, "MenuText"), FlowItems.Str(n, "Expression"),
+            kind == "line" ? FlowItems.Str(n, "StageDirections") : null));
         sb.Append('}');
         return sb.ToString();
     }

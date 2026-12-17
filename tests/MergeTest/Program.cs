@@ -286,6 +286,8 @@ static class SelfTest
             AtomicWrite();
             ConversationEditCases();
             FlowNodeEditCases();
+            StageDirectionCases();
+            RelinkOnlyCases();
             ExpectCases();
             RecordOpCases();
             RecordsIndexCases();
@@ -1142,6 +1144,116 @@ static class SelfTest
                 $$$"""{"id": "p2", "op": "relink", "conversation": "$prologue:StoryPack_X", "anchor": "0xJ1", "expect": "{{{fJ}}}", "from": "0xL3", "to": {"id": "0xM1", "expect": "{{{fM1}}}"}}""")));
             Ok(rec.Edits[0].Applied && Node(edb, "0xM1")?["Text"]?.GetValue<string>() == "A new start", "a prologue line rewritten: " + rec.Edits[0].Reason);
             Ok(rec.Edits[1].Applied && Node(edb, "0xJ1")?["Target"]?.GetValue<string>() == "0xM1", "its jump retargeted to the line the same mod rewrote: " + rec.Edits[1].Reason);
+        }
+    }
+
+    // ---- Stage directions of the game's lines, and relinks that wait on a rule (Story Kit 0.3.0, dialogue format 11) ----
+
+    const string SD3 = "AddConversant(\\\"Monica\\\"); PlayMusic(\\\"S_A\\\", \\\"S_A_Loop\\\")";
+    /// <summary>FlowGraph() with stage directions on L3: AddConversant("Monica"); PlayMusic("S_A", "S_A_Loop").</summary>
+    static MemDb StageGraph()
+    {
+        var db = FlowGraph();
+        db.T["FlowDialogueFragmentData"] = db.T["FlowDialogueFragmentData"].Replace(
+            "\"Id\": \"0xL3\", \"Parent\": \"0xA0\", \"Text\": \"Good\", \"MenuText\": \"\", \"StageDirections\": \"\"",
+            "\"Id\": \"0xL3\", \"Parent\": \"0xA0\", \"Text\": \"Good\", \"MenuText\": \"\", \"StageDirections\": \"" + SD3 + "\"");
+        return db;
+    }
+
+    static void StageDirectionCases()
+    {
+        const string sd = "AddConversant(\"Monica\"); PlayMusic(\"S_A\", \"S_A_Loop\")";
+        var fNew = Fingerprint.Node(P, "0xC4", "Good", "", "", sd);
+        var fOld = FpLine("0xC4", "Good");
+        string Sd(MemDb db, string id) => Node(db, id)?["StageDirections"]?.GetValue<string>();
+
+        Case("fingerprint: a line's stage directions are part of it from dialogue format 11; a line without keeps its old one");
+        {
+            Ok(fNew != fOld, "with stage directions: a new fingerprint");
+            Ok(Fingerprint.Node(P, "0xC4", "Good", "", "", "") == fOld && Fingerprint.Node(P, "0xC4", "Good", "", "", "  ") == fOld, "without: the same as before");
+            var node = Node(StageGraph(), "0xL3");
+            Ok(Fingerprint.Node(P, node) == fNew && Fingerprint.NodeFits(P, node, fOld) && Fingerprint.NodeFits(P, node, fNew), "both forms fit the node");
+            Ok(!Fingerprint.NodeFits(P, node, Fingerprint.Node(P, "0xC4", "Good", "", "", "AddConversant(\"Monica\")")), "other stage directions don't");
+            var files = DialogueIndex.Build(StageGraph(), "stamp");
+            var l3 = JsonNode.Parse(files["StoryPack_X"])!["dialogues"]!.AsArray().SelectMany(d => d!["nodes"]!.AsArray()).First(n => n!["id"]!.GetValue<string>() == "0xL3")!;
+            Ok(l3["f"]!.GetValue<string>() == fNew && l3["sd"]!.GetValue<string>() == sd, "the dialogue index writes the new fingerprint: " + l3.ToJsonString());
+        }
+
+        Case("flow edit: a line's stage directions set, added to, a call removed");
+        {
+            var (db, rec, _) = RunEditsOn(StageGraph(), "sd-ops", ("m1", EditFile(
+                Edit("rm", "setCode", "0xL3", fNew, """, "field": "StageDirections", "mode": "remove", "expression": "AddConversant( \"Monica\" );" """),
+                Edit("add", "setCode", "0xL3", fNew, """, "field": "StageDirections", "mode": "append", "expression": "UnlockAchievement(\"X\")" """))));
+            Ok(rec.Edits.All(x => x.Applied), "applied: " + string.Join(" | ", rec.Edits.Select(x => x.Reason)));
+            Ok(Sd(db, "0xL3") == "PlayMusic(\"S_A\", \"S_A_Loop\"); UnlockAchievement(\"X\")", "Monica no longer joins; an achievement added: " + Sd(db, "0xL3"));
+            Ok(Node(db, "0xL3")?["Text"]?.GetValue<string>() == "Good" && Outs(db, "0xL3") == "0xI1", "text and links unchanged");
+            var set = RunEditsOn(StageGraph(), "sd-set", ("m1", EditFile(Edit("s", "setCode", "0xL3", fNew, """, "field": "StageDirections", "expression": "" """),
+                Edit("s2", "setCode", "0xL4", FpLine("0xC4", "Bad"), """, "field": "StageDirections", "expression": "PlaySoundEffect(\"Congress\")" """))));
+            Ok(set.rec.Edits.All(x => x.Applied) && Sd(set.db, "0xL3") == "" && Sd(set.db, "0xL4") == "PlaySoundEffect(\"Congress\")", "cleared, and set on a line that had none: " + Sd(set.db, "0xL4"));
+        }
+
+        Case("flow edit: stage directions are guarded by the fingerprint");
+        {
+            var old = RunEditsOn(StageGraph(), "sd-old", ("m1", EditFile(Edit("o", "setCode", "0xL3", fOld, """, "field": "StageDirections", "expression": "" """),
+                Edit("t", "replaceText", "0xL3", fOld, """, "text": "Fine" """))));
+            Ok(!old.rec.Edits[0].Applied && old.rec.Edits[0].Reason.Contains("older dialogue index") && Sd(old.db, "0xL3") == sd, "an old fingerprint can't change stage directions: " + old.rec.Edits[0].Reason);
+            Ok(old.rec.Edits[1].Applied && Node(old.db, "0xL3")?["Text"]?.GetValue<string>() == "Fine", "but an old edit of the text still applies (format 10 edits keep working)");
+            var stale = RunEditsOn(StageGraph(), "sd-stale", ("m1", EditFile(Edit("s", "setCode", "0xL3", Fingerprint.Node(P, "0xC4", "Good", "", "", "AddConversant(\"Monica\")"), """, "field": "StageDirections", "expression": "" """))));
+            Ok(!stale.rec.Edits[0].Applied && stale.rec.Edits[0].Reason.Contains("the game changed"), "the game changed them: refused: " + stale.rec.Edits[0].Reason);
+            var gone = RunEditsOn(StageGraph(), "sd-gone", ("m1", EditFile(
+                Edit("g", "setCode", "0xL3", fNew, """, "field": "StageDirections", "mode": "remove", "expression": "AddConversant(\"Deana\")" """),
+                Edit("w", "setCode", "0xL3", fNew, """, "field": "StageDirections", "mode": "and", "expression": "x" """),
+                Edit("o", "setCode", "0xL3", fNew, """, "field": "StageDirections", "expression": "x()", "only": "Set.A" """),
+                Edit("i", "setCode", "0xI1", Fingerprint.Node("FlowInstruction", "", "", "", "Set.B += 1;"), """, "field": "StageDirections", "expression": "x()" """),
+                Edit("f", "setCode", "0xL3", fNew, """, "field": "Text", "expression": "x" """))));
+            Ok(gone.rec.Edits.All(x => !x.Applied) && Sd(gone.db, "0xL3") == sd, "a call that isn't there, a rule's mode, \"only\", an instruction, another field: refused: " + string.Join(" | ", gone.rec.Edits.Select(x => x.Reason)));
+            var two = RunEditsOn(StageGraph(), "sd-two", ("m1", EditFile(Edit("a", "setCode", "0xL3", fNew, """, "field": "StageDirections", "mode": "remove", "expression": "AddConversant(\"Monica\")" """))),
+                ("m2", EditFile(Edit("b", "setCode", "0xL3", fNew, """, "field": "StageDirections", "mode": "append", "expression": "x()" """))));
+            Ok(two.recs[0].Edits[0].Applied && !two.rec.Edits[0].Applied && two.rec.Edits[0].Reason.Contains("mod 'm1'"), "another mod's later change no longer fits: " + two.rec.Edits[0].Reason);
+            Ok(ConversationEdits.StageCalls("A(\"x; y\");B() ;; C()").Count == 3 && ConversationEdits.SameCall("A( \"a b\" )", "A(\"a b\")") && !ConversationEdits.SameCall("A(\"a b\")", "A(\"ab\")"),
+                "calls split at ; outside quotes; spaces inside quotes count");
+        }
+    }
+
+    static void RelinkOnlyCases()
+    {
+        var fH1 = Fingerprint.Node("FlowHub", "", "", "", "");
+        var fJ = Fingerprint.Node("FlowJump", "", "", "", "");
+        var fL1 = FpLine("0xC4", "Hello"); var fL3 = FpLine("0xC4", "Good"); var fL2 = FpLine("0xC4", "Question?");
+        var fO1 = FpLine("0xC1", "Yes"); var fO2 = FpLine("0xC1", "No");
+        string Expr(MemDb db, string id) => Node(db, id)?["Expression"]?.GetValue<string>();
+
+        Case("flow edit: a relink that holds only while a rule does");
+        {
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "ro-hub", ("m1", EditFile(
+                Edit("swap", "relink", "0xH1", fH1, $$""", "from": "0xL5", "to": {"id": "0xL1", "expect": "{{fL1}}"}, "only": "M.War", "entry": "0xQ1" """))));
+            Ok(rec.Edits[0].Applied && Outs(db, "0xH1") == "0xQ1", "the hub leads to the new condition: " + Outs(db, "0xH1") + " " + rec.Edits[0].Reason);
+            Ok(Node(db, "0xQ1")?["$file"]?.GetValue<string>() == "FlowConditionData" && Expr(db, "0xQ1") == "M.War" && Outs(db, "0xQ1", 0) == "0xL1" && Outs(db, "0xQ1", 1) == "0xL5",
+                "where the rule holds to L1, else to L5 as before");
+            Ok(rec.Edits[0].Conditions.Any(c => c.id == "0xQ1" && c.expr == "M.War") && Node(db, "0xQ1")?["Parent"]?.GetValue<string>() == "0xA0", "its rule is listed for the compile check; it sits beside the hub");
+
+            var menu = RunEditsOn(FlowGraph(), "ro-menu", ("m1", EditFile(
+                Edit("unlink", "relink", "0xL2", fL2, """, "from": "0xO1", "only": "M.War", "entry": "0xQ2" """),
+                Edit("link", "relink", "0xL3", fL3, $$""", "to": {"id": "0xL4", "expect": "{{FpLine("0xC4", "Bad")}}"}, "only": "M.War", "entry": "0xQ3" """))));
+            Ok(menu.rec.Edits[0].Applied && Outs(menu.db, "0xL2") == "0xQ2,0xK1" && Outs(menu.db, "0xQ2", 0) == "" && Outs(menu.db, "0xQ2", 1) == "0xO1",
+                "an answer taken out of a menu while the rule holds: " + Outs(menu.db, "0xL2"));
+            Ok(!menu.rec.Edits[1].Applied && menu.rec.Edits[1].Reason.Contains("answer in a menu"), "a way on added to a plain line only while a rule holds: refused (it would stop there): " + menu.rec.Edits[1].Reason);
+
+            var jump = RunEditsOn(FlowGraph(), "ro-jump", ("m1", EditFile(
+                Edit("j", "relink", "0xJ2", fJ, $$""", "from": "0xL4", "to": {"id": "0xL3", "expect": "{{fL3}}"}, "only": "M.War", "entry": "0xQ4" """))));
+            Ok(jump.rec.Edits[0].Applied && Node(jump.db, "0xJ2")?["Target"]?.GetValue<string>() == "0xQ4" && Outs(jump.db, "0xQ4", 0) == "0xL3" && Outs(jump.db, "0xQ4", 1) == "0xL4",
+                "a jump goes to a condition beside both places: " + jump.rec.Edits[0].Reason);
+            var far = RunEditsOn(FlowGraph(), "ro-jump-far", ("m1", EditFile(
+                Edit("j", "relink", "0xJ1", fJ, $$""", "conversation": "$prologue:StoryPack_X", "from": "0xL3", "to": {"id": "0xM1", "expect": "{{FpLine("0xC4", "Elsewhere")}}"}, "only": "M.War", "entry": "0xQ5" """)
+                    .Replace("\"conversation\": \"Conv_A\", ", ""))));
+            Ok(!far.rec.Edits[0].Applied && far.rec.Edits[0].Reason.Contains("same part"), "a jump whose old and new places are in different parts: refused: " + far.rec.Edits[0].Reason);
+            var noId = RunEditsOn(FlowGraph(), "ro-noid", ("m1", EditFile(
+                Edit("n", "relink", "0xH1", fH1, $$""", "from": "0xL5", "to": {"id": "0xL1", "expect": "{{fL1}}"}, "only": "M.War" """),
+                Edit("u", "relink", "0xH1", fH1, $$""", "from": "0xL5", "to": {"id": "0xL1", "expect": "{{fL1}}"}, "only": "M.War", "entry": "0xL3" """))));
+            Ok(noId.rec.Edits.All(x => !x.Applied) && Outs(noId.db, "0xH1") == "0xL5", "no id, or an id in use: refused: " + string.Join(" | ", noId.rec.Edits.Select(x => x.Reason)));
+            var opt = RunEditsOn(Graph(), "ro-opt", ("m1", EditFile(
+                Edit("o", "relink", "0xL2", fL2, $$""", "from": "0xO1", "to": {"id": "0xO2", "expect": "{{fO2}}"}, "only": "M.War", "entry": "0xQ6" """))));
+            Ok(opt.rec.Edits[0].Applied && Outs(opt.db, "0xL2") == "0xQ6,0xK1" && Outs(opt.db, "0xQ6", 0) == "0xO2" && Outs(opt.db, "0xQ6", 1) == "0xO1", "an answer swapped for another while the rule holds");
         }
     }
 
