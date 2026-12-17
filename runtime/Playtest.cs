@@ -190,15 +190,20 @@ public static class Playtest
     {
         Armed = false;
         Perf.Stop();
-        Shot("end");
+        // A screenshot is written at the end of the frame, and a second one in the same frame replaces it: an action's
+        // own "shot" with its "stop" is kept as the last picture.
+        if (_shotFrame != Time.frameCount) Shot("end");
         Say("Playtest finished: " + why);
         try { _tx?.Dispose(); } catch { }
         _tx = null;
     }
 
+    static int _shotFrame = -1;
+
     public static void Shot(string name)
     {
         if (_dir == null) return;
+        _shotFrame = Time.frameCount;
         try
         {
             ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png"), 1);
@@ -326,7 +331,9 @@ public static class Playtest
             {
                 var menu = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
                 if (menu == null) { _stage = 0; _at = now + 2; return; }
-                Shot("menu");
+                // The screenshot is written at the end of the frame: whatever starts the game in this frame would hide
+                // the menu (and the kit's line on it) first, so the next step goes on.
+                if (!_menuShot) { _menuShot = true; Shot("menu"); _at = now + 1; return; }
                 if (_menuOnly) { Stop("the main menu (\"menuOnly\")"); return; }
                 if (_loadTurn > 0 || _loadFile != null) { LoadStart(now); return; }
                 menu.OnNewGameClick();
@@ -377,6 +384,7 @@ public static class Playtest
     /// <summary>"load": the newest save of the playtest campaign, of this story, made at the start of the turn asked for
     /// (a turn save); never a save of another campaign.</summary>
     static float _menuWaitSaid;
+    static bool _menuShot;
 
     /// <summary>The UI panels showing now (the main menu wait says what is in its way).</summary>
     static string ShowingPanels()
