@@ -8,7 +8,7 @@ import { type Mod, keyFor, migrateMod, renameMod, folderFor, folderTies, folderI
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
 import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
-import { normalizeIndex, storyPacks } from '../src/lib/gameindex.ts';
+import { normalizeIndex, storyName, storyPacks } from '../src/lib/gameindex.ts';
 import { artImage, sampleMod } from './sample-mod.ts';
 import { addImage, fromBase64, imageName, pngSize, pngHasClear, toBase64 } from '../src/lib/images.ts';
 import { MENU_BAND, MENU_LOGO, logoProblems, menuLayout } from '../src/lib/types/menulook.ts';
@@ -2136,6 +2136,8 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
     entities: { NewsData: [{ id: '1', name: 'N', packs: ['StoryPack_B'] }] } } as any);
   ok(storyPacks(fake).map(p => p.NameInDatabase).join() === 'StoryPack_A,StoryPack_B,StoryPack_C', 'a story pack with no flow folder, turns or records is not offered: ' + storyPacks(fake).map(p => p.NameInDatabase).join());
   ok(storyPacks(fake, 'StoryPack_Empty').length === 4, 'the mod’s own story stays listed even when empty');
+  ok(storyName(null, TNL) === 'The Neutral Lens' && storyName(null, 'StoryPack_Main') === 'Sordland' && storyName(null, 'StoryPack_Some_New') === 'Some New' && storyName(fake, 'StoryPack_A') === 'StoryPack_A',
+    'story names: the index’s, else the known stories’, else the pack’s name in words');
   if (ix) ok(!storyPacks(normalizeIndex(structuredClone(ix))).some(p => p.NameInDatabase === 'StoryPack_Galmland') && storyPacks(ix).some(p => p.NameInDatabase === TNL), 'the game index: Galmland (unreleased) is left out, The Neutral Lens is offered');
 }
 
