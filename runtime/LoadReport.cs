@@ -61,6 +61,7 @@ public static class LoadReport
             var line = rec.Error != null ? rec.ToString() : rec.Edits != null
                 ? $"{rec.ModId} → conversation edits: {rec.Edits.Count(e => e.Applied)}/{rec.Edits.Count} applied, {found} in the running game"
                 : rec.File.StartsWith("kit/", StringComparison.Ordinal) ? $"{rec.ModId} → {rec.File}: {found}/{rec.Added.Count} {Kit.Word(rec.File.Substring(4))} ready"
+                : rec.File.StartsWith(Localisation.Folder + "/", StringComparison.Ordinal) ? $"{rec.ModId} → {rec.File}.json (translation)"
                 : $"{rec.ModId} → {rec.File}: {found}/{rec.Items.Count} in the running game";
             if (rec.Error == null)
             {

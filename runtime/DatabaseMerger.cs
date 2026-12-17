@@ -43,6 +43,7 @@ public static class DatabaseMerger
         var vanilla = new Vanilla(db);
         var edits = new ConversationEdits.Shared();
         Kit.Clear();
+        Localisation.Clear();
         foreach (var mod in mods)
         {
             var before = new Dictionary<string, MergeDb.Snapshot>(StringComparer.Ordinal);   // file → its text before this mod
@@ -131,6 +132,15 @@ public static class DatabaseMerger
                     Kit.AddImages(mod, irec);
                     if (irec.Problems.Count > 0) warn(irec.ToString()); else info(irec.ToString());
                 }
+                // Translations: a bad file is reported, the mod still loads.
+                foreach (var (language, path) in mod.LangFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    var lrec = new MergeRecord { ModId = mod.Id, File = $"{Localisation.Folder}/{language}" };
+                    records.Add(lrec);
+                    try { Localisation.Read(language, StoryMod.ReadText(path), lrec); }
+                    catch (Exception e) { lrec.Problems.Add($"lang/{language}.json not read: {e.Message}"); }
+                    if (lrec.Problems.Count > 0) warn(lrec.ToString()); else info(lrec.ToString());
+                }
                 foreach (var (rec, ops) in kitOps)
                 {
                     Kit.Commit(ops, rec, op => vanilla.Item("OperationData", "NameInDatabase\0" + op) != null,
@@ -146,6 +156,16 @@ public static class DatabaseMerger
             try { db.Set(file, GameFlowOps.StripMarkers(db.Get(file), GameFlowOps.Chapters)); }
             catch (Exception e) { warn($"{file}: could not tidy the schedule markers: {e.Message}"); }
         }
+        // What a player of another language sees: the translations that name a record by name, and the game's texts the
+        // mods changed (their translations are not shown).
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Localisation.Resolve((file, name) => vanilla.Current(file, "NameInDatabase\0" + name)?["Id"]?.GetValue<string>());
+            foreach (var (file, game) in vanilla.Kept) if (Localisation.HasPlayerText(file)) Localisation.NoteChanges(file, game, db.GetUtf8(file));
+            if (Localisation.Active) info($"Translations: {Localisation.ChangedCount} game record(s) and line(s) with texts the mods changed, noted in {sw.ElapsedMilliseconds} ms.");
+        }
+        catch (Exception e) { warn($"Translations: could not note the texts mods changed: {e.Message}"); }
         // Panel titles the game shows from a text of its own (the Prologue Choices heading): what the mods made them.
         try
         {
@@ -194,6 +214,8 @@ public static class DatabaseMerger
         readonly Dictionary<string, (byte[] bytes, Dictionary<string, (int s, int e)> keys)> _index = new(StringComparer.Ordinal);
         public Vanilla(MergeDb db) => _db = db;
         public void Keep(string file) { if (!_bytes.ContainsKey(file) && _db.Has(file)) _bytes[file] = _db.GetUtf8(file); }
+        /// <summary>Every file a mod changed, as the game had it.</summary>
+        public IEnumerable<(string file, byte[] bytes)> Kept => _bytes.Select(kv => (kv.Key, kv.Value));
         public JsonObject Item(string file, string fieldKey) => Find(file, fieldKey, vanilla: true);
         public JsonObject Current(string file, string fieldKey) => Find(file, fieldKey, vanilla: false);
         JsonObject Find(string file, string fieldKey, bool vanilla)

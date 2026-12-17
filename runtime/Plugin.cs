@@ -65,6 +65,9 @@ public static class Plugin
             typeof(PtMusic), typeof(PtSound), typeof(PtStopMusic), typeof(PtLookAt), typeof(PtCardShot));
     }
 
+    /// <summary>The translation hooks: put in after the merge, and only when a mod needs them (LocalisationHooks.Install).</summary>
+    internal static void PatchLocalisation() => Patch(typeof(LocalizeText), typeof(LocalizeKey), typeof(LocalizeDynamic));
+
     static void Patch(params Type[] patches)
     {
         // KitLoader patches nothing by itself: each group is applied here, one class at a time, so a game update that
@@ -127,9 +130,13 @@ static class MergeBeforeParse
             if (db == null) { Plugin.Log.Error("The game's database is not loaded yet; story mods not merged."); return; }
             try { GameIndex.Collect(db, Plugin.Log); }
             catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
+            // The game's own translations can only go stale for a player who starts the game in another language.
+            try { Localisation.NoteGameChanges = LocalPlayerSettings.GetInt("CurrentLanguage", 0) != 0; } catch { Localisation.NoteGameChanges = true; }
             var sw = System.Diagnostics.Stopwatch.StartNew();
             Plugin.LastMerge = DatabaseMerger.Apply(new GameDatabaseTexts(db), Plugin.Mods, s => Plugin.Log.Msg(s), s => Plugin.Log.Warning(s));
             Plugin.Log.Msg($"Merged {Plugin.LastMerge.Count(r => r.Error == null)} of {Plugin.LastMerge.Count} mod file(s) into the database in {sw.ElapsedMilliseconds} ms.");
+            // Translations: hooked only when a mod ships one or changed a game text (or for research, see LocalisationHooks).
+            try { LocalisationHooks.Install(Plugin.ModsDir); } catch (Exception e) { Plugin.Log.Warning("Translations: " + e.Message); }
             // The merge's copies are garbage now, and so are the game's texts of the files it replaced.
             if (Plugin.Mods.Count > 0) Memory.Trim("the merge", game: true);
         }

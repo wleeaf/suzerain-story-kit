@@ -295,6 +295,7 @@ static class SelfTest
             HudSlotCases();
             UnitTypeAttemptCases();
             CameraBoundsCases();
+            LocalisationCases();
         }
         catch (Exception e) { _fail++; Console.WriteLine($"  FAIL [{_case}] threw {e}"); }
         finally { try { Directory.Delete(_root, true); } catch { } }
@@ -2407,6 +2408,132 @@ static class SelfTest
             Ok(a2.Count == 0 && r2.Count == 0, "a bar that already matches is left as it is");
             var (a3, r3) = HudSlotsKit.Plan(null, null);
             Ok(a3.Count == 0 && r3.Count == 0, "nothing to go by: nothing changes");
+        }
+    }
+
+    static void Lang(string modDir, string language, string json)
+    {
+        Directory.CreateDirectory(Path.Combine(modDir, "lang"));
+        File.WriteAllText(Path.Combine(modDir, "lang", language + ".json"), json);
+    }
+
+    static void LocalisationCases()
+    {
+        const int zh = 1, cs = 3;
+        Case("translations: lang/<Language>.json is found; other files in lang/ are not; a mod with only translations is a mod");
+        {
+            var sm = NewStoryMods("lang-discover");
+            var dir = Mod(sm, "a", M("a"));
+            Lang(dir, "Chinese", """{"texts": []}""");
+            Lang(dir, "czech", """{"texts": []}""");
+            Lang(dir, "Klingon", """{"texts": []}""");
+            File.WriteAllText(Path.Combine(dir, "lang", "notes.txt"), "x");
+            var problems = new List<ModProblem>(); var said = new List<string>();
+            var mods = StoryMod.Discover(sm, problems, said.Add);
+            Ok(mods.Count == 1 && mods[0].LangFiles.Keys.OrderBy(k => k).SequenceEqual(new[] { "Chinese", "Czech" }), "Chinese and Czech (any case): " + string.Join(",", mods.FirstOrDefault()?.LangFiles.Keys.ToList() ?? new List<string>()));
+            Ok(said.Count(x => x.Contains("lang/Klingon.json") || x.Contains("lang/notes.txt")) == 2, "the others are named as ignored: " + string.Join(" | ", said));
+            Ok(problems.Count == 0, "no \"changes nothing\" problem: " + string.Join(" | ", problems.Select(p => p.Message)));
+        }
+
+        Case("translations: a game text a mod changed shows the mod's text, not the game's stale translation; the rest keep theirs");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-stale");
+            Mod(sm, "a", M("a"),
+                ("ConversationData.json", """{"items": [{"NameInDatabase": "Conv_A", "$patch": true, "ConversationProperties": {"Title": "A by the mod"}}]}"""),
+                ("FlowDialogueFragmentData.json", """{"items": [{"Id": "0xF1", "Text": "hello from the mod"}]}"""));
+            Load(sm, db);
+            Ok(Localisation.Active && Localisation.ChangedCount == 2, "two records noted: " + Localisation.ChangedCount);
+            Ok(Localisation.Pick(zh, "0x01", "A by the mod", "甲") == "A by the mod", "the changed title: the mod's English");
+            Ok(Localisation.Pick(zh, "0x01", "s", "副") == "副", "the same record's unchanged subtitle keeps its translation");
+            Ok(Localisation.Pick(zh, "0x02", "B", "乙") == "乙", "a record the mod didn't touch keeps its translation");
+            Ok(Localisation.Pick(cs, "0xF1", "hello from the mod", "ahoj") == "hello from the mod", "a rewritten line (Czech)");
+            Ok(Localisation.Pick(zh, "0xF1", "hello from the mod", "hello from the mod") == "hello from the mod", "no translation: the text");
+            Ok(Localisation.Pick(0, "0x01", "A by the mod", "A by the mod") == "A by the mod", "English: as the game shows it");
+        }
+
+        Case("translations: taking a text out (a list element removed) or new items are not changed texts");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-subset");
+            Mod(sm, "a", M("a"),
+                ("ConversationData.json", """{"items": [{"NameInDatabase": "Conv_B", "$patch": true, "$removeFrom": {"Tags": ["t2"]}}, {"Id": "0x09", "NameInDatabase": "Conv_New", "ConversationProperties": {"Title": "New"}}]}"""));
+            var (_, recs, _) = Load(sm, db);
+            Ok(recs.All(r => r.Error == null), "merged: " + string.Join(" | ", recs));
+            Ok(Localisation.ChangedCount == 0 && !Localisation.Active, "nothing noted: " + Localisation.ChangedCount);
+        }
+
+        Case("translations: a mod's own translations, by id and by file and name, matched on the English they translate");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-mine");
+            var dir = Mod(sm, "a", M("a"),
+                ("ConversationData.json", """{"items": [{"Id": "0x09", "NameInDatabase": "Conv_New", "ConversationProperties": {"Title": "New talk"}}, {"NameInDatabase": "Conv_A", "$patch": true, "ConversationProperties": {"Title": "A by the mod"}}]}"""));
+            Lang(dir, "Chinese", $$"""
+                {"texts": [
+                  {"id": "0x09", "field": "ConversationProperties.Title", "expect": "{{Fingerprint.Text("New talk")}}", "text": "新谈话"},
+                  {"file": "ConversationData", "name": "Conv_A", "source": "A by the mod", "text": "模组的甲"},
+                  {"id": "0xF1", "source": "hi", "text": "你好"},
+                  {"id": "0x02", "source": "an English the record doesn't have", "text": "错"}
+                ]}
+                """);
+            var (_, recs, _) = Load(sm, db);
+            var lrec = recs.FirstOrDefault(r => r.File == "lang/Chinese");
+            Ok(lrec != null && lrec.Problems.Count == 0 && lrec.Notes.Any(n => n.Contains("4 translated")), "read: " + lrec);
+            Ok(Localisation.TranslationCount(zh) == 4 && Localisation.TranslationCount(cs) == 0, "counted per language");
+            Ok(Localisation.Pick(zh, "0x09", "New talk", "New talk") == "新谈话", "a new record of the mod");
+            Ok(Localisation.Pick(zh, "0x01", "A by the mod", "甲") == "模组的甲", "a game record the mod changed, named by file and name");
+            Ok(Localisation.Pick(zh, "0xF1", "hi", "嗨") == "你好", "a game line the mod didn't change (a translation mod)");
+            Ok(Localisation.Pick(zh, "0x02", "B", "乙") == "乙", "written for another English: not used");
+            Ok(Localisation.Pick(cs, "0x09", "New talk", "New talk") == "New talk", "another language: the English");
+            Ok(Localisation.Pick(zh, "0x09", "  New talk\r\n", "x") == "新谈话", "spaces and line ends around the text don't matter (the kit's fingerprint)");
+        }
+
+        Case("translations: when the English changes (the mod's update, another mod) the translation is no longer shown");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-later");
+            var a = Mod(sm, "01_a", M("a"), ("ConversationData.json", """{"items": [{"NameInDatabase": "Conv_A", "$patch": true, "ConversationProperties": {"Title": "A by a"}}]}"""));
+            Lang(a, "Chinese", """{"texts": [{"file": "ConversationData", "name": "Conv_A", "source": "A by a", "text": "甲A"}]}""");
+            Mod(sm, "02_b", M("b"), ("ConversationData.json", """{"items": [{"NameInDatabase": "Conv_A", "$patch": true, "ConversationProperties": {"Title": "A by b"}}]}"""));
+            Load(sm, db);
+            Ok(Localisation.Pick(zh, "0x01", "A by b", "甲") == "A by b", "b's English, neither a's translation nor the game's");
+        }
+
+        Case("translations: a later mod's translation of the same text wins; a bad file or entry is reported and the mod still loads");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-order");
+            var a = Mod(sm, "01_a", M("a"), ("ConversationData.json", """{"items": [{"Id": "0x09", "NameInDatabase": "Conv_New", "ConversationProperties": {"Title": "New"}}]}"""));
+            Lang(a, "Chinese", """{"texts": [{"id": "0x09", "source": "New", "text": "新一"}]}""");
+            var b = Mod(sm, "02_b", M("b"));
+            Lang(b, "Chinese", """{"texts": [{"id": "0x09", "source": "New", "text": "新二"}, {"id": "0x09", "text": "no source"}, {"source": "x", "text": "no record"}, {"id": "0x09", "source": "y"}]}""");
+            Lang(b, "Czech", "{not json");
+            Lang(b, "Japanese", """{"texts": [{"file": "ConversationData", "name": "Conv_Gone", "source": "x", "text": "y"}]}""");
+            var (_, recs, _) = Load(sm, db);
+            Ok(Localisation.Pick(zh, "0x09", "New", "New") == "新二", "b's");
+            var zr = recs.First(r => r.ModId == "b" && r.File == "lang/Chinese");
+            Ok(zr.Problems.Count == 3 && zr.Problems.Any(p => p.Contains("which English")) && zr.Problems.Any(p => p.Contains("names no record")) && zr.Problems.Any(p => p.Contains("no \"text\"")),
+               "three bad entries: " + string.Join(" | ", zr.Problems));
+            Ok(recs.First(r => r.ModId == "b" && r.File == "lang/Czech").Problems.Single().Contains("not valid JSON"), "broken file");
+            Ok(recs.First(r => r.ModId == "b" && r.File == "lang/Japanese").Problems.Single().Contains("no record Conv_Gone"), "a name the game doesn't have");
+            Ok(recs.Where(r => r.ModId == "a").All(r => r.Error == null && !r.ModLeftOut), "a loaded");
+        }
+
+        Case("translations: a mod left out (a broken data file) adds no translations; a new load forgets the last one's");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-failed");
+            var a = Mod(sm, "a", M("a"), ("ConversationData.json", "{broken"));
+            Lang(a, "Chinese", """{"texts": [{"id": "0x01", "source": "A", "text": "甲"}]}""");
+            Load(sm, db);
+            Ok(Localisation.TranslationCount(zh) == 0 && !Localisation.Active, "none: " + Localisation.TranslationCount(zh));
+        }
+
+        Case("translations: a key's id (Localize(text, \"id.path\"))");
+        {
+            Ok(Localisation.IdOfKey("0x0100006900001431.DecreeProperties.Title") == "0x0100006900001431" && Localisation.IdOfKey("Conversation.You") == "Conversation"
+               && Localisation.IdOfKey("x") == null && Localisation.IdOfKey(null) == null, "up to the first dot");
         }
     }
 

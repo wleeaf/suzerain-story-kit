@@ -29,6 +29,8 @@ public class StoryMod
     public Dictionary<string, string> KitFiles = new(StringComparer.Ordinal);
     /// <summary>Picture name (file name without .png) → path of the mod's images/&lt;name&gt;.png (see <see cref="ImageKit"/>).</summary>
     public Dictionary<string, string> Images = new(StringComparer.Ordinal);
+    /// <summary>lang/&lt;Language&gt;.json: the mod's translations (<see cref="Localisation"/>), language → path.</summary>
+    public Dictionary<string, string> LangFiles = new(StringComparer.Ordinal);
 
     public const int SupportedFormat = 1;
 
@@ -143,7 +145,17 @@ public class StoryMod
                         if (!ImageKit.NameOk(key)) { info?.Invoke($"{m.Id}: images/{name}: a picture's name may only use letters, digits, _ and -; ignored."); continue; }
                         m.Images[key] = file;
                     }
-                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0)
+                var lang = Path.Combine(dir, Localisation.Folder);
+                if (Directory.Exists(lang))
+                    foreach (var file in Directory.GetFiles(lang).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        int l = Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase) ? Localisation.LanguageOf(name) : -1;
+                        if (l < 0) { info?.Invoke($"{m.Id}: lang/{name} is not a translation (lang/<Language>.json, one of {string.Join(", ", Localisation.Languages.Skip(1))}); ignored."); continue; }
+                        m.LangFiles[Localisation.Languages[l]] = file;
+                    }
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.LangFiles.Count == 0)
                     problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json or kit/*.json files, so the mod changes nothing."));
                 mods.Add(m);
             }

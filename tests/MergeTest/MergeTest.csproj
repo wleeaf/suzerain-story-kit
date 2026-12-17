@@ -31,5 +31,6 @@
     <Compile Include="../../runtime/PanelTitles.cs" />
     <Compile Include="../../runtime/UnitTypeAttempts.cs" />
     <Compile Include="../../runtime/HudSlotsKit.cs" />
+    <Compile Include="../../runtime/Localisation.cs" />
   </ItemGroup>
 </Project>
