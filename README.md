@@ -66,6 +66,30 @@ Each op names at most one anchor (`with`, `before` or `after`); adding `turn` to
 turn. `turn`, `step` and `newStep` always count the game's own steps (as `game-index.json` shows them), however many
 steps this or earlier mods have inserted. `remove` takes fragments out of their step but never deletes a step.
 
+`"code"` ops of `$steps` (Story Kit 0.3.0) change the game's own code of a turn or step:
+
+```
+{"StoryPack": "StoryPack_Rizia", "$patch": true, "$steps": [
+  {"code": "stepStart", "turn": 3, "step": 2, "mode": "append", "expression": "RiziaDLC.Resources_Budget += 1;"},
+  {"code": "turnStart", "turn": 3, "mode": "set", "expression": "", "expect": "<fingerprint of the game's>"},
+  {"code": "turnCondition", "turn": 9, "mode": "or", "expression": "MyMod.Skip == false", "expect": "…",
+   "only": "MyMod.Rebel == true"},
+  {"code": "stepStart", "with": "Turn04_A_X", "mode": "append", "expression": "…"}]}
+```
+
+`code` is `stepStart` (a step's `OnStepStartInstruction`), `turnStart` (a turn's `OnTurnStartInstruction`) or
+`turnCondition` (the turn's `Condition`: a turn whose rule fails is skipped). The step is `turn` + `step` (the game's
+own steps, or a chapter's) or the step holding the fragment `with`; `before`, `after` and `newStep` are refused, and a
+chapter has no `turnStart` or `turnCondition` (its `onStart` is its own). `mode`: `append` (after the game's changes)
+or `set` for changes; `set`, `and` (`(game's) && (new)`) or `or` for a rule. `expect` (required except for `append`) is
+`Fingerprint.Text` of the game's own code: when it no longer fits (a game update) the op is left out and the load
+report says so. A second mod changing the same code goes on top of the first, and the report names it. `only` (a rule)
+keeps the game's code while it fails: `(only) && (new) || !(only) && (game's)` for a rule, an `if` for changes.
+
+**Starting values.** A game memory item's starting value is a `_Variables` patch by name, guarded like any patch:
+`{"name": "RiziaDLC.Resources_Energy", "$patch": true, "$expect": {"value": "<Fingerprint.Text of the game's>"}, "value": "15"}`.
+The game reads `_Variables` when a story starts, so a new game starts at the new value; a loaded save keeps its own.
+
 `"$turns"` (Story Kit 0.3.0) adds a mod's own **chapters** and changes chapter cards:
 
 ```
@@ -242,8 +266,8 @@ fields left out are filled in) with ids of the mod's own, and may use these plac
 | `replaceText` | `text` and/or `menuText`; or `entry`, `nodes` with a `"$copyOf": "$anchor"` node | changes the line in place, or puts a condition in front choosing between a copy with the new text and the game's line |
 | `redirect` | `to: {"id", "expect"}`, optional `entry`, `nodes` | the anchor goes on to another line of the same dialogue (behind a condition if given) |
 | `addScene` | `entry` (a `FlowFragment`), `nodes` | a container with its own start node after the anchor; it goes on to `$next`, or ends the conversation |
-| `setCode` (0.3.0) | `expression`, `mode` (`set`, `append`, `and`, `or`), optional `only` | the anchor, a game instruction or condition, gets new Lua in place: set (`""` removes an instruction's changes; `"true"` lets a condition always through), added after an instruction's own, or combined with a condition's rule; with `only` (a rule), the runtime writes the game's code and the new one side by side behind it |
-| `relink` (0.3.0) | a jump: `from` (its target now), `to`; any other node: `pin`, `from` and/or `to` | a jump goes to another node of the same conversation; otherwise on that pin the link to `from` goes to `to`, or `to` is added, or `from` is removed (a pin other than a condition's is never left empty) |
+| `setCode` (0.3.0) | `expression`, `mode` (`set`, `append`, `and`, `or`), optional `only`; or `"field": "StageDirections"` with `mode` `set`, `append` or `remove` | the anchor, a game instruction or condition, gets new Lua in place: set (`""` removes an instruction's changes; `"true"` lets a condition always through), added after an instruction's own, or combined with a condition's rule; with `only` (a rule), the runtime writes the game's code and the new one side by side behind it. With `field`, a line's (or option's) stage directions change instead: replaced, calls added after its own, or one call taken out (`expression` names it; whitespace outside quotes doesn't matter). Stage directions are a list of calls the game converts one by one, not Lua, so they take no `only`: the editor puts a copy of the line with the new calls behind a condition (`replaceText` with `$copyOf`) |
+| `relink` (0.3.0) | a jump: `from` (its target now), `to`; any other node: `pin`, `from` and/or `to`; optional `only` (a rule) and `entry` (an id for the condition it needs) | a jump goes to another node of the same conversation; otherwise on that pin the link to `from` goes to `to`, or `to` is added, or `from` is removed (a pin other than a condition's is never left empty). With `only`, a condition (`entry`) holds the change while the rule does: on a retarget it leads to `to` or `from`; a link or an unlink only when the node added or taken out is an answer of a menu (a condition with an empty pin hides an option, but would stop a line); a jump only when `to` and `from` share a parent (the condition takes the jump's place) |
 
 Any op may link its new nodes to lines of the game beside the anchor by their ids, listed with their fingerprints in
 `"links": [{"id", "expect"}]` and checked like `to`. The editor writes this for a "Continue at" a game line inside the
@@ -253,6 +277,11 @@ An op is applied whole or not at all. It is skipped, with the reason in the repo
 anchor is missing, the anchor is not in that conversation, a fingerprint differs (an earlier mod's change is named),
 an id is taken, or a node is malformed. Two mods editing one anchor both apply, in load order, and the report says
 which mod's edit came after which (`alsoEditedBy`). A later edit of the same mod still fits a line it rewrote itself.
+
+**Fingerprints and stage directions.** From dialogue index format 11, a line's fingerprint also covers its stage
+directions (`StageDirections`, appended when it has any), so an edit notices when the game changes who joins, the
+music or the sounds of a line. A line without stage directions keeps its old fingerprint, and an `expect` written
+against an older index (without them) still fits, except on a `StageDirections` change, which needs the new form.
 
 **Dialogue index.** With the game index the runtime writes `StoryMods/dialogue-index-<pack>.json` per story
 (`game-index.json` lists them under `dialogueIndexes`): every conversation, its dialogue graph in a compact form, and
@@ -313,7 +342,7 @@ item only describes the board, keyed by the same operation name.
 
 ```
 {"format": 1, "items": [{
-  "operation": "MyWar_Op",                 the OperationData's NameInDatabase (not one of the game's own)
+  "operation": "MyWar_Op",                 the OperationData's NameInDatabase (one of the game's own: a rebalance, below)
   "template": "Operation_1",               a game operation whose board the rest starts from (default Operation_1)
   "map": "MyWar_Valley",                   or: a war map of a mod (kit/WarMap.json), fought on in place of Pales
   "tiles": ["1", "2", "S1", ...],          tiles taking part (names as in the war index); omitted: the template's
@@ -353,11 +382,25 @@ item only describes the board, keyed by the same operation name.
 - Checked when the phase opens: tiles not on the map, units on tiles not taking part, land units on sea or ships on
   land, unknown unit types, objectives off the board. Each is left out and written to the log.
 
+**A game operation rebalanced** (Story Kit 0.3.0). An item named after one of the game's own operations
+(`Operation_1`, `Operation_2`, `Operation_Tutorial`) needs no `OperationData` or phases of its own: it changes the
+game's operation over its own board. The template is the operation itself; `map` (the operation stays on the Pales
+map) is refused and `settle` left out (the game's story follows the fight). Every list it gives replaces the game's
+(a tile setup is still completed tile by tile from the game's); with its own `tiles`, the whole board is its own
+(the game's lists name tiles it may have left out). What it leaves out stays the game's exactly, rules and tile
+changes included: the game's unit layouts and their overrides, its tile overrides (a stronger border fort by rule
+still applies on top of a fort the mod sets), its city lists. Its `events` are added to the game's own, its
+`objectives` start with it, its `settings` hold while it runs. The first mod to name a game operation keeps it; a
+second is refused ("already rebalanced by"). Other mods' operations built on that operation as their template still
+start from the game's board, not the rebalanced one.
+
 **How it runs.** When a war phase opens (`WarFlowManager.SetupWarFragmentCoroutine`, first step; the game inlines
 `WarOperationManager.Setup` there), the runtime builds a fresh `WarOperationData` for the phase's operation from the
 kit item and the template, and puts it among the game's operations. The coroutine then picks it by name like any
 other, and only after that restores a saved board, so loading a save mid-war works: saves keep names (fragment, tiles,
-unit types, objectives) and the board is rebuilt from the same kit data every time. The operation's `settings` replace
+unit types, objectives) and the board is rebuilt from the same kit data every time. For a game operation rebalanced,
+the board is a copy of the game's own `WarOperationData` with the mod's parts in place, and the game's own is kept
+aside, so each phase starts again from it and the war index still lists the game's. The operation's `settings` replace
 the game's war settings while its phases run and are put back at the next other phase or when the war map is left
 (`MapManager.LoadMap`). Objectives are added to `WarObjectiveManager`'s list (`Setup`, `SetupFromSaveData`); one with
 `startWithOperation` is started when a phase is set up fresh (otherwise use the Lua `StartObjective("name")`).
