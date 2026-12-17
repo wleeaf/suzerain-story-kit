@@ -23,7 +23,8 @@
       return at;
     }));
   });
-  const main = $derived(ty.parts.map((p, i) => ({ p, i })).filter(x => !x.p.advanced));
+  // (a part none of whose fields shows for this item, like a meter's tiers for an amount, is left out)
+  const main = $derived(ty.parts.map((p, i) => ({ p, i })).filter(x => !x.p.advanced && x.p.fields.some(visible)));
   const adv = $derived(ty.parts.map((p, i) => ({ p, i })).filter(x => x.p.advanced));
   const letter = (k: number) => String.fromCharCode(65 + k);
 

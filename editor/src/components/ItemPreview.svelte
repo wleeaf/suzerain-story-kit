@@ -250,6 +250,20 @@
       </div>
       {#if String(item.keywords).trim()}<p class="foot">Linked from: {item.keywords}</p>{/if}
     </div>
+  {:else if item.type === 'character'}
+    <div class="speaks" aria-label="A line of theirs, as the game shows it">
+      <div class="por">{#if pic(item.portrait)}<img src={pic(item.portrait)} alt="" />{/if}</div>
+      <div><b style:color={/^#?[0-9a-f]{6}$/i.test(String(item.colour ?? '').trim()) ? '#' + String(item.colour).trim().replace(/^#/, '') : '#c8b27a'}>{(item.title || 'Untitled').toUpperCase()} :</b>
+        <p>A line of theirs looks like this.</p><small>Continue…</small></div>
+    </div>
+    {#if item.role?.trim()}<p class="foot">Their title: {item.role}</p>{/if}
+  {:else if item.type === 'turn'}
+    {@const game = String((app.index as any)?.gameflow?.find((f: any) => f.StoryPack === app.mod.pack)?.Turns?.[Number(item.after) - 1]?.TransitionTitle ?? '').split(/<br\s*\/?>/i)}
+    {@const lines = item.kind === 'card' && item.keepTitle ? [game[0] || 'The game’s title', String(item.subtitle ?? '').trim() || game[1]] : [item.title || 'Untitled', item.subtitle]}
+    <div class="tcard" aria-label="The chapter card, as the game shows it">
+      {#if pic(item.picture)}<img src={pic(item.picture)} alt="" />{/if}
+      <div><h5>{lines[0]}</h5>{#if String(lines[1] ?? '').trim()}<p>{lines[1]}</p>{/if}</div>
+    </div>
   {:else if item.type === 'menulook' && look}
     {@const L = look.at.logo}
     {@const H = MENU_BAND.h}
@@ -390,6 +404,17 @@
   .hud .line { margin: .6rem 0 0; font: 400 .88rem/1.4 var(--type); }
   .hud .foot { color: #c3ccc2; border-top-color: #ffffff30; }
   .nothing { margin: .3rem .2rem; color: var(--muted); font-size: .9rem; }
+  .speaks { display: flex; gap: .8rem; align-items: center; background: #0b0b0b; color: #e8e1cf; padding: 1rem; border-radius: 6px; }
+  .speaks .por { flex: none; width: 76px; height: 76px; border-radius: 50%; border: 2px solid #7b6a48; overflow: hidden; background: #2a2622; }
+  .speaks .por img { width: 100%; height: 100%; object-fit: cover; }
+  .speaks b { font: 400 .8rem/1.2 var(--type); letter-spacing: .02em; }
+  .speaks p { margin: .3rem 0 .4rem; font: 400 .85rem/1.4 var(--type); }
+  .speaks small { font: 700 .75rem/1 var(--type); color: #c8b27a; }
+  .tcard { position: relative; aspect-ratio: 16 / 9; background: #111; border-radius: 6px; overflow: hidden; display: grid; place-items: center; }
+  .tcard img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .75; }
+  .tcard div { position: relative; text-align: center; color: #f2ead6; text-shadow: 0 1px 6px #000; }
+  .tcard h5 { margin: 0; font: 400 1.4rem/1.2 var(--type); letter-spacing: .08em; text-transform: uppercase; }
+  .tcard p { margin: .3rem 0 0; font: 400 .9rem/1.3 var(--type); }
   .sv { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
   .sv > div { display: flex; flex-direction: column; gap: .15rem; padding: .45rem .55rem; border: 1px solid var(--rule); font: 400 .8rem/1.35 var(--type); }
   .sv b { font: 700 .78rem/1 var(--caps); letter-spacing: .14em; text-transform: uppercase; color: var(--form); }
