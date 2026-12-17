@@ -38,7 +38,7 @@ export const mapplaceedit: ContentType = {
     { title: 'The place', fields: [
       { key: 'record', kind: 'recpick', files: [FILE], label: 'Place of the game', hint: 'Search by name.', placeholder: 'Pick a place' },
       { key: 'original', kind: 'recshow', label: 'As the game has it', hint: 'From your game. It is not copied into your mod.',
-        at: it => it.record ? { file: FILE, name: it.record, paths: [F.title, F.subtitle, F.picture, F.description, GROUPS], names: { Title: 'name', ConditionalStatusEffectGroups: 'status groups' } } : null },
+        at: it => it.record ? { file: FILE, name: it.record, paths: [F.title, F.subtitle, F.picture, F.description, GROUPS], names: { Title: 'name', Subtitle: 'subtitle', Description: 'description', ConditionalStatusEffectGroups: 'status groups' } } : null },
     ] },
     { title: 'Its information', fields: [
       { key: 'newTitle', kind: 'text', label: 'Name', hint: 'On the map and at the top of its information.', placeholder: 'Empty: keep the game’s' },
