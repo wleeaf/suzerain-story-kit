@@ -264,6 +264,7 @@ static class SelfTest
             WarCases();
             MenuMarkerCases();
             PanelTitleCases();
+            UnitTypeAttemptCases();
             CameraBoundsCases();
         }
         catch (Exception e) { _fail++; Console.WriteLine($"  FAIL [{_case}] threw {e}"); }
@@ -1829,6 +1830,43 @@ static class SelfTest
             Ok(b.x0 > 1.104 + 0.1 && b.x1 < 2.578 - 0.1 && b.z1 < 0.687 - 0.1, "tighter than 2.0.0's outer box");
             var tiny = WarMapKit.CameraBounds(Box(0.4, 0, 0.5, 0.05), sheet, game);
             Ok(tiny.x0 == tiny.x1 && tiny.z0 == tiny.z1, $"a camera box smaller than the margins keeps its middle: {tiny}");
+        }
+    }
+
+    static void UnitTypeAttemptCases()
+    {
+        var city = new UnitTypeSpec { Name = "Mod_City", Mod = "m", Base = "City_Ziqes", Class = "City" };
+        var tank = new UnitTypeSpec { Name = "Mod_Tank", Mod = "m", Base = "Tank_X" };
+        Case("unit types: a story without a war says so once a game, never leaves a unit type out");
+        {
+            var a = new UnitTypeAttempts();
+            var (m1, w1) = a.BaseNotFound(city, warFolder: false);
+            var (m2, _) = a.BaseNotFound(city, warFolder: false);
+            Ok(m1 != null && !w1 && m1.Contains("not loaded in this story"), "information, not a warning: " + m1);
+            Ok(m2 == null, "said once: " + m2);
+            Ok(a.ShouldTry("Mod_City"), "still tried when asked again");
+            a.NewGame();
+            Ok(a.BaseNotFound(city, warFolder: false).message != null, "said again in the next game");
+        }
+        Case("unit types: left out in one game, tried again when the next starts or loads");
+        {
+            var a = new UnitTypeAttempts();
+            var (m, w) = a.BaseNotFound(city, warFolder: true);
+            Ok(w && m.Contains("left out"), "a base missing from a war's folder is a warning: " + m);
+            var why = a.Unfit(tank, "it is a NavalUnit but its base Tank_X is a LandUnit");
+            Ok(why.Contains("left out"), "an unfit base is left out: " + why);
+            Ok(!a.ShouldTry("Mod_City") && !a.ShouldTry("Mod_Tank"), "not tried again in the same game");
+            a.NewGame();
+            Ok(a.ShouldTry("Mod_City") && a.ShouldTry("Mod_Tank"), "a new game tries both again");
+        }
+        Case("unit types: a story without a war first, then one with it: made, never left out");
+        {
+            var a = new UnitTypeAttempts();
+            a.BaseNotFound(city, warFolder: false);    // The Neutral Lens: the production panel asks, no war folder
+            a.NewGame();                               // the player loads a Rizia save
+            Ok(a.ShouldTry("Mod_City"), "tried in the Rizia game");
+            a.Made("Mod_City");
+            Ok(a.BaseNotFound(city, warFolder: false).message != null, "made, then waiting again only if not found again");
         }
     }
 

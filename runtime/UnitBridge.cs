@@ -17,7 +17,7 @@ namespace ModKit.Runtime;
 static class UnitBridge
 {
     static readonly Dictionary<string, WarUnitTypeData> _made = new(StringComparer.Ordinal);
-    static readonly HashSet<string> _failed = new(StringComparer.Ordinal);
+    static readonly UnitTypeAttempts _attempts = new();
     static string _dir;
 
     static void Log(string s) => Plugin.Log.Msg("Units: " + s);
@@ -58,11 +58,16 @@ static class UnitBridge
     public static WarUnitTypeData Get(string name)
     {
         if (_made.TryGetValue(name, out var have) && have != null) return have;
-        if (!Kit.UnitTypes.TryGetValue(name, out var spec) || _failed.Contains(name)) return null;
+        if (!Kit.UnitTypes.TryGetValue(name, out var spec) || !_attempts.ShouldTry(name)) return null;
         var b = GameUnit(spec.Base);
-        if (b == null) { _failed.Add(name); Warn($"{spec.Mod}: unit type {name}: its base {spec.Base} is not one of the game's unit types (or not loaded yet); left out."); return null; }
+        if (b == null)
+        {
+            var (say, warn) = _attempts.BaseNotFound(spec, !string.IsNullOrEmpty(Dir()));
+            if (say != null) { if (warn) Warn(say); else Log(say); }
+            return null;
+        }
         var bad = UnitTypeKit.CheckBase(spec, b.unitType.ToString());
-        if (bad != null) { _failed.Add(name); Warn($"{spec.Mod}: unit type {name}: {bad}; left out."); return null; }
+        if (bad != null) { Warn(_attempts.Unfit(spec, bad)); return null; }
         var u = UnityEngine.Object.Instantiate(b);
         u.name = spec.Name;
         u.hideFlags = HideFlags.DontUnloadUnusedAsset;
@@ -105,6 +110,7 @@ static class UnitBridge
         if (spec.Icon != null) u.deploymentIcon = spec.Icon;
         if (spec.Scale is double sc) u.modelScale = (float)sc;
         _made[name] = u;
+        _attempts.Made(name);
         Log($"{spec.Mod}: made {name} from {spec.Base} ({u.unitType}, {u.unitAlignment}): organization {u.organization}, attack {u.attack}, defence {u.defence}, " +
             $"trainable {u.isTrainable}, total in {u.unitTotalCountVariableName}.");
         return u;
@@ -149,6 +155,10 @@ static class UnitBridge
     public static void OnProduction(WarProductionPanel p) =>
         AddTo(p?.availableUnits, (s, u) => u.isTrainable && (u.unitType == WarUnitTypeData.UnitType.LandUnit || u.unitType == WarUnitTypeData.UnitType.NavalUnit), "production panel");
 
+    /// <summary>A game starts or loads: unit types left out in the last one are tried again (its story may have had
+    /// no war), and the war unit types folder is looked up again.</summary>
+    public static void NewGame() { _attempts.NewGame(); _dir = null; }
+
     /// <summary>When a war is set up: the war configuration's list of every unit type includes the mod's.</summary>
     public static void OnWarSetup(WarConfiguration cfg) => AddTo(cfg?.allWarUnitTypeDatas, (_, _) => true, "war configuration");
 }
@@ -169,4 +179,16 @@ static class UnitsOnProduction
 static class UnitsOnTrainingDone
 {
     static void Prefix(WarProductionPanel __instance) { try { UnitBridge.OnProduction(__instance); } catch (Exception e) { Plugin.Log.Error("Units: training: " + e.Message); } }
+}
+
+[HarmonyPatch(typeof(PersistenceManager), nameof(PersistenceManager.CreateNewCampaign))]
+static class UnitsOnNewGame
+{
+    static void Prefix() { try { UnitBridge.NewGame(); } catch (Exception e) { Plugin.Log.Error("Units: new game: " + e.Message); } }
+}
+
+[HarmonyPatch(typeof(PersistenceManager), nameof(PersistenceManager.LoadSaveFile))]
+static class UnitsOnLoad
+{
+    static void Prefix() { try { UnitBridge.NewGame(); } catch (Exception e) { Plugin.Log.Error("Units: loading a save: " + e.Message); } }
 }
