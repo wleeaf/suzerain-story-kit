@@ -311,6 +311,7 @@ public static class Playtest
         {
             if (now > _deadline + _startTime && _stage >= 10) { Stop("time limit"); return; }
             if (_stopAfterSeen >= 0 && now - _stopAfterSeen > 7) { Shot("stop_after"); Stop($"the line \"{_stopAfter}\" was shown"); return; }
+            if (_close != null && Time.frameCount > _shotFrame) { var c = _close; _close = null; try { c(); } catch (Exception e) { Say($"closing {_shownName}: {e.Message}"); } }
             if (now < _at) return;
             Step(now);
         }
@@ -463,7 +464,9 @@ public static class Playtest
             if (now < _shownAt) { try { _scroll?.Invoke(); } catch { } return; }
             Shot("show_" + _shownName);
             _scroll = null;
-            try { _shown(); } catch (Exception e) { Say($"closing {_shownName}: {e.Message}"); }
+            // Closed on a later frame: the screenshot is written at the end of this one, and a page that closes at
+            // once (the Collections page going back to the menu) would be gone from it.
+            _close = _shown;
             _shown = null; _at = now + 2; return;
         }
         // The game marks a fragment done before its last lines play, so also wait for the dialogue to close.
@@ -978,7 +981,7 @@ public static class Playtest
     }
 
     // --- panels opened for a screenshot, closed after it ---
-    static Action _shown, _then, _scroll;
+    static Action _shown, _then, _scroll, _close;
     static float _shownAt;
     static string _shownName;
 
@@ -1038,11 +1041,31 @@ public static class Playtest
             }
             case "collection":
             {
-                // The escape menu's collections page, on the keepsake.
-                // (the collections button works once the menu is open: pressed a second after it opens)
-                var p = Find<EscapeMenuPanel>(); p.Show();
-                float t0 = now; bool pressed = false; _shownAt = now + 4.5f;
-                _scroll = () => { if (!pressed && Time.realtimeSinceStartup > t0 + 1.2f) { pressed = true; p.OnCollectionsClick(name); } };
+                // The escape menu's Collections page, as its button opens it, a second after the menu has opened; with
+                // a keepsake's name, the page selects it (its picture in the list, its text and the date it was given).
+                var p = Find<EscapeMenuPanel>();
+                if (p == null) { Say("  show collection: no escape menu"); return; }
+                if (name.Length > 0)
+                {
+                    var item = EntityDataManager.CollectionItemData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                    var flag = item?.CollectionItemProperties?.IsUnlockedVariable;
+                    Say(item == null ? $"  show collection: no keepsake {name}" : $"  keepsake {name}: {flag} = {(flag == null ? "?" : PlaytestProbe.Var(flag)?.ToJsonString())}");
+                }
+                p.Show();
+                float t0 = now; int step = 0; _shownAt = now + 4.5f;
+                void Try(string what, Action a) { try { a(); } catch (Exception e) { Say($"  collection: {what} failed: {e.GetType().Name}: {e.Message}"); } }
+                _scroll = () =>
+                {
+                    float t = Time.realtimeSinceStartup - t0;
+                    if (step == 0 && t > 1.2f) { step = 1; Try("the Collections button", () => p.OnCollectionsClick()); }
+                    else if (step == 1 && t > 2.4f)
+                    {
+                        step = 2;
+                        Say($"  collections page showing: {p.IsCollectionsPageShowing()}");
+                        if (name.Length > 0) Try("selecting " + name, () => p.collectionsPage.SelectCollectionItem(name));
+                    }
+                };
+                // Back from the page to the menu, then the menu closed.
                 _shown = () => { try { p.OnHeaderBackClick(); } catch { } p.Hide(); }; break;
             }
             case "place":
