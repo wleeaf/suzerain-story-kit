@@ -6,7 +6,7 @@ import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, re
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
-import { ACTIONS, gameAudio } from './rules.ts';
+import { ACTIONS, gameAudio, parseChanges } from './rules.ts';
 import { OLD_ROWS, OPENS, checkCall, type CallLookups } from './luafns.ts';
 import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { isNarration, joinHeading, splitHeading } from './kinds.ts';
@@ -131,6 +131,33 @@ function textsOpening(part: object): { opens: string[]; setTrue: string[] } {
   return r;
 }
 const ACTION_FNS = new Set(ACTIONS.map(a => a.fn));
+
+/**
+ * The game runs the instruction nodes that follow a line while that line is shown (Veins FlowRunner: a line's
+ * ProcessDialogueFragment runs its stage directions, then RunForcedInstructions runs the instructions after it, to find
+ * the choices that follow). So a “Joins the conversation” step between two lines would show the character one line
+ * early. A “change memory” step made only of rows that change the portraits (who is present, a title, a name, a
+ * portrait part) is run by the next line instead, in its stage directions, as Sordland's own lines do: the portraits
+ * change when that line shows. Anything else in the step (a memory change, music) keeps it where it is.
+ */
+export const PORTRAIT_FNS = new Set(['AddConversant', 'RemoveConversant', 'UpdateCharacterTitle', 'UpdateCharacterName', 'SetCustomization']);
+export function portraitsOnLines(list: Block[]): Block[] {
+  if (!list.some((b, i) => b.t === 'set' && list[i + 1]?.t === 'line')) return list;
+  const out: Block[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i], n = list[i + 1];
+    if (b.t === 'set' && n?.t === 'line' && b.code.trim()) {
+      const rows = parseChanges(b.code);
+      if (rows && rows.length && rows.every(r => r.act === 'call' && PORTRAIT_FNS.has(r.fn ?? ''))) {
+        out.push({ ...n, stage: [b.code.trim(), n.stage?.trim()].filter(Boolean).join('\n'), moved: { code: b.code, stage: n.stage ?? '' } } as Block);
+        i++;
+        continue;
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
 
 /**
  * Whether a question menu whose ways out all have a rule still always shows one: their rules can't all fail at once
@@ -398,6 +425,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       return hub;
     };
     const seq: BlockSeq = (list, next, depth, path) => {
+      list = portraitsOnLines(list);
       let cur = next;
       for (let i = list.length - 1; i >= 0; i--) {
         if (list[i].t === 'goto' && i < list.length - 1) warn('Steps below a “Continue at” never play: the conversation goes on in the section instead.');
@@ -419,7 +447,9 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
           else if (ch.player && ch.packs?.length && !ch.packs.includes(mod.pack)) warn(`A line is spoken by “${b.speaker}”, the player of another story. Pick ${player ? `“${player.name}”` : 'this story’s player'} instead.`);
           if (!b.text.trim()) warn('A line is empty.');
           for (const name of placeholders(b.text)) if (!knownVars.has(name)) warn(`A line shows {${name}}, which is neither in the game nor in your story memory, so it stays empty.`);
-          checkExpr('The stage directions of a line', b.stage ?? '', 'instruction');
+          const moved = (b as any).moved as { code: string; stage: string } | undefined;
+          if (moved) checkExpr('A “change memory” step', moved.code, 'instruction');
+          checkExpr('The stage directions of a line', moved ? moved.stage : b.stage ?? '', 'instruction');
           return [mk('FlowDialogueFragment', id(path), [next], { Text: b.text, MenuText: b.menu ?? '', StageDirections: b.stage ?? '', Speaker: ch?.id ?? '' }, depth)];
         }
         case 'set':

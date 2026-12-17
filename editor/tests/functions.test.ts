@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { FNS, KINDS, OLD_ROWS, checkCall, kindOptions, offeredFns, rowsByGroup, specOf, callLua, describeCall, type CallLookups } from '../src/lib/luafns.ts';
 import { parseChanges, formatChanges, parseCondition, formatCondition, describeChanges } from '../src/lib/rules.ts';
 import { parse } from '../src/lib/expr.ts';
-import { compile } from '../src/lib/compile.ts';
+import { compile, portraitsOnLines } from '../src/lib/compile.ts';
 import { newMod, newConversation, keyFor, migrateMod } from '../src/lib/model.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { zip } from '../src/lib/zip.ts';
@@ -195,6 +195,23 @@ if (needIndex('names checked against the game index')) {
   ok(!txt.some(t => /isn’t placed in the story yet/.test(t)), 'a conversation “Start conversation at once” opens is not reported as never coming up: ' + txt.join(' / '));
   const instr = out.files.FlowInstructionData?.items.map((n: any) => n.Expression).join('\n') ?? '';
   ok(instr.includes('AddConversant("Titus Gordion");'), 'the row compiles to the game\'s own Lua');
+  b.body = [{ t: 'line', id: 'l2', speaker: 'Hugo Toras', text: 'Again.' }, { t: 'set', id: 's2', code: 'AddConversant("Titus Gordion");' } as any, { t: 'line', id: 'l3', speaker: 'Titus Gordion', text: 'Here.' }];
+  const out2 = compile(m, ix);
+  const frag = out2.files.FlowDialogueFragmentData.items.find((n: any) => n.Text === 'Here.');
+  ok(frag?.StageDirections === 'AddConversant("Titus Gordion");' && !out2.files.FlowInstructionData.items.some((n: any) => n.Expression === 'AddConversant("Titus Gordion");'),
+    'a “joins” step before a line compiles into that line\'s stage directions');
+}
+
+// --- who is present changes when the next line shows (the game runs the instructions after a line while it shows) ---
+{
+  const L = (id: string, stage?: string) => ({ t: 'line', id, speaker: 'Lucian Galade', text: id, ...(stage ? { stage } : {}) }) as any;
+  const S = (id: string, code: string) => ({ t: 'set', id, code }) as any;
+  const out = portraitsOnLines([L('a'), S('s', 'AddConversant("Albin Clavin");\nUpdateCharacterTitle("Albin Clavin", "Whip");'), L('b', 'PlaySoundEffect("Walking");'), S('t', 'AddConversant("X");\nMyMod.Met = true;'), L('c'), S('u', 'RemoveConversant("Albin Clavin");')]);
+  ok(out.length === 5 && (out[1] as any).stage === 'AddConversant("Albin Clavin");\nUpdateCharacterTitle("Albin Clavin", "Whip");\nPlaySoundEffect("Walking");',
+    'a step of portrait rows before a line runs in that line\'s stage directions, before its own');
+  ok(out[2].t === 'set' && out[4].t === 'set', 'a step with other changes, or with no line after it, stays a step');
+  const same = [L('a'), L('b')];
+  ok(portraitsOnLines(same) === same, 'a list with nothing to move is the same list');
 }
 
 // --- the round trip through a download: rows are kept as the game's Lua in the project ---
