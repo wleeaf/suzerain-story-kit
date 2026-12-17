@@ -30,6 +30,59 @@ export async function kv<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => 
   });
 }
 
+/**
+ * Pictures just uploaded, written by the page at once (under "pictures-new", by name, with when): the worker saves the
+ * pictures with the project a moment later, and a reload before that save lands would lose a new picture's file (the
+ * journal of the last edits, lib/journal.ts, keeps the project's text, not pictures). A save that writes the pictures
+ * takes out of it the ones it wrote.
+ */
+export const PICTURES_NEW = 'pictures-new';
+export type NewPictures = Record<string, { data: string; at: number }>;
+/** Keeps a picture's file just uploaded (one transaction, committed at once). */
+export async function keepPicture(name: string, data: string): Promise<void> {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const tx = d.transaction('kv', 'readwrite');
+    const st = tx.objectStore('kv');
+    const r = st.get(PICTURES_NEW);
+    r.onsuccess = () => { const cur = (r.result ?? {}) as NewPictures; cur[name] = { data, at: Date.now() }; st.put(cur, PICTURES_NEW); (tx as any).commit?.(); };
+    tx.oncomplete = () => res();
+    tx.onabort = tx.onerror = () => rej(tx.error ?? r.error);
+  });
+}
+/**
+ * The saved pictures' files by name: those saved with the project, and those uploaded since (newer, so they win). `fresh`
+ * says whether any came from the uploaded ones only (the next save should write the pictures again).
+ */
+export async function readPictures(): Promise<{ files: Record<string, string>; fresh: boolean; uploaded: NewPictures }> {
+  const [saved, uploaded] = await Promise.all([
+    kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined),
+    kv<NewPictures | undefined>('readonly', st => st.get(PICTURES_NEW)).catch(() => undefined),
+  ]);
+  const files: Record<string, string> = { ...(saved ?? {}) };
+  let fresh = false;
+  for (const [name, p] of Object.entries(uploaded ?? {})) if (p && typeof p.data === 'string' && files[name] !== p.data) { files[name] = p.data; fresh = true; }
+  return { files, fresh, uploaded: uploaded ?? {} };
+}
+/** Takes out of the uploaded pictures those no project has (`keep`: the names the project has) older than `age` ms. */
+export async function pruneNewPictures(keep: Set<string>, age = 24 * 3600_000): Promise<void> {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const tx = d.transaction('kv', 'readwrite');
+    const st = tx.objectStore('kv');
+    const r = st.get(PICTURES_NEW);
+    r.onsuccess = () => {
+      const cur = r.result as NewPictures | undefined;
+      if (!cur) return;
+      let changed = false;
+      for (const [name, p] of Object.entries(cur)) if (!keep.has(name) && !(p && Date.now() - p.at < age)) { delete cur[name]; changed = true; }
+      if (changed) st.put(cur, PICTURES_NEW);
+    };
+    tx.oncomplete = () => res();
+    tx.onabort = tx.onerror = () => rej(tx.error ?? r.error);
+  });
+}
+
 /** The pictures' signature: their files are saved again only when it changes. */
 export const picturesSig = (images: { name: string; data: string }[]) => images.map(i => `${i.name}:${i.data.length}:${i.data.slice(-16)}`).join('|');
 
@@ -57,7 +110,18 @@ export async function saveProject(text: string, ids: SavedIds, meta: SavedMeta, 
       st.put(text, 'project');
       st.put(ids, 'ids');
       st.put(force || !cur ? meta : { proj: meta.proj, clock: Math.max(meta.clock, cur.clock) }, 'meta');
-      if (pictures) st.put(pictures, 'pictures');
+      if (pictures) {
+        st.put(pictures, 'pictures');
+        // the pictures just uploaded that this save wrote are kept now
+        const up = st.get(PICTURES_NEW);
+        up.onsuccess = () => {
+          const cur = up.result as NewPictures | undefined;
+          if (!cur) return;
+          let changed = false;
+          for (const [name, p] of Object.entries(cur)) if (p && pictures[name] === p.data) { delete cur[name]; changed = true; }
+          if (changed) st.put(cur, PICTURES_NEW);
+        };
+      }
     };
     tx.oncomplete = () => res(out);
     tx.onabort = tx.onerror = () => rej(tx.error ?? r.error);

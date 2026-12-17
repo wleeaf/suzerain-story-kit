@@ -1,7 +1,7 @@
 <script lang="ts">
   // A picture field: one of the mod's uploaded PNG pictures (or none), with a thumbnail, and an upload button that
   // adds a new picture to the mod and picks it. The picture travels in the mod as images/<name>.png.
-  import { app } from '../lib/state.svelte.ts';
+  import { app, keepUploaded } from '../lib/state.svelte.ts';
   import { addImage, imageUrl, type ImageFit } from '../lib/images.ts';
 
   let { value = $bindable(), id, empty = 'No picture', fit }: { value: string; id: string; empty?: string; fit?: ImageFit } = $props();
@@ -12,7 +12,13 @@
     const input = e.target as HTMLInputElement, f = input.files?.[0];
     input.value = '';
     if (!f) return;
-    try { value = addImage(app.mod, f.name, new Uint8Array(await f.arrayBuffer())); problem = ''; }
+    try {
+      const name = addImage(app.mod, f.name, new Uint8Array(await f.arrayBuffer()));
+      value = name; problem = '';
+      // kept in this browser at once, not only with the next save (a reload may come first)
+      const img = app.mod.images.find(i => i.name === name);
+      if (img) await keepUploaded(name, img.data);
+    }
     catch (err: any) { problem = err?.message ?? String(err); }
   }
 </script>

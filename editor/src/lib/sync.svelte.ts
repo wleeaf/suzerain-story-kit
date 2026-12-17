@@ -297,6 +297,8 @@ function writeJournal(): boolean {
     for (const k of Object.keys(mod)) if (!(LISTS as readonly string[]).includes(k) && !(WHOLE as readonly string[]).includes(k)) j.top[k] = $state.snapshot(mod[k]);
   }
   if (varsAt > saved) j.variables = $state.snapshot(mod.variables) as unknown[];
+  // the pictures' names and sizes; their files are kept as they are uploaded (keepUploaded)
+  if (imagesAt > saved) j.images = (mod.images ?? []).map((i: Record<string, unknown>) => ({ ...$state.snapshot(i) as object, data: '' }));
   for (const key of LISTS) {
     const list: object[] = mod[key] ?? [];
     if (orderAt[key] > saved) { j.lists[key] = { len: list.length, all: list.map(el => $state.snapshot(el)), ids: list.map(el => tabIds.of.get(el) ?? '') }; continue; }

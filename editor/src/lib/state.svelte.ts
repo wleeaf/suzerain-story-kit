@@ -3,7 +3,7 @@
 import { type Mod, migrateMod, newMod } from './model.ts';
 import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
-import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
+import { keepPicture, kv, picturesSig, pruneNewPictures, readPictures, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
 import { loadGid, syncChannel } from './tabsync.ts';
 import { dropJournals, readJournals, replayJournals } from './journal.ts';
 
@@ -99,12 +99,18 @@ export const tabIds = {
     return { conversations: app.mod.conversations.map(c => this.of.get(c) ?? ''), items: app.mod.items.map(i => this.of.get(i) ?? '') };
   },
 };
-/** Puts the saved pictures' files back into the mod. */
+/** Puts the saved pictures' files back into the mod (those uploaded just before the page went away too: lib/idb.ts). */
 async function loadPictures() {
-  const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
-  if (!files) return;
+  const { files, fresh } = await readPictures();
   for (const i of app.mod.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
-  savedPictures = picturesSig(app.mod.images ?? []);
+  // a picture only kept as uploaded: the worker's first save writes the pictures again, with it
+  savedPictures = fresh ? '' : picturesSig(app.mod.images ?? []);
+  pruneNewPictures(new Set((app.mod.images ?? []).map(i => i.name))).catch(() => {});
+}
+/** Keeps a picture's file just uploaded at once (the worker's save comes a moment later; a reload may come first). */
+export function keepUploaded(name: string, data: string) {
+  if (local || !loaded) return Promise.resolve();
+  return keepPicture(name, data).catch(e => { console.error('A picture could not be kept at once: ' + (e?.message ?? e)); });
 }
 const readMod = (text: string): Mod | null => {
   // A project saved by an older editor lacks newer fields; migrate it rather than crash on it.
@@ -175,9 +181,9 @@ export async function reloadProject() {
   // (the project this tab has already: nothing to do)
   if (!m || !meta || (meta.proj || 'p0') === tabIds.proj) return;
   // the pictures' files first, so the project is given whole
-  const files = await kv<Record<string, string> | undefined>('readonly', st => st.get('pictures')).catch(() => undefined);
-  for (const i of m.images ?? []) if (!i.data && typeof files?.[i.name] === 'string') i.data = files[i.name];
-  savedPictures = picturesSig(m.images ?? []);
+  const { files, fresh } = await readPictures();
+  for (const i of m.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
+  savedPictures = fresh ? '' : picturesSig(m.images ?? []);
   app.givenSaved = { proj: meta.proj || 'p0', ids: ids ?? null, clock: meta.clock };
   app.mod = m;
   app.status = 'Another tab opened a different mod, so this tab shows it too.';

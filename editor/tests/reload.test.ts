@@ -147,6 +147,11 @@ roundTrip(mod, 'every kind of step and item');
   const r2 = replayJournals(text, ids, meta, [{ v: 1, proj: 'P1', clock: 6, at: 2, lists: { items: { len: moved.items.length, all: moved.items, ids: [...ids.items].reverse() } } }]);
   ok(!!r2 && lost(moved, open(r2.text)) === null && r2.ids?.items[0] === ids.items.at(-1) && r2.ids?.conversations[0] === 'c0', 'a reordered list is replaced whole, with its ids');
   ok(isJournal(j) && !isJournal({ v: 2 }), 'isJournal tells a journal');
+  // a picture uploaded just before: the journal holds the list of pictures (names and sizes), not their files
+  const pics = [...(base.images ?? []).map(i => ({ ...i, data: '' })), { name: 'just_uploaded', w: 4, h: 2, data: '' }];
+  const r3 = replayJournals(text, ids, meta, [{ v: 1, proj: 'P1', clock: 6, at: 3, images: pics, lists: {} }]);
+  const got = r3 ? open(r3.text).images : [];
+  ok(got.length === pics.length && got.at(-1)?.name === 'just_uploaded' && got.at(-1)?.w === 4 && got.every(i => i.data === ''), 'a journal brings back the list of pictures, without their files');
 }
 
 console.log(`reload: ${passes} passed, ${fails} failed`);

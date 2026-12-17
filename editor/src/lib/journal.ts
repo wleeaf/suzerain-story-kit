@@ -6,7 +6,9 @@
 // localStorage: the parts that changed since the last save (the conversations and items by their place in their
 // list, or a whole list when its order changed; the project's own fields; its memory list). The next load lays them
 // over the saved project, saves that, and removes the journal; a later save by the worker removes it too. IndexedDB
-// stays the project's store: a journal holds only a moment's edits (pictures' files never: they are saved apart).
+// stays the project's store: a journal holds only a moment's edits. Pictures' files are never in it: the list of
+// pictures is (their names and sizes), and the page keeps a picture's file in IndexedDB as it is uploaded (lib/idb.ts
+// keepPicture), so a picture uploaded just before a reload comes back whole.
 import type { SavedIds, SavedMeta } from './idb.ts';
 
 export const JOURNAL_PREFIX = 'storykit.journal:';
@@ -24,6 +26,8 @@ export interface Journal {
   top?: Record<string, unknown>;
   /** The memory list, when it changed. */
   variables?: unknown[];
+  /** The pictures (without their files), when they changed. */
+  images?: unknown[];
   /** Per list: its length, and the elements that changed, by place; or the whole list (and its elements' ids across
    *  tabs), when its order changed. */
   lists: Partial<Record<ListKey, { len: number; els?: [number, unknown][]; all?: unknown[]; ids?: string[] }>>;
@@ -53,6 +57,7 @@ export function replayJournals(text: string, ids: SavedIds | null, meta: SavedMe
     if (!fits) continue;
     if (j.top) for (const [k, v] of Object.entries(j.top)) if (!LIST_KEYS.includes(k as ListKey) && k !== 'variables' && k !== 'images') project[k] = v;
     if (Array.isArray(j.variables)) project.variables = j.variables;
+    if (Array.isArray(j.images)) project.images = j.images;
     for (const k of LIST_KEYS) {
       const l = j.lists[k];
       if (!l) continue;
