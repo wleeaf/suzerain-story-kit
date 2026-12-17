@@ -227,6 +227,10 @@ The editor's friendlier forms (game decision, bill and choice panel edits, journ
 compiles to these operators through the Game record's own compiler, with the fingerprints noted when the record was
 picked. A journal entry is a `$clone` of one of the story's own entries; a new option of a choice panel page is a
 `$clone` of one of that page's options plus an `$append` of its name to the page's `Options`.
+The second set (game routine, character and map place edits, a game line's amount, story panels, cabinet members and
+government posts, help panels, a summary segment of its own) works the same way: a cabinet member, a post and a help
+panel are `$clone`s of the game's own records; a post is put on its page with `$insert`; story panels are `$patch`es
+of the story's `StoryPackDetails` with the game's value expected.
 
 At game start the runtime also writes `StoryMods/records-<story>.json`, private to the player like the dialogue
 index: every record of every database file but the flow files, with every field and its kind (text, rule, changes,
