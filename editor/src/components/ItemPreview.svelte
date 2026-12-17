@@ -28,7 +28,7 @@
   const rule = (src: string) => describeCondition(src, friendly);
   const paras = (t: string) => (t || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const changes = (src: string) => {
-    const rows = describeChanges(src, r => r.act ? (CUES.some(c => c.id === r.act) ? `${ACT_WORD[r.act]}${r.v ? ` “${r.v}”` : ''}` : `${ACT_WORD[r.act]} “${actTitle(r.act as ActionId, r.v)}”`)
+    const rows = describeChanges(src, r => r.act && r.act !== 'call' ? (CUES.some(c => c.id === r.act) ? `${ACT_WORD[r.act]}${r.v ? ` “${r.v}”` : ''}` : `${ACT_WORD[r.act]} “${actTitle(r.act as ActionId, r.v)}”`)
       : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`, friendly);
     if (!rows) return src.trim() ? ['(changes written as code)'] : [];
     return rows;

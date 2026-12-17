@@ -7,6 +7,7 @@ import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
 import { ACTIONS, gameAudio } from './rules.ts';
+import { OLD_ROWS, OPENS, checkCall, type CallLookups } from './luafns.ts';
 import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { isNarration, joinHeading, splitHeading } from './kinds.ts';
 import { requiredKit } from './kitversion.ts';
@@ -119,6 +120,8 @@ function textsOpening(part: object): { opens: string[]; setTrue: string[] } {
   const opens: string[] = [], setTrue: string[] = [];
   for (const t of texts) {
     if (t.includes('(')) for (const m of t.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']\s*\)/g)) if (ACTION_FNS.has(m[1])) opens.push(m[2]);
+    // the other functions that open or run one of the mod's items (a conversation, a routine …): their first value
+    if (t.includes('(')) for (const m of t.matchAll(/\b([A-Za-z]+)\(\s*["']([^"']+)["']/g)) if (OPENS[m[1]] === 0) opens.push(m[2]);
     if (/=\s*true/.test(t)) for (const m of t.matchAll(/([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*=\s*true/g)) setTrue.push(m[1]);
   }
   r = { opens, setTrue };
@@ -164,7 +167,7 @@ interface ExprFacts {
   /** The tests of each "if … elseif …" chain, as the editor writes them. */
   chains: string[][];
   /** In the order the tree is read: memory items read or set (v), texts in quotes holding ";" (s), and calls. */
-  walk: ({ k: 'v'; name: string } | { k: 's' } | { k: 'c'; fn: string; args: number; lit0: string | null; lit1?: { v: unknown } })[];
+  walk: ({ k: 'v'; name: string } | { k: 's' } | { k: 'c'; fn: string; args: number; lit0: string | null; lit1?: { v: unknown }; nodes: ExprNode[] })[];
 }
 const factsMemo = new Map<string, ExprFacts>();
 /** Throws when the text can't be read. */
@@ -191,7 +194,7 @@ function exprFacts(src: string): ExprFacts {
     if (n.n === 'var' || n.n === 'assign') walk.push({ k: 'v', name: n.name });
     if (n.n === 'lit' && typeof n.v === 'string' && n.v.includes(';')) walk.push({ k: 's' });
     if (n.n === 'call') walk.push({ k: 'c', fn: n.fn, args: n.args.length, lit0: n.args[0]?.n === 'lit' && typeof n.args[0].v === 'string' ? n.args[0].v : null,
-      ...(n.args[1]?.n === 'lit' ? { lit1: { v: n.args[1].v } } : {}) });
+      ...(n.args[1]?.n === 'lit' ? { lit1: { v: n.args[1].v } } : {}), nodes: n.args });
     Object.values(n).forEach(v => Array.isArray(v) ? v.forEach(visit) : visit(v));
   };
   stmts.forEach(visit);
@@ -285,6 +288,14 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   };
   const storyName = ix.storypacks.find(p => p.NameInDatabase === mod.pack)?.DisplayName ?? mod.pack;
   const fnArity = new Map(ix.luaFunctions.map(f => [f.name, f.params.length]));
+  // What the checks of game function calls (luafns.ts) look up: the game's records and the mod's own items and scenes.
+  const sceneFiles = new Map<string, 'ConversationData' | 'NarrationData'>();
+  for (const c of mod.conversations) for (const k of sceneKeys(c)) sceneFiles.set(k, isNarration(c) ? 'NarrationData' : 'ConversationData');
+  const callLook: CallLookups = {
+    gameHas: (files, name) => { for (const f of files) { const e = entityNamed(f, name); if (e) return e; } return undefined; },
+    modItem: key => { const i = itemByKey.get(key); return i && { type: i.type, title: i.title }; },
+    scenes: sceneFiles, pack: mod.pack, war,
+  };
   // Music and sounds: the tracks the game's own scenes play, known from an index of format 7 (with the story's
   // dialogue index); a track outside them may not exist in the game's files, so it is a warning, never an error.
   const audio = ix.audio ? gameAudio(ix.audio, dx ? [dx as any] : []) : null;
@@ -365,8 +376,10 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       if (lit0 !== null && music && e.fn === 'PlayMusic' && e.lit1 && e.lit1.v !== `${lit0}_Loop` && !music.has(String(e.lit1.v))) warn(`${where} loops the music “${e.lit1.v}”, which none of the game's scenes plays.`);
       if (lit0 !== null && sounds && e.fn === 'PlaySoundEffect' && !sounds.has(lit0)) warn(`${where} plays the sound “${lit0}”, which none of the game's scenes plays. Check the name: a sound the game doesn't have stays silent.`);
       if (lit0 !== null && e.fn === 'LookAt' && !places.has(lit0)) warn(`${where}: the camera looks at “${lit0}”, which is not a place on the map.`);
-      if (!fnArity.has(e.fn)) warn(`${where} uses ${e.fn}(), which the game doesn't have.`);
-      else if (fnArity.get(e.fn)! > 0 && e.args !== fnArity.get(e.fn)) warn(`${where}: ${e.fn}() needs ${fnArity.get(e.fn)} value(s), but gets ${e.args}.`);
+      if (!fnArity.has(e.fn)) { warn(`${where} uses ${e.fn}(), which the game doesn't have.`); continue; }
+      // stubs, functions not for mods, the number and types of its values, and the records it names (the older
+      // actions' names are checked above)
+      for (const p of checkCall(e.fn, e.nodes as any, kind, ix, OLD_ROWS.has(e.fn) ? null : callLook)) (p.level === 'err' ? err : warn)(`${where}: ${p.text}`);
     }
   };
 

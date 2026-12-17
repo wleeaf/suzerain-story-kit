@@ -409,7 +409,8 @@ if (needIndex('An action option is said by the story’s italic player character
   ok(r.parseCondition('(A.B || C.D) && E.F') === null, 'mixed and/or stays code');
   const ch = r.parseChanges('MyMod.Met = true;\nRiziaDLC.Resources_Budget -= 2;');
   ok(!!ch && ch.length === 2 && ch[1].op === 'sub' && r.formatChanges(ch!) === 'MyMod.Met = true;\nRiziaDLC.Resources_Budget -= 2;', 'change rows');
-  ok(r.parseChanges('AddConversant("x");') === null, 'function calls stay code');
+  ok(r.parseChanges('AddNews("x");') === null && r.parseChanges('AddConversant(MyMod.Who);') === null && r.parseChanges('Wait("1");') === null,
+    'stubs, and calls with worked-out values or values of the wrong type, stay code');
 }
 
 // --- Bugs found 2026-12-13 ---

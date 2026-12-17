@@ -1,12 +1,14 @@
 <script lang="ts">
   // Changes as rows: [value] [set to / add / subtract] [amount], and action rows that trigger something
-  // ("Publish news article ▸ …"), and "if … then … otherwise …" rows holding changes of their own. Anything else (other
-  // game functions) stays as code.
+  // ("Publish news article ▸ …", "Joins the conversation ▸ …", any game function the editor offers: lib/luafns.ts), and
+  // "if … then … otherwise …" rows holding changes of their own. Anything else stays as code.
   import ChangeEditor from './ChangeEditor.svelte';
   import RuleEditor from './RuleEditor.svelte';
   import VarPicker from './VarPicker.svelte';
   import ExprInput from './ExprInput.svelte';
   import Typeahead from './Typeahead.svelte';
+  import CallRow from './CallRow.svelte';
+  import { rowsByGroup } from '../lib/luafns.ts';
   import { parseChanges, formatChanges, ACTIONS, CUES, DECREE_ACTION, gameAudio, type ActionId, type CueId, type Change, type ChangeOp } from '../lib/rules.ts';
   import { vars } from '../lib/vars.svelte.ts';
   import { app, warNow, dxFor } from '../lib/state.svelte.ts';
@@ -62,6 +64,12 @@
     ];
   }
   function addAction(act: ActionId | CueId) { rows.push(act === 'decree' ? { act, v: '', op: 'set', val: 'true' } : { act, v: '', op: 'set', val: '' }); if (bare(act)) commit(); }
+  /** A game function's row ("fn:AddConversant"), or "fn:" for "Call another game function", whose row asks which. */
+  function addCall(fn: string) {
+    const r: Change = { act: 'call', fn, args: [], v: '', op: 'set', val: '' };
+    rows.push(r);
+  }
+  const NEW_ROWS = rowsByGroup('action');
   let adding = $state('');
 </script>
 
@@ -86,6 +94,11 @@
           <div class="nest"><ChangeEditor bind:value={() => iff.then, v => { iff.then = v; commit(); }} empty="Nothing changes" depth={depth + 1} /></div>
           <span class="actlab">otherwise</span>
           <div class="nest"><ChangeEditor bind:value={() => iff.else, v => { iff.else = v; commit(); }} empty="Nothing changes" depth={depth + 1} /></div>
+        </div>
+      {:else if r.act === 'call'}
+        <div class="ch act call">
+          <div class="v"><CallRow bind:fn={() => r.fn ?? '', v => { r.fn = v; }} bind:args={() => r.args ?? [], v => { r.args = v; }} onchange={commit} /></div>
+          <button class="ghost small x" title="Remove this action" onclick={() => { rows.splice(i, 1); commit(); }}>✕</button>
         </div>
       {:else if r.act}
         <div class="ch act">
@@ -117,13 +130,18 @@
     {/each}
     <div class="row">
       <button class="small" onclick={() => rows.push({ v: '', op: 'set', val: 'true' })}>+ Add a change</button>
-      <select class="small addact" aria-label="Add an action" bind:value={adding} onchange={() => { if (adding) addAction(adding as ActionId | CueId); adding = ''; }}>
+      <select class="small addact" aria-label="Add an action" bind:value={adding} onchange={() => { if (adding.startsWith('fn:')) addCall(adding.slice(3)); else if (adding) addAction(adding as ActionId | CueId); adding = ''; }}>
         <option value="">+ Add an action…</option>
         {#each ACTIONS.filter(a => a.id !== 'forcedecision') as a}<option value={a.id}>{a.label}</option>{/each}
         <option value="decree">{DECREE_ACTION.label}</option>
         <optgroup label="Music, sound and camera">
           {#each CUES as c}<option value={c.id} title={c.hint}>{c.label}</option>{/each}
+          {#each NEW_ROWS.find(g => g[0] === 'Music, sound and camera')?.[1] ?? [] as f}<option value="fn:{f.name}" title={f.spec.hint}>{f.spec.label}</option>{/each}
         </optgroup>
+        {#each NEW_ROWS.filter(g => g[0] !== 'Music, sound and camera') as [group, list]}
+          <optgroup label={group}>{#each list as f}<option value="fn:{f.name}" title={f.spec.hint}>{f.spec.label}</option>{/each}</optgroup>
+        {/each}
+        <optgroup label="Everything else"><option value="fn:">Call another game function…</option></optgroup>
       </select>
       {#if depth < 3}<button class="small" title="Changes that happen only while a rule holds, and others when it doesn't" onclick={() => { rows.push({ v: '', op: 'set', val: '', iff: { then: '', else: '' } }); }}>+ If … then … otherwise</button>{/if}
       <button class="ghost small" onclick={() => (code = true)}>Write as code</button>
@@ -139,6 +157,7 @@
   .ch:hover, .ch:focus-within { background: color-mix(in srgb, var(--surface) 66%, transparent); }
   .op { width: auto; }
   .act { grid-template-columns: auto minmax(12rem, 1fr) auto; align-items: center; }
+  .act.call { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
   .actlab { font: 700 .82rem/1.2 var(--caps); color: var(--k-set); white-space: nowrap; }
   select.actlab { width: auto; }
   .addact { width: auto; max-width: 100%; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
@@ -153,5 +172,6 @@
        such as “Publish news article” beside it left the picker one letter wide) */
     .act { grid-template-columns: minmax(0, 1fr) auto; } .act > .actlab { grid-column: 1; white-space: normal; }
     .act > .x { grid-row: 1; grid-column: 2; } .act .v { grid-row: 2; grid-column: 1 / -1; }
+    .act.call .v { grid-row: 1; grid-column: 1; }
   }
 </style>

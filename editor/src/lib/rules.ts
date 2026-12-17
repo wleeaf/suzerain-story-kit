@@ -4,18 +4,23 @@
 //   if:         if RiziaDLC.Army > 3 then RiziaDLC.Army -= 1; else MyMod.Short = true; end
 // Anything more complex stays as code (parse returns null).
 import { parse, showStmt, type Node } from './expr.ts';
+import { specOf, offered, rowValue, callLua, describeCall } from './luafns.ts';
 
 export type CondOp = 'is' | 'isnot' | 'atleast' | 'atmost' | 'over' | 'under';
-export interface Cond { v: string; op: CondOp; val: string }
+/** A test: a memory item compared with a value, or (with `fn`) a game function that gives a value (luafns.ts), called
+ *  with `args` (as the rows keep them, see luafns.ts luaValue) and compared the same way. */
+export interface Cond { v: string; op: CondOp; val: string; fn?: string; args?: string[] }
 export interface CondSet { join: 'and' | 'or'; items: Cond[] }
 
 export type ChangeOp = 'set' | 'add' | 'sub';
 /**
  * A change row: a memory item set, raised or lowered, or (with `act`) an action that triggers something. For an
  * action, `v` is the item it names (a news article's internal name, ...), or for "make decree available" the decree's
- * flag, which the row sets to yes.
+ * flag, which the row sets to yes. A call of any other game function the editor offers (luafns.ts: “Joins the
+ * conversation”, “Put someone in a position” …, and “Call a game function”) is act "call", with the function `fn` and
+ * its values `args`.
  */
-export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId | CueId; iff?: IfRow }
+export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId | CueId | 'call'; iff?: IfRow; fn?: string; args?: string[] }
 /**
  * An "if" row: when the rule `v` (a condition) holds, the changes `then` happen, otherwise those in `else` (both as
  * changes in the game's notation, each its own list of rows). "Otherwise if" is an "if" row alone in `else`.
@@ -108,6 +113,8 @@ export function parseCondition(src: string): CondSet | null {
   if (!walk(stmts[0])) return null;
   const items: Cond[] = [];
   for (const l of leaves) {
+    const t = testCall(l);
+    if (t) { items.push(t); continue; }
     if (l.n === 'var') items.push({ v: l.name, op: 'is', val: 'true' });
     else if (l.n === 'un' && l.op === '!' && l.a.n === 'var') items.push({ v: l.a.name, op: 'is', val: 'false' });
     else if (l.n === 'bin' && FROM[l.op] && l.a.n === 'var' && lit(l.b) !== null) items.push({ v: l.a.name, op: FROM[l.op], val: lit(l.b)! });
@@ -117,7 +124,31 @@ export function parseCondition(src: string): CondSet | null {
 }
 
 export function formatCondition(c: CondSet): string {
-  return c.items.filter(i => i.v).map(i => `${i.v} ${SYM[i.op]} ${i.val || '0'}`).join(c.join === 'or' ? ' || ' : ' && ');
+  return c.items.filter(i => i.v || i.fn).map(i => {
+    if (!i.fn) return `${i.v} ${SYM[i.op]} ${i.val || '0'}`;
+    const call = callLua(i.fn, i.args ?? []);
+    if (specOf(i.fn)?.returns === 'bool' && (i.op === 'is' || i.op === 'isnot') && (i.val === 'true' || i.val === 'false'))
+      return (i.op === 'is') === (i.val === 'true') ? call : `!${call}`;
+    return `${call} ${SYM[i.op]} ${i.val || '0'}`;
+  }).join(c.join === 'or' ? ' || ' : ' && ');
+}
+
+/** The values of a call, if each is a plain value of the type its parameter needs (else the call stays code). */
+function callArgs(fn: string, args: Node[]): string[] | null {
+  const s = specOf(fn);
+  if (!offered(s) || args.length !== s.params.length) return null;
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) { const v = rowValue(s.params[i].kind, args[i] as any); if (v === null) return null; out.push(v); }
+  return out;
+}
+/** A test that calls a game function giving a value: F(…), !F(…), F(…) >= 2. */
+function testCall(l: Node): Cond | null {
+  const call = (n: Node) => (n.n === 'call' && specOf(n.fn)?.returns ? n : null);
+  let c = call(l);
+  if (c) { const a = callArgs(c.fn, c.args); return a && { v: '', fn: c.fn, args: a, op: 'is', val: specOf(c.fn)!.returns === 'bool' ? 'true' : '1' }; }
+  if (l.n === 'un' && l.op === '!' && (c = call(l.a)) && specOf(c.fn)!.returns === 'bool') { const a = callArgs(c.fn, c.args); return a && { v: '', fn: c.fn, args: a, op: 'is', val: 'false' }; }
+  if (l.n === 'bin' && FROM[l.op] && (c = call(l.a)) && lit(l.b) !== null) { const a = callArgs(c.fn, c.args); return a && { v: '', fn: c.fn, args: a, op: FROM[l.op], val: lit(l.b)! }; }
+  return null;
 }
 
 export function parseChanges(src: string): Change[] | null {
@@ -142,8 +173,16 @@ export function parseChanges(src: string): Change[] | null {
         return null;
       }
       const a = ACTIONS.find(x => x.fn === s.fn);
-      if (!a || s.args.length !== 1 || s.args[0].n !== 'lit' || typeof s.args[0].v !== 'string') return null;
-      out.push({ act: a.id, v: s.args[0].v, op: 'set', val: '' });
+      if (a) {
+        if (s.args.length !== 1 || s.args[0].n !== 'lit' || typeof s.args[0].v !== 'string') return null;
+        out.push({ act: a.id, v: s.args[0].v, op: 'set', val: '' });
+        continue;
+      }
+      // any other game function the editor offers, with plain values of the right types; a test function (it gives a
+      // value and changes nothing) stays code
+      const args = specOf(s.fn)?.returns ? null : callArgs(s.fn, s.args);
+      if (!args) return null;
+      out.push({ act: 'call', fn: s.fn, args, v: '', op: 'set', val: '' });
       continue;
     }
     if (s.n !== 'assign') return null;
@@ -161,12 +200,13 @@ export function parseChanges(src: string): Change[] | null {
 export function formatChanges(list: Change[]): string {
   const indent = (t: string) => t.split('\n').filter(l => l.trim()).map(l => '  ' + l).join('\n');
   const bare = (c: Change) => CUES.some(x => x.id === c.act && x.arg === null);
-  return list.filter(c => c.v || bare(c) || (c.iff && (c.iff.then.trim() || c.iff.else.trim()))).map(c => {
+  return list.filter(c => c.v || bare(c) || (c.act === 'call' && c.fn) || (c.iff && (c.iff.then.trim() || c.iff.else.trim()))).map(c => {
     if (c.iff) {
       const then = indent(c.iff.then), els = indent(c.iff.else);
       return `if ${c.v.trim() || 'true'} then${then ? '\n' + then : ''}${els ? '\nelse\n' + els : ''}\nend`;
     }
     if (c.act === 'decree') return `${c.v} = true;`;
+    if (c.act === 'call') return `${callLua(c.fn!, c.args ?? [])};`;
     const cue = CUES.find(x => x.id === c.act);
     if (cue) return cue.arg === null ? `${cue.fn}();` : cue.id === 'music' ? `${cue.fn}(${JSON.stringify(c.v)}, ${JSON.stringify(c.v + '_Loop')});` : `${cue.fn}(${JSON.stringify(c.v)});`;
     const a = c.act && ACTIONS.find(x => x.id === c.act);
@@ -180,7 +220,12 @@ export function describeCondition(src: string, label: (v: string) => string): st
   const c = parseCondition(src);
   if (!c) return src;
   const words: Record<CondOp, string> = { is: 'is', isnot: 'is not', atleast: 'is at least', atmost: 'is at most', over: 'is more than', under: 'is less than' };
-  return c.items.map(i => `${label(i.v)} ${words[i.op]} ${showVal(i.val)}`).join(c.join === 'or' ? ', or ' : ', and ');
+  return c.items.map(i => {
+    if (!i.fn) return `${label(i.v)} ${words[i.op]} ${showVal(i.val)}`;
+    const said = describeCall(i.fn, i.args ?? []);
+    if (specOf(i.fn)?.returns === 'bool' && (i.val === 'true' || i.val === 'false')) return (i.op === 'is') === (i.val === 'true') ? said : `not: ${said}`;
+    return `${said} ${words[i.op]} ${showVal(i.val)}`;
+  }).join(c.join === 'or' ? ', or ' : ', and ');
 }
 /** Change rows as short sentences, for summaries; an "if" row reads "if …: …; otherwise …". */
 export function describeChanges(src: string, one: (c: Change) => string, label: (v: string) => string): string[] | null {
@@ -189,6 +234,6 @@ export function describeChanges(src: string, one: (c: Change) => string, label: 
   const inner = (t: string) => describeChanges(t, one, label)?.join('; ') ?? t.trim().replace(/\s*\n\s*/g, ' ');
   return rows.map(r => r.iff
     ? `if ${describeCondition(r.v, label)}: ${inner(r.iff.then) || 'nothing'}${r.iff.else.trim() ? `; otherwise ${inner(r.iff.else)}` : ''}`
-    : one(r));
+    : r.act === 'call' ? describeCall(r.fn!, r.args ?? []) : one(r));
 }
 export const showVal = (v: string) => (v === 'true' ? 'yes' : v === 'false' ? 'no' : v);

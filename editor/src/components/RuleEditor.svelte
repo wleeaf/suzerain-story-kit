@@ -1,6 +1,10 @@
 <script lang="ts">
-  // A rule ("only if ...") as rows: [value] [is / is at least / ...] [yes, no or a number]. Complex rules stay as code.
+  // A rule ("only if ...") as rows: [value] [is / is at least / ...] [yes, no or a number], or a game test (a function
+  // that gives a value: "Holds a position", "Map place has a status" …; lib/luafns.ts) and what it should give. Complex
+  // rules stay as code.
   import VarPicker from './VarPicker.svelte';
+  import CallRow from './CallRow.svelte';
+  import { rowsByGroup, specOf } from '../lib/luafns.ts';
   import ExprInput from './ExprInput.svelte';
   import { parseCondition, formatCondition, type CondSet, type CondOp } from '../lib/rules.ts';
   import { vars } from '../lib/vars.svelte.ts';
@@ -31,6 +35,9 @@
     commit();
   }
   function toCode() { code = true; }
+  const TESTS = rowsByGroup('test');
+  let adding = $state('');
+  function addTest(fn: string) { rows.items.push({ v: '', fn, args: [], op: 'is', val: specOf(fn)?.returns === 'number' ? '1' : 'true' }); }
   function toRows() { const p = parseCondition(value); if (p) { rows = p; code = false; } }
   const canRows = $derived(parseCondition(value) !== null);
 </script>
@@ -50,9 +57,13 @@
       </div>
     {/if}
     {#each rows.items as r, i}
-      {@const t = typeOf(r.v)}
-      <div class="test">
+      {@const t = r.fn !== undefined ? (specOf(r.fn, null)?.returns === 'number' ? 'Integer' : 'Boolean') : typeOf(r.v)}
+      <div class="test" class:calltest={r.fn !== undefined}>
+        {#if r.fn !== undefined}
+        <div class="v"><CallRow which="test" bind:fn={() => r.fn ?? '', v => { r.fn = v; if (specOf(v)?.returns === 'number' && (r.val === 'true' || r.val === 'false')) r.val = '1'; }} bind:args={() => r.args ?? [], v => { r.args = v; }} onchange={commit} /></div>
+        {:else}
         <div class="v"><VarPicker decrees placeholder="Pick: Turn number, Budget, a decree…" bind:value={() => r.v, v => setVar(i, v)} /></div>
+        {/if}
         <select class="op" aria-label="Comparison" bind:value={r.op} onchange={commit}>
           {#each OPS[t] ?? OPS.Integer as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
@@ -69,6 +80,11 @@
     {/each}
     <div class="row foot">
       <button class="small" onclick={add}>+ Add a test</button>
+      <select class="small addtest" aria-label="Add a game test" bind:value={adding} onchange={() => { if (adding) addTest(adding === '*' ? '' : adding); adding = ''; }}>
+        <option value="">+ Add a game test…</option>
+        {#each TESTS as [group, list]}<optgroup label={group}>{#each list as f}<option value={f.name} title={f.spec.hint}>{f.spec.label}</option>{/each}</optgroup>{/each}
+        <optgroup label="Everything else"><option value="*">Another game test…</option></optgroup>
+      </select>
       <button class="ghost small" onclick={toCode}>Write as code</button>
     </div>
   {/if}
@@ -84,6 +100,7 @@
   .test { display: grid; grid-template-columns: minmax(12rem, 1fr) auto 7.5rem auto; gap: .4rem; align-items: start; padding: .4rem; margin: 0 -.4rem; border-bottom: 1px dashed var(--rule-2); transition: background-color .15s; }
   .test:hover, .test:focus-within { background: color-mix(in srgb, var(--surface) 66%, transparent); }
   .op { width: auto; }
+  .addtest { width: auto; max-width: 100%; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
   .foot { gap: .3rem; }
   .x { padding: .5rem .55rem; color: var(--muted); }
   .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
