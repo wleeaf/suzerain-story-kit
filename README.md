@@ -40,6 +40,7 @@ StoryMods/<mod>/
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
+  audio/<name>.ogg|.wav    music and sounds of the mod, played as "mod:<mod id>/<name>" (see Music and sounds)
   lang/<Language>.json     the mod's texts in one of the game's other languages (see Translations)
 ```
 
@@ -474,6 +475,43 @@ answers with a `Sprite` (or `Texture2D`) made from the PNG (`ImageConversion.Loa
 keys go to the game as before. The report lists `kit/images` with the pictures found; the log says
 `Images: mod:x/y loaded (WxH).` the first time each is shown.
 
+### Music and sounds
+
+An Ogg Vorbis (`.ogg`) or PCM WAV (`.wav`, 8, 16, 24 or 32-bit, or 32-bit float) file in the mod's `audio/` folder is
+the track or sound `mod:<mod id>/<name>` (the file name without its extension; letters, digits, `_` and `-`; mono or
+stereo; at most 64 MB and 20 minutes). Needs Story Kit 0.3.0. Every place the game takes a track or sound name can
+name one:
+
+```
+PlayMusic("mod:my-mod/theme", "mod:my-mod/theme_Loop");     in any instruction or a line's stage directions
+PlaySoundEffect("mod:my-mod/bell");
+PlayCustomMapMusic("mod:my-mod/theme");
+kit/WarOperation.json  "settings": {"musicIntro": "mod:my-mod/war", "musicLoop": "mod:my-mod/war_Loop"}
+```
+
+Music plays as the game's own does: the first name (the intro) once, then the second (the loop) over and over. A
+track's loop part is the file named like it with `_Loop` (`theme.ogg` and `theme_Loop.ogg`); when a mod has no such
+file, asking for `theme_Loop` gives `theme`, so a track without a loop part loops whole. Other files in `audio/` are
+ignored with a note in the report.
+
+**How it runs.** The game loads every track and sound by name through `AudioManager.LoadClip` (the scenes' calls) and
+`AssetLoader.LoadAudioClip` (LoadClip's own loader, and the war map's music); the runtime patches both, and a name with
+`mod:` in it gets the mod's clip, anything else goes on to the game. The game's Unity build has no audio decoder a mod
+can use, so the runtime decodes the file itself (Ogg with NVorbis, MIT, compiled into the runtime from
+`runtime/ThirdParty/NVorbis`; WAV with its own reader). The clip is made the first time it is asked for, as long as the
+whole track, with its first 3 seconds decoded at once (a few milliseconds); the rest is decoded on a background thread
+and put into the clip a little each frame (at most 3 ms of a frame), far ahead of where it plays. Each clip is kept for
+the session. The report lists `kit/audio` with each file's channels, rate and length, a file that can't be read, and
+every `mod:` name a mod's data or kit files play that no loaded mod has (it stays silent). The log says
+`Audio: mod:x/y given to the game (… s, … channel(s), … Hz …)` when it is first played and `… decoded whole in the
+background (…; its last second peaks at …)` when it is all in.
+
+In the editor, **Music and sounds** (under the mod's other pages) uploads the files, plays them, and shows the name the
+game plays each by; the music and sound pickers of a change ("Play music", "Play sound", "Play map music"), a
+conversation's music and a war's map music list them first. The editor keeps the files in the browser with the
+project, writes them to `audio/` and reads them back when the mod is opened again. It refuses MP3, Opus, FLAC and
+compressed WAV (the runtime can't play them), and warns about files over 10 MB.
+
 ### NewsPicture (format 1)
 
 The game's news articles have no picture of their own (only the newspaper's logo). A news picture adds one:
@@ -779,4 +817,4 @@ cd editor && npm install && npm run dev                # the editor; npm run bui
 The kit's code is MIT-licensed (`LICENSE`): the runtime, the editor, the tools and the release scripts. The Story Kit
 zip carries it as `KitLoader/licenses/ModKit-LICENSE.txt`, next to KitLoader's own. Story mods made with the kit are
 their authors' and come with their own terms; The Zille War's story text, art and data are its author's (free to
-play, not licensed for reuse).
+play, not licensed for reuse). The runtime includes NVorbis (MIT, Andrew Ward; `runtime/ThirdParty/NVorbis/LICENSE`).

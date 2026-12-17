@@ -21,6 +21,8 @@
       <p>In a game conversation edit, click one of the menu’s answers (▸ You), or the line just before the menu, then <b>Add an option</b>. Write its button text and what follows. <a href="#/learn/convedit">Lesson</a></p></section>
     <section><h3>Find a character, place or game value?</h3>
       <p>Every box that asks for one is a list: click it and type part of a name. You never need to type the game’s internal names; the list shows them in small print if you want them.</p></section>
+    <section><h3>Use my own music or sounds?</h3>
+      <p>Upload Ogg Vorbis (.ogg) or WAV files under <a href="#/write/audio">Music and sounds</a>. They are then listed first wherever you pick music or a sound: “Play music” and “Play sound” in a change, a conversation’s music, a war’s map music. Music plays once, then loops; for a separate loop, upload a second file named like the first with <code>_Loop</code> at the end. MP3 doesn’t work in the game: save it as Ogg.</p></section>
     <section><h3>Put my mod in the game and test it?</h3>
       <p>Download the zip (Write, at the bottom of the overview, or <a href="#/test">Test in game</a>, step 2). Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/&lt;your mod&gt;/mod.json</code> exists. Start a new campaign; <a href="#/test">Test in game</a> lists where to find each part of your mod.</p></section>
   </div>
@@ -54,7 +56,7 @@
     <section><h3>How do I turn mods off?</h3>
       <p>One mod: move its folder out of <code>StoryMods</code>. All of them: create an empty file named <code>disabled</code> in the <code>KitLoader</code> folder. <a href="#/setup">Set up</a> also says how to uninstall.</p></section>
     <section><h3>Where is my work saved?</h3>
-      <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2): the zip is your backup, pictures included.</p>
+      <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2): the zip is your backup, pictures, music and sounds included.</p>
       <OpenMod /></section>
     <section><h3>Can I work on two mods?</h3>
       <p>One at a time. Download the current one, then click <b>Start a new mod</b> at the bottom of your mod’s overview in Write. Open the old one again from its zip or its folder in <code>StoryMods</code>.</p></section>

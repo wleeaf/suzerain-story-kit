@@ -87,6 +87,7 @@ cp "$LPKG/version.dll" "$K/"
 cp -r "$LPKG/KitLoader" "$K/"
 mkdir -p "$K/KitLoader/Mods" && cp "$RUNTIME" "$K/KitLoader/Mods/"
 cp "$WORK/LICENSE" "$K/KitLoader/licenses/ModKit-LICENSE.txt"
+cp "$WORK/runtime/ThirdParty/NVorbis/LICENSE" "$K/KitLoader/licenses/NVorbis-LICENSE.txt"   # compiled into the runtime (mod audio)
 cp "$WORK/release/README-kit.txt" "$K/README - Suzerain Story Kit.txt"
 cp "$WORK/release/README-StoryMods.txt" "$K/StoryMods/README.txt"
 SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE runtime release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
