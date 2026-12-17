@@ -62,7 +62,7 @@ export const resource: ContentType = {
       { key: 'gameLine', kind: 'pick', source: gameLines, label: 'Game line', hint: 'The game’s line to hide.', placeholder: 'Pick a line, e.g. Wehlen Trade', show: hides },
       { key: 'amountLine', kind: 'recpick', files: [LINE], source: rxLines, label: 'Game line', hint: 'The game’s line whose amount changes. Search by what the top bar says.', placeholder: 'Pick a line', show: amounts },
       { key: 'amountGame', kind: 'recshow', label: 'As the game has it', hint: 'Its amount’s memory item, its rule and what it is shown as. Not copied into your mod.', show: amounts, empty: 'Pick a line first.',
-        at: it => it.amountLine ? { file: LINE, name: it.amountLine, paths: [VAR, COND, DESC] } : null },
+        at: it => it.amountLine ? { file: LINE, name: it.amountLine, paths: [VAR, COND, DESC], names: { Variable: 'amount from (memory item)', Condition: 'shown while', Description: 'shown as' } } : null },
       { key: 'amountNow', kind: 'preview', label: 'Its amount now', hint: 'The game reads it from this memory item each turn; the game’s routines may recount it.', show: amounts, empty: 'Pick a line (and connect the records index).',
         rows: (it, ix, mod) => { const a = it.amountLine ? gameAmount(ix, mod.pack, it.amountLine) : ''; return a ? [{ text: a }] : []; } },
       { key: 'gameRule', kind: 'preview', label: 'The game’s own rule for it', hint: 'From your game index. Your rule is added to it, never copied.', show: hides, empty: 'Pick a line (or connect a game index from a newer runtime to see its rule).',

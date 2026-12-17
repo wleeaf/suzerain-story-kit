@@ -6,7 +6,7 @@
 // rows an "$append". A game update that changes a row an edit changed makes the runtime skip that change and say so.
 import { rxFiles, rxOf, rxRecord, valueAt } from '../records.ts';
 import type { RecChange } from './recordedit.ts';
-import { compileChanges, doChange, ek, joinChanges, noteRecord, placesOf, recOf, ruleChange, setChange, stale } from './gamerec.ts';
+import { compileChanges, doChange, ek, joinChanges, noteRecord, placesOf, plainPath, recOf, ruleChange, setChange, stale } from './gamerec.ts';
 import type { ContentType } from './schema.ts';
 
 const FILE = 'ConditionalInstructionData', P = 'ConditionalInstructionProperties', L = `${P}.ConditionalInstructions`;
@@ -47,14 +47,14 @@ export const routineedit: ContentType = {
       { key: 'when', kind: 'preview', label: 'When the game runs it', hint: 'From your game. The edit doesn’t change it.', empty: 'Pick a routine first.',
         rows: (it, _ix, mod) => { const s = schedule(recOf(mod.pack, FILE, it.record ?? '')); return s ? [{ text: s }] : []; } },
       { key: 'original', kind: 'recshow', label: 'Its rows, as the game has them', hint: 'From your game. It is not copied into your mod.',
-        at: (it, _p) => { const n = it.record ? rowsAnywhere(it.record).length : 0; return it.record ? { file: FILE, name: it.record, paths: Array.from({ length: n }, (_, i) => [row(i, 'Condition'), row(i, 'Instruction')]).flat() } : null; } },
+        at: (it, _p) => { const n = it.record ? rowsAnywhere(it.record).length : 0; return it.record ? { file: FILE, name: it.record, paths: Array.from({ length: n }, (_, i) => [row(i, 'Condition'), row(i, 'Instruction')]).flat(), word: 'row', names: ROW_NAMES } : null; } },
     ] },
     { title: 'The game’s rows', fields: [
       { key: 'rows', kind: 'list', label: 'Change or take out a row', hint: 'One entry per row of the game you change. The others stay as the game has them.', addLabel: '+ Change a row', itemLabel: 'Row', make: newRowChange,
         fields: [
           { key: 'at', kind: 'pick', source: (_ix, mod, _r, parent) => placesOf(gameRows(mod.pack, parent?.record ?? ''), rowWords), label: 'Row of the game', hint: 'By its rule, in the game’s order.', placeholder: 'Pick a row' },
           { key: 'game', kind: 'recshow', label: 'As the game has it', hint: 'Its rule and its changes.', empty: 'Pick the row first.',
-            at: (r, parent) => parent?.record && r.at !== '' ? { file: FILE, name: parent.record, paths: [row(r.at, 'Condition'), row(r.at, 'Instruction')] } : null },
+            at: (r, parent) => parent?.record && r.at !== '' ? { file: FILE, name: parent.record, paths: [row(r.at, 'Condition'), row(r.at, 'Instruction')], word: 'row', names: ROW_NAMES } : null },
           { key: 'action', kind: 'select', options: [['change', 'Change it'], ['remove', 'Take it out of the routine']], label: 'What to do', hint: 'A row taken out never runs.' },
           { key: 'newRule', kind: 'rule', label: 'Runs while, instead of the game’s rule', hint: 'Replaces the row’s rule.', empty: 'Keep the game’s rule', show: changing },
           { key: 'alsoIf', kind: 'rule', label: 'Also only runs if', hint: 'Added to its rule: it runs only while both hold.', empty: 'No extra rule', show: changing },
@@ -123,7 +123,7 @@ export const routineedit: ContentType = {
     if (!schedule(rec).startsWith('Checked') && (it.added as any[]).length)
       ctx.warn('The game doesn’t check this routine by itself: it runs only when one of the game’s changes calls it. Your new rows run then too.');
     const moved = stale(it, ctx.pack, usedPaths(it));
-    if (moved.length) ctx.err(`The game changed this routine since you wrote your change (${moved.map(rowWord).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
+    if (moved.length) ctx.err(`The game changed this routine since you wrote your change (${moved.map(p => plainPath(p, 'row', ROW_NAMES)).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
   },
 
   compile(it, ctx) {
@@ -158,12 +158,8 @@ export const routineedit: ContentType = {
 /** The rows of a routine in whichever story's records index has it (the "as the game has it" box gets no story). */
 const rowsAnywhere = (record: string) => (Object.values(rxFiles).map(rx => valueAt(rxRecord(rx, FILE, record), L)).find(Array.isArray) as any[] | undefined) ?? [];
 
-/** "ConditionalInstructions.2.Condition" → "row 3’s rule". */
-function rowWord(path: string): string {
-  const m = /\.(\d+)(?:\.(\w+))?$/.exec(path);
-  if (!m) return path;
-  return `row ${Number(m[1]) + 1}${m[2] ? `’s ${m[2] === 'Condition' ? 'rule' : 'changes'}` : ''}`;
-}
+/** A row's fields in plain words ("row 3’s rule"). */
+const ROW_NAMES = { Condition: 'rule', Instruction: 'changes' };
 
 /** The routine's fields an edit changes (whose fingerprints matter). */
 function usedPaths(it: any): [string, string, string][] {
