@@ -36,6 +36,10 @@ export interface GameIndex {
 /** Whether two stamps (a game index's, a dialogue index's) come from the same game, database and runtime: each index
  *  carries its own format at the end ("|index 8"), raised on its own. */
 export const sameGame = (a: string | undefined, b: string | undefined) => (a ?? '').replace(/\|index \d+$/, '') === (b ?? '').replace(/\|index \d+$/, '');
+/** The format an index's stamp ends with ("|index 8" → 8); 0 when it has none. */
+export const stampFormat = (stamp: string | undefined) => Number(/\|index (\d+)$/.exec(stamp ?? '')?.[1] ?? 0);
+/** The dialogue index format that first lists the texts of the game's panels, map and top bar (Story Kit 0.2.0). */
+export const PANEL_TEXTS_FORMAT = 9;
 export function charactersOf(ix: GameIndex, pack: string): IndexEntity[] {
   return (ix.entities.CharacterData ?? []).filter(c => !c.packs || c.packs.length === 0 || c.packs.includes(pack));
 }

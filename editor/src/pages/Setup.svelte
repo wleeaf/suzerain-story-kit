@@ -3,7 +3,7 @@
   import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war } from '../lib/state.svelte.ts';
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
-  import { sameGame } from '../lib/gameindex.ts';
+  import { PANEL_TEXTS_FORMAT, sameGame, stampFormat, storyName } from '../lib/gameindex.ts';
   import Copy from '../components/Copy.svelte';
 
   /** The Suzerain Story Kit release zip (KitLoader, ModKit Runtime, an empty StoryMods folder): scripts/copy-runtime.mjs. */
@@ -159,6 +159,11 @@
       {#if dx.packs.length}
         <div class="callout good"><b>Dialogue index connected</b> for {dx.packs.map(p => `${app.index?.storypacks.find(s => s.NameInDatabase === p.pack)?.DisplayName ?? p.pack} (${p.conversations} conversations)`).join(', ')}.
           {#if dx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+        {@const older = dx.packs.filter(p => stampFormat(p.stamp) < PANEL_TEXTS_FORMAT)}
+        {#if older.length}
+          <div class="callout warn"><b>The dialogue index of {older.map(p => storyName(app.index, p.pack)).join(' and ')} was written by Story Kit 0.1.0.</b>
+            It has the conversations, news, reports and decrees, but not the texts of the game’s panels, map and top bar. Those appear once you start the game with Story Kit 0.2.0 and connect the StoryMods folder here again.</div>
+        {/if}
       {:else}
         <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
       {/if}

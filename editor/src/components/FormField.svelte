@@ -23,6 +23,8 @@
   import type { Item } from '../lib/model.ts';
   import type { Field } from '../lib/types/schema.ts';
   import { typeById } from '../lib/types/index.ts';
+  import { PANEL_FILES } from '../lib/types/textedit.ts';
+  import { PANEL_TEXTS_FORMAT, stampFormat } from '../lib/gameindex.ts';
 
   let { field: f, item = $bindable(), n = '', top = false }: { field: Field; item: Item; n?: string | number; /** a field of the item itself (not of a list row) */ top?: boolean } = $props();
   const uid = $props.id();
@@ -41,6 +43,12 @@
     if ('field' in item) item.field = '';
   }
   const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select', 'image'].includes(f.kind));
+  /** A picker of game texts that would list panel texts, on a dialogue index too old to have them. */
+  const oldDx = $derived.by(() => {
+    if (f.kind !== 'gamepick' || !f.files.some(x => PANEL_FILES.includes(x))) return false;
+    const d = dxFor(app.mod.pack);
+    return !!d && stampFormat(d.stamp) < PANEL_TEXTS_FORMAT;
+  });
   const unknownPick = $derived((f.kind === 'pick' || f.kind === 'gamepick') && !!item[f.key] && options.length > 0 && !options.some(o => o.value === item[f.key]));
 
   /** The kind of memory item the field takes (some depend on the row: a fact that lists names keeps a text). */
@@ -155,7 +163,7 @@
         <div class="grow"><VarPicker bind:value={item[f.key]} type={memType} placeholder="Pick {memType ? MEM_WORD[memType] : 'a memory item'}" /></div>
         <button class="small" onclick={makeMemory} title="Adds a new item to your story memory and picks it">Make a new one</button>
       {/if}
-      <small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : f.hint}</small>
+      <small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : f.hint}{#if oldDx}{' '}The texts of the game’s panels, map and top bar aren’t listed: your dialogue index is from Story Kit 0.1.0. Start the game once with Story Kit 0.2.0, then connect the StoryMods folder again (Set up, step 3).{/if}</small>
     </div>
   </div>
 {/if}
