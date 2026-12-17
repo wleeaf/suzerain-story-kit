@@ -14,6 +14,7 @@ import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE } from './types/co
 import { RECORD_OPS } from './types/recordedit.ts';
 import { TURN_CODE_USE } from './types/turncode.ts';
 import { GAME_WAR_USE } from './types/gamewar.ts';
+import { AUDIO_USE } from './audio.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
 export const KIT_VERSION = '0.3.0';
@@ -62,6 +63,8 @@ export const KIT_FEATURES: KitFeature[] = [
   { version: '0.3.0', what: 'new graphs, reminder and assignment panels, keepsakes, codex topics and tooltips', uses: (_mod, out) => !!out.uses?.includes('panels') },
   // Runtime 0.3.0 (Localisation.cs): lang/<Language>.json, read by the merge and shown through the game's Localize.
   { version: '0.3.0', what: 'translations into the game’s other languages', uses: (_mod, out) => !!out.lang && Object.keys(out.lang).length > 0 },
+  // Runtime 0.3.0 (AudioBridge): audio/*.ogg and *.wav played by "mod:<id>/<name>"; older kits leave such a name silent.
+  { version: '0.3.0', what: 'its own music and sounds', uses: (_mod, out) => !!out.uses?.includes(AUDIO_USE) || Object.keys(out.audio ?? {}).length > 0 },
 ];
 
 /**

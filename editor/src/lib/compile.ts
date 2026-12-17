@@ -13,6 +13,7 @@ import { isNarration, joinHeading, splitHeading } from './kinds.ts';
 import { requiredKit } from './kitversion.ts';
 import { langFiles, languageName, modTexts } from './translations.ts';
 import { fitProblem, imageKey } from './images.ts';
+import { AUDIO_USE, LOOP_SUFFIX, WARN_AUDIO_BYTES, megabytes, withoutFiles } from './audio.ts';
 import { withModUnits } from './types/unittype.ts';
 import { parseTurnAnchor } from './types/turn.ts';
 import { hash48, withModCharacters } from './ids.ts';
@@ -37,6 +38,8 @@ export interface Compiled {
   graphs: Record<string, FlowGraph>;
   /** The mod's pictures (images/<name>.png): name → the PNG file, base64. */
   images: Record<string, string>;
+  /** The mod's music and sounds (audio/<name>.ogg or .wav, lib/audio.ts): name → its kind and the file, base64. */
+  audio?: Record<string, { ext: 'ogg' | 'wav'; data: string }>;
   /** The lowest Story Kit the mod needs (also mod.json's "requiresKit"), and what of the mod needs it. */
   requires?: { version: string; because: string[] };
   /** What the compile found the mod using that only some Story Kits have (Ctx.use; lib/kitversion.ts reads it). */
@@ -241,14 +244,21 @@ function exprFacts(src: string): ExprFacts {
 export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, war: WarIndex | null = null, text?: string): Compiled {
   // A project saved by an older editor may lack fields added since; fill them in (on a copy) rather than crash.
   // Pictures are large and never changed here: only their names and sizes are copied.
-  const mod = migrateMod(JSON.parse(text ?? JSON.stringify({ ...source, images: (source.images ?? []).map(i => ({ ...i, data: '' })) })));
+  const mod = migrateMod(JSON.parse(text ?? JSON.stringify(withoutFiles(source))));
   const images: Record<string, string> = Object.fromEntries((source.images ?? []).map(i => [i.name, i.data]));
+  const audioFiles = source.audio?.length ? Object.fromEntries(source.audio.map(a => [a.name, { ext: a.ext, data: a.data }])) : undefined;
   const problems: Problem[] = [];
   const uses = new Set<string>();
   let at: { conv?: number; item?: string } = {};   // what is being checked
   const err = (text: string) => problems.push({ level: 'error', text, ...at });
   const warn = (text: string) => problems.push({ level: 'warning', text, ...at });
   const finish = (manifest: any): Compiled => {
+    // A war operation's map music may be the mod's own track.
+    for (const o of kit.WarOperation?.items ?? [])
+      for (const [k, label] of [['musicIntro', 'music when the map opens'], ['musicLoop', 'music during the war']] as const) {
+        const v = o.settings?.[k];
+        if (typeof v === 'string' && v.startsWith('mod:')) checkModAudio(`War operation “${titleOf(o.operation)}”: its ${label} is`, v, k === 'musicLoop');
+      }
     // Translations into the game's other languages: of the texts as built. Ones no text has any more are noted.
     const tr = mod.lang ? langFiles(mod, modTexts(mod, { files, graphs })) : null;
     for (const [l, en] of Object.entries(tr?.unused ?? {}))
@@ -256,7 +266,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
     const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
-      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images, uses: [...uses],
+      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images, ...(audioFiles ? { audio: audioFiles } : {}), uses: [...uses],
       ...(tr && Object.keys(tr.files).length ? { lang: tr.files } : {}) };
     // The lowest Story Kit the mod needs (lib/kitversion.ts): an older kit skips it and tells the player to update.
     const need = requiredKit(mod, out);
@@ -359,6 +369,21 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const actionByFn = new Map<string, typeof ACTIONS[number]>();
   for (const a of ACTIONS) if (!actionByFn.has(a.fn)) actionByFn.set(a.fn, a);
   const music = audio ? new Set(audio.music) : null, sounds = audio ? new Set(audio.sounds) : null;
+  /** A mod track or sound name ("mod:<id>/<name>"): the mod's own must be uploaded (a loop part "<name>_Loop" may be
+   *  left out: the track then loops whole); another mod's plays only while that mod is on. */
+  const checkModAudio = (what: string, name: string, loop: boolean) => {
+    uses.add(AUDIO_USE);
+    const [, id, file] = /^mod:([^/]*)\/(.*)$/.exec(name) ?? [];
+    if (id !== mod.id) { warn(`${what} “${name}”, which is another mod’s (“${id}”); it plays only while that mod is on.`); return; }
+    const have = (n: string) => (mod.audio ?? []).some(a => a.name === n);
+    if (have(file) || (loop && file.endsWith(LOOP_SUFFIX) && have(file.slice(0, -LOOP_SUFFIX.length)))) {
+      if ((source.audio ?? []).some(a => (a.name === file || a.name + LOOP_SUFFIX === file) && !a.data)) warn(`The music or sound “${file}” has no file in this browser. Upload it again under Music and sounds.`);
+      return;
+    }
+    err(`${what} “${file}”, which isn’t uploaded in your mod. Upload it under Music and sounds, or pick another.`);
+  };
+  for (const a of mod.audio ?? [])
+    if (a.bytes > WARN_AUDIO_BYTES) warn(`The ${a.ext === 'wav' ? 'WAV file' : 'music file'} “${a.name}” is ${megabytes(a.bytes)}, which players download with your mod.${a.ext === 'wav' ? ' Save it as Ogg Vorbis: it gets about ten times smaller.' : ' A lower Ogg quality makes it smaller.'}`);
   const objectives = new Set<string>((war?.objectives ?? []).map((o: any) => o.name));
   const owners = new Map<string, ReturnType<typeof setOwner>>();
   const ownerOf = (set: string) => { if (!owners.has(set)) owners.set(set, setOwner(set)); return owners.get(set)!; };
@@ -412,9 +437,17 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
         else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);
       }
       const lit0 = e.lit0;
-      if (lit0 !== null && music && e.fn === 'PlayMusic' && !music.has(lit0)) warn(`${where} plays the music “${lit0}”, which none of the game's scenes plays. Check the name: a track the game doesn't have stays silent.`);
-      if (lit0 !== null && music && e.fn === 'PlayMusic' && e.lit1 && e.lit1.v !== `${lit0}_Loop` && !music.has(String(e.lit1.v))) warn(`${where} loops the music “${e.lit1.v}”, which none of the game's scenes plays.`);
-      if (lit0 !== null && sounds && e.fn === 'PlaySoundEffect' && !sounds.has(lit0)) warn(`${where} plays the sound “${lit0}”, which none of the game's scenes plays. Check the name: a sound the game doesn't have stays silent.`);
+      if (lit0 !== null && /^Play(Music|SoundEffect|CustomMapMusic|CustomMapAmbience)$/.test(e.fn) && (lit0.startsWith('mod:') || (e.fn === 'PlayMusic' && String(e.lit1?.v ?? '').startsWith('mod:')))) {
+        // the mod's own music and sounds (or another mod's): checked against the uploads, not the game's tracks
+        const what = e.fn === 'PlaySoundEffect' ? 'sound' : 'music';
+        if (lit0.startsWith('mod:')) checkModAudio(`${where} plays the ${what}`, lit0, false);
+        else if (music && !music.has(lit0)) warn(`${where} plays the music “${lit0}”, which none of the game's scenes plays. Check the name: a track the game doesn't have stays silent.`);
+        if (e.fn === 'PlayMusic' && e.lit1 && String(e.lit1.v).startsWith('mod:')) checkModAudio(`${where} loops the music`, String(e.lit1.v), true);
+        else if (e.fn === 'PlayMusic' && e.lit1 && music && !music.has(String(e.lit1.v))) warn(`${where} loops the music “${e.lit1.v}”, which none of the game's scenes plays.`);
+      }
+      else if (lit0 !== null && music && e.fn === 'PlayMusic' && !music.has(lit0)) warn(`${where} plays the music “${lit0}”, which none of the game's scenes plays. Check the name: a track the game doesn't have stays silent.`);
+      if (lit0 !== null && !lit0.startsWith('mod:') && music && e.fn === 'PlayMusic' && e.lit1 && e.lit1.v !== `${lit0}_Loop` && !String(e.lit1.v).startsWith('mod:') && !music.has(String(e.lit1.v))) warn(`${where} loops the music “${e.lit1.v}”, which none of the game's scenes plays.`);
+      if (lit0 !== null && !lit0.startsWith('mod:') && sounds && e.fn === 'PlaySoundEffect' && !sounds.has(lit0)) warn(`${where} plays the sound “${lit0}”, which none of the game's scenes plays. Check the name: a sound the game doesn't have stays silent.`);
       if (lit0 !== null && e.fn === 'LookAt' && !places.has(lit0)) warn(`${where}: the camera looks at “${lit0}”, which is not a place on the map.`);
       if (!fnArity.has(e.fn)) { warn(`${where} uses ${e.fn}(), which the game doesn't have.`); continue; }
       // stubs, functions not for mods, the number and types of its values, and the records it names (the older
@@ -619,7 +652,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const play = musicInstruction(c.music, mod.pack, c.type);
     if (play) {
       const track = conversationTrack(c.music, mod.pack, c.type);
-      if (typeof track === 'string' && track !== 'stop' && music && !music.has(track))
+      if (typeof track === 'string' && track.startsWith('mod:')) checkModAudio('Its music is', track, false);
+      else if (typeof track === 'string' && track !== 'stop' && music && !music.has(track))
         warn(`Its music “${track}” is not a track the game's scenes play, so the conversation may be silent. Pick one from the list under “Music”.`);
       startId = mk('FlowInstruction', id(`conv/${c.key}/music`), [[startId]], { DisplayName: play.slice(0, 40), Expression: play }, 0);
     }
