@@ -1818,14 +1818,57 @@ static class SelfTest
             Ok(longName.Length < 120 && longName.Contains("..."), "a long name is shortened");
 
             // A mod that needs a newer kit: its own line, telling the player to update; not "failed to load".
-            var nk = S(zw, new MenuMarkerText.Mod("future", "", false)); nk.ProblemFiles = 1; nk.NeedNewerKit.Add(("The Future Mod", "0.3.0"));
+            var nk = S(zw, new MenuMarkerText.Mod("future", "", false, "future")); nk.ProblemFiles = 1; nk.NeedNewerKit.Add(("future", "The Future Mod", "0.3.0"));
             var nkt = MenuMarkerText.Make("0.2.0", nk);
             Ok(nkt.Contains("<noparse>The Future Mod</noparse> needs Story Kit <noparse>0.3.0</noparse> · update the Story Kit to play it") && !nkt.Contains("failed to load") && !nkt.Contains("loaded with problems"),
                 "a mod needing a newer kit: " + nkt);
             var nk2 = S(zw, new MenuMarkerText.Mod("a", "", false), new MenuMarkerText.Mod("b", "", false), new MenuMarkerText.Mod("broken", "", false));
-            nk2.ProblemFiles = 3; nk2.NeedNewerKit.Add(("A", "0.10.0")); nk2.NeedNewerKit.Add(("B", "0.3.0"));
+            nk2.ProblemFiles = 3; nk2.NeedNewerKit.Add(("A", "A", "0.10.0")); nk2.NeedNewerKit.Add(("B", "B", "0.3.0"));
             var nk2t = MenuMarkerText.Make("0.2.0", nk2);
             Ok(nk2t.Contains("2 story mods need a newer Story Kit (up to <noparse>0.10.0</noparse>)") && nk2t.Contains("1 story mod failed to load"), "two too new, one broken: " + nk2t);
+        }
+
+        Case("main menu line: from the mods found; copies of a mod and broken folders are counted once and never hidden");
+        {
+            string V(string id, string version, string kit = null) => kit == null
+                ? $$"""{"id": "{{id}}", "name": "The Mod", "version": "{{version}}"}"""
+                : $$"""{"id": "{{id}}", "name": "The Mod", "version": "{{version}}", "requiresKit": "{{kit}}"}""";
+            string Line(string dir)
+            {
+                var probs = new List<ModProblem>();
+                var mods = StoryMod.Discover(dir, probs, null, "0.2.0");
+                // As LoadReport: every mod.json problem is a report entry with an error.
+                var s = MenuMarkerText.From(mods, _ => true, probs, probs.Count);
+                s.State = MenuMarkerText.ReportState.Written;
+                return MenuMarkerText.Make("0.2.0", s);
+            }
+            // A broken mod, a mod that loads, and a newer copy of it that needs a newer kit.
+            var a = NewStoryMods("menu-a");
+            Mod(a, "aaa-broken", """{"id": "aaa-broken", """);
+            Mod(a, "themod", V("themod", "1.0"), ("_Variables.json", """{"items": []}"""));
+            Mod(a, "themod-1.1", V("TheMod", "1.1", "0.3.0"), ("_Variables.json", """{"items": []}"""));
+            var la = Line(a);
+            Ok(la.Contains("<noparse>The Mod</noparse> <noparse>1.0</noparse>") && la.Contains("1 story mod failed to load") && la.Contains("<noparse>The Mod</noparse> needs Story Kit <noparse>0.3.0</noparse>"),
+                "the broken one is not hidden by the newer copy (ids without case): " + la);
+            // Two copies that both need a newer kit: one mod, nothing failed, no negative count.
+            var b = NewStoryMods("menu-b");
+            Mod(b, "themod-1.1", V("themod", "1.1", "0.3.0"), ("_Variables.json", """{"items": []}"""));
+            Mod(b, "themod-1.2", V("THEMOD", "1.2", "0.4.0"), ("_Variables.json", """{"items": []}"""));
+            var lb = Line(b);
+            Ok(lb.Contains("<noparse>The Mod</noparse> needs Story Kit <noparse>0.4.0</noparse> · update the Story Kit to play it") && !lb.Contains("2 story mods") && !lb.Contains("failed") && !lb.Contains("-1") && !lb.Contains("with problems"),
+                "two copies needing a newer kit: one mod, the newest need: " + lb);
+            // A mod skipped for the kit and another, different mod broken: both said.
+            var c = NewStoryMods("menu-c");
+            Mod(c, "new", V("new", "1", "0.3.0"), ("_Variables.json", """{"items": []}"""));
+            Mod(c, "zzz", null);
+            var lc = Line(c);
+            Ok(lc.Contains("needs Story Kit") && lc.Contains("1 story mod failed to load") && lc.Contains("no story mods"), "skipped and broken, nothing loaded: " + lc);
+            // A mod found but left out by the merge is failed.
+            var d = NewStoryMods("menu-d");
+            Mod(d, "ok", V("ok", "1"), ("_Variables.json", """{"items": []}"""));
+            var dp = new List<ModProblem>(); var dm = StoryMod.Discover(d, dp, null, "0.2.0");
+            var ds = MenuMarkerText.From(dm, _ => false, dp, 1); ds.State = MenuMarkerText.ReportState.Written;
+            Ok(MenuMarkerText.Make("0.2.0", ds).Contains("1 story mod failed to load"), "left out by the merge: failed");
         }
     }
 

@@ -10,16 +10,38 @@ namespace ModKit.Runtime;
 public static class MenuMarkerText
 {
     public enum ReportState { Pending, Written, Failed }
-    public sealed record Mod(string Name, string Version, bool Loaded);
+    /// <summary>A story mod; <paramref name="Id"/> (mod.json's id, compared without case) ties it to
+    /// <see cref="Summary.NeedNewerKit"/>. Null: the name stands for it.</summary>
+    public sealed record Mod(string Name, string Version, bool Loaded, string Id = null)
+    {
+        public string Key => Id ?? Name;
+    }
 
     public sealed class Summary
     {
         public List<Mod> Mods = new();
         /// <summary>Report entries with an error, missing items or problems.</summary>
         public int ProblemFiles;
-        /// <summary>Mods skipped because they need a newer Story Kit: their name and the version they need.</summary>
-        public List<(string Name, string Needs)> NeedNewerKit = new();
+        /// <summary>Mods skipped because they need a newer Story Kit: their id, name and the version they need. One entry
+        /// per skipped folder, so two copies of a mod give two (each is a report entry too).</summary>
+        public List<(string Id, string Name, string Needs)> NeedNewerKit = new();
         public ReportState State = ReportState.Pending;
+    }
+
+    /// <summary>The summary of a load: the mods found (<paramref name="loaded"/>: whether each reached the game), and the
+    /// mods only known from a mod.json problem (a folder that could not load, a mod that needs a newer kit), not loaded.</summary>
+    public static Summary From(IEnumerable<StoryMod> mods, Func<StoryMod, bool> loaded, IEnumerable<ModProblem> problems, int problemFiles)
+    {
+        var found = mods.ToList(); var probs = problems.ToList();
+        return new Summary
+        {
+            Mods = found.Select(m => new Mod(m.Name ?? m.Id, m.Version, loaded(m), m.Id))
+                .Concat(probs.Where(p => p.File == "mod.json" && !found.Any(m => string.Equals(m.Id, p.Mod, StringComparison.OrdinalIgnoreCase)))
+                    .Select(p => p.Mod).Distinct(StringComparer.OrdinalIgnoreCase).Select(id => new Mod(id, "", false, id)))
+                .ToList(),
+            ProblemFiles = problemFiles,
+            NeedNewerKit = probs.Where(p => p.NeedsKit != null).Select(p => (p.Mod, p.ModName ?? p.Mod, p.NeedsKit)).ToList(),
+        };
     }
 
     public const string ReportPath = "StoryMods/load-report.json";
@@ -39,8 +61,13 @@ public static class MenuMarkerText
         };
         var line = head + " · " + list;
         // Mods that need a newer kit are told apart: the player can fix that by updating the kit.
-        var newer = s.NeedNewerKit ?? new();
-        int failed = s.Mods.Count(m => !m.Loaded) - newer.Count;
+        // One line per mod, not per folder: copies of a mod that all need a newer kit are one mod (the newest need
+        // counts). Failed: the mods that did not load and that no copy of needs a newer kit (updating fixes those).
+        var skipped = s.NeedNewerKit ?? new();
+        var newer = skipped.GroupBy(n => n.Id ?? n.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderBy(n => n.Needs, Comparer<string>.Create(KitVersion.Compare)).Last()).ToList();
+        var needIds = new HashSet<string>(newer.Select(n => n.Id ?? n.Name), StringComparer.OrdinalIgnoreCase);
+        int failed = s.Mods.Where(m => !m.Loaded && !needIds.Contains(m.Key)).Select(m => m.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         string update = newer.Count switch
         {
             0 => null,
@@ -50,7 +77,7 @@ public static class MenuMarkerText
         string problem =
             s.State == ReportState.Failed ? "The load report could not be made · see KitLoader.log"
             : failed > 0 ? $"{failed} story mod{(failed == 1 ? "" : "s")} failed to load · see {ReportPath}"
-            : s.ProblemFiles > newer.Count ? $"Story mods loaded with problems · see {ReportPath}"
+            : s.ProblemFiles > skipped.Count ? $"Story mods loaded with problems · see {ReportPath}"
             : null;
         var lines = new[] { update, problem }.Where(x => x != null).Select(x => $"<color={ProblemColour}>{x}</color>").ToList();
         return lines.Count == 0 ? line : line + "\n" + string.Join("\n", lines);

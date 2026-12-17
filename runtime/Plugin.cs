@@ -147,7 +147,7 @@ static class ReportAfterLoad
         catch (Exception e)
         {
             Plugin.Log.Error("Load report failed: " + e);
-            LoadReport.Last = new MenuMarkerText.Summary { State = MenuMarkerText.ReportState.Failed, Mods = Plugin.Mods.Select(m => new MenuMarkerText.Mod(m.Name ?? m.Id, m.Version, true)).ToList() };
+            LoadReport.Last = new MenuMarkerText.Summary { State = MenuMarkerText.ReportState.Failed, Mods = Plugin.Mods.Select(m => new MenuMarkerText.Mod(m.Name ?? m.Id, m.Version, true, m.Id)).ToList() };
         }
         MenuMarker.Refresh();
         try { WarMapPrep.Start(); } catch (Exception e) { Plugin.Log.Warning("War map: the tile masks can't be made in the background: " + e.Message); }

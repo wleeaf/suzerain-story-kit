@@ -94,15 +94,7 @@ public static class LoadReport
         };
         var path = Path.Combine(modsDir, "load-report.json");
         // What the main menu's line says (MenuMarker): the mods, whether each loaded, how many files had problems.
-        var summary = new MenuMarkerText.Summary
-        {
-            Mods = mods.Select(m => new MenuMarkerText.Mod(m.Name ?? m.Id, m.Version, !merges.Any(r => r.ModId == m.Id && r.ModLeftOut)))
-                .Concat(problems.Where(p => p.File == "mod.json" && !mods.Any(m => string.Equals(m.Id, p.Mod, StringComparison.OrdinalIgnoreCase)))
-                    .Select(p => p.Mod).Distinct(StringComparer.OrdinalIgnoreCase).Select(id => new MenuMarkerText.Mod(id, "", false)))
-                .ToList(),
-            ProblemFiles = report.Count(r => Problems(r)),
-            NeedNewerKit = problems.Where(p => p.NeedsKit != null).Select(p => (p.ModName ?? p.Mod, p.NeedsKit)).ToList(),
-        };
+        var summary = MenuMarkerText.From(mods, m => !merges.Any(r => r.ModId == m.Id && r.ModLeftOut), problems, report.Count(r => Problems(r)));
         Files.WriteAtomic(path, JsonSerializer.Serialize(doc, Files.JsonIndented));
         summary.State = MenuMarkerText.ReportState.Written;
         Last = summary;
