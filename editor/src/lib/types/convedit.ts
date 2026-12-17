@@ -40,6 +40,9 @@ export interface ConvEdit {
   also: { id: string; expect: string }[];
 }
 
+/** Compiled.uses: an option added beside an answer that is in more than one of the game's menus (lib/kitversion.ts). */
+export const SEVERAL_MENUS = 'option-in-several-menus';
+
 export const EDIT_LABELS: Record<ConvEditOp, string> = {
   after: 'Add lines after this', before: 'Add lines before this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
   changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
@@ -275,8 +278,11 @@ export const convedit: ContentType = {
     for (const op of ops) ctx.add('_ConversationEdits', op);
     // Run the edits on the game's conversation, as the runtime will: what doesn't fit is a problem here already.
     const conv = ctx.dx && dxConversation(ctx.dx, it.conversation);
-    if (!ctx.dx || !conv?.root) return;
+    // An option added beside an answer joins every menu that lists it since Story Kit 0.2.0 (0.1.0 adds it to the first
+    // only): without the game's conversation to count the menus, any such option may need 0.2.0.
+    if (!ctx.dx || !conv?.root) { if (ops.some(o => o.op === 'addOption' && !o.after)) ctx.use(SEVERAL_MENUS); return; }
     const { g, results } = editsRun(ctx, conv, ops);
+    if (results.some((r, i) => r.applied && ops[i].op === 'addOption' && !ops[i].after && (r.menus?.length ?? 0) > 1)) ctx.use(SEVERAL_MENUS);
     results.forEach((r, i) => {
       if (r.applied || unfinished.has(i)) return;
       const e = (it.edits as ConvEdit[])[i];

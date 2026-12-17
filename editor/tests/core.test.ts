@@ -981,7 +981,14 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ok(!bad.applied && !bad.menus && g2.nodes.L2.OutputPins[0].NextNodeIds.join() === 'O1,K1' && g2.nodes.L6.OutputPins[0].NextNodeIds.join() === 'O2,O1', 'all or nothing: a failed one changes neither menu');
     const g3 = dxGraph(shared, shared.conversations[0]);
     const [aft] = applyEdits(g3, [optOp('L6', { after: true, expect: shared.dialogues[0].nodes.find(n => n.id === 'L6')!.f, also: [{ id: 'L2', expect: nodeOf('L2').f }] })], sp);
-    ok(aft.applied && aft.menus?.join() === 'L6,L2' && g3.nodes.L2.OutputPins[0].NextNodeIds.join() === 'O1,K1,N', '“Add an option to the menu after this” with “also” still joins the menus it names');
+    ok(aft.applied && aft.menus?.join() === 'L6,L2' && g3.nodes.L2.OutputPins[0].NextNodeIds.join() === 'O1,K1,N', '“Add an option to the menu after this” with “also” still joins the menus it names');    // Story Kit 0.1.0 adds such an option to the first menu only: a mod with one needs 0.2.0.
+    const optEdit = (anchor: string) => at('option', anchor, { id: 'm', option: { id: 'q', menu: 'Maybe.', text: '', cond: '', effects: '', once: false, body: [] } });
+    const two = compile(editMod([optEdit('O1')]), ix, shared);
+    ok(two.errors.length === 0 && two.manifest.requiresKit === '0.2.0' && two.requires?.because.some(b => b.includes('more than one menu')), 'an option added beside an answer in two menus needs Story Kit 0.2.0: ' + two.manifest.requiresKit + ' ' + two.errors.join(' / '));
+    ok(compile(editMod([optEdit('O1')]), ix, dxf).manifest.requiresKit === FIRST_KIT, 'beside an answer in one menu, the first kit does');
+    ok(compile(editMod([optEdit('O1')]), ix, null).manifest.requiresKit === '0.2.0', 'without the dialogue index, any option added beside an answer counts as needing 0.2.0');
+    const after = compile(editMod([{ ...at('menuoption', 'L2'), id: 'm2', option: { id: 'q2', menu: 'Later.', text: '', cond: '', effects: '', once: false, body: [] } }]), ix, null);
+    ok(after.manifest.requiresKit === FIRST_KIT, 'an option added to the menu after a line (“after”) needs nothing newer: ' + after.manifest.requiresKit);
   }
   ok(compile(editMod(all), ix, null).warnings.some(w => w.includes('Connect the dialogue index')), 'without the dialogue index, edits compile and say they can\'t be checked');
 

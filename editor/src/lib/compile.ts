@@ -32,6 +32,8 @@ export interface Compiled {
   images: Record<string, string>;
   /** The lowest Story Kit the mod needs (also mod.json's "requiresKit"), and what of the mod needs it. */
   requires?: { version: string; because: string[] };
+  /** What the compile found the mod using that only some Story Kits have (Ctx.use; lib/kitversion.ts reads it). */
+  uses?: string[];
 }
 export interface FlowNode {
   Id: string; type: string; Parent: string; DisplayName?: string; Text?: string; MenuText?: string; Speaker?: string;
@@ -212,6 +214,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const mod = migrateMod(JSON.parse(text ?? JSON.stringify({ ...source, images: (source.images ?? []).map(i => ({ ...i, data: '' })) })));
   const images: Record<string, string> = Object.fromEntries((source.images ?? []).map(i => [i.name, i.data]));
   const problems: Problem[] = [];
+  const uses = new Set<string>();
   let at: { conv?: number; item?: string } = {};   // what is being checked
   const err = (text: string) => problems.push({ level: 'error', text, ...at });
   const warn = (text: string) => problems.push({ level: 'warning', text, ...at });
@@ -219,7 +222,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
     const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
-      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images };
+      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images, uses: [...uses] };
     // The lowest Story Kit the mod needs (lib/kitversion.ts): an older kit skips it and tells the player to update.
     const need = requiredKit(mod, out);
     out.manifest = { ...manifest, requiresKit: need.version };
@@ -632,6 +635,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       return null;
     },
     graph: (key, g) => { graphs[key] = g; },
+    use: f => { uses.add(f); },
     war: war && typeof war === 'object' && war.map ? withModUnits(war, mod) : null,
     kit: (type, item) => { (kit[type] ??= { format: 1, items: [] }).items.push(item); },
     image: (name, what) => {

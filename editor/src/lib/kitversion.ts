@@ -1,7 +1,8 @@
 // The lowest Story Kit a mod needs. A built mod records it in mod.json ("requiresKit"), worked out from the features it
-// uses; a Story Kit older than that skips the mod and tells the player to update (runtime StoryMod.Discover and the main
-// menu's line, MenuMarkerText). A mod without the field needs nothing, so mods built before it existed load as before.
-// Kits before 0.2.0 don't read the field at all: they load every mod.
+// uses; a Story Kit older than that (from 0.2.0 on) skips the mod and tells the player to update (runtime
+// StoryMod.Discover and the main menu's line, MenuMarkerText). A mod without the field needs nothing, so mods built
+// before it existed load as before. Kits before 0.2.0 don't read the field at all: they load every mod, without the
+// features they lack.
 //
 // When a runtime release adds something the editor can write (a new kind of record the runtime has to build, a new op
 // or kit file), add the feature here with the version that first has it, so mods that use it say so.
@@ -9,6 +10,7 @@ import type { Mod } from './model.ts';
 import type { Compiled } from './compile.ts';
 import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
+import { SEVERAL_MENUS } from './types/convedit.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
 export const KIT_VERSION = '0.2.0';
@@ -30,6 +32,9 @@ export const KIT_FEATURES: KitFeature[] = [
   // The dialogue index of 0.2.0 lists these texts, so writers can pick them; the merge itself is the first kit's.
   { version: '0.2.0', what: 'rewritten texts of the game’s panels, map and top bar',
     uses: mod => mod.items.some(i => i.type === 'textedit' && PANEL_FILES.includes(String(i.target ?? '').split('/')[0])) },
+  // 0.1.0 adds an option put beside an answer to the first menu listing that answer only (runtime 0c500c3).
+  { version: '0.2.0', what: 'options added beside an answer that is in more than one menu',
+    uses: (_mod, out) => !!out.uses?.includes(SEVERAL_MENUS) },
 ];
 
 /** A version's numbers ("0.2.0" → [0, 2, 0]); null when it isn't one. A suffix ("-beta") is ignored. */

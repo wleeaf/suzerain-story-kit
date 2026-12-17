@@ -156,6 +156,8 @@ export interface Ctx {
   luaRules: (rules: string[], name?: string) => SharedRules;
   /** The type of a memory item: the game's, the mod's story memory, or one the editor makes; undefined when unknown. */
   memType: (name: string) => VarType | undefined;
+  /** Notes that the mod uses something only a newer Story Kit has (Compiled.uses, read by lib/kitversion.ts). */
+  use: (feature: string) => void;
 }
 
 // --- Closed vocabularies: C# enums in Suzerain.Data (4.0); the game only accepts these names. ---

@@ -6,6 +6,7 @@
   import { forgetToggles, goNow, addItem, addConversation, panel, setPanel } from '../lib/write.svelte.ts';
   import { hasNarration } from '../lib/kinds.ts';
   import { storyPacks } from '../lib/gameindex.ts';
+  import { FIRST_KIT, compareVersions } from '../lib/kitversion.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import ItemForm from '../components/ItemForm.svelte';
   import ItemPreview from '../components/ItemPreview.svelte';
@@ -192,7 +193,9 @@
         </div>
         {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>
         {:else if build.out.requires}
-          <p class="hint">Players need the Story Kit {build.out.requires.version} or newer{build.out.requires.because.length ? ` (for its ${build.out.requires.because.join(' and ')})` : ''}. An older kit skips the mod and tells them to update.</p>
+          {@const need = build.out.requires.version}
+          <p class="hint">Players need the Story Kit {need} or newer{build.out.requires.because.length ? ` (for its ${build.out.requires.because.join(' and ')})` : ''}.{#if need !== FIRST_KIT}
+            {' '}Story Kit {FIRST_KIT} doesn’t check this: it still loads the mod, without {build.out.requires.because.length > 1 ? 'these features' : 'this feature'}.{#if compareVersions(need, '0.2.0') > 0}{' '}Kits from 0.2.0 that are older than {need} tell players to update.{/if}{/if}</p>
         {/if}
         <p class="hint">Your work is kept only in this browser, so the zip you download is your backup: download it now and then. It holds the whole project, pictures too, and you can open it here again on any computer.</p>
         <OpenMod />
