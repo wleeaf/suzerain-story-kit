@@ -2368,7 +2368,8 @@ if (needIndex('New panels: top-bar stats, a graph, a reminder panel, an assignme
   c.body = [{ t: 'set', id: 's', code: `AddHUDSlot("${words.key}");\nShowAssignmentPanel("${a.key}");\nEnableCollectionItem("${k.key}");` }, { t: 'line', id: 'l', speaker: 'Hugo Toras', text: 'x' }];
   m.conversations.push(c);
   const o = compile(m, ix);
-  ok(o.errors.length === 0 && !o.warnings.some(w => w.includes('No change')), 'the panels compile, and a generic call opens them: ' + [...o.errors, ...o.warnings].join(' / '));
+  ok(o.errors.length === 0 && !o.warnings.some(w => w.includes('No change') || w.includes('no change does')), 'the panels compile, and a generic call opens them: ' + [...o.errors, ...o.warnings].join(' / '));
+  ok(o.warnings.some(w => w.includes('doesn’t keep a stat shown by a change')), 'a stat shown by a change: a warning that saves don’t keep it');
   const rec = (file: string, name: string) => o.files[file]?.items.find((x: any) => x.NameInDatabase === name);
   const hs = rec('HUDStatData', amount.key)?.HUDStatProperties;
   ok(hs?.StatVariable === 'PanelTest.Stat_UnionStrength' && hs.MaxValue === 'PanelTest.Stat_UnionStrength_Max' && hs.ModifiersTotalVariable === 'PanelTest.Stat_UnionStrength_ModifiersTotal' && hs.IsStatValueColored === true,

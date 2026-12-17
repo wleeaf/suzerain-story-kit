@@ -106,7 +106,12 @@ export const hudstat: ContentType = {
         ctx.err('Your story already has a meter: the game shows one meter by the portrait.');
       const game = ofStory(ctx.ix, 'HUDPortraitStatData', ctx.pack)[0];
       if (game) ctx.warn(`${ctx.storyName} has its own meter by the portrait (${game.title ?? game.name}); the game shows only one.`);
-    } else if (it.shown === 'change' && !ctx.opened.has(it.key)) ctx.warn('It is shown once a change shows it, but no change does. Use “Show a top-bar stat” in a change, or show it from the start.');
+    } else if (it.shown === 'change') {
+      if (!ctx.opened.has(it.key)) ctx.warn('It is shown once a change shows it, but no change does. Use “Show a top-bar stat” in a change, or show it from the start.');
+      // Seen in the game (4.0): a slot AddHUDSlot added is not in the save, so a save loaded in a new session shows
+      // the top bar without it.
+      else ctx.warn('The game doesn’t keep a stat shown by a change in its saves: after loading a save it is gone until the change runs again. Show it from the start if it must stay.');
+    }
   },
 
   compile(it, ctx) {

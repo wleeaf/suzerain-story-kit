@@ -108,6 +108,12 @@ list is the editor's autocomplete and its check on call arity. `LuaEngine.Regist
 step has `Fragments[]` (story fragment `NameInDatabase`s) and `OnStepStartInstruction`. A fragment is offered when its
 step comes up and its `StoryFragmentCondition` holds; `EnableConversation`-style functions turn others on later. The
 runtime's `$steps` ops edit this list before the game reads it, and the load report says where each one landed.
+`$turns` adds a mod's chapters as more steps at the end of a game turn (the game compares `CurrentTurn` with fixed
+numbers about a thousand times, so a turn can't be put between two of its own); `ChapterCards` shows a chapter's card
+with `FadePanel.Setup(title, sprite, autoHide)` when its first step begins. Saves keep `<Set>Setup.CurrentTurn` and
+`CurrentStep` (variables) and the fragments' `IsDone` (entity updates): a save in a chapter loaded without the mod finds
+no step there and ends the turn. Slots shown with `AddHUDSlot` are not in the save (no entity update): a save loaded in
+a new session shows only the `HUDSlots` of the data.
 
 ## What a new campaign asks for (Rizia, seen by the playtest driver)
 

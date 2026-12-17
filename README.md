@@ -84,7 +84,10 @@ chapter: `step` and `newStep` then count the chapter's own steps, and anchors (`
 fragment in a chapter keep the new step in it. `{"card": N | "Chapter", "title"?, "image"?}` changes the card of a
 game turn or of a chapter; when two mods change the same card the later one wins and the load report says so. Two
 chapters with the same name are refused. A save made during a chapter is a save of turn `after`, at a step past the
-game's own: loaded with the mod, it continues in the chapter.
+game's own (`CurrentStep`): loaded with the mod, it continues in the chapter; loaded without it (seen in 4.0 with a
+Rizia save at turn 1 step 9 of 8), the game finds nothing at that step, ends the turn and goes on with the next one,
+showing its own card. The chapter's card is shown when its first step begins, not again when a save made in it is
+loaded.
 
 Mods load in a fixed order (folder name, case-insensitive). A mod loads whole or not at all: if one of its files is
 broken, none of its files are merged, and the report says why. A folder nested twice (`StoryMods/x/x/mod.json`) and
