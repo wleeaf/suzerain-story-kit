@@ -122,7 +122,8 @@ function textsOpening(part: object): { opens: string[]; setTrue: string[] } {
   if (Object.isFrozen(part)) opening.set(part, r);
   return r;
 }
-const ACTION_FNS = new Set(ACTIONS.map(a => a.fn));
+// …and what a generic call of the game's functions shows or gives: a top-bar stat, an assignment panel, a keepsake.
+const ACTION_FNS = new Set([...ACTIONS.map(a => a.fn), 'AddHUDSlot', 'AddHUDSlotImmediately', 'ShowAssignmentPanel', 'EnableCollectionItem']);
 
 /**
  * The game runs the instruction nodes that follow a line while that line is shown (Veins FlowRunner: a line's

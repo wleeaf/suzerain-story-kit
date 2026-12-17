@@ -84,6 +84,134 @@ export const MORE_LESSONS: Lesson[] = [
     },
   },
   {
+    id: 'hudstat',
+    title: 'Add a stat to the top bar',
+    minutes: 4,
+    summary: 'An amount, a word for a level, or a meter by the portrait, on the game’s top bar.',
+    body: [
+      { p: 'The **top bar** shows the story’s resources, like Budget and Authority. A **top-bar stat** of your mod adds one: an amount with a lowest and a highest value, a word for a level (five words, from -2 to 2, like The Neutral Lens’s Ratings), or a meter by the player’s portrait with tiers (like Stress). Its value is a memory item: change it in any change, test it in any rule.' },
+      { steps: [
+        'In the left sidebar, under **Government › Top-bar stats**, click **+ New top-bar stat**. Name it “Union Strength”.',
+        'Choose **An amount**, a starting value of 5, a lowest of 0 and a highest of 10, and an icon.',
+        'In a change, raise it: its memory item is listed with your story memory.',
+      ] },
+      { tip: 'Choose **Once a change shows it** to keep it off the top bar until the story needs it: a change with the game’s **AddHUDSlot** shows it, **RemoveHUDSlot** takes it away.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Look at the top bar: your stat is at its end.') },
+    ],
+    tryIt: { label: 'Add this stat', build: mod => ({ items: [made(mod, 'hudstat', 'Union Strength', { kind: 'amount', start: 5, min: 0, max: 10 })] }) },
+  },
+  {
+    id: 'graph',
+    title: 'Draw a graph',
+    minutes: 3,
+    summary: 'A number followed over the turns, with a danger line.',
+    body: [
+      { p: 'A **graph** follows a number memory item over the turns, like Sordland’s Economic Stability: the game adds a point every turn, and a red **danger line** can mark the level to stay above. Its button is on the right of the screen, always or while a rule holds.' },
+      { steps: [
+        'Under **Government › Graphs**, click **+ New graph** and title it “Union Strength”.',
+        'Under **The number**, make a new memory item (or pick one, such as a top-bar stat’s).',
+        'Write the text and the side label, and a danger line if you want one.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Click its button on the right of the screen.') },
+    ],
+    tryIt: {
+      label: 'Add this graph',
+      build: mod => {
+        const v = memory(mod, 'UnionStrength', 'Integer', 'How strong the dockers’ union is.');
+        return { items: [made(mod, 'graph', 'Union Strength', { value: v, subtitle: 'How strong the dockers’ union is, turn by turn.', axis: 'Strength', danger: 2 })] };
+      },
+    },
+  },
+  {
+    id: 'reminder',
+    title: 'Pin a reminder panel',
+    minutes: 4,
+    summary: 'A page that sums up where something stands, row by row.',
+    body: [
+      { p: 'A **reminder panel** is pinned to the side of the screen while its rule holds, like Sordland’s “Current Proposal”. Each of its rows has a heading and a text and shows while its own rule holds, so the page follows the player’s choices: the terms of a treaty, the demands of a strike.' },
+      { steps: [
+        'Under **Government › Reminder panels**, click **+ New reminder panel**. Title it “The Dockers’ Demands”.',
+        'Give it a rule for when it is there, such as a yes/no memory item your conversation sets.',
+        'Add rows: “Wages”, “Hours”, each with its text and, if it depends on a choice, its rule.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Once its rule holds, click its button on the side of the screen.') },
+    ],
+    tryIt: {
+      label: 'Add this panel',
+      build: mod => {
+        const open = memory(mod, 'DemandsOpen', 'Boolean', 'The dockers’ demands are on the table.');
+        return { items: [made(mod, 'reminder', 'The Dockers’ Demands', { subtitle: 'Terms on the table', header: 'Memorandum of the Porte Drazon Dockworkers', rule: `${open} == true`,
+          rows: [{ title: 'Wages', text: 'A rise of a tenth, paid from the first of the month.', rule: '' }, { title: 'Hours', text: 'No shift longer than ten hours.', rule: '' }] })] };
+      },
+    },
+  },
+  {
+    id: 'assignment',
+    title: 'Make an assignment panel',
+    minutes: 5,
+    summary: 'Send people or money to a few places, each choice paid from a budget.',
+    body: [
+      { p: 'An **assignment panel** is a list of entries the player chooses a few of, like The Neutral Lens’s Send Correspondents. Each entry costs some of a number memory item (a budget), gives part back when dropped, and runs changes when chosen or dropped. A change opens it with the game’s **ShowAssignmentPanel**.' },
+      { steps: [
+        'Under **Story › Assignment panels**, click **+ New assignment panel**. Title it “Send Organisers”.',
+        'Pick what it is paid from (a budget, or a memory item of your own), and how many entries the player may choose.',
+        'Add entries: a name, a text, a picture, what each costs and gives back, and the changes when chosen and dropped.',
+        'In a conversation’s change, open it with **ShowAssignmentPanel**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play the conversation that opens it, choose entries and finish.') },
+    ],
+  },
+  {
+    id: 'collection',
+    title: 'Give the player a keepsake',
+    minutes: 3,
+    summary: 'An object for the collection panel, with its picture and the date it was found.',
+    body: [
+      { p: 'A **keepsake** is an object the player collects, like Sordland’s FC Anrica trophy. It has a picture, a group it is listed under and a text, and the collection panel shows the date it was given. A change gives it with the game’s **EnableCollectionItem**.' },
+      { steps: [
+        'Under **Story › Keepsakes**, click **+ New keepsake** and name it.',
+        'Upload its picture (about square, on a clear background), and write its group and text.',
+        'In a change, give it with **EnableCollectionItem**.',
+      ] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('After the change runs, open the collection panel.') },
+    ],
+  },
+  {
+    id: 'codextopic',
+    title: 'Add a codex topic',
+    minutes: 2,
+    summary: 'A heading of the codex your entries can be listed under.',
+    body: [
+      { p: 'The codex lists its entries under **topics**, in four categories: characters, history, places and organisations. A **codex topic** of your mod adds a heading; pick it as the topic of your codex entries.' },
+      { steps: ['Under **Story › Codex topics**, click **+ New codex topic**, title it and pick its category.', 'In a codex entry, pick it under **Topic**.'] },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the codex: the topic is listed under its category once one of its entries is unlocked.') },
+    ],
+    tryIt: {
+      label: 'Add this topic and an entry under it',
+      build: mod => {
+        const t = made(mod, 'codextopic', 'Trade Unions', { category: 'CodexCategory_Organisations' });
+        return { items: [t, made(mod, 'codex', 'The Dockers’ Union', { topic: t.key, text: 'The union of the dockworkers of Porte Drazon.', unlock: 'start' }, [t])] };
+      },
+    },
+  },
+  {
+    id: 'tooltip',
+    title: 'Explain a word with a tooltip',
+    minutes: 2,
+    summary: 'A short note on a word of the prologue and epilogue texts.',
+    body: [
+      { p: 'In the prologue’s and the epilogue’s texts, the game explains some words when the player points at them, like the names of places. A **tooltip** of your mod adds one: the word, exactly as written, and its note.' },
+      { steps: ['Under **Story › Tooltips**, click **+ New tooltip**.', 'Write the word as it appears in the text, and its note.'] },
+    ],
+    tryIt: { label: 'Add this tooltip', build: mod => ({ items: [made(mod, 'tooltip', 'Havas', { description: 'A port city on the north coast of Rizia.' })] }) },
+  },
+  {
     id: 'decision',
     title: 'Offer a decision',
     minutes: 5,

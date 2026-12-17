@@ -7,8 +7,11 @@ import { flagName, ofStory, type ContentType, type Source, madeOfParts } from '.
 export const UNLOCK: [string, string][] = [['start', 'From the start of the story'], ['change', 'When a change unlocks it (“Unlock codex entry”)'], ['rule', 'By itself, when a rule becomes true']];
 /** "CodexTopic_Characters_Council" -> "CodexCategory_Characters". */
 export const categoryOf = (topic: string) => topic.replace(/^CodexTopic_([A-Za-z]+)_.*$/, 'CodexCategory_$1');
-export const topics: Source = (ix, mod) => ofStory(ix, 'CodexTopicData', mod.pack)
-  .map(t => ({ value: t.name, label: t.title ?? t.name, detail: categoryOf(t.name).replace('CodexCategory_', '') }));
+export const topics: Source = (ix, mod) => [
+  ...mod.items.filter(i => i.type === 'codextopic').map(i => ({ value: i.key, label: i.title || i.key, detail: `Your topic · ${String(i.category ?? '').replace('CodexCategory_', '')}` })),
+  ...ofStory(ix, 'CodexTopicData', mod.pack).map(t => ({ value: t.name, label: t.title ?? t.name, detail: categoryOf(t.name).replace('CodexCategory_', '') }))];
+/** The category of a topic: a topic of the mod's says it (types/codextopic.ts); the game's has it in its name. */
+const categoryIn = (mod: { items: any[] }, topic: string) => mod.items.find(i => i.type === 'codextopic' && i.key === topic)?.category ?? categoryOf(topic);
 /** Codex pictures are about square (portraits, flags, buildings). */
 const CODEX_FIT = { w: 1, h: 1, what: 'the codex picture (about square)' };
 
@@ -36,7 +39,7 @@ export const codex: ContentType = {
   check(it, ctx) {
     if (!it.topic) ctx.err('Pick the topic it is listed under.');
     else if (!topics(ctx.ix, ctx.mod).some(t => t.value === it.topic)) ctx.err(`“${it.topic}” isn’t a codex topic of ${ctx.storyName}. Pick another.`);
-    else if (!(ctx.ix.entities.CodexCategoryData ?? []).some(c => c.name === categoryOf(it.topic))) ctx.err(`The topic “${it.topic}” belongs to no codex category the game knows.`);
+    else if (!(ctx.ix.entities.CodexCategoryData ?? []).some(c => c.name === categoryIn(ctx.mod, it.topic))) ctx.err(`The topic “${it.topic}” belongs to no codex category the game knows.`);
     if (!it.text.trim() && !madeOfParts(it, 'text')) ctx.warn('The entry has no text.');
     if (!UNLOCK.some(([v]) => v === it.unlock)) ctx.err('Pick when it is unlocked.');
     if (it.unlock === 'rule') {
@@ -50,7 +53,7 @@ export const codex: ContentType = {
     ctx.add('CodexEntryData', ctx.entity(it.key, {
       TagsProperties: { Tags: '' },
       CodexEntryProperties: {
-        Title: it.title, Topic: it.topic, Category: categoryOf(it.topic),
+        Title: it.title, Topic: it.topic, Category: categoryIn(ctx.mod, it.topic),
         Keywords: String(it.keywords).split(',').map(k => k.trim()).filter(Boolean),
         ImagePath: ctx.image(it.picture, 'The picture'), Description: it.text, IsEnabledVariable: flag, IsNotificationActive: false,
       },

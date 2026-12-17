@@ -2341,6 +2341,59 @@ if (needIndex('New turns and chapter cards')) {
   ok(compile(two, ix).errors.some(e => e.includes('Two cards')), 'two cards for one game turn are an error');
 }
 
+// New panels: top-bar stats, a graph, a reminder panel, an assignment panel, a keepsake, a codex topic and a tooltip.
+if (needIndex('New panels: top-bar stats, a graph, a reminder panel, an assignment panel…')) {
+  const m = { ...newMod(), id: 'panel-test', name: 'Panel Test', pack: 'StoryPack_Rizia' };
+  m.images.push({ ...artImage('havas_bridge'), name: 'pic' });
+  const add = (type: string, title: string, fields: Record<string, any>) => { const i = Object.assign(newItem(m, typeById(type)!, title), fields); m.items.push(i); return i; };
+  const amount = add('hudstat', 'Union Strength', { kind: 'amount', start: 5, min: 0, max: 10, coloured: true });
+  const words = add('hudstat', 'Union Mood', { kind: 'words', start: 0, veryBad: 'Broken', bad: 'Weak', neutral: 'Steady', good: 'Rising', veryGood: 'Unstoppable', shown: 'change' });
+  const meter = add('hudstat', 'Fatigue', { kind: 'meter', start: 0, min: 0, max: 20, lowerBetter: true, tiers: [{ from: 0, changes: '' }, { from: 10, changes: 'RiziaDLC.Resources_Budget -= 1;' }] });
+  const g = add('graph', 'Union Strength Graph', { value: 'PanelTest.Stat_UnionStrength', subtitle: 's', axis: 'Strength', danger: 2 });
+  const r = add('reminder', 'Demands', { rule: 'PanelTest.Stat_UnionStrength > 3', rows: [{ title: 'Wages', text: 'More.', rule: '' }, { title: 'Hours', text: 'Fewer.', rule: 'PanelTest.Stat_UnionStrength > 5' }] });
+  const a = add('assignment', 'Send Organisers', { stat: 'RiziaDLC.Resources_Budget', statText: 'Budget', floor: 0, most: 2,
+    entries: [{ title: 'Havas', description: 'd', picture: 'pic', cost: 2, refund: 1, rule: '', once: false, onSelect: 'PanelTest.Stat_UnionStrength += 1;', onDeselect: 'PanelTest.Stat_UnionStrength -= 1;' }] });
+  const k = add('collection', 'The Dockers’ Pin', { picture: 'pic', group: 'Gifts', description: 'A pin.' });
+  const t = add('codextopic', 'Trade Unions', { category: 'CodexCategory_Organisations' });
+  const cx = add('codex', 'The Dockers’ Union', { topic: t.key, text: 'x', unlock: 'start' });
+  const tt = add('tooltip', 'Havas', { description: 'A port.' });
+  const c = newConversation('PanelTest_Opens'); c.title = 'Opens'; c.type = 'Personal'; c.token = 'Rizia_City_PorteDrazon'; c.placement = { mode: 'with', fragment: 'Turn01_A_TorasPoliticalOverview' };
+  c.body = [{ t: 'set', id: 's', code: `AddHUDSlot("${words.key}");\nShowAssignmentPanel("${a.key}");\nEnableCollectionItem("${k.key}");` }, { t: 'line', id: 'l', speaker: 'Hugo Toras', text: 'x' }];
+  m.conversations.push(c);
+  const o = compile(m, ix);
+  ok(o.errors.length === 0 && !o.warnings.some(w => w.includes('No change')), 'the panels compile, and a generic call opens them: ' + [...o.errors, ...o.warnings].join(' / '));
+  const rec = (file: string, name: string) => o.files[file]?.items.find((x: any) => x.NameInDatabase === name);
+  const hs = rec('HUDStatData', amount.key)?.HUDStatProperties;
+  ok(hs?.StatVariable === 'PanelTest.Stat_UnionStrength' && hs.MaxValue === 'PanelTest.Stat_UnionStrength_Max' && hs.ModifiersTotalVariable === 'PanelTest.Stat_UnionStrength_ModifiersTotal' && hs.IsStatValueColored === true,
+    'an amount: its record and memory items');
+  const vals = new Map(o.files._Variables.items.map((v: any) => [v.name, v.value]));
+  ok(vals.get('PanelTest.Stat_UnionStrength') === '5' && vals.get('PanelTest.Stat_UnionStrength_Max') === '10' && vals.get('PanelTest.Stat_UnionStrength_Min') === '0', 'its value, highest and lowest start as written');
+  const slots = o.files.HUDPanelData?.items.find((x: any) => x.NameInDatabase === 'Rizia_HUD')?.HUDPanelProperties?.$append?.HUDSlots;
+  ok(JSON.stringify(slots) === JSON.stringify([amount.key]), 'shown from the start: a slot on Rizia’s top bar; shown by a change, or a meter: none: ' + JSON.stringify(slots));
+  const ts = rec('HUDTextStatData', words.key)?.HUDTextStatProperties;
+  ok(ts?.VeryBadText === 'Broken' && ts.VeryGoodText === 'Unstoppable' && ts.CalculationConditionalInstruction === `${words.key}_Level` && !!rec('ConditionalInstructionData', `${words.key}_Level`), 'words: the five words and the instruction that keeps the level in -2..2');
+  const ps = rec('HUDPortraitStatData', meter.key)?.HUDPortraitStatProperties;
+  ok(ps?.Tiers.length === 2 && ps.Tiers[1].StartValue === 'PanelTest.Stat_Fatigue_Tier2_From' && vals.get('PanelTest.Stat_Fatigue_Tier2_From') === '10' && ps.IsLowerValueBetter === true && ps.TierVariable === 'PanelTest.Stat_Fatigue_Tier',
+    'a meter: its tiers begin at memory items holding the values written');
+  const gp = rec('GraphPanelData', g.key)?.GraphPanelProperties;
+  ok(gp?.MainVariable === 'PanelTest.Stat_UnionStrength' && vals.get(gp.HistoricalDataVariable) === '5,5' && vals.get(gp.DangerThresholdVariable) === '2' && gp.PanelCondition === '', 'a graph: its history starts at the number’s value, its danger line');
+  const rp = rec('ReminderPanelData', r.key)?.ReminderPanelProperties;
+  ok(rp?.Segments.length === 2 && rec('ReminderPanelSegmentData', rp.Segments[0]).ReminderPanelSegmentProperties.SegmentConditions[0].Condition === 'true'
+    && rec('ReminderPanelSegmentData', rp.Segments[1]).ReminderPanelSegmentProperties.SegmentConditions[0].Condition === 'PanelTest.Stat_UnionStrength > 5', 'a reminder panel: its rows, an empty rule as always');
+  const ap = rec('AssignmentPanelData', a.key)?.AssignmentPanelProperties, ae = rec('AssignmentEntryData', `${a.key}_Entry1`)?.AssignmentEntryProperties;
+  ok(ap?.Entries[0] === `${a.key}_Entry1` && ap.StatVariable === 'RiziaDLC.Resources_Budget' && ap.MaximumSelectionCount === 2 && ae?.Cost === 2 && ae.ImagePath === 'mod:panel-test/pic' && ae.IsSelectedVariable.startsWith('PanelTest.'),
+    'an assignment panel and its entry');
+  const ci = rec('CollectionItemData', k.key)?.CollectionItemProperties;
+  ok(ci?.AssignedStoryPack === 'StoryPackDetails_Rizia' && ci.ImagePath === 'mod:panel-test/pic' && vals.get(ci.IsUnlockedVariable) === 'False', 'a keepsake: its story and its flag');
+  ok(rec('CodexTopicData', t.key)?.CodexTopicProperties.Title === 'Trade Unions' && rec('CodexEntryData', cx.key)?.CodexEntryProperties.Category === 'CodexCategory_Organisations' && rec('CodexEntryData', cx.key).CodexEntryProperties.Topic === t.key,
+    'a codex topic, and an entry under it in its category');
+  ok(rec('TooltipData', tt.key)?.TooltipProperties.Title === 'Havas', 'a tooltip');
+  ok(o.manifest.requiresKit === '0.3.0', 'the panels need Story Kit 0.3.0');
+  const bad = structuredClone(m); bad.items.find(i => i.key === words.key)!.good = ''; bad.items.find(i => i.key === meter.key)!.tiers[1].from = -1;
+  const be = compile(bad, ix).errors.join(' / ');
+  ok(be.includes('Level 1 has no word') && be.includes('Tier 2 must begin above tier 1'), 'a missing word and tiers out of order are errors: ' + be);
+}
+
 if (skipped.length) console.log(`note: ${skipped.length} groups of tests need the game's index and were skipped (npm test -- <game folder>/StoryMods/game-index.json runs them):\n${skipped.map(x => '  skipped: ' + x).join('\n')}`);
 console.log(fails ? `${fails} FAILED` : skipped.length ? 'all passed (the tests that need the game index were skipped)' : 'all passed');
 process.exitCode = fails ? 1 : 0;

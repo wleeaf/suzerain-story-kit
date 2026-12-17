@@ -34,16 +34,23 @@ import { menulook } from './menulook.ts';
 import { recordedit } from './recordedit.ts';
 import { character } from './character.ts';
 import { turn } from './turn.ts';
+import { hudstat } from './hudstat.ts';
+import { graph } from './graph.ts';
+import { reminder } from './reminder.ts';
+import { assignment } from './assignment.ts';
+import { collection } from './collection.ts';
+import { codextopic } from './codextopic.ts';
+import { tooltip } from './tooltip.ts';
 
-export const TYPES: ContentType[] = [decision, character, turn, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, scenegate, instgate];
+export const TYPES: ContentType[] = [decision, character, turn, hudstat, graph, reminder, assignment, collection, codextopic, tooltip, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** The families the Write sidebar groups the types into, each type in one; `conversations`: the family that also lists
  *  the mod's conversations. */
 export interface Family { id: string; name: string; types: string[]; conversations?: boolean }
 export const FAMILIES: Family[] = [
-  { id: 'story', name: 'Story', conversations: true, types: ['character', 'turn', 'decision', 'choicepanel', 'report', 'codex', 'ending', 'credits', 'menulook'] },
-  { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'lasting', 'relation'] },
+  { id: 'story', name: 'Story', conversations: true, types: ['character', 'turn', 'decision', 'choicepanel', 'assignment', 'report', 'codex', 'codextopic', 'tooltip', 'collection', 'ending', 'credits', 'menulook'] },
+  { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'hudstat', 'graph', 'reminder', 'lasting', 'relation'] },
   { id: 'press', name: 'Press', types: ['newspaper', 'news'] },
   { id: 'map', name: 'Map', types: ['mapplace', 'mapstatus', 'mappaint'] },
   { id: 'war', name: 'War', types: ['warop', 'warmap', 'objective', 'unittype'] },
