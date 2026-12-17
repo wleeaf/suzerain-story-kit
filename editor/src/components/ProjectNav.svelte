@@ -102,6 +102,7 @@
     {/each}
   {/if}
   <a class="memory" class:on={sub === 'memory'} href="#/write/memory" aria-current={sub === 'memory' ? 'page' : undefined}><span class="t">Story memory</span><span class="cnt">{app.mod.variables.length}</span></a>
+  <a class="memory" class:on={sub === 'audio'} href="#/write/audio" aria-current={sub === 'audio' ? 'page' : undefined}><span class="t">Music and sounds</span><span class="cnt">{app.mod.audio?.length || ''}</span></a>
   <a class="memory" class:on={sub === 'translations'} href="#/write/translations" aria-current={sub === 'translations' ? 'page' : undefined}><span class="t">Translations</span><span class="cnt">{Object.keys(app.mod.lang ?? {}).length || ''}</span></a>
 </div>
 

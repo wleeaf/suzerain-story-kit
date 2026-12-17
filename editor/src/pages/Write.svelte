@@ -16,6 +16,7 @@
   import OpenMod from '../components/OpenMod.svelte';
   import Memory from '../components/Memory.svelte';
   import Translations from '../components/Translations.svelte';
+  import AudioLibrary from '../components/AudioLibrary.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
   import { download } from '../lib/exporter.ts';
@@ -25,7 +26,8 @@
   import LessonGuide from '../components/LessonGuide.svelte';
   import { follow } from '../lib/guide.svelte.ts';
 
-  // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory, #/write/translations
+  // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory, #/write/translations,
+  // #/write/audio
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
   const itemId = $derived(sub === 'item' ? route.path.split('/').filter(Boolean)[2] ?? '' : '');
   const index = $derived(/^\d+$/.test(sub) ? Number(sub) : -1);
@@ -35,7 +37,7 @@
   const ofType = (ty: ContentType) => app.mod.items.filter(i => i.type === ty.id);
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
-  $effect(() => { if (sub && sub !== 'memory' && sub !== 'translations' && sub !== 'war' && sub !== 'narrativewar' && !conv && !item) goNow('/write', true); });
+  $effect(() => { if (sub && sub !== 'memory' && sub !== 'translations' && sub !== 'audio' && sub !== 'war' && sub !== 'narrativewar' && !conv && !item) goNow('/write', true); });
   // The folder name: lowercase letters, digits and dashes, never empty.
   const folderId = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   function fresh() {
@@ -51,7 +53,8 @@
     const t = folderTies(app.mod);
     const n = t.memory.length;
     const what = [n === 1 ? `a memory item (${t.memory[0]})` : n ? `${n} memory items (${t.memory[0]} and ${n - 1} more)` : '',
-      t.pictures === 1 ? 'a picture' : t.pictures ? `${t.pictures} pictures` : ''].filter(Boolean).join(' and ');
+      t.pictures === 1 ? 'a picture' : t.pictures ? `${t.pictures} pictures` : '',
+      t.audio === 1 ? 'a music or sound file' : t.audio ? `${t.audio} music and sound files` : ''].filter(Boolean).join(' and ');
     return what ? `Your mod already has ${what} named after the folder “${app.mod.id}”, so the folder keeps its name and nothing breaks. You can still type another folder name here; then check Part C for problems.` : '';
   });
   /** The common things a new writer comes to make, each with what starts it and the lesson that shows how. */
@@ -108,6 +111,8 @@
       <Memory />
     {:else if sub === 'translations'}
       <Translations />
+    {:else if sub === 'audio'}
+      <AudioLibrary />
     {:else if sub === 'war'}
       <WarWizard />
     {:else if sub === 'narrativewar'}

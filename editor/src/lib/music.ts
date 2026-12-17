@@ -29,8 +29,9 @@ export function usualMusic(pack: string, type: string): string | null {
   return t ? (t[type] ?? t['']) : null;
 }
 
-/** A track's name for people: "R_ByThePeople" → "By the People". */
+/** A track's name for people: "R_ByThePeople" → "By the People"; a mod's own ("mod:my-mod/theme") → "theme". */
 export function trackName(track: string): string {
+  if (track.startsWith('mod:')) return track.slice(track.lastIndexOf('/') + 1);
   const words = track.replace(/^(R|S|TNL)_/, '').replace(/_Loop$/, '').replace(/([a-z])([A-Z0-9])/g, '$1 $2').split(' ');
   const small = new Set(['the', 'of', 'in', 'into', 'and', 'a', 'to', 'on', 'for', 'by']);
   return words.map((w, i) => i > 0 && small.has(w.toLowerCase()) ? w.toLowerCase() : w).join(' ');

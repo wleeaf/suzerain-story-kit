@@ -11,6 +11,7 @@
   import CallRow from './CallRow.svelte';
   import { rowsByGroup } from '../lib/luafns.ts';
   import { parseChanges, formatChanges, ACTIONS, CUES, DECREE_ACTION, gameAudio, type ActionId, type CueId, type Change, type ChangeOp } from '../lib/rules.ts';
+  import { audioOptions } from '../lib/audio.ts';
   import { vars } from '../lib/vars.svelte.ts';
   import { app, warNow, dxFor } from '../lib/state.svelte.ts';
   import { sources } from '../lib/types/schema.ts';
@@ -52,8 +53,8 @@
   /** What an action can name: the mod's own items of that kind first, then the game's of this story. */
   function targets(act: ActionId | CueId) {
     const cue = CUES.find(c => c.id === act);
-    if (cue?.arg === 'music') return audio.music.map(t => ({ value: t, label: t, detail: 'Music the game plays' }));
-    if (cue?.arg === 'sound') return audio.sounds.map(t => ({ value: t, label: t, detail: 'A sound the game plays' }));
+    if (cue?.arg === 'music') return [...audioOptions(app.mod, 'music'), ...audio.music.map(t => ({ value: t, label: t, detail: 'Music the game plays' }))];
+    if (cue?.arg === 'sound') return [...audioOptions(app.mod, 'sound'), ...audio.sounds.map(t => ({ value: t, label: t, detail: 'A sound the game plays' }))];
     if (cue?.arg === 'place') return sources.places(app.index, app.mod);
     if (cue) return [];
     if (act === 'decree') return app.mod.items.filter(i => i.type === 'decree').map(i => ({

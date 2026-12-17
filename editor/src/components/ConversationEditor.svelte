@@ -11,6 +11,7 @@
   import { gameAudio } from '../lib/rules.ts';
   import { dxFor } from '../lib/state.svelte.ts';
   import { MUSIC_KEEP, MUSIC_SILENCE, MUSIC_USUAL, conversationTrack, trackName, usualMusic } from '../lib/music.ts';
+  import { audioOptions } from '../lib/audio.ts';
   import { conversationKinds, isNarration, joinHeading, kindLabel, splitHeading } from '../lib/kinds.ts';
 
   let { conv = $bindable() }: { conv: Conversation } = $props();
@@ -50,6 +51,8 @@
   const prefix = $derived(usual?.match(/^[A-Z]+_/)?.[0] ?? '');
   const ownTracks = $derived(tracks.filter(t => prefix && t.startsWith(prefix)));
   const otherTracks = $derived(tracks.filter(t => !ownTracks.includes(t)));
+  /** The mod's own music (Music and sounds), listed first. */
+  const myTracks = $derived(audioOptions(app.mod, 'music'));
   const playing = $derived(conversationTrack(conv.music ?? MUSIC_KEEP, app.mod.pack, conv.type));
 </script>
 
@@ -117,9 +120,10 @@
         <option value={MUSIC_USUAL}>{usual ? `Usual for its kind: ${trackName(usual)}` : 'Usual for its kind (none known for this story)'}</option>
         <option value={MUSIC_KEEP}>None of its own: the map’s music goes on</option>
         <option value={MUSIC_SILENCE}>Silence</option>
-        {#if conv.music && ![MUSIC_USUAL, MUSIC_KEEP, MUSIC_SILENCE].includes(conv.music) && !tracks.includes(conv.music)}
+        {#if conv.music && ![MUSIC_USUAL, MUSIC_KEEP, MUSIC_SILENCE].includes(conv.music) && !tracks.includes(conv.music) && !myTracks.some(t => t.value === conv.music)}
           <option value={conv.music}>{trackName(conv.music)} ({conv.music})</option>
         {/if}
+        {#if myTracks.length}<optgroup label="Your music">{#each myTracks as t}<option value={t.value}>{t.label} ({(t.detail ?? '').replace(/^Your track · /, '')})</option>{/each}</optgroup>{/if}
         {#if ownTracks.length}<optgroup label="This story’s tracks">{#each ownTracks as t}<option value={t}>{trackName(t)} ({t})</option>{/each}</optgroup>{/if}
         {#if otherTracks.length}<optgroup label={ownTracks.length ? 'Other stories’ tracks' : 'The game’s tracks'}>{#each otherTracks as t}<option value={t}>{trackName(t)} ({t})</option>{/each}</optgroup>{/if}
       </select>

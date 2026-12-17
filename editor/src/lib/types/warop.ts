@@ -7,6 +7,19 @@ import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } f
 import { MAP_PREFIX, boardWar, type MapTile } from './warmap.ts';
 import { ACTIONS, WAR_PACK, boardCities, boardLayouts, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, knowsGame, newBoard, tileOf, unitLabel, type Board, type WarIndex } from '../warindex.ts';
 import { withModUnits } from './unittype.ts';
+import { LOOP_SUFFIX, audioKey, audioOptions } from '../audio.ts';
+
+/** A war's map music: the mod's own tracks (for the loop, a track's loop part when it has one), then the game's war
+ *  tracks as the war index has them ("Music/R_Traitor.ogg"). */
+const warMusic = (part: 'intro' | 'loop'): Source => (_ix, mod) => {
+  const names = new Set((mod.audio ?? []).map(a => a.name));
+  const game = getWar()?.settings ?? {};
+  const theirs = [game.musicIntro, game.musicLoop].filter((x): x is string => typeof x === 'string' && !!x);
+  return [
+    ...audioOptions(mod, 'music', n => audioKey(mod, part === 'loop' && names.has(n + LOOP_SUFFIX) ? n + LOOP_SUFFIX : n)),
+    ...theirs.map(t => ({ value: t, label: t.replace(/^Music\//, '').replace(/\.ogg$/, ''), detail: 'The game’s war music' })),
+  ];
+};
 
 export const SIDES: [string, string][] = [['Player', 'the player'], ['Enemy', 'the enemy']];
 export const EVENT_KINDS: [string, string][] = [['turn', 'At a turn of a phase'], ['capture', 'When a tile changes hands'],
@@ -255,8 +268,8 @@ export const warop: ContentType = {
       num('airSupportValue', 'Our air support', 'Value of air support in a battle.'),
       num('enemyAirStrikeChance', 'Enemy air strike chance (%)', 'At the start.', 100),
       num('enemyAirStrikeChanceIncrease', 'Enemy air strike chance rises by (%)', 'Each turn.', 100),
-      { key: 'musicIntro', kind: 'text', label: 'Music when the map opens', hint: 'A game track, e.g. Music/R_Traitor.ogg. Empty: the game’s.', placeholder: 'The game’s' },
-      { key: 'musicLoop', kind: 'text', label: 'Music during the war', hint: 'A game track. Empty: the game’s.', placeholder: 'The game’s' },
+      { key: 'musicIntro', kind: 'pick', source: warMusic('intro'), label: 'Music when the map opens', hint: 'Your own music (Music and sounds) or a game track, e.g. Music/R_Traitor.ogg. Empty: the game’s.', placeholder: 'The game’s' },
+      { key: 'musicLoop', kind: 'pick', source: warMusic('loop'), label: 'Music during the war', hint: 'Loops after the first. Your own music or a game track. Empty: the game’s.', placeholder: 'The game’s' },
     ] },
   ],
   defaults: () => ({

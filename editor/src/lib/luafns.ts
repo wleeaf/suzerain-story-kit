@@ -11,6 +11,7 @@
 // The kind of each parameter is read off the game's own calls (every call in the three stories' data, with the
 // records its values name), and off the game's code where the stories never call a function.
 import { imageKey } from './images.ts';
+import { audioOptions } from './audio.ts';
 import { itemIs } from './recordkinds.ts';
 import type { GameIndex, IndexEntity } from './gameindex.ts';
 import type { Mod } from './model.ts';
@@ -462,7 +463,7 @@ function baseOptions(kind: ParamKind, c: PickCtx): Opt[] {
     case 'warCity': return (c.war?.unitTypes ?? []).filter(u => u.name.startsWith('City_')).map(u => ({ value: u.name.slice(5), label: u.name.slice(5), detail: 'A city on the war map' }));
     case 'allegiance': return [{ value: 'Player', label: 'The player' }, { value: 'Enemy', label: 'The enemy' }];
     case 'objective': return [...mine(mod, ['objective'], 'objective', F('objective')), ...(c.war?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: o.tile ? `Tile ${o.tile}` : '' }))];
-    case 'mapMusic': return words2(MAP_MUSIC, 'Map music the game plays');
+    case 'mapMusic': return [...audioOptions(c.mod, 'music'), ...words2(MAP_MUSIC, 'Map music the game plays')];
     case 'prologueImage': return [{ value: '', label: '(no picture)' },
       ...(c.mod.images ?? []).map(i => ({ value: imageKey(c.mod, i.name), label: i.name, detail: 'Your picture' })),
       ...words2(c.prologueImages ?? [], 'A prologue picture')];
