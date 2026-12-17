@@ -27,6 +27,9 @@ export const FILE_TYPE: Record<string, string> = {
   HUDStatData: 'hudstat',
   HUDTextStatData: 'hudstat',
   WarObjectiveData: 'objective',
+  ConnectionData: 'cabinet',
+  ConnectionPositionData: 'govpost',
+  TutorialPanelData: 'helppanel',
 };
 
 interface ItemLike { type: string; mode?: unknown; file?: unknown }
