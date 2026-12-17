@@ -28,10 +28,11 @@ export const decision: ContentType = {
         openedBy: 'Or leave it unplaced and open it from a change elsewhere: “Offer decision”.' },
     ] },
     { title: 'Advanced', advanced: true, fields: [
+      { key: 'onOpen', kind: 'changes', label: 'When it opens', hint: 'Runs when the player opens the decision, before any option is picked (a sound, the camera, a value set).', empty: 'Nothing' },
       { key: 'onEnd', kind: 'changes', label: 'After any option, also change', hint: 'Runs after the chosen option’s own changes.', empty: 'Nothing more' },
     ] },
   ],
-  defaults: () => ({ description: '', hubTitle: '', hubDescription: '', options: [newOption(), newOption()], placement: null, token: '', condition: '', onEnd: '' }),
+  defaults: () => ({ description: '', hubTitle: '', hubDescription: '', options: [newOption(), newOption()], placement: null, token: '', condition: '', onOpen: '', onEnd: '' }),
   summary: it => `${it.options.length} option${it.options.length === 1 ? '' : 's'}${it.placement?.fragment ? '' : ' · not placed'}`,
 
   check(it, ctx) {
@@ -47,6 +48,7 @@ export const decision: ContentType = {
       ctx.warn('Every option has a rule. When none of them is true, the player can’t finish the decision. Leave one option without a rule.');
     if (!it.token) ctx.warn('It has no place on the map, so players can’t open it. Choose one under “When and where”.');
     ctx.checkExpr('The “only available if” rule', it.condition, 'condition');
+    ctx.checkExpr('The “when it opens” change', it.onOpen, 'instruction');
     ctx.checkExpr('The “after any option” change', it.onEnd, 'instruction');
     if (!it.placement?.fragment && !ctx.opened.has(it.key))
       ctx.warn('It isn’t placed in the story, and no change offers it, so it never comes up. Choose when it happens under “When and where”, or offer it from a change elsewhere.');
@@ -60,7 +62,7 @@ export const decision: ContentType = {
         HubTitle: it.hubTitle.trim() || it.title, Description: it.description, HubDescription: it.hubDescription,
       },
       AssignedTokenProperties: { AssignedToken: it.token },
-      StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: it.condition, OnStoryFragmentEndInstruction: it.onEnd, OnStoryFragmentBeginInstruction: '' },
+      StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: it.condition, OnStoryFragmentEndInstruction: it.onEnd, OnStoryFragmentBeginInstruction: String(it.onOpen ?? '').trim() },
     }, `${ctx.prefix}/Decisions/${ctx.mod.name}`));
     if (it.placement?.fragment) ctx.place(it.key, it.placement);
   },
