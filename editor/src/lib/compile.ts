@@ -365,6 +365,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     return r;
   };
 
+  // How deep the conversation steps being checked are (0: not inside a running conversation).
+  let inTalk = 0;
   const checkExpr = (where: string, src: string, kind: 'condition' | 'instruction') => {
     if (!src.trim()) return;
     let f: ExprFacts;
@@ -407,6 +409,10 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       // stubs, functions not for mods, the number and types of its values, and the records it names (the older
       // actions' names are checked above)
       for (const p of checkCall(e.fn, e.nodes as any, kind, ix, OLD_ROWS.has(e.fn) ? null : callLook)) (p.level === 'err' ? err : warn)(`${where}: ${p.text}`);
+      // Tried in the game (The Neutral Lens, 2026-12-17): started from a step of a running conversation, the other
+      // conversation takes its place on screen; the rest of this one never plays and it never counts as finished, so
+      // it stays on the map and the day can't move on.
+      if (inTalk && e.fn === 'ForceStartConversation') err(`${where}: “Start conversation at once” inside a conversation cuts it off: the rest never plays and it never counts as finished, so the day can't go on. Use “Offer conversation” (it opens once this one ends), or start it in the conversation's “when it ends” change.`);
     }
   };
 
@@ -427,10 +433,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const seq: BlockSeq = (list, next, depth, path) => {
       list = portraitsOnLines(list);
       let cur = next;
-      for (let i = list.length - 1; i >= 0; i--) {
-        if (list[i].t === 'goto' && i < list.length - 1) warn('Steps below a “Continue at” never play: the conversation goes on in the section instead.');
-        cur = one(list[i], cur, depth + i, `${path}/${list[i].id}`);
-      }
+      inTalk++;
+      try {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].t === 'goto' && i < list.length - 1) warn('Steps below a “Continue at” never play: the conversation goes on in the section instead.');
+          cur = one(list[i], cur, depth + i, `${path}/${list[i].id}`);
+        }
+      } finally { inTalk--; }
       return cur;
     };
     seq.unused = () => {

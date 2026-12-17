@@ -152,7 +152,7 @@ export const FNS: Record<string, FnSpec> = {
 
   // --- scenes and panels ---
   EnableConversation: row('Offer conversation', G.scenes, 'It is added to the current step, on its place on the map. Its own “only if” rule no longer applies.', [P('conversation')]),
-  ForceStartConversation: row('Start conversation at once', G.scenes, 'It opens right away. Use it where a scene ends (a conversation’s “when it ends”, a decision’s option), not inside a running conversation.', [P('conversation')]),
+  ForceStartConversation: row('Start conversation at once', G.scenes, 'It opens right away. Use it outside conversations (a conversation’s “when it ends”, a decree, a map event): inside a running conversation it cuts that one off, so use “Offer conversation” there.', [P('conversation')]),
   EnableNarration: row('Offer narration event', G.scenes, 'It is added to the current step, on its place on the map.', [P('narration')]),
   ForceStartBill: row('Start bill at once', G.scenes, 'It opens right away, without waiting for the player.', [P('bill')]),
   ShowAssignmentPanel: row('Open assignment panel', G.scenes, 'It opens at once (The Neutral Lens: Send Correspondents).', [P('assignmentPanel')]),

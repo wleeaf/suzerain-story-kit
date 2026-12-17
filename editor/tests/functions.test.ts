@@ -200,6 +200,12 @@ if (needIndex('names checked against the game index')) {
   const frag = out2.files.FlowDialogueFragmentData.items.find((n: any) => n.Text === 'Here.');
   ok(frag?.StageDirections === 'AddConversant("Titus Gordion");' && !out2.files.FlowInstructionData.items.some((n: any) => n.Expression === 'AddConversant("Titus Gordion");'),
     'a “joins” step before a line compiles into that line\'s stage directions');
+  ok(!out2.errors.some(t => /cuts it off/.test(t)), '“Start conversation at once” in “when it ends” is fine');
+  a.body.push({ t: 'choice', id: 'c1', options: [{ id: 'o1', menu: 'Go', text: '', cond: '', effects: `ForceStartConversation("${b.key}");`, body: [] }] } as any);
+  const out3 = compile(m, ix);
+  ok(out3.errors.some(t => /“Go”.*cuts it off/.test(t)), '“Start conversation at once” on an option inside a conversation is an error');
+  (a.body[2] as any).options[0].effects = `EnableConversation("${b.key}");`;
+  ok(!compile(m, ix).errors.some(t => /cuts it off/.test(t)), '“Offer conversation” there is fine');
 }
 
 // --- who is present changes when the next line shows (the game runs the instructions after a line while it shows) ---
