@@ -324,9 +324,49 @@ static class SelfTest
             Ok(nw != null && nw.NeedsKit == "0.10.0" && nw.ModName == "The Future Mod" && nw.Message.Contains("needs Story Kit 0.10.0") && nw.Message.Contains("Story Kit 0.2.0") && nw.Message.Contains("Update the Story Kit"),
                 "0.10.0 is newer than 0.2.0 (numbers, not text): " + nw?.Message);
             Ok(kp.Any(p => p.Mod == "patchnewer" && p.NeedsKit == "0.2.1"), "a newer patch version is newer");
-            Ok(info.Any(x => x.Contains("junk") && x.Contains("not a version")), "an unreadable version is logged, the mod loads");
+            Ok(info.Any(x => x.Contains("junk") && x.Contains("not a Story Kit version")), "an unreadable version is logged, the mod loads");
+            var jp = kp.FirstOrDefault(p => p.Mod == "junk");
+            Ok(jp != null && jp.File == "mod.json" && jp.NeedsKit == null && jp.Message.Contains("\"soon\"") && jp.Message.Contains("Loaded anyway"),
+                "an unreadable version is a problem in the load report too: " + jp?.Message);
             Ok(StoryMod.Discover(k, new List<ModProblem>()).Count == 6, "without a kit version (offline tools) nothing is checked");
             Ok(KitVersion.Compare("1.0", "0.9.9") > 0 && KitVersion.Compare("0.2.0-beta", "0.2.0") == 0 && KitVersion.Compare("v0.3", "0.2.9") > 0, "version compare");
+        }
+
+        Case("discovery: requiresKit written as V0.3.0, as a number, too big, or not a string");
+        {
+            string P(string v) { var n = KitVersion.Parse(v); return n == null ? "null" : string.Join(".", n); }
+            Ok(P("V0.3.0") == "0.3.0" && P("v0.3") == "0.3.0" && P(" 1 ") == "1.0.0" && P("0.2.0-beta") == "0.2.0", "V, v, one number, a suffix: " + P("V0.3.0"));
+            Ok(P("99999999999.0.0") == "null" && P("0.99999999999") == "null" && P("2147483647.0.0") == "2147483647.0.0", "a number too big for an int is not a version, not 0.0.0: " + P("99999999999.0.0"));
+            Ok(P("soon") == "null" && P("") == "null" && P(null) == "null" && P("-1.0") == "null" && P("١.٢.٣") == "null", "not versions (other scripts' digits included)");
+            Ok(KitVersion.Compare("99999999999.0.0", "0.2.0") < 0, "too big counts as the oldest, as anything else that isn't a version");
+            var k = NewStoryMods("kitver2");
+            Mod(k, "a-upper", """{"id": "upper", "requiresKit": "V0.3.0"}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "b-num", """{"id": "num", "name": "Number Mod", "requiresKit": 0.3}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "c-numold", """{"id": "numold", "requiresKit": 0.1}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "d-int", """{"id": "int", "requiresKit": 1}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "e-huge", """{"id": "huge", "requiresKit": "99999999999.0.0"}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "f-obj", """{"id": "obj", "requiresKit": {"min": "0.3.0"}}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "g-null", """{"id": "nul", "requiresKit": null}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "h-blank", """{"id": "blank", "requiresKit": "  "}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "i-none", M("none"), ("_Variables.json", """{"items": []}"""));
+            var kp = new List<ModProblem>();
+            var km = StoryMod.Discover(k, kp, null, "0.2.0");
+            var kids = string.Join(",", km.Select(m => m.Id));
+            Ok(kids == "numold,huge,obj,nul,blank,none", "loaded: older number, unreadable ones, null, none: " + kids);
+            Ok(kp.Any(p => p.Mod == "upper" && p.NeedsKit == "0.3.0"), "V0.3.0 is 0.3.0, newer than 0.2.0");
+            var num = kp.FirstOrDefault(p => p.Mod == "num");
+            Ok(num != null && num.NeedsKit == "0.3.0" && num.Message.Contains("needs Story Kit 0.3.0"), "a number 0.3 is 0.3.0: " + num?.Message);
+            Ok(km.First(m => m.Id == "numold").RequiresKit == "0.1.0", "a number 0.1 is 0.1.0, older: loads");
+            Ok(kp.Any(p => p.Mod == "int" && p.NeedsKit == "1.0.0"), "a whole number 1 is 1.0.0");
+            var huge = kp.FirstOrDefault(p => p.Mod == "huge");
+            Ok(huge != null && huge.NeedsKit == null && huge.Message.Contains("99999999999.0.0") && huge.Message.Contains("not a Story Kit version"), "too big: reported, not read as 0.0.0: " + huge?.Message);
+            Ok(kp.Any(p => p.Mod == "obj" && p.NeedsKit == null && p.Message.Contains("{\"min\"")), "an object: reported as written");
+            Ok(kp.Any(p => p.Mod == "blank" && p.Message.Contains("not a Story Kit version")), "a blank string: reported");
+            Ok(!kp.Any(p => p.Mod is "nul" or "none" or "numold"), "null, no field and an older version: nothing to report");
+            Ok(km.Where(m => m.Id is "huge" or "obj" or "nul" or "blank" or "none").All(m => m.RequiresKit == null), "unreadable ones need nothing");
+            // Offline tools (no kit version) skip nothing, and still see an unreadable field.
+            var op = new List<ModProblem>();
+            Ok(StoryMod.Discover(k, op).Count == 9 && op.Count(p => p.Message.Contains("not a Story Kit version")) == 3, "offline: all load, unreadable ones reported");
         }
     }
 

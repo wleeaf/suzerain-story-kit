@@ -18,7 +18,8 @@ public sealed class ModProblem
 public class StoryMod
 {
     public string Id, Name, Version, Dir;
-    /// <summary>mod.json's "requiresKit": the lowest Story Kit the mod needs (the editor works it out); null: none.</summary>
+    /// <summary>mod.json's "requiresKit": the lowest Story Kit the mod needs (the editor works it out), as "x.y.z";
+    /// null: none, or not a version (reported, see <see cref="RequiresKitOf"/>).</summary>
     public string RequiresKit;
     public int Format;
     public bool Enabled = true;
@@ -83,19 +84,22 @@ public class StoryMod
                     Version = Str(r, "version") ?? "0",
                     Format = r.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out var fi) ? fi : 1,
                     Enabled = !r.TryGetProperty("enabled", out var en) || en.ValueKind != JsonValueKind.False,
-                    RequiresKit = Str(r, "requiresKit"),
+                    RequiresKit = RequiresKitOf(r, out var badKit),
                 };
                 if (!m.Enabled) { info?.Invoke($"{m.Id}: disabled in mod.json, skipped."); continue; }
-                if (kitVersion != null && m.RequiresKit != null)
+                // A requiresKit that isn't a version: the mod loads as one without the field would (a typo shouldn't
+                // lock a mod out), and the load report says so, so the author sees it.
+                if (badKit != null)
                 {
-                    if (KitVersion.Parse(m.RequiresKit) == null)
-                        info?.Invoke($"{m.Id}: mod.json's requiresKit \"{m.RequiresKit}\" is not a version; not checked.");
-                    else if (KitVersion.Compare(m.RequiresKit, kitVersion) > 0)
-                    {
-                        problems.Add(new(m.Id, "mod.json", $"{m.Name} needs Story Kit {m.RequiresKit} or newer, and this game has Story Kit {kitVersion}. " +
-                            "Update the Story Kit (storykit.wleeaf.dev) to play it. Not loaded.") { NeedsKit = m.RequiresKit, ModName = m.Name });
-                        continue;
-                    }
+                    var why = $"mod.json's requiresKit {badKit} is not a Story Kit version (like \"0.2.0\"), so this Story Kit cannot tell whether the mod needs a newer one. Loaded anyway.";
+                    problems.Add(new(m.Id, "mod.json", why));
+                    info?.Invoke($"{m.Id}: {why}");
+                }
+                if (kitVersion != null && m.RequiresKit != null && KitVersion.Compare(m.RequiresKit, kitVersion) > 0)
+                {
+                    problems.Add(new(m.Id, "mod.json", $"{m.Name} needs Story Kit {m.RequiresKit} or newer, and this game has Story Kit {kitVersion}. " +
+                        "Update the Story Kit (storykit.wleeaf.dev) to play it. Not loaded.") { NeedsKit = m.RequiresKit, ModName = m.Name });
+                    continue;
                 }
                 if (m.Format > SupportedFormat) { problems.Add(new(m.Id, "mod.json", $"format {m.Format} is newer than this runtime ({SupportedFormat}); update the mod kit runtime. Not loaded.")); continue; }
                 var same = mods.FirstOrDefault(x => string.Equals(x.Id, m.Id, StringComparison.OrdinalIgnoreCase));
@@ -152,20 +156,42 @@ public class StoryMod
     /// BOM characters are dropped.</summary>
     public static string ReadText(string path) => File.ReadAllText(path).TrimStart('﻿');
 
+    /// <summary>mod.json's "requiresKit" as a version ("0.3.0"); null when there is none (no field, or null). A string
+    /// ("0.3.0", "v0.3", "V0.3.0") or a number (0.3 → "0.3.0") is read; anything else that is there is not a version:
+    /// null, and <paramref name="bad"/> is how it was written, for the load report.</summary>
+    public static string RequiresKitOf(JsonElement r, out string bad)
+    {
+        bad = null;
+        if (!r.TryGetProperty("requiresKit", out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        var text = v.ValueKind switch { JsonValueKind.String => v.GetString(), JsonValueKind.Number => v.GetRawText(), _ => null };
+        var n = KitVersion.Parse(text);
+        if (n != null) return string.Join(".", n);
+        bad = v.ValueKind == JsonValueKind.String ? "\"" + Shorten(v.GetString(), 40) + "\"" : Shorten(v.GetRawText(), 40);
+        return null;
+    }
+
+    static string Shorten(string s, int max) { s = (s ?? "").Replace('\n', ' ').Replace('\r', ' '); return s.Length <= max ? s : s.Substring(0, max - 3) + "..."; }
+
     static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString().Trim() : null;
 }
 
-/// <summary>File helpers shared by the runtime and the tests.</summary>
 /// <summary>Story Kit versions ("0.2.0"): the numbers compared one by one; a suffix ("-beta") is ignored.</summary>
 public static class KitVersion
 {
+    /// <summary>A version's three numbers ("V0.3" → [0, 3, 0]); null when it isn't one, a number too big for an int
+    /// included (so "99999999999.0.0" is not read as 0.0.0). As the editor's parseVersion (editor/src/lib/kitversion.ts).</summary>
     public static int[] Parse(string v)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(v ?? "", @"^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?\s*$");
+        var m = System.Text.RegularExpressions.Regex.Match(v ?? "", @"^\s*[vV]?([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?(?:[-+].*)?\s*$");
         if (!m.Success) return null;
-        int N(int g) => m.Groups[g].Success && int.TryParse(m.Groups[g].Value, out var n) ? n : 0;
-        return new[] { N(1), N(2), N(3) };
+        var r = new int[3];
+        for (int g = 1; g <= 3; g++)
+        {
+            if (!m.Groups[g].Success) continue;
+            if (!int.TryParse(m.Groups[g].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out r[g - 1])) return null;
+        }
+        return r;
     }
 
     /// <summary>Negative when a is older than b; a version that isn't one counts as the oldest.</summary>
@@ -177,6 +203,7 @@ public static class KitVersion
     }
 }
 
+/// <summary>File helpers shared by the runtime and the tests.</summary>
 public static class Files
 {
     /// <summary>JSON text the way the game writes its own files: UTF-8 kept as is, not \u-escaped.</summary>
