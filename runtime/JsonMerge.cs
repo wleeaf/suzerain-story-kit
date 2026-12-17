@@ -91,6 +91,11 @@ public class MergeRecord
 /// or the start of a text field (after the patch's other fields), so a mod never has to copy the game's text.
 /// "$andRule": {"Group.Field": "rule"} adds a rule to one of the game's rules ("only while"), see <see cref="AndRule"/>.
 /// Paths are dot-separated property names; a number picks an element of a list ("Group.List.0.Field").
+/// From 0.3.0 (the records layer of the editor): "$set": {"path": value} sets a value anywhere, lists included;
+/// "$removeFrom": {"Group.List": {"values" | "fingerprints": [...]}} takes elements out of a list; "$append" and
+/// "$insert" take dotted paths; and a new item with "$clone": "Name" starts as a copy of that item of the file (the
+/// game's, as a template) with its own keys, its fields and operators applied over it, "$expect" checked against the
+/// template. A "$expect" on a path through a list is not met when an earlier mod changed that list's length.
 /// </summary>
 public static class JsonMerge
 {
@@ -104,6 +109,10 @@ public static class JsonMerge
     };
 
     enum Mode { Put, Patch, Remove }
+    sealed class NotExpected : Exception { public NotExpected(string m) : base(m) { } }
+
+    /// <summary>The operators that change an item the game has (with "$patch": true), or the template of "$clone".</summary>
+    static readonly string[] PatchOnly = { "$steps", "$append", "$insert", "$expect", "$appendText", "$prependText", "$andRule", "$set", "$removeFrom" };
 
     /// <param name="owners">Optional, shared across every mod file of one load: "file\0field\0key" → the mod that
     /// added or changed that item, so clashes between mods can name the other mod.</param>
@@ -160,9 +169,44 @@ public static class JsonMerge
             bool? remove = Flag(it, "$remove"), patch = Flag(it, "$patch");
             if (remove == null || patch == null) { rec.Problems.Add($"{key}: \"$remove\" and \"$patch\" must be true or false; skipped"); continue; }
             var mode = remove.Value ? Mode.Remove : patch.Value ? Mode.Patch : Mode.Put;
-            if (mode == Mode.Put)
-                foreach (var ctl in new[] { "$steps", "$append", "$insert", "$expect", "$appendText", "$prependText", "$andRule" })
-                    if (it.TryGetProperty(ctl, out _)) rec.Problems.Add($"{key}: \"{ctl}\" only works with \"$patch\": true; it was ignored");
+            // "$clone": a new item made from another item of the file (the game's, as a template): the template's fields,
+            // then the item's own fields and operators over them, as a patch would change them.
+            string cloneOf = null;
+            if (it.TryGetProperty("$clone", out var cl))
+            {
+                if (mode != Mode.Put) rec.Problems.Add($"{key}: \"$clone\" makes a new item, so it can't go with \"$patch\" or \"$remove\"; it was ignored");
+                else if (cl.ValueKind != JsonValueKind.String || cl.GetString().Length == 0) { rec.Problems.Add($"{key}: \"$clone\" must name the item to copy; skipped"); continue; }
+                else cloneOf = cl.GetString();
+            }
+            if (mode == Mode.Put && cloneOf == null)
+                foreach (var ctl in PatchOnly)
+                    if (it.TryGetProperty(ctl, out _)) rec.Problems.Add($"{key}: \"{ctl}\" only works with \"$patch\": true (or \"$clone\"); it was ignored");
+            // The template, as this file has it now (the game's item, changed by earlier mods or this file), and the game's own.
+            string cloneBase = null; JsonObject cloneVanilla = null;
+            if (cloneOf != null)
+            {
+                string tk = null;
+                foreach (var k in keyFields) { var fk = k + "\0" + cloneOf; if (index.ContainsKey(fk) || appendedIndex.ContainsKey(fk)) { tk = fk; break; } }
+                if (tk != null && index.TryGetValue(tk, out var ti))
+                    cloneBase = replace.TryGetValue(ti, out var tcur) ? tcur : Encoding.UTF8.GetString(bytes, elems[ti].start, elems[ti].end - elems[ti].start);
+                else if (tk != null) cloneBase = appended[appendedIndex[tk]];
+                if (cloneBase == null)
+                {
+                    rec.Problems.Add($"{key}: \"$clone\" names '{cloneOf}', which this file does not have{(tk != null ? " any more (removed)" : "")}; not added");
+                    continue;
+                }
+                cloneVanilla = tk != null ? vanilla?.Invoke(tk) : null;
+            }
+            string Made()
+            {
+                if (cloneBase == null) return Clean(it);
+                var why = it.TryGetProperty("$expect", out _) ? Unexpected(it, key, cloneBase, cloneVanilla, null, rec) : null;
+                if (why != null) throw new NotExpected($"made from '{cloneOf}', but {why}");
+                // The template's own keys are not the new item's: a key the item does not give would name two items.
+                var b = JsonNode.Parse(cloneBase) as JsonObject ?? throw new FormatException($"'{cloneOf}' is not an object");
+                foreach (var k in keyFields) if (!it.TryGetProperty(k, out _)) b.Remove(k);
+                return Patch(b.ToJsonString(Files.Json), it, rec);
+            }
             try
             {
                 bool done = true;
@@ -197,7 +241,7 @@ public static class JsonMerge
                             else { replace[gi] = Patch(baseJson, it, rec); rec.Patched.Add(key); }
                         }
                     }
-                    else { replace[gi] = Clean(it); rec.Replaced.Add(key); }
+                    else { replace[gi] = Made(); rec.Replaced.Add(key); }
                     if (done && mode != Mode.Remove) Own(keys);
                 }
                 else if (appendedIndex.TryGetValue(fieldKey, out var ai))
@@ -211,7 +255,7 @@ public static class JsonMerge
                         if (why != null) { rec.NotExpected.Add($"{key}: {why}"); done = false; }
                         else { appended[ai] = Patch(appended[ai], it, rec); rec.Patched.Add(key); }
                     }
-                    else { appended[ai] = Clean(it); rec.Problems.Add($"{key} is given twice in this file; the last one is used"); }
+                    else { appended[ai] = Made(); rec.Problems.Add($"{key} is given twice in this file; the last one is used"); }
                 }
                 else if (mode == Mode.Put)
                 {
@@ -226,9 +270,10 @@ public static class JsonMerge
                     }
                     var sim = Similar(fieldKey);
                     if (sim != null) rec.Problems.Add($"{key}: added as new, but the game has '{sim}' (differs only in upper/lower case)");
+                    var made = Made();
                     appendedIndex[fieldKey] = appended.Count;
                     foreach (var k in keys.Skip(1)) appendedIndex.TryAdd(k, appended.Count);
-                    appended.Add(Clean(it)); rec.Added.Add(key);
+                    appended.Add(made); rec.Added.Add(key);
                     Own(keys);
                 }
                 else
@@ -243,6 +288,7 @@ public static class JsonMerge
                 }
                 rec.Items.Add(MergeRecord.Kept(it)); rec.ItemKeys.Add((keyField, key));
             }
+            catch (NotExpected e) { rec.NotExpected.Add($"{key}: {e.Message}"); }
             catch (Exception e) { rec.Problems.Add($"{key}: {e.Message}; skipped"); }
         }
 
@@ -321,6 +367,8 @@ public static class JsonMerge
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
         DeepMerge(target, p, rec);
         if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
+        if (p["$set"] is JsonNode set) SetPaths(target, set, rec);
+        if (p["$removeFrom"] is JsonNode rem) RemoveFrom(target, rem, rec);
         foreach (var (ctl, atEnd) in new[] { ("$appendText", true), ("$prependText", false) })
         {
             if (p[ctl] is null) continue;
@@ -338,6 +386,49 @@ public static class JsonMerge
         }
         if (p["$andRule"] is JsonNode andRule) AndRule(target, andRule, rec);
         return target.ToJsonString(Files.Json);
+    }
+
+    /// <summary>"$set": {"Group.List.2.Field": value} sets a value at a dotted path, through lists too (a number picks
+    /// an element), which a nested patch can't reach: a patch replaces a list whole. Objects on the way are made when
+    /// missing; an element that isn't there is reported, and nothing is set for it.</summary>
+    static void SetPaths(JsonObject target, JsonNode spec, MergeRecord rec)
+    {
+        if (spec is not JsonObject fields) { rec.Problems.Add("\"$set\" must be an object {\"Group.Field\": value}; ignored"); return; }
+        foreach (var (path, v) in fields)
+        {
+            var (parent, last) = Locate(target, path, create: true);
+            var value = v == null ? null : JsonNode.Parse(v.ToJsonString());
+            if (parent is JsonObject o) o[last] = value;
+            else if (parent is JsonArray a && int.TryParse(last, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) && i < a.Count) a[i] = value;
+            else rec.Problems.Add($"\"$set\": {path} is not a place in this item; nothing set");
+        }
+    }
+
+    /// <summary>"$removeFrom": {"Group.List": {"values": [...]}} takes elements out of a list: those equal to a value
+    /// (compared as JSON), or {"fingerprints": [...]}: those whose <see cref="Fingerprint.Value"/> is one of them (an
+    /// object element, so a mod never copies the game's). A plain list is short for "values". One that isn't in the list
+    /// (any more) is reported; the others are still taken out.</summary>
+    static void RemoveFrom(JsonObject target, JsonNode spec, MergeRecord rec)
+    {
+        if (spec is not JsonObject fields) { rec.Problems.Add("\"$removeFrom\" must be an object {\"Group.List\": {\"values\": [...]}}; ignored"); return; }
+        foreach (var (path, v) in fields)
+        {
+            var values = v as JsonArray ?? (v as JsonObject)?["values"] as JsonArray;
+            var fps = (v as JsonObject)?["fingerprints"] as JsonArray;
+            if (values == null && fps == null) { rec.Problems.Add($"\"$removeFrom\": {path} must be a list, or {{\"values\": [...]}} or {{\"fingerprints\": [...]}}; ignored"); continue; }
+            var (parent, last) = Locate(target, path, create: false);
+            if (parent == null || Get(parent, last) is not JsonArray arr) { rec.Problems.Add($"\"$removeFrom\": {path} is not a list in this item; nothing removed"); continue; }
+            void Take(string want, Func<JsonNode, string> of, string what)
+            {
+                for (int i = 0; i < arr.Count; i++)
+                    if (of(arr[i]) == want) { arr.RemoveAt(i); return; }
+                rec.Problems.Add($"\"$removeFrom\": {path} has no {what} (any more); nothing removed for it");
+            }
+            foreach (var x in values ?? new JsonArray()) Take(Canon(x), Canon, Canon(x).Length > 60 ? Canon(x)[..57] + "…" : Canon(x));
+            foreach (var x in fps ?? new JsonArray())
+                if (x is JsonValue fv && fv.TryGetValue<string>(out var fp)) Take(fp, Fingerprint.Value, $"element with the fingerprint {fp}");
+                else rec.Problems.Add($"\"$removeFrom\": {path}: a fingerprint must be a text; ignored");
+        }
     }
 
     /// <summary>
@@ -420,9 +511,27 @@ public static class JsonMerge
             {
                 var (cp, cl) = Locate(current, p.Name, create: false);
                 var now = cp == null ? null : Get(cp, cl);
+                // A path through a list picks an element by its place: an earlier mod that added or took out elements
+                // before it moved another one there, so the change would land on the wrong one.
+                var shifted = Shifted(vanilla, current, p.Name);
+                if (Fingerprint.Value(now) != want && shifted != null)
+                    return $"{(earlierMod != null ? $"mod '{earlierMod}'" : "an earlier mod")} added to or took from the list {shifted}, so {p.Name} may be another element now; left out";
                 if (Fingerprint.Value(now) != want)
                     rec.Problems.Add($"{key}: {p.Name} was already changed by {(earlierMod != null ? $"mod '{earlierMod}'" : "an earlier mod")}; this mod's change is applied on top");
             }
+        }
+        return null;
+    }
+
+    /// <summary>The first list on a dotted path whose length differs between two versions of an item (as a dotted path),
+    /// or null.</summary>
+    static string Shifted(JsonNode a, JsonNode b, string path)
+    {
+        var parts = path.Split('.');
+        for (int i = 0; i < parts.Length && a != null && b != null; i++)
+        {
+            if (a is JsonArray la && b is JsonArray lb && la.Count != lb.Count) return string.Join('.', parts.Take(i));
+            a = Get(a, parts[i]); b = Get(b, parts[i]);
         }
         return null;
     }
@@ -474,11 +583,8 @@ public static class JsonMerge
         foreach (var (name, value) in fields)
         {
             if (value is not JsonArray add) { rec.Problems.Add($"\"$append\": {name} must be a list; ignored"); continue; }
-            if (target[name] is not JsonArray arr)
-            {
-                if (target[name] != null) rec.Problems.Add($"\"$append\": {name} was not a list; it is now one");
-                arr = new JsonArray(); target[name] = arr;
-            }
+            var arr = ListAt(target, name, "$append", rec);
+            if (arr == null) continue;
             var have = new HashSet<string>(StringComparer.Ordinal);
             foreach (JsonNode x in arr) have.Add(Canon(x));
             foreach (var v in add)
@@ -501,11 +607,8 @@ public static class JsonMerge
             if (value is not JsonObject spec || spec["values"] is not JsonArray add) { rec.Problems.Add($"\"$insert\": {name} must be {{\"at\": n, \"values\": [...]}}; ignored"); continue; }
             int at = 0;
             try { at = spec["at"]?.GetValue<int>() ?? 0; } catch { rec.Problems.Add($"\"$insert\": {name}: \"at\" must be a whole number; put first"); }
-            if (target[name] is not JsonArray arr)
-            {
-                if (target[name] != null) rec.Problems.Add($"\"$insert\": {name} was not a list; it is now one");
-                arr = new JsonArray(); target[name] = arr;
-            }
+            var arr = ListAt(target, name, "$insert", rec);
+            if (arr == null) continue;
             var have = new HashSet<string>(StringComparer.Ordinal);
             foreach (JsonNode x in arr) have.Add(Canon(x));
             int pos = Math.Clamp(at, 0, arr.Count);
@@ -515,6 +618,25 @@ public static class JsonMerge
                 if (have.Add(Canon(node))) arr.Insert(pos++, node);
             }
         }
+    }
+
+    /// <summary>The list "$append" or "$insert" extends: a field of the object, or (a name with dots, from 0.3.0) one at a
+    /// dotted path, through lists too ("DecisionProperties.Options.2.Tags"). Made when missing; null when the path does
+    /// not reach a place (reported).</summary>
+    static JsonArray ListAt(JsonObject target, string name, string ctl, MergeRecord rec)
+    {
+        JsonNode parent = target; string last = name;
+        if (name.Contains('.'))
+        {
+            (parent, last) = Locate(target, name, create: true);
+            if (parent == null) { rec.Problems.Add($"\"{ctl}\": {name} is not a place in this item; ignored"); return null; }
+        }
+        var cur = Get(parent, last);
+        if (cur is JsonArray arr) return arr;
+        if (parent is not JsonObject po) { rec.Problems.Add($"\"{ctl}\": {name} is not a list in this item; ignored"); return null; }
+        if (cur != null) rec.Problems.Add($"\"{ctl}\": {name} was not a list; it is now one");
+        arr = new JsonArray(); po[last] = arr;
+        return arr;
     }
 
     static string Canon(JsonNode x) => x?.ToJsonString(Files.Json) ?? "null";
