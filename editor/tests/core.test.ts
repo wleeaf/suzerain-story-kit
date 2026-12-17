@@ -8,7 +8,7 @@ import { type Mod, keyFor, migrateMod, renameMod, folderFor, folderTies, folderI
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
 import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
-import { normalizeIndex } from '../src/lib/gameindex.ts';
+import { normalizeIndex, storyPacks } from '../src/lib/gameindex.ts';
 import { artImage, sampleMod } from './sample-mod.ts';
 import { addImage, fromBase64, imageName, pngSize, pngHasClear, toBase64 } from '../src/lib/images.ts';
 import { MENU_BAND, MENU_LOGO, logoProblems, menuLayout } from '../src/lib/types/menulook.ts';
@@ -2102,6 +2102,18 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
     'preview: a Narrator line with a heading is read as a line, the player’s lines after it are the choices: ' + JSON.stringify(steps.map(x => x.k)));
   const old = new Preview(structuredClone(g), [], id => id).advance();
   ok(old[0]?.k === 'choices', 'preview without the player characters known: any line with MenuText is a choice, as before');
+}
+
+// ===================== Stories a mod can add to: packs with content only =====================
+{
+  const pk = (n: string, root: string) => ({ NameInDatabase: n, DisplayName: n, RootContainer: root, VariableSets: [], EntityPathPrefix: '' });
+  const fake: any = normalizeIndex({ stamp: '', gameVersion: '', format: 9, variables: [], enums: [], luaFunctions: [],
+    storypacks: [pk('StoryPack_A', 'r1'), pk('StoryPack_B', 'none'), pk('StoryPack_C', 'none'), pk('StoryPack_Empty', 'none')],
+    flowRoots: [{ id: 'r1', name: 'A' }], gameflow: [{ id: 'g', StoryPack: 'StoryPack_C', Turns: [{ TransitionTitle: '', Steps: [] }] }],
+    entities: { NewsData: [{ id: '1', name: 'N', packs: ['StoryPack_B'] }] } } as any);
+  ok(storyPacks(fake).map(p => p.NameInDatabase).join() === 'StoryPack_A,StoryPack_B,StoryPack_C', 'a story pack with no flow folder, turns or records is not offered: ' + storyPacks(fake).map(p => p.NameInDatabase).join());
+  ok(storyPacks(fake, 'StoryPack_Empty').length === 4, 'the mod’s own story stays listed even when empty');
+  if (ix) ok(!storyPacks(normalizeIndex(structuredClone(ix))).some(p => p.NameInDatabase === 'StoryPack_Galmland') && storyPacks(ix).some(p => p.NameInDatabase === TNL), 'the game index: Galmland (unreleased) is left out, The Neutral Lens is offered');
 }
 
 // ===================== The Neutral Lens: narration events, its kinds, panel texts; the Story Kit a mod needs =====================

@@ -5,6 +5,7 @@
   import { TYPES, typeById, type ContentType } from '../lib/types/index.ts';
   import { forgetToggles, goNow, addItem, addConversation, panel, setPanel } from '../lib/write.svelte.ts';
   import { hasNarration } from '../lib/kinds.ts';
+  import { storyPacks } from '../lib/gameindex.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import ItemForm from '../components/ItemForm.svelte';
   import ItemPreview from '../components/ItemPreview.svelte';
@@ -39,7 +40,7 @@
     app.mod = newMod(app.mod.pack); forgetToggles(); goNow('/write');
     window.scrollTo(0, 0);
   }
-  const packs = $derived(app.index?.storypacks ?? []);
+  const packs = $derived(storyPacks(app.index, app.mod.pack));
   /** Why the folder name stays as it is although the name changed: what is named after it. Renaming those everywhere
    *  could break rules and saves, so the folder keeps its name and the writer decides. */
   const folderStuck = $derived.by(() => {

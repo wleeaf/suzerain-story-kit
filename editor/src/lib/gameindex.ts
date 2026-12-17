@@ -52,6 +52,20 @@ export function actionPlayerOf(ix: GameIndex, pack: string): IndexEntity | undef
   return ps.find(c => main && c.name.startsWith(main.name)) ?? ps[0];
 }
 
+/**
+ * The stories a mod can add to: the index's story packs that have content in the player's game (a flow folder, a turn
+ * schedule, or any record of the story). The game lists a story pack it hasn't released yet (Galmland in 4.0) with
+ * none of those; it is left out. `keep` (the mod's own story) is listed whatever it holds.
+ */
+export function storyPacks(ix: GameIndex | null | undefined, keep?: string): GameIndex['storypacks'] {
+  if (!ix) return [];
+  const withRecords = new Set<string>();
+  for (const list of Object.values(ix.entities ?? {})) for (const e of list ?? []) for (const p of e.packs ?? []) withRecords.add(p);
+  return ix.storypacks.filter(p => p.NameInDatabase === keep || withRecords.has(p.NameInDatabase)
+    || ix.flowRoots.some(r => r.id === p.RootContainer)
+    || ix.gameflow.some(g => g.StoryPack === p.NameInDatabase && g.Turns.length > 0));
+}
+
 export function packDef(ix: GameIndex, pack: string) {
   return ix.storypacks.find(p => p.NameInDatabase === pack);
 }
