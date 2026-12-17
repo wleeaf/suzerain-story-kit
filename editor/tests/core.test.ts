@@ -45,7 +45,7 @@ import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 import { paintPreview } from '../src/lib/mappaint.ts';
 import { NARRATION, TNL, conversationKinds, defaultKind, hasNarration, isNarration, joinHeading, kindLabel, splitHeading } from '../src/lib/kinds.ts';
 import { FIRST_KIT, KIT_FEATURES, compareVersions, parseVersion } from '../src/lib/kitversion.ts';
-import { alwaysOnly, textFields } from '../src/lib/types/textedit.ts';
+import { PANEL_FILES, alwaysOnly, textFields } from '../src/lib/types/textedit.ts';
 import { gameRecord } from '../src/lib/types/schema.ts';
 
 // The game's index (the runtime writes StoryMods/game-index.json from the player's game). Without it, the tests
@@ -2181,7 +2181,8 @@ if (needIndex('The Neutral Lens: narration events, kinds and panel texts') && ix
   KIT_FEATURES.push({ version: '9.0.0', what: 'test', uses: mm => mm.id === 'plain' });
   ok(compile(plain, ix).manifest.requiresKit === '9.0.0', 'the newest feature a mod uses sets the kit it needs');
   KIT_FEATURES.pop();
-  if (tdx) {
+  // A dialogue index before format 9 ("index 8") has no panel, map or top-bar records: nothing to rewrite in it.
+  if (tdx && (tdx.entities ?? []).some((e: any) => PANEL_FILES.includes(e.file))) {
     const t: any = newMod(TNL); t.id = 'tnl-texts'; t.name = 'TNL texts';
     const te = typeById('textedit')!;
     const add = (target: string, field: string, extra: any = {}) => { const it: any = newItem(t, te, field); Object.assign(it, { target, field, text: 'New', mode: 'replace', when: 'always' }, extra); t.items.push(it); return it; };
@@ -2201,7 +2202,7 @@ if (needIndex('The Neutral Lens: narration events, kinds and panel texts') && ix
     ok(bad.errors.some(e => e.includes('for good')) && bad.errors.some(e => e.includes('can’t be hidden')) && !bad.errors.some(e => e.includes('decision')) && !bad.files.GraphPanelData && !(bad.files._Variables?.items ?? []).length,
       'a panel text can’t wait on a rule or be hidden, and nothing is made for it: ' + bad.errors.join(' / '));
     ok(compile(t, ix, tdx).manifest.requiresKit === '0.2.0', 'rewritten panel texts need Story Kit 0.2.0 (its dialogue index lists them)');
-  } else skipped.push('The Neutral Lens panel texts (MODKIT_TNL_DX=<a format-9 dialogue-index-StoryPack_Stories_NeutralLens.json>)');
+  } else skipped.push(`The Neutral Lens panel texts (MODKIT_TNL_DX=<a format-9 dialogue-index-StoryPack_Stories_NeutralLens.json>${tdx ? `; the one given is ${String(tdx.stamp ?? '').split('|').at(-1)}, without panel records` : ''})`);
 }
 
 if (skipped.length) console.log(`note: ${skipped.length} groups of tests need the game's index and were skipped (npm test -- <game folder>/StoryMods/game-index.json runs them):\n${skipped.map(x => '  skipped: ' + x).join('\n')}`);
