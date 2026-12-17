@@ -27,6 +27,22 @@ if (args.Length >= 3 && args[0] == "--dialogue-index")
     Console.WriteLine($"built in {dsw.ElapsedMilliseconds} ms");
     return 0;
 }
+if (args.Length >= 3 && args[0] == "--records-index")
+{
+    // MergeTest --records-index <game json dir> <out dir> [stamp]: records-<pack>.json as the runtime writes them, the
+    // field kinds read from the values only (the runtime also reads the game's own marks, RecordsHints).
+    var rsw = System.Diagnostics.Stopwatch.StartNew();
+    var rfiles = RecordsIndex.Build(new FolderDb(args[1]), args.Length > 3 ? args[3] : "offline");
+    Directory.CreateDirectory(args[2]);
+    foreach (var (pack, text) in rfiles)
+    {
+        var path = Path.Combine(args[2], RecordsIndex.FilePrefix + pack + ".json");
+        Files.WriteAtomic(path, text);
+        Console.WriteLine($"{path}: {Encoding.UTF8.GetByteCount(text) / 1e6:0.0} MB");
+    }
+    Console.WriteLine($"built in {rsw.ElapsedMilliseconds} ms");
+    return 0;
+}
 if (args.Length == 3 && args[0] == "--war-check")
 {
     // Builds a kit file's war boards as the runtime would, with the war index for the templates and unit types:
@@ -261,6 +277,8 @@ static class SelfTest
             AtomicWrite();
             ConversationEditCases();
             ExpectCases();
+            RecordOpCases();
+            RecordsIndexCases();
             WarCases();
             MenuMarkerCases();
             PanelTitleCases();
@@ -1039,6 +1057,172 @@ static class SelfTest
           "events": [{"on": "turn", "phase": 1, "turn": 2, "fragment": "OP1_Game_Scene"}]}]}
         """);
     static readonly HashSet<string> Units = new() { "LandUnit_Infantry", "LandUnit_Armor", "NavalUnit_MilitaryShip", "City_A", "City_B" };
+
+    /// <summary>The operators the editor's "Game record" type writes, on a decision, a bill, a desk panel and a journal.</summary>
+    static void RecordOpCases()
+    {
+        static MemDb Db()
+        {
+            var db = Game();
+            db.T["DecisionData"] = """
+                {"items": [{"Id": "0xD1", "NameInDatabase": "Dec_A", "StoryPacks": ["StoryPack_X"], "DecisionProperties": {"Title": "T", "Options": [
+                  {"Text": "One", "Condition": "", "Instruction": "Set.A = true;"},
+                  {"Text": "Two", "Condition": "Set.B > 1", "Instruction": "Set.B += 1;"}]}}]}
+                """;
+            db.T["AssignmentPanelData"] = """{"items": [{"Id": "0xA0", "NameInDatabase": "Panel", "AssignmentPanelProperties": {"Title": "Desks", "Entries": ["Desk_A", "Desk_B"]}}]}""";
+            db.T["AssignmentEntryData"] = """{"items": [{"Id": "0xA1", "NameInDatabase": "Desk_A", "Path": "P/Entries", "StoryPacks": ["StoryPack_X"], "AssignmentEntryProperties": {"Cost": 2, "Title": "Agnolia", "SelectInstruction": "Set.N += 1"}}]}""";
+            return db;
+        }
+        var fOptInstr = Fingerprint.Text("Set.B += 1;");
+        var fTwo = Fingerprint.Value(JsonNode.Parse("""{"Text": "Two", "Condition": "Set.B > 1", "Instruction": "Set.B += 1;"}"""));
+
+        Case("records: $set reaches into a list element, guarded by $expect; objects on the way are made");
+        {
+            var sm = NewStoryMods("rec-1");
+            Mod(sm, "01_m", M("m"), ("DecisionData.json", $$$"""
+{"items": [
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1.Instruction": "{{{fOptInstr}}}"}, "$set": {"DecisionProperties.Options.1.Instruction": "Set.B += 2;"}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.0.Instruction": "0badf00d"}, "$set": {"DecisionProperties.Options.0.Instruction": "lost"}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$set": {"New.Deep.Flag": true, "DecisionProperties.Options.7.Text": "nowhere"}}
+]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var d = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!;
+            var opts = d["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(opts.Count == 2 && opts[1]!["Instruction"]!.GetValue<string>() == "Set.B += 2;" && opts[1]!["Text"]!.GetValue<string>() == "Two", "the option's effect changed, the rest kept: " + opts.ToJsonString());
+            Ok(opts[0]!["Instruction"]!.GetValue<string>() == "Set.A = true;" && recs[0].NotExpected.Count == 1, "a stale fingerprint leaves its change out: " + recs[0]);
+            Ok(d["New"]?["Deep"]?["Flag"]?.GetValue<bool>() == true, "objects made on the way: " + d.ToJsonString());
+            Ok(recs[0].Problems.Any(x => x.Contains("Options.7.Text") && x.Contains("not a place")), "an element that isn't there is reported: " + recs[0]);
+            Ok(!d.ToJsonString().Contains("$set"), "$set is not written to the game");
+        }
+
+        Case("records: $removeFrom takes out values and elements by fingerprint; one not there is reported");
+        {
+            var sm = NewStoryMods("rec-2");
+            Mod(sm, "01_m", M("m"), ("DecisionData.json", $$$$"""{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$removeFrom": {"DecisionProperties.Options": {"fingerprints": ["{{{{fTwo}}}}", "00000000"]}}}]}"""),
+                ("AssignmentPanelData.json", """{"items": [{"NameInDatabase": "Panel", "$patch": true, "$removeFrom": {"AssignmentPanelProperties.Entries": ["Desk_A"]}}]}"""));
+            var (db, recs, _) = Load(sm, Db());
+            var opts = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(opts.Count == 1 && opts[0]!["Text"]!.GetValue<string>() == "One", "the option with that fingerprint removed: " + opts.ToJsonString());
+            var entries = ItemBy(db, "AssignmentPanelData", "NameInDatabase", "Panel")!["AssignmentPanelProperties"]!["Entries"]!.AsArray();
+            Ok(string.Join(",", entries.Select(e => e!.GetValue<string>())) == "Desk_B", "a name taken out of a list: " + entries.ToJsonString());
+            var dr = recs.First(r => r.File == "DecisionData");
+            Ok(dr.Problems.Count == 1 && dr.Problems[0].Contains("00000000"), "the missing one is reported: " + dr);
+        }
+
+        Case("records: $append and $insert with dotted paths, into list elements");
+        {
+            var sm = NewStoryMods("rec-3");
+            Mod(sm, "01_m", M("m"), ("DecisionData.json", """
+{"items": [{"NameInDatabase": "Dec_A", "$patch": true,
+  "$append": {"DecisionProperties.Options": [{"Text": "Three", "Condition": "", "Instruction": "Set.C = true;"}], "DecisionProperties.Options.0.Tags": ["t"]},
+  "$insert": {"DecisionProperties.Options": {"at": 0, "values": [{"Text": "Zero", "Condition": "", "Instruction": ""}]}}}]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var opts = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(string.Join(",", opts.Select(o => o!["Text"]!.GetValue<string>())) == "Zero,One,Two,Three", "options added and put first: " + opts.ToJsonString());
+            Ok(opts[1]!["Tags"]?.AsArray().Count == 1, "a list made inside an element: " + opts[1]!.ToJsonString());
+            Ok(recs[0].Problems.Count == 0, "no problems: " + recs[0]);
+        }
+
+        Case("records: $clone makes a new item from a game item, with its own keys and changes");
+        {
+            var sm = NewStoryMods("rec-4");
+            Mod(sm, "01_m", M("m"), ("AssignmentEntryData.json", $$$"""
+{"items": [
+  {"Id": "0xM1", "NameInDatabase": "Desk_Mine", "StoryPacks": ["StoryPack_X"], "$clone": "Desk_A", "AssignmentEntryProperties": {"Title": "Wehlen"}, "$appendText": {"AssignmentEntryProperties.SelectInstruction": ";\nSet.M = true"},
+   "$expect": {"AssignmentEntryProperties.Cost": "{{{Fingerprint.Value(JsonNode.Parse("2"))}}}"}},
+  {"NameInDatabase": "Desk_NoId", "$clone": "Desk_A"},
+  {"NameInDatabase": "Desk_Stale", "$clone": "Desk_A", "$expect": {"AssignmentEntryProperties.Cost": "00000000"}},
+  {"NameInDatabase": "Desk_Ghost", "$clone": "No_Such"}
+]}
+"""), ("AssignmentPanelData.json", """{"items": [{"NameInDatabase": "Panel", "$patch": true, "AssignmentPanelProperties": {"$append": {"Entries": ["Desk_Mine"]}}}]}"""));
+            var (db, recs, _) = Load(sm, Db());
+            var mine = ItemBy(db, "AssignmentEntryData", "NameInDatabase", "Desk_Mine");
+            var p = mine?["AssignmentEntryProperties"];
+            Ok(mine != null && mine["Id"]!.GetValue<string>() == "0xM1" && mine["Path"]!.GetValue<string>() == "P/Entries" && p!["Cost"]!.GetValue<int>() == 2
+               && p["Title"]!.GetValue<string>() == "Wehlen" && p["SelectInstruction"]!.GetValue<string>() == "Set.N += 1;\nSet.M = true", "the template's fields, the clone's changes over them: " + mine?.ToJsonString());
+            var noId = ItemBy(db, "AssignmentEntryData", "NameInDatabase", "Desk_NoId");
+            Ok(noId != null && !noId.ContainsKey("Id"), "the template's Id is not copied: " + noId?.ToJsonString());
+            Ok(ItemBy(db, "AssignmentEntryData", "NameInDatabase", "Desk_A")!["AssignmentEntryProperties"]!["Title"]!.GetValue<string>() == "Agnolia", "the template is unchanged");
+            var r = recs.First(x => x.File == "AssignmentEntryData");
+            Ok(ItemBy(db, "AssignmentEntryData", "NameInDatabase", "Desk_Stale") == null && r.NotExpected.Any(x => x.Contains("Desk_Stale")), "a template the game changed: not added, reported: " + r);
+            Ok(ItemBy(db, "AssignmentEntryData", "NameInDatabase", "Desk_Ghost") == null && r.Problems.Any(x => x.Contains("No_Such")), "an unknown template is reported: " + r);
+            Ok(r.Added.Contains("0xM1") && r.Added.Contains("Desk_NoId") && !db.T["AssignmentEntryData"].Contains("$clone"), "added, no $clone in the game: " + db.T["AssignmentEntryData"]);
+            var entries = ItemBy(db, "AssignmentPanelData", "NameInDatabase", "Panel")!["AssignmentPanelProperties"]!["Entries"]!.AsArray();
+            Ok(entries.Count == 3 && entries[2]!.GetValue<string>() == "Desk_Mine", "the new desk on the panel");
+        }
+
+        Case("records: a fingerprint through a list is not met when an earlier mod changed the list's length");
+        {
+            var sm = NewStoryMods("rec-5");
+            Mod(sm, "01_a", M("a"), ("DecisionData.json", """{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$insert": {"DecisionProperties.Options": {"at": 0, "values": [{"Text": "Zero"}]}}}]}"""));
+            Mod(sm, "02_b", M("b"), ("DecisionData.json", $$$"""{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1.Instruction": "{{{fOptInstr}}}"}, "$set": {"DecisionProperties.Options.1.Instruction": "Set.B += 9;"}}]}"""));
+            var (db, recs, _) = Load(sm, Db());
+            var opts = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(opts.All(o => o!["Instruction"]?.GetValue<string>() != "Set.B += 9;"), "not written into the wrong option: " + opts.ToJsonString());
+            Ok(recs[1].NotExpected.Count == 1 && recs[1].NotExpected[0].Contains("mod 'a'"), "reported, naming the other mod: " + recs[1]);
+        }
+
+        Case("records: also only if, either, and also do on an option of a game decision");
+        {
+            var sm = NewStoryMods("rec-6");
+            Mod(sm, "01_m", M("m"), ("DecisionData.json", """
+{"items": [
+  {"NameInDatabase": "Dec_A", "$patch": true, "$prependText": {"DecisionProperties.Options.1.Condition": "("}, "$appendText": {"DecisionProperties.Options.1.Condition": ") || (Set.Z)"}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$andRule": {"DecisionProperties.Options.1.Condition": "Set.Y"}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$appendText": {"DecisionProperties.Options.0.Instruction": "\nSet.D = true;"}}
+]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var opts = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(opts[1]!["Condition"]!.GetValue<string>() == "((Set.B > 1) || (Set.Z)) && (Set.Y)", "either, then also: " + opts[1]!["Condition"]);
+            Ok(opts[0]!["Instruction"]!.GetValue<string>() == "Set.A = true;\nSet.D = true;", "also do: " + opts[0]!["Instruction"]);
+            Ok(recs[0].Problems.Count == 0, "no problems: " + recs[0]);
+        }
+
+        Case("records: \"$clone\" with \"$patch\", and operators on a plain new item, are reported");
+        {
+            var sm = NewStoryMods("rec-7");
+            Mod(sm, "01_m", M("m"), ("DecisionData.json", """{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$clone": "Dec_A"}, {"NameInDatabase": "Dec_New", "$set": {"X": 1}}]}"""));
+            var (_, recs, _) = Load(sm, Db());
+            Ok(recs[0].Problems.Any(x => x.Contains("\"$clone\" makes a new item")) && recs[0].Problems.Any(x => x.Contains("\"$set\" only works")), "both reported: " + recs[0]);
+        }
+    }
+
+    static void RecordsIndexCases()
+    {
+        Case("records index: one file per pack, shared records in each, field kinds");
+        var db = Game();
+        db.T["_StoryPacks"] = """{"items": [{"NameInDatabase": "StoryPack_X"}, {"NameInDatabase": "StoryPack_Y"}, {"NameInDatabase": "StoryPack_Empty"}]}""";
+        db.T["DecisionData"] = """
+            {"items": [{"Id": "0xD1", "NameInDatabase": "Dec_A", "StoryPacks": ["StoryPack_X"], "IsWIP": false, "AssignedTokenProperties": {"AssignedToken": "Tok_A"},
+              "DecisionProperties": {"Title": "T", "Options": [{"Text": "One", "Condition": "", "Instruction": "Set.A = true;"}]}},
+             {"Id": "0xD2", "NameInDatabase": "Dec_B", "StoryPacks": ["StoryPack_Y"], "DecisionProperties": {"Title": "U", "Options": []}}]}
+            """;
+        db.T["MapTokenData"] = """{"items": [{"Id": "0xT1", "NameInDatabase": "Tok_A", "MapTokenProperties": {"Type": "City", "Population": 12, "Ratio": 0.5}}]}""";
+        db.T["CodexTopicData"] = """{"items": [{"Id": "0xC1", "NameInDatabase": "Topic", "StoryPacks": [], "CodexTopicProperties": {"Title": "Shared"}}]}""";
+        db.T["FlowHubData"] = """{"items": [{"Id": "0xF2", "DisplayName": "hub"}]}""";
+        var hints = new RecordsIndex.Hints();
+        hints.Fields["DecisionData"] = new() { ["DecisionProperties.Options.*.Text"] = "text" };
+        hints.Enums["TokenType"] = new[] { "City", "Country", "Event", "Location" };
+        var files = RecordsIndex.Build(db, "st", hints);
+        Ok(string.Join(",", files.Keys) == "StoryPack_X,StoryPack_Y", "a file for each pack with records of its own: " + string.Join(",", files.Keys));
+        var x = JsonNode.Parse(files["StoryPack_X"])!.AsObject();
+        Ok(x["stamp"]!.GetValue<string>() == "st" && x["format"]!.GetValue<int>() == RecordsIndex.Format && files["StoryPack_X"].StartsWith("{\"stamp\":\"st\""), "stamped first");
+        var fx = x["files"]!.AsArray().ToDictionary(f => f!["file"]!.GetValue<string>(), f => f!.AsObject());
+        Ok(!fx.ContainsKey("FlowHubData") && !fx.ContainsKey("_Variables") && !fx.ContainsKey("_StoryPacks"), "no flow or underscore files: " + string.Join(",", fx.Keys));
+        Ok(fx["DecisionData"]["records"]!.AsArray().Count == 1 && fx["CodexTopicData"]["records"]!.AsArray().Count == 1 && fx["ConversationData"]["records"]!.AsArray().Count == 2,
+            "its own records, and the shared ones (no packs) in each: " + string.Join(",", fx.Select(f => f.Key + "=" + f.Value["records"]!.AsArray().Count)));
+        var fields = fx["DecisionData"]["fields"]!.AsObject();
+        string K(string file, string path) => fx[file]["fields"]![path]?.GetValue<string>();
+        Ok(K("DecisionData", "DecisionProperties.Options") == "list" && K("DecisionData", "DecisionProperties.Options.*.Condition") == "rule" && K("DecisionData", "DecisionProperties.Options.*.Instruction") == "lua"
+           && K("DecisionData", "DecisionProperties.Options.*.Text") == "text" && K("DecisionData", "AssignedTokenProperties.AssignedToken") == "ref:MapTokenData" && K("DecisionData", "StoryPacks") == "packs"
+           && K("DecisionData", "IsWIP") == "bool" && K("DecisionData", "DecisionProperties") == "object", "kinds: " + fields.ToJsonString());
+        Ok(K("MapTokenData", "MapTokenProperties.Type") == "enum:TokenType" && K("MapTokenData", "MapTokenProperties.Population") == "int" && K("MapTokenData", "MapTokenProperties.Ratio") == "number", "enum and numbers: " + fx["MapTokenData"]["fields"]!.ToJsonString());
+        Ok(x["enums"]!["TokenType"]!.AsArray().Count == 4, "the enum's values from the game: " + x["enums"]!.ToJsonString());
+        Ok(fx["DecisionData"]["records"]![0]!.ToJsonString() == JsonNode.Parse(Items(db, "DecisionData")[0]!.ToJsonString())!.ToJsonString(), "records whole, as the game has them");
+    }
 
     static void WarCases()
     {

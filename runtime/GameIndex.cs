@@ -10,7 +10,8 @@ namespace ModKit.Runtime;
 /// Built from the vanilla database just before mods are merged, so it never contains mod content. Rewritten when the
 /// game version or the runtime changes. Nothing here leaves the player's computer.
 /// Next to it go the dialogue indexes, one per story pack (<see cref="DialogueIndex"/>), with the same stamp; the game
-/// index lists them under "dialogueIndexes".
+/// index lists them under "dialogueIndexes". And the records indexes (<see cref="RecordsIndex"/>), one per story pack, under
+/// "recordIndexes".
 /// </summary>
 public static class GameIndex
 {
@@ -19,8 +20,9 @@ public static class GameIndex
     // 4: character, statVariable, logo and panel on the entities that have them; 5: dialogueIndexes; 6: kind (map places),
     // image and color (place statuses), topic and category (codex), every/resets/calls (conditional instructions),
     // epilogue (story pack details), segments (summaries); the epilogue in the dialogue indexes; 7: audio (the music and
-    // sounds the game's scenes play); 8: rows (a conditional instruction's rules and changes)
-    const int IndexFormat = 9;
+    // sounds the game's scenes play); 8: rows (a conditional instruction's rules and changes); 10: recordIndexes (the
+    // records indexes, RecordsIndex)
+    const int IndexFormat = 10;
     /// <summary>The dialogue indexes' own format, raised only when they change: a new field of the game index alone then
     /// rewrites only the game index. Building the dialogue indexes holds the whole dialogue database while the game
     /// loads, its busiest moment for memory, so they are not rebuilt without need. 9: the texts of the game's panels, map
@@ -37,6 +39,8 @@ public static class GameIndex
     /// <summary>The dialogue indexes' stamp: the game index's, with their own format. The editor compares the two
     /// without the format.</summary>
     static string DialogueStampOf(string stamp) => stamp[..stamp.LastIndexOf("|index ", StringComparison.Ordinal)] + $"|index {DialogueFormat}";
+    /// <summary>The records indexes' stamp (<see cref="RecordsIndex"/>): the game index's, with their own format.</summary>
+    static string RecordsStampOf(string stamp) => stamp[..stamp.LastIndexOf("|index ", StringComparison.Ordinal)] + $"|records {RecordsIndex.Format}";
 
     static readonly string[] Skip = { "_Barks" };
 
@@ -45,19 +49,21 @@ public static class GameIndex
     {
         var stamp = StampOf(db);
         var dxStamp = DialogueStampOf(stamp);
-        JsonArray keptDialogue = null;
+        var rxStamp = RecordsStampOf(stamp);
+        JsonArray keptDialogue = null, keptRecords = null;
         if (File.Exists(IndexPath))
         {
             try
             {
                 using var old = JsonDocument.Parse(File.ReadAllText(IndexPath));
-                if (old.RootElement.ValueKind == JsonValueKind.Object && DialogueIndex.Fresh(old.RootElement, dxStamp, Plugin.ModsDir))
-                {
-                    if (old.RootElement.TryGetProperty("stamp", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == stamp) return;
-                    keptDialogue = JsonNode.Parse(old.RootElement.GetProperty("dialogueIndexes").GetRawText()) as JsonArray;
-                }
+                var o = old.RootElement;
+                bool dxFresh = o.ValueKind == JsonValueKind.Object && DialogueIndex.Fresh(o, dxStamp, Plugin.ModsDir);
+                bool rxFresh = o.ValueKind == JsonValueKind.Object && RecordsIndex.Fresh(o, rxStamp, Plugin.ModsDir);
+                if (dxFresh && rxFresh && o.TryGetProperty("stamp", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == stamp) return;
+                if (dxFresh) keptDialogue = JsonNode.Parse(o.GetProperty("dialogueIndexes").GetRawText()) as JsonArray;
+                if (rxFresh) keptRecords = JsonNode.Parse(o.GetProperty(RecordsIndex.ListField).GetRawText()) as JsonArray;
             }
-            catch { keptDialogue = null; }
+            catch { keptDialogue = null; keptRecords = null; }
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var written = new JsonArray();
@@ -89,6 +95,24 @@ public static class GameIndex
                 (dialogueComplete ? "." : "; not all could be written, so they are built again at the next start."));
         }
         catch (Exception e) { dialogueComplete = false; log.Warning("Dialogue index failed: " + e.Message + " (built again at the next start)"); }
+        // Every record of the game, per story pack, for the editor's "Game record" type (RecordsIndex).
+        var records = new JsonArray();
+        bool recordsComplete = false;
+        if (keptRecords != null) { foreach (var f in keptRecords) records.Add(f.GetValue<string>()); recordsComplete = true; }
+        else
+        {
+            try
+            {
+                var rsw = System.Diagnostics.Stopwatch.StartNew();
+                var gdb = new GameDatabaseTexts(db);
+                var hints = RecordsHints.Read(gdb.Names.Where(RecordsIndex.IsRecordFile), log.Warning);
+                var (rfiles, rcomplete) = RecordsIndex.Write(RecordsIndex.Build(gdb, rxStamp, hints), Plugin.ModsDir, log.Warning);
+                foreach (var n in rfiles) records.Add(n);
+                recordsComplete = rcomplete && rfiles.Count > 0;
+                log.Msg($"Records index written for {rfiles.Count} stor{(rfiles.Count == 1 ? "y" : "ies")} in {rsw.ElapsedMilliseconds} ms ({hints.Fields.Count} record types read from the game's classes).");
+            }
+            catch (Exception e) { recordsComplete = false; log.Warning("Records index failed: " + e.Message + " (built again at the next start)"); }
+        }
         var root = new JsonObject { ["stamp"] = stamp, ["gameVersion"] = UnityEngine.Application.version, ["format"] = IndexFormat };
         var entities = new JsonObject();
         var names = new List<string>();
@@ -140,6 +164,8 @@ public static class GameIndex
         root["flowRoots"] = top;
         root["dialogueIndexes"] = written;
         if (!dialogueComplete) root[DialogueIndex.IncompleteField] = true;
+        root[RecordsIndex.ListField] = records;
+        if (!recordsComplete) root[RecordsIndex.IncompleteField] = true;
         if (audio != null) root["audio"] = audio;
         root["entities"] = entities;
         _pending = root;
