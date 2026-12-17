@@ -6,6 +6,7 @@
   import { FAMILIES, familyOf, typeById, searchText, type ContentType, type Family } from '../lib/types/index.ts';
   import { toggled, writeParts, addItem, addConversation, removeItem, removeConversation } from '../lib/write.svelte.ts';
   import { hasNarration } from '../lib/kinds.ts';
+  import { undo, redo, undoState, undoKeys, redoKeys } from '../lib/history.svelte.ts';
 
   const where = $derived(writeParts());
   const sub = $derived(where.sub), itemId = $derived(where.itemId), index = $derived(where.index);
@@ -42,6 +43,13 @@
   <a class="mod" class:on={sub === ''} href="#/write" aria-current={sub === '' ? 'page' : undefined}>
     <small>Your mod</small><b>{app.mod.name || 'My mod'}</b><span>Overview, name, download</span>
   </a>
+  <div class="undo" role="group" aria-label="Undo and redo">
+    <button class="ub" onclick={undo} disabled={!undoState.canUndo} title="Undo the last change ({undoKeys})" aria-keyshortcuts={undoKeys === '⌘Z' ? 'Meta+Z' : 'Control+Z'}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6.5a4 4 0 0 1 0 8H7" /></svg>Undo</button>
+    <button class="ub" onclick={redo} disabled={!undoState.canRedo} title="Redo what was undone ({redoKeys})" aria-keyshortcuts={redoKeys === 'Ctrl+Y' ? 'Control+Y' : 'Meta+Shift+Z'}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3M13 6.5H6.5a4 4 0 0 0 0 8H9" /></svg>Redo</button>
+    <small class="keys" aria-hidden="true">{undoKeys}</small>
+  </div>
   <label class="find"><span class="vh">Find in your mod</span><input type="search" bind:value={query} placeholder="Find in your mod…" /></label>
   {#if query.trim()}
     <p class="label">Found {found.length}</p>
@@ -104,7 +112,14 @@
   .mod small { font-size: .75rem; color: var(--muted); font-weight: 600; }
   .mod b { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mod span { font-size: .8rem; color: var(--muted); }
-  .find { display: block; margin: .5rem 0 .3rem; }
+  .undo { display: flex; align-items: center; gap: .3rem; margin-top: .45rem; }
+  .ub { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .55rem .2rem .45rem; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text-2); font-size: .84rem; font-weight: 600; cursor: pointer; }
+  .ub svg { width: .95rem; height: .95rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ub:hover:not(:disabled) { border-color: var(--field-line); color: var(--text); }
+  .ub:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .ub:disabled { opacity: .45; cursor: default; }
+  .keys { margin-left: auto; font-size: .75rem; color: var(--muted); }
+  .find { display: block; margin: .45rem 0 .3rem; }
   .find input { min-height: 2.1rem; font-size: .92rem; padding: .3rem .55rem; }
   .fam { border-top: 1px solid var(--line); }
   .famhead { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: .45rem; width: 100%; padding: .5rem .35rem; cursor: pointer; font-weight: 650; font-size: .95rem; color: var(--text); border-radius: 4px; }

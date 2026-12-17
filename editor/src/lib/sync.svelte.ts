@@ -17,6 +17,7 @@ import { LISTS, type ListKey, type ModMessage } from './builder.ts';
 import type { FromWorker, ToWorker } from './build.worker.ts';
 import type { FlowGraph } from './compile.ts';
 import { JOURNAL_PREFIX, type Journal } from './journal.ts';
+import { histGiven, histNote, histNoteList, histQuiet, histSeen, histSeenList } from './history.svelte.ts';
 
 let worker: Worker | null = null;
 /** Changes sent, and the last one the worker has saved. */
@@ -36,7 +37,7 @@ const send = (m: ModMessage) => { post({ ...m, n: ++sent } as ToWorker); return 
 // What was sent since the worker last saved, for the journal a closing page writes (lib/journal.ts): each element's
 // last change, the project's own fields, the memory list, a list whose order changed, and a project just given.
 const changed = new Map<object, number>();
-let topAt = 0, varsAt = 0, givenAt = 0;
+let topAt = 0, varsAt = 0, imagesAt = 0, givenAt = 0;
 const orderAt: Record<ListKey, number> = { conversations: 0, items: 0 };
 const lastOrder: Record<ListKey, string> = { conversations: '', items: '' };
 /** This page's journal (each tab writes its own), and the change it covers up to (0: none written). */
@@ -124,6 +125,8 @@ export function startSync() {
       app.givenSaved = null;
       const proj = saved?.proj ?? newTabId();
       tabIds.proj = proj;
+      // undo and redo (lib/history.svelte.ts): each effect below reports its part, first as given, then each change
+      untrack(histGiven);
       if (given) untrack(() => {
         const lists: Partial<Record<ListKey, unknown[]>> = {}, ids: Partial<Record<ListKey, number[]>> = {};
         for (const key of LISTS) {
@@ -142,14 +145,25 @@ export function startSync() {
         catch { for (const key of LISTS) for (let i = 0; i < (ids[key]?.length ?? 0); i++) givenAs.delete(mod[key][i]); }
       });
       // its own fields, and the order of all of them
+      let topSeen = false;
       $effect(() => {
         const keys = Object.keys(mod);
         const value: Record<string, unknown> = {};
         for (const k of keys) if (!(LISTS as readonly string[]).includes(k)) value[k] = (WHOLE as readonly string[]).includes(k) ? undefined : $state.snapshot(mod[k]);
         topAt = send({ t: 'top', value, keys });
+        untrack(() => { if (topSeen) histNote('top', value); else { topSeen = true; histSeen('top', value); } });
       });
-      for (const k of WHOLE) $effect(() => { const at = send({ t: 'whole', key: k, value: $state.snapshot(mod[k]) }); if (k === 'variables') varsAt = at; });
+      for (const k of WHOLE) {
+        let seen = false;
+        $effect(() => {
+          const value = $state.snapshot(mod[k]);
+          const at = send({ t: 'whole', key: k, value });
+          if (k === 'variables') varsAt = at; else imagesAt = at;
+          untrack(() => { if (seen) histNote(k, value); else { seen = true; histSeen(k, value); } });
+        });
+      }
       for (const key of LISTS) {
+        let listSeen = false;
         $effect(() => {
           const list: object[] = mod[key] ?? [];
           const live = new Set<object>(), order: number[] = [];
@@ -161,15 +175,20 @@ export function startSync() {
             order.push(u);
             // each element's own effect: copies it (and so follows everything in it), sends it, again on each change
             if (!roots[key].has(el)) roots[key].set(el, $effect.root(() => {
+              let seen = false;
               $effect(() => {
                 const plain = givenAs.get(el);
-                if (plain) { givenAs.delete(el); if (sameAs(el, plain)) return; }
-                changed.set(el, send({ t: 'el', key, uid: u, value: $state.snapshot(el) }));
+                if (plain) { givenAs.delete(el); if (sameAs(el, plain)) { seen = true; untrack(() => histSeen(el, plain)); return; } }
+                const value = $state.snapshot(el);
+                changed.set(el, send({ t: 'el', key, uid: u, value }));
+                untrack(() => { if (seen) histNote(el, value); else { seen = true; histSeen(el, value); } });
               });
             }));
           }
           for (const [el, stop] of roots[key]) if (!live.has(el)) { stop(); roots[key].delete(el); }
           const at = send({ t: 'list', key, uids: order });
+          const els = list.filter(el => el && typeof el === 'object');
+          untrack(() => { if (listSeen) histNoteList(key, els); else { listSeen = true; histSeenList(key, els); } });
           const sig = order.join(',');
           if (sig !== lastOrder[key]) { lastOrder[key] = sig; orderAt[key] = at; }
         });
@@ -209,6 +228,10 @@ export const modZipNow = (prefix: string) => ask<Blob | null>({ t: 'zip', name: 
  */
 function applyRemote(n: number, ops: PageOp[]) {
   flushSync();
+  // (another tab's edits are not this tab's to undo: the history follows them without making steps)
+  histQuiet(() => { applyRemoteNow(n, ops); flushSync(); });
+}
+function applyRemoteNow(n: number, ops: PageOp[]) {
   post({ t: 'begin', n });
   const mod = app.mod as unknown as Record<string, any>;
   // the conversation open now, to follow it should its place change

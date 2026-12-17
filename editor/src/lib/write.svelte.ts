@@ -11,9 +11,9 @@ import { usersOfElement } from './refs.ts';
 function deleteQuestion(el: { key: string; title: string }): string {
   const users = usersOfElement(app.mod, el);
   const title = el.title || 'Untitled';
-  if (!users.length) return `Delete “${title}”? This can’t be undone.`;
+  if (!users.length) return `Delete “${title}”? Undo brings it back.`;
   const where = users.slice(0, 3).map(u => `“${u.title || u.key}”`).join(', ') + (users.length > 3 ? ` and ${users.length - 3} more` : '');
-  return `“${title}” is used in ${where}. Delete it anyway? Those places will show as problems. This can’t be undone.`;
+  return `“${title}” is used in ${where}. Delete it anyway? Those places will show as problems. Undo brings it back.`;
 }
 
 /** Which families of the list the writer opened or closed, kept while the page is open (until another mod opens). */
