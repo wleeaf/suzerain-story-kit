@@ -2152,6 +2152,7 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
   const old = migrateMod(JSON.parse(JSON.stringify({ ...newMod(TNL), conversations: [{ key: 'A', title: 'A', type: 'Work', body: [] }, { key: 'B', title: 'B', type: NARRATION, heading: 'P|S', body: [] }] })));
   ok(old.conversations[0].heading === undefined && old.conversations[1].heading === 'P|S' && old.conversations[1].type === NARRATION, 'migrateMod keeps a narration event and adds no heading to a conversation');
   ok(compareVersions('0.10.0', '0.2.0') > 0 && compareVersions('0.2', '0.2.0') === 0 && compareVersions('0.2.0-rc', '0.2.1') < 0 && compareVersions('x', '0.0.1') < 0 && parseVersion('soon') === null, 'kit versions compare by their numbers');
+  ok(String(parseVersion('V0.3.0')) === '0,3,0' && parseVersion('99999999999.0.0') === null && String(parseVersion('2147483647.0')) === '2147483647,0,0' && parseVersion('٣.0.0') === null, 'kit versions read as the runtime reads them');
   const unk = migrateMod(JSON.parse(JSON.stringify({ ...newMod(TNL), items: [{ id: 'i', type: 'from-a-newer-editor', key: 'K', title: 'T', mystery: { a: 1 } }] })));
   ok(unk.items[0].type === 'from-a-newer-editor' && unk.items[0].mystery.a === 1, 'an item of an unknown type is kept as it is');
 }

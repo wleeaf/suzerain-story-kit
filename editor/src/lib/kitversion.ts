@@ -37,10 +37,15 @@ export const KIT_FEATURES: KitFeature[] = [
     uses: (_mod, out) => !!out.uses?.includes(SEVERAL_MENUS) },
 ];
 
-/** A version's numbers ("0.2.0" → [0, 2, 0]); null when it isn't one. A suffix ("-beta") is ignored. */
+/**
+ * A version's numbers ("0.2.0" → [0, 2, 0]); null when it isn't one. A suffix ("-beta") is ignored. Reads as the
+ * runtime's KitVersion.Parse does: a "v" or "V" before it, ASCII digits only, and a part too big for an int isn't one.
+ */
 export function parseVersion(v: string): number[] | null {
-  const m = /^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?\s*$/.exec(v ?? '');
-  return m ? [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)] : null;
+  const m = /^\s*[vV]?([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?(?:[-+].*)?\s*$/.exec(v ?? '');
+  if (!m) return null;
+  const n = [m[1], m[2] ?? '0', m[3] ?? '0'].map(Number);
+  return n.every(x => x <= 2147483647) ? n : null;
 }
 /** Compares two versions: negative when a is older than b. Versions that aren't versions count as the oldest. */
 export function compareVersions(a: string, b: string): number {
