@@ -223,6 +223,11 @@ out and reported, even when the list kept its length. `$clone` takes the templat
 changes included), drops its key fields, checks `$expect` against the game's template, and runs `$set`, `$append`,
 `$insert`, `$removeFrom`, `$andRule`, `$appendText`/`$prependText` on the copy.
 
+The editor's friendlier forms (game decision, bill and choice panel edits, journal entries) write nothing else: each
+compiles to these operators through the Game record's own compiler, with the fingerprints noted when the record was
+picked. A journal entry is a `$clone` of one of the story's own entries; a new option of a choice panel page is a
+`$clone` of one of that page's options plus an `$append` of its name to the page's `Options`.
+
 At game start the runtime also writes `StoryMods/records-<story>.json`, private to the player like the dialogue
 index: every record of every database file but the flow files, with every field and its kind (text, rule, changes,
 memory item, reference to a file, list, enum with its values, …), the kinds read from the game's own field attributes
