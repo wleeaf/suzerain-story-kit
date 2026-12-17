@@ -24,9 +24,15 @@
   const head = $derived(splitHeading(conv.heading));
   // The internal name follows the title, kept unique (two conversations, or a conversation and a decision, may share a
   // title), once the writer is done typing it; everything that names the conversation follows too (lib/refs.ts).
+  // (The conversation is kept as the title is typed: the change event can come as the page changes, when the props can
+  // no longer be read.)
+  let typing: Conversation | null = null;
+  function setTitle(t: string) { conv.title = t; typing = conv; }
   function titleDone() {
-    if (conv.autoKey === false) return;
-    renameElement(app.mod, conv, uniqueKey(app.mod, conv.title, 'Conversation', conv));
+    const c = typing;
+    typing = null;
+    if (!c || c.autoKey === false) return;
+    renameElement(app.mod, c, uniqueKey(app.mod, c.title, 'Conversation', c));
   }
   let advanced = $state(false);
   /** Another time it comes up: its own internal name, numbered after the conversation's. */
@@ -51,7 +57,7 @@
   <DocHead label={narration ? 'Narration event' : 'Conversation'} />
   <header class="head boxes">
     <label class="box titlebox"><span>1. Title of the {narration ? 'narration event' : 'conversation'}</span>
-      <input class="title" value={conv.title} oninput={e => (conv.title = (e.target as HTMLInputElement).value)} onchange={titleDone} placeholder="Title of the {narration ? 'narration event' : 'conversation'}" aria-label="Title" /></label>
+      <input class="title" value={conv.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} onchange={titleDone} placeholder="Title of the {narration ? 'narration event' : 'conversation'}" aria-label="Title" /></label>
     <label class="box"><span>2. Subtitle · shown under the title</span>
       <input class="subtitle" bind:value={conv.subtitle} placeholder="A short line under the title, e.g. a place: {narration ? 'Streets of Konstantium' : 'Palas Rezna'}" aria-label="Subtitle" /></label>
   </header>
@@ -130,7 +136,7 @@
     <div class="inner">
       <div class="field"><span>When it starts, change memory</span><ChangeEditor bind:value={conv.onBegin} /></div>
       <div class="field"><span>When it ends, change memory</span><ChangeEditor bind:value={conv.onEnd} /></div>
-      <KeyField el={conv} renamed={() => (conv.autoKey = false)}
+      <KeyField el={conv}
         hint="The game uses this name to find the {narration ? 'narration event' : 'conversation'}. It follows the title until you change it here, and it must be unique. Everything in your mod that names it follows when it changes." />
     </div>
   </details>

@@ -5,19 +5,23 @@
   import { app } from '../lib/state.svelte.ts';
   import { keyProblem, renameElement } from '../lib/refs.ts';
 
-  let { el, hint, renamed }: { el: { key: string }; hint: string; renamed?: () => void } = $props();
-  /** What is being typed (null: the element's own name). */
+  let { el, hint }: { el: { key: string; autoKey?: boolean }; hint: string } = $props();
+  /** What is being typed (null: the element's own name), and the element it is typed for: kept as typing goes, since
+   *  the change event can come as the page changes, when the props can no longer be read. */
   let draft: string | null = $state(null);
+  let target: { key: string; autoKey?: boolean } | null = null;
   const bad = $derived(draft === null ? '' : keyProblem(app.mod, el, draft));
   function done() {
-    if (draft === null || bad) return;
-    if (draft !== el.key) { renameElement(app.mod, el, draft); renamed?.(); }
-    draft = null;
+    const t = target, d = draft;
+    if (!t || d === null || keyProblem(app.mod, t, d)) return;
+    // a name the writer typed no longer follows the title
+    if (d !== t.key) { renameElement(app.mod, t, d); if ('autoKey' in t) t.autoKey = false; }
+    draft = null; target = null;
   }
 </script>
 
 <label class="box keybox"><span>Internal name</span>
-  <input value={draft ?? el.key} spellcheck="false" oninput={e => (draft = (e.target as HTMLInputElement).value)} onchange={done} />
+  <input value={draft ?? el.key} spellcheck="false" oninput={e => { draft = (e.target as HTMLInputElement).value; target = el; }} onchange={done} />
   {#if bad}<small class="bad">{bad} It stays “{el.key}” until then.</small>
   {:else}<small>{hint}</small>{/if}</label>
 

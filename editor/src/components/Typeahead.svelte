@@ -109,6 +109,9 @@
     if (o) pick(o);
     query = ''; typed = false;
   }
+  /** False once the field is gone: its blur runs a moment later, when its lists can no longer be read. */
+  let alive = true;
+  $effect(() => () => { alive = false; });
   function pick(o: Option) { value = o.value; query = ''; typed = false; moved = false; open = false; scope = null; whole = false; onpick?.(o); }
   function clear() { if (value) { value = ''; onpick?.({ value: '' }); } query = ''; input?.focus(); }
   function act(r: Row) {
@@ -179,6 +182,7 @@
     onfocus={() => { if (!open) openList(); }}
     onmousedown={() => { if (document.activeElement === input && !open) openList(); }}
     onblur={() => setTimeout(() => {
+      if (!alive) return;                            // the field is gone (the page changed): nothing to settle
       if (document.activeElement === input) return; // focused again before this ran
       if (open && typed) settle();
       open = false; typed = false; query = ''; scope = null; whole = false;

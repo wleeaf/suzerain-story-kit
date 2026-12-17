@@ -29,9 +29,15 @@
 
   // The internal name follows the title once the writer is done typing it (and everything that names the item
   // follows too: lib/refs.ts), so references never point at a name that is gone, not even for a keystroke.
+  // (What is renamed is kept as the title is typed: the change event can come as the page changes, when the props
+  // can no longer be read.)
+  let typing: { it: Item; word: string } | null = null;
+  function setTitle(t: string) { item.title = t; typing = { it: item, word: ty.keyWord }; }
   function titleDone() {
-    if (item.autoKey === false) return;
-    renameElement(app.mod, item, uniqueKey(app.mod, item.title, ty.keyWord, item));
+    const t = typing;
+    typing = null;
+    if (!t || t.it.autoKey === false) return;
+    renameElement(app.mod, t.it, uniqueKey(app.mod, t.it.title, t.word, t.it));
   }
 </script>
 
@@ -39,7 +45,7 @@
   <DocHead label={ty.label[0].toUpperCase() + ty.label.slice(1)} />
   <header class="head boxes">
     <label class="box titlebox"><span>1. {ty.title.label}</span>
-      <input class="title" value={item.title} oninput={e => (item.title = (e.target as HTMLInputElement).value)} onchange={titleDone} placeholder={ty.title.placeholder} />
+      <input class="title" value={item.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} onchange={titleDone} placeholder={ty.title.placeholder} />
       <small>{ty.title.hint}</small></label>
   </header>
   <p class="help">{ty.help}</p>
@@ -65,7 +71,7 @@
       {#each adv as { p }}
         <div class="srows">{#each p.fields as f}{#if visible(f)}<FormField field={f} bind:item top />{/if}{/each}</div>
       {/each}
-      <KeyField el={item} renamed={() => (item.autoKey = false)}
+      <KeyField el={item}
         hint="The game uses this name to find the {ty.label}. It follows the title until you change it here, and it must be unique. Everything in your mod that names it follows when it changes." />
     </div>
   </details>
