@@ -22,7 +22,7 @@ namespace ModKit.Runtime;
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded), "loadFile":
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name",
+/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text",
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
@@ -1030,6 +1030,16 @@ public static class Playtest
                 _then = () => Say("  " + ShowCodexEntry(p, name));
                 break;
             }
+            case "journal":
+            {
+                // The journal on its Decisions page; "journal:text" also says whether an entry holding the text is listed
+                // and scrolls it into view.
+                var p = Find<JournalPanel>(); p.Setup(); p.Show();
+                try { p.OnCategoryChanged(0); } catch { }
+                _then = () => Say("  " + JournalEntries(p, name));
+                if (name.Length > 0) _scroll = () => JournalEntries(p, name, quiet: true);
+                _shown = () => p.OnCloseButtonClick(); break;
+            }
             default: Say($"  show: unknown panel {what}"); return;
         }
         Say($"  show {what}");
@@ -1108,6 +1118,38 @@ public static class Playtest
             return $"scrolled {at:0} of {room:0} px";
         }
         catch (Exception e) { return $"no scroll: {e.Message}"; }
+    }
+
+    /// <summary>The entries the journal lists (the last ones, in order); with a text, whether one holds it, scrolled into view.</summary>
+    static string JournalEntries(JournalPanel p, string want, bool quiet = false)
+    {
+        var texts = new List<string>();
+        TemplateJournalEntry hit = null;
+        foreach (var e in p.GetComponentsInChildren<TemplateJournalEntry>(false))
+        {
+            var t = string.Join(" ", e.GetComponentsInChildren<Il2CppTMPro.TMP_Text>().Select(x => x.text)).Replace("\n", " ").Trim();
+            texts.Add(t);
+            if (hit == null && want.Length > 0 && t.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0) hit = e;
+        }
+        string what = $"journal lists {texts.Count}: {string.Join(" | ", texts.TakeLast(10))}";
+        if (want.Length == 0) return what;
+        if (hit == null) return what + $"; no entry holds \"{want}\"";
+        try
+        {
+            Canvas.ForceUpdateCanvases();
+            var sr = hit.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+            if (sr != null)
+            {
+                var content = sr.content; var view = sr.viewport != null ? sr.viewport : sr.transform.Cast<RectTransform>();
+                var corners = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4);
+                hit.transform.Cast<RectTransform>().GetWorldCorners(corners);
+                var at = content.rect.yMax - content.InverseTransformPoint(corners[1]).y - 40;
+                var room = content.rect.height - view.rect.height;
+                if (room > 0) sr.verticalNormalizedPosition = Mathf.Clamp01(1 - (float)at / room);
+            }
+        }
+        catch { }
+        return quiet ? "" : what + $"; \"{want}\" is listed";
     }
 
     static string ShowCodexEntry(CodexPanel p, string name)
