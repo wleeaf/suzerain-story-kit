@@ -110,3 +110,42 @@ export const rxRizia: RxFile = checkRx({
     { file: 'HUDPeriodicStatModifierData', fields: { HUDPeriodicStatModifierProperties: 'object', 'HUDPeriodicStatModifierProperties.Description': 'text', 'HUDPeriodicStatModifierProperties.Condition': 'rule', 'HUDPeriodicStatModifierProperties.Variable': 'variable' }, records: [LINE] },
   ],
 });
+
+// --- Sordland's and The Neutral Lens's dialogue and records indexes (the game-menu wizards): a conversation with a menu,
+// a decision and a choice panel each (a carousel page in The Neutral Lens) ---
+function dxOf(pack: string, conv: string, title: string, root: string, speaker: string, player: string): DxFile {
+  return {
+    stamp: 'Suzerain 4.0|db 1|runtime 0.3.0|index 11', format: 11, pack, players: [player],
+    conversations: [{ name: conv, kind: 'conversation', title, subtitle: '', token: '', dialogue: root, root }],
+    dialogues: [{ root, nodes: [
+      node(root + 'L1', 'line', { s: speaker, t: 'We need an answer today.' }, [[root + 'O1', root + 'O2']]),
+      node(root + 'O1', 'line', { s: player, t: 'Yes.', m: 'Yes.', r: 1, pos: [0, 0] }, [[root + 'L2']]),
+      node(root + 'O2', 'line', { s: player, t: 'No.', m: 'No.', r: 1, pos: [0, 100] }, [[root + 'L2']]),
+      node(root + 'L2', 'line', { s: speaker, t: 'Very well.' }, [[]]),
+    ] }],
+    entities: [],
+  };
+}
+export const dxSord = dxOf(SORD, 'Turn01_A_CabinetMeeting', 'Cabinet Meeting', '0xD0S', '0xPETR', '0xANTON');
+export const dxTnl = dxOf(TNL, 'Turn01_Work_Studio', 'At the Studio', '0xD0T', '0xRIKA', '0xILIAS');
+function rxOfStory(pack: string, decision: string, panel: string, page: string, carousel: boolean): RxFile {
+  const pf = carousel ? 'CarouselChoicePageData' : 'MultipleChoicePageData', of = carousel ? 'CarouselChoiceOptionData' : 'MultipleChoiceOptionData';
+  const pg = pf.replace(/Data$/, 'Properties'), og = of.replace(/Data$/, 'Properties');
+  const opt = (n: string, t: string) => ({ Id: '0xO' + n, IsWIP: false, Notes: '', StoryPacks: [pack], NameInDatabase: n,
+    [og]: { Title: t, Condition: '', ...(carousel ? { Description: t + ', in a few words.' } : {}), Instruction: '', PanelBarIncrement: 0, PanelCounterIncrement: 0 }, Path: 'P' });
+  const optFields: Record<string, string> = { [og]: 'object', [`${og}.Title`]: 'text', [`${og}.Condition`]: 'rule', [`${og}.Instruction`]: 'lua', [`${og}.PanelBarIncrement`]: 'int', [`${og}.PanelCounterIncrement`]: 'int', ...(carousel ? { [`${og}.Description`]: 'text' } : {}) };
+  return checkRx({
+    stamp: 'Suzerain 4.0|db 1|runtime 0.3.0|index 1', format: 1, pack, enums: {},
+    files: [
+      { file: 'DecisionData', fields: rxRizia.files.find(f => f.file === 'DecisionData')!.fields,
+        records: [{ ...structuredClone(DECISION), Id: '0xD' + pack.length, StoryPacks: [pack], NameInDatabase: decision, DecisionProperties: { ...structuredClone(DECISION.DecisionProperties), Title: 'A Question of ' + pack.slice(10) } }] },
+      { file: 'PagedDecisionPanelData', fields: rxRizia.files.find(f => f.file === 'PagedDecisionPanelData')!.fields,
+        records: [{ Id: '0xP' + pack.length, IsWIP: false, Notes: '', StoryPacks: [pack], NameInDatabase: panel, PagedDecisionPanelProperties: { Title: 'Choices of ' + pack.slice(10), Pages: [page] }, Path: 'P' }] },
+      { file: pf, fields: { [pg]: 'object', [`${pg}.Title`]: 'text', [`${pg}.Options`]: `refs:${of}` },
+        records: [{ Id: '0xG' + pack.length, IsWIP: false, Notes: '', StoryPacks: [pack], NameInDatabase: page, [pg]: { Title: 'Pick one', Options: [page + '_A', page + '_B'] }, Path: 'P' }] },
+      { file: of, fields: optFields, records: [opt(page + '_A', 'The first'), opt(page + '_B', 'The second')] },
+    ],
+  });
+}
+export const rxSord = rxOfStory(SORD, 'Turn02_Decision_Bridge', 'Panel_Budget', 'Page_Budget_Military', false);
+export const rxTnl = rxOfStory(TNL, 'Turn02_Decision_ContractorsSue', 'Panel_NeutralLens_PrologueSkip', 'Page_Prologue_Family', true);
