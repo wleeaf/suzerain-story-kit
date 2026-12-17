@@ -2,7 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <LangVersion>12.0</LangVersion>
-    <Version>0.1.0</Version>
+    <!-- The DLL's version is Plugin.Version (Plugin.cs), the one place it is written; release/build.sh reads it there too. -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Plugin.cs')), '(?&lt;=const string Version = ")[^"]+(?=";)').Value)</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -62,6 +63,7 @@
 
   <!-- Say what is missing before the compiler lists every missing type. -->
   <Target Name="CheckReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(Version)' == ''" Text="No version: Plugin.cs must have public const string Version = &quot;x.y.z&quot;;" />
     <Error Condition="!Exists('$(Il2CppDir)/Assembly-CSharp.dll')" Text="No interop assemblies in $(Il2CppDir). KitLoader generates them from your copy of the game: install the Suzerain Story Kit (or KitLoader) in the game folder and start the game once, or generate them without starting it: dotnet $(GamePath)/KitLoader/core/KitLoader.Core.dll --generate $(GamePath). Elsewhere, pass -p:Il2CppDir=(folder with Assembly-CSharp.dll) or -p:GamePath=(game folder)." />
     <Error Condition="!Exists('$(KitLoaderDir)/KitLoader.Api.dll')" Text="No KitLoader.Api.dll in $(KitLoaderDir). Install the Suzerain Story Kit (or KitLoader) in the game folder, or pass -p:KitLoaderDir=(KitLoader package)/KitLoader/core." />
   </Target>

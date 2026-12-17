@@ -1211,6 +1211,20 @@ static class SelfTest
             Ok(again.complete && again.names.Count == 3 && DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(again.names)}}}"""), stamp, dir), "the retry writes all three");
         }
 
+        Case("the runtime DLL's version is Plugin.Version");
+        {
+            var dir = RuntimeDir();
+            var proj = dir == null ? null : File.ReadAllText(Path.Combine(dir, "ModKit.Runtime.csproj"));
+            var plugin = dir == null ? null : File.ReadAllText(Path.Combine(dir, "Plugin.cs"));
+            var ver = proj == null ? null : System.Text.RegularExpressions.Regex.Match(proj, @"<Version>(.*)</Version>").Groups[1].Value;
+            Ok(ver != null && ver.Contains("Plugin.cs") && ver.Contains("const string Version"), "the csproj reads it from Plugin.cs: " + ver);
+            // The csproj's pattern (XML-unescaped) finds Plugin.Version, as release/build.sh's sed does.
+            var pat = ver == null ? null : System.Text.RegularExpressions.Regex.Match(ver, @"'(\(\?&lt;=.*?\))'\)\.Value").Groups[1].Value.Replace("&lt;", "<");
+            var found = string.IsNullOrEmpty(pat) || plugin == null ? null : System.Text.RegularExpressions.Regex.Match(plugin, pat).Value;
+            var sed = plugin == null ? null : System.Text.RegularExpressions.Regex.Match(plugin, "const string Version = \"(.*)\";").Groups[1].Value;
+            Ok(!string.IsNullOrEmpty(found) && found == sed && KitVersion.Parse(found) != null, $"the csproj's pattern finds {found}, build.sh's {sed}");
+        }
+
         Case("every game hook in the runtime is installed by the plugin");
         {
             // A [HarmonyPatch] class that no Patch(...) call names never runs, and nothing says so in the game.
