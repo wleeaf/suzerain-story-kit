@@ -410,7 +410,9 @@ unit types, objectives) and the board is rebuilt from the same kit data every ti
 the board is a copy of the game's own `WarOperationData` with the mod's parts in place, and the game's own is kept
 aside, so each phase starts again from it and the war index still lists the game's. The operation's `settings` replace
 the game's war settings while its phases run and are put back at the next other phase or when the war map is left
-(`MapManager.LoadMap`). Objectives are added to `WarObjectiveManager`'s list (`Setup`, `SetupFromSaveData`); one with
+(`MapManager.LoadMap`). The turn counter at the top of the war map (`WarTurnPanel`, a fixed row of ten dots in the
+game) follows the turn limit in force: copies of its last dot for more turns, its last ones hidden for fewer, spread
+over the row's own width. Objectives are added to `WarObjectiveManager`'s list (`Setup`, `SetupFromSaveData`); one with
 `startWithOperation` is started when a phase is set up fresh (otherwise use the Lua `StartObjective("name")`).
 An objective written inline (`{"name", "title", "description", "tile", "onStart", "onComplete", "startWithOperation"}`,
 the shape before `kit/Objective.json`) is still read.

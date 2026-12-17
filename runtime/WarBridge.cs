@@ -258,7 +258,7 @@ static class WarBridge
         return d;
     }
 
-    static WarConfiguration Config(Managers mgr)
+    internal static WarConfiguration Config(Managers mgr)
     {
         try { return mgr?.WarFlowManager?.warConfiguration; } catch { return null; }
     }
