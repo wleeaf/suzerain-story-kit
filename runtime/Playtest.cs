@@ -25,7 +25,7 @@ namespace ModKit.Runtime;
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
 /// "enact": "Decree" (enacted at once, as a change would), "sign": "Decree" (the decree panel opened on it and its
-/// own button pressed, as the player does: its counsel message and conversation come first when its rule holds), "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name",
+/// own button pressed, as the player does: its counsel message and conversation come first when its rule holds), "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name" | "place:Name" | "connections" | "connections:Page" (the posts and who holds them to the transcript) | "tutorial:Name" | "tutorial:Name/2" (its third page),
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
@@ -1147,10 +1147,15 @@ public static class Playtest
                 // The posts each page lists, and who holds them, are written to the transcript.
                 var p = Find<ConnectionsPanel>();
                 var nav = Find<NavigationPanel>();
-                if (nav != null) nav.OnConnectionsToggleValueChanged(true); else { p.Setup(); p.Show(); }
-                if (name.Length > 0) try { p.GoToConnectionsPage(name); } catch (Exception e) { Say($"  connections: no page {name} ({e.Message})"); }
-                _then = () => Say("  " + ConnectionPosts());
-                _shown = () => { if (nav != null) nav.OnConnectionsToggleValueChanged(false); else p.OnCloseButtonClick(); }; break;
+                // its toggle turned on, as a click turns it (the toggle's listeners open the panel)
+                var ct = nav?.connectionsToggle?.toggle;
+                if (ct != null) ct.isOn = true; else if (nav != null) nav.OnConnectionsToggleValueChanged(true); else { p.Setup(); p.Show(); }
+                _then = () =>
+                {
+                    if (name.Length > 0) try { p.GoToConnectionsPage(name); } catch (Exception e) { Say($"  connections: no page {name} ({e.Message})"); }
+                    Say($"  {ConnectionPosts()} (panel showing {p.IsShowing()}, button {(ct != null ? ct.isOn.ToString() : "not found")})");
+                };
+                _shown = () => { if (ct != null) ct.isOn = false; else if (nav != null) nav.OnConnectionsToggleValueChanged(false); else p.OnCloseButtonClick(); }; break;
             }
             case "tutorial":
             {
