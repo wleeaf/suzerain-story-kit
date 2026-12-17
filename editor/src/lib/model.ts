@@ -63,7 +63,12 @@ export interface Conversation {
   autoKey?: boolean;     // false once the writer edits the internal name; until then it follows the title
   title: string;
   subtitle: string;
-  type: string;          // TypeString: Administration, Personal, ...
+  /** TypeString: Administration, Personal, Work, ... (lib/kinds.ts); "Narration" (kinds.ts NARRATION): a narration
+   *  event, compiled as the game's NarrationData. */
+  type: string;
+  /** A narration event's heading at the top of its panel, as the game writes it ("Place|Second line"): every line not
+   *  spoken by the player that has none of its own gets it. Conversations don't use it. */
+  heading?: string;
   token: string;         // map token the conversation sits on
   placement: Anchor | null;
   condition: string;     // story fragment condition (optional)
@@ -202,11 +207,14 @@ export function uniqueKey(mod: Mod, title: string, fallback: string, except?: ob
   return key;
 }
 
-export function newConversation(key: string): Conversation {
+export function newConversation(key: string, type = 'Administration'): Conversation {
+  const narration = type === 'Narration';
   return {
-    key, autoKey: true, title: 'New conversation', subtitle: '', type: 'Administration', token: '', placement: null,
+    key, autoKey: true, title: narration ? 'New narration event' : 'New conversation', subtitle: '', type, token: '', placement: null,
     condition: '', onBegin: '', onEnd: '', music: MUSIC_USUAL,
-    body: [{ t: 'line', id: uid(), speaker: '', text: '' }], sections: [],
+    // a narration event is told by the Narrator, as the game's own are
+    body: [{ t: 'line', id: uid(), speaker: narration ? 'Narrator' : '', text: '' }], sections: [],
+    ...(narration ? { heading: '' } : {}),
   };
 }
 
@@ -303,6 +311,7 @@ export function migrateMod(m: any): Mod {
     str(c, 'type', 'Administration');
     // A conversation saved before the music field plays none of its own, as before (no field: MUSIC_KEEP).
     if (c.music != null && typeof c.music !== 'string') c.music = MUSIC_KEEP;
+    if (c.heading != null && typeof c.heading !== 'string') c.heading = String(c.heading);
     if (!c.placement || typeof c.placement.fragment !== 'string') c.placement = null;
     blocks(list(c, 'body'));
     c.sections = list(c, 'sections').filter((x: any) => x && typeof x === 'object');

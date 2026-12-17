@@ -5,6 +5,7 @@
   import { app, build } from '../lib/state.svelte.ts';
   import { FAMILIES, familyOf, typeById, searchText, type ContentType, type Family } from '../lib/types/index.ts';
   import { toggled, writeParts, addItem, addConversation, removeItem, removeConversation } from '../lib/write.svelte.ts';
+  import { hasNarration } from '../lib/kinds.ts';
 
   const where = $derived(writeParts());
   const sub = $derived(where.sub), itemId = $derived(where.itemId), index = $derived(where.index);
@@ -69,7 +70,8 @@
                 </li>
               {/each}
             </ul>
-            <button class="new" onclick={addConversation}>+ New conversation</button>
+            <button class="new" onclick={() => addConversation()}>+ New conversation</button>
+            {#if hasNarration(app.mod.pack)}<button class="new" onclick={() => addConversation(true)}>+ New narration event</button>{/if}
           {/if}
           {#each famTypes(f) as ty (ty.id)}
             <p class="label">{ty.plural}</p>

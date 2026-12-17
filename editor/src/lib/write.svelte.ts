@@ -4,6 +4,7 @@ import { app } from './state.svelte.ts';
 import { route, go } from './router.svelte.ts';
 import { newConversation, keyFor, usedKeys } from './model.ts';
 import { familyOf, newItem, type ContentType } from './types/index.ts';
+import { NARRATION, defaultKind } from './kinds.ts';
 
 /** Which families of the list the writer opened or closed, kept while the page is open (until another mod opens). */
 export const toggled: Record<string, boolean> = $state({});
@@ -46,10 +47,12 @@ export function addItem(ty: ContentType) {
   focusForm();
 }
 
-export function addConversation() {
-  const c = newConversation(keyFor(app.mod, 'New conversation'));
+/** A new conversation of the story's usual kind; with `narration`, a narration event (The Neutral Lens). */
+export function addConversation(narration = false) {
+  const c = newConversation(keyFor(app.mod, narration ? 'New narration event' : 'New conversation'), narration ? NARRATION : defaultKind(app.mod.pack));
+  const base = c.title;
   let n = 2;
-  while (app.mod.conversations.some(o => o.title === c.title) || usedKeys(app.mod).has(c.key)) { c.title = `New conversation ${n}`; c.key = keyFor(app.mod, c.title); n++; }
+  while (app.mod.conversations.some(o => o.title === c.title) || usedKeys(app.mod).has(c.key)) { c.title = `${base} ${n}`; c.key = keyFor(app.mod, c.title); n++; }
   app.mod.conversations.push(c);
   toggled.story = true;
   go(`/write/${app.mod.conversations.length - 1}`);

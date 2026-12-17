@@ -9,14 +9,17 @@
   import { gameAudio } from '../lib/rules.ts';
   import { dxFor } from '../lib/state.svelte.ts';
   import { MUSIC_KEEP, MUSIC_SILENCE, MUSIC_USUAL, conversationTrack, trackName, usualMusic } from '../lib/music.ts';
+  import { conversationKinds, isNarration, joinHeading, kindLabel, splitHeading } from '../lib/kinds.ts';
 
   let { conv = $bindable() }: { conv: Conversation } = $props();
 
-  const KINDS: [string, string][] = [
-    ['Personal', 'Personal'], ['Administration', 'Government business'], ['ForeignPolicyAndTrade', 'Foreign policy and trade'],
-    ['SecurityAndOrder', 'Security and order'], ['EconomyAndTax', 'Economy and taxes'],
-    ['PublicServicesAndWelfare', 'Public services and welfare'], ['InfrastructureAndTransportation', 'Infrastructure and transport'],
-  ];
+  // The story's kinds; a kind the story doesn't list (one picked under another story) stays offered, by its name.
+  const KINDS = $derived.by(() => {
+    const ks = conversationKinds(app.mod.pack);
+    return ks.some(([v]) => v === conv.type) ? ks : [...ks, [conv.type, kindLabel(app.mod.pack, conv.type)] as [string, string]];
+  });
+  const narration = $derived(isNarration(conv));
+  const head = $derived(splitHeading(conv.heading));
   function setTitle(t: string) {
     conv.title = t;
     if (conv.autoKey === false) return;
@@ -43,13 +46,27 @@
 </script>
 
 <article class="conv">
-  <DocHead label="Conversation" />
+  <DocHead label={narration ? 'Narration event' : 'Conversation'} />
   <header class="head boxes">
-    <label class="box titlebox"><span>1. Title of the conversation</span>
-      <input class="title" value={conv.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} placeholder="Title of the conversation" aria-label="Title of the conversation" /></label>
+    <label class="box titlebox"><span>1. Title of the {narration ? 'narration event' : 'conversation'}</span>
+      <input class="title" value={conv.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} placeholder="Title of the {narration ? 'narration event' : 'conversation'}" aria-label="Title" /></label>
     <label class="box"><span>2. Subtitle · shown under the title</span>
-      <input class="subtitle" bind:value={conv.subtitle} placeholder="A short line under the title, e.g. a place: Palas Rezna" aria-label="Subtitle" /></label>
+      <input class="subtitle" bind:value={conv.subtitle} placeholder="A short line under the title, e.g. a place: {narration ? 'Streets of Konstantium' : 'Palas Rezna'}" aria-label="Subtitle" /></label>
   </header>
+  {#if narration}
+    <aside class="narr" aria-label="About narration events">
+      <p><b>A narration event plays in a full-height black panel, with no portraits.</b> Its lines read as prose: write them
+        for the Narrator, the way a book tells a scene (“The studio lights hummed overhead…”), and put anyone else’s words
+        inside the prose. The player answers with choices, as in a conversation.</p>
+      <div class="hrow">
+        <label class="box"><span>Heading · place</span>
+          <input value={head[0]} oninput={e => (conv.heading = joinHeading((e.target as HTMLInputElement).value, head[1]))} placeholder="e.g. Geopolitico" /></label>
+        <label class="box"><span>Heading · second line</span>
+          <input value={head[1]} oninput={e => (conv.heading = joinHeading(head[0], (e.target as HTMLInputElement).value))} placeholder="e.g. Coverage Room" /></label>
+      </div>
+      <small class="muted">Shown in capitals at the top of the panel, over the Narrator’s lines. A line can have its own when the scene moves.</small>
+    </aside>
+  {/if}
 
   <section class="where">
     <h3 class="part"><span class="pn" aria-hidden="true">Part A</span>When and where</h3>
@@ -59,7 +76,7 @@
           <span class="slab" id="{uid}-kind"><i aria-hidden="true">{n}.</i>Kind</span>
           <div class="sctl">
             <select class="kind" aria-labelledby="{uid}-kind" bind:value={conv.type}>{#each KINDS as [v, l]}<option value={v}>{l}</option>{/each}</select>
-            <small class="muted">Sets the icon and the colour on the map.</small>
+            <small class="muted">{narration ? 'A narration event opens in the black narration panel instead of a conversation.' : 'Sets the icon and the colour on the map.'}</small>
           </div>
         </div>
       {/snippet}
@@ -103,8 +120,8 @@
         : 'It plays no music of its own: the map’s music goes on, as before it opened.'}</small>
     </label>
   </div>
-  <BlockList bind:blocks={conv.body} sections={conv.sections} />
-  <SectionList bind:sections={conv.sections} lists={[conv.body]} />
+  <BlockList bind:blocks={conv.body} sections={conv.sections} headings={narration ? (conv.heading ?? '') : undefined} />
+  <SectionList bind:sections={conv.sections} lists={[conv.body]} headings={narration ? (conv.heading ?? '') : undefined} />
 
   <details class="adv" bind:open={advanced}>
     <summary><span class="pn" aria-hidden="true">Part C</span>Advanced</summary>
@@ -124,6 +141,9 @@
   .title { font-size: 1.3rem; font-weight: 650; min-height: 2.8rem; }
 
   .where { margin: 0 0 1.2rem; }
+  .narr { margin: -1rem 0 1.8rem; padding: .8rem 1rem; border-left: 4px solid var(--text); background: var(--line-2); border-radius: var(--radius); }
+  .narr p { margin: 0 0 .7rem; font-size: .92rem; }
+  .narr .hrow { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-bottom: .3rem; }
   .again { margin: 0 0 2.2rem; }
   .again .sub { font-size: 1.05rem; font-weight: 650; margin: 0 0 .3rem; }
   .rep { border-left: 4px solid var(--k-choice); padding: .4rem 0 .4rem .6rem; margin: .6rem 0; display: flex; flex-direction: column; gap: .4rem; }

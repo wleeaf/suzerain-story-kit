@@ -132,7 +132,7 @@
     catch { report = null; reportErr = 'That isn’t a load report. Pick load-report.json from the StoryMods folder.'; }
   }
   const FILE_NAMES: Record<string, string> = {
-    ConversationData: 'conversations', FlowDialogueData: 'dialogues', FlowDialogueFragmentData: 'lines and options',
+    ConversationData: 'conversations', NarrationData: 'narration events', FlowDialogueData: 'dialogues', FlowDialogueFragmentData: 'lines and options',
     FlowConditionData: 'rules', FlowInstructionData: 'changes', FlowHubData: 'menus', FlowFragmentData: 'folders',
     _Variables: 'memory items', _GameFlow: 'placement in turns', _StoryPacks: 'story settings',
     DecisionData: 'decisions', DecreeData: 'decrees', DecreeApprovalData: 'councillor reactions', NewsData: 'news articles',

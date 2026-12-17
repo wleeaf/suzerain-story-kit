@@ -20,7 +20,7 @@ const USUAL: Record<string, Record<string, string>> = {
     Administration: 'S_Master', Personal: 'S_Mountains', SecurityAndOrder: 'S_Security', ForeignPolicyAndTrade: 'S_Diplomacy',
     EconomyAndTax: 'S_Reflection', PublicServicesAndWelfare: 'S_Past', InfrastructureAndTransportation: 'S_Choices', '': 'S_Master',
   },
-  StoryPack_Stories_NeutralLens: { Work: 'TNL_Break1', Personal: 'TNL_Calm3', Broadcast: 'TNL_Mystery1', '': 'TNL_Break1' },
+  StoryPack_Stories_NeutralLens: { Work: 'TNL_Break1', Personal: 'TNL_Calm3', Broadcast: 'TNL_Mystery1', Narration: 'TNL_Break3', '': 'TNL_Break1' },
 };
 
 /** The usual track of a story's conversations of a kind; null for a story with none known. */

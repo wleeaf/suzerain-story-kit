@@ -4,6 +4,7 @@
   import { newMod, renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
   import { TYPES, typeById, type ContentType } from '../lib/types/index.ts';
   import { forgetToggles, goNow, addItem, addConversation, panel, setPanel } from '../lib/write.svelte.ts';
+  import { hasNarration } from '../lib/kinds.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import ItemForm from '../components/ItemForm.svelte';
   import ItemPreview from '../components/ItemPreview.svelte';
@@ -50,14 +51,15 @@
     return what ? `Your mod already has ${what} named after the folder “${app.mod.id}”, so the folder keeps its name and nothing breaks. You can still type another folder name here; then check Part C for problems.` : '';
   });
   /** The common things a new writer comes to make, each with what starts it and the lesson that shows how. */
-  const STARTS: { what: string; how: string; lesson: string; start: () => void }[] = [
+  const STARTS: { what: string; how: string; lesson: string; start: () => void }[] = $derived([
     { what: 'A scene: someone visits, the player answers', how: 'A new conversation with lines and a choice; each answer can change a value.', lesson: 'first', start: () => addConversation() },
+    ...(hasNarration(app.mod.pack) ? [{ what: 'A narration event: a scene told as prose, full screen', how: 'Like a broadcast or “A Walk Outside”: the Narrator’s lines under a heading, no portraits, with the player’s choices.', lesson: 'first', start: () => addConversation(true) }] : []),
     { what: 'A news article', how: 'In one of the story’s newspapers, on a turn or after something happened.', lesson: 'news', start: () => addItem(typeById('news')!) },
     { what: 'A decision on the map', how: 'A card with a few options, each with its own rule and changes.', lesson: 'decision', start: () => addItem(typeById('decision')!) },
     { what: 'Change a line of a game conversation, or add an answer to it', how: 'Pick the conversation, click its line, choose what to do.', lesson: 'convedit', start: () => addItem(typeById('convedit')!) },
     { what: 'Rewrite one of the game’s texts', how: 'The title or text of a news article, report, decision and more.', lesson: 'textedit', start: () => addItem(typeById('textedit')!) },
     { what: 'Change one of the game’s decrees', how: 'Its wording, cost, rules, what signing it does, the councillors’ reactions.', lesson: 'decreeedit', start: () => addItem(typeById('decreeedit')!) },
-  ];
+  ]);
   // A new writer with an empty mod gets a simple first screen: name it, add a first conversation. Once the mod has
   // something in it, or the writer asks for the whole page once, the full overview shows (kept in this browser).
   const FULL_KEY = 'modkit.fullOverview';

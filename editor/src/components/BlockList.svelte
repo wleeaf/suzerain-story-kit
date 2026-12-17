@@ -9,9 +9,12 @@
   import { flip } from 'svelte/animate';
   import { untrack } from 'svelte';
   import { ms } from '../lib/motion.ts';
+  import { joinHeading, splitHeading } from '../lib/kinds.ts';
 
-  let { blocks = $bindable(), depth = 0, inherit = '', prefix = '', sections = undefined, game = undefined }:
-    { blocks: Block[]; depth?: number; inherit?: string; prefix?: string; sections?: Section[]; game?: GameLines } = $props();
+  let { blocks = $bindable(), depth = 0, inherit = '', prefix = '', sections = undefined, game = undefined, headings = undefined }:
+    { blocks: Block[]; depth?: number; inherit?: string; prefix?: string; sections?: Section[]; game?: GameLines;
+      /** A narration event's script: each line may have a heading of its own (else the event's, given here). */
+      headings?: string } = $props();
   /** "Continue at" a new section: it is added to the conversation's sections, named after its number. */
   function newSectionFor(b: Extract<Block, { t: 'goto' }>) {
     if (!sections) return;
@@ -42,6 +45,9 @@
       .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? c.title : c.name, common: rank(c) === 1, groups: { Story: storyOf(c) },
         detail: [c.characterTitle && c.characterTitle !== '-' ? c.characterTitle : '', rank(c) === 2 ? `from ${storyOf(c).join(', ')}` : ''].filter(Boolean).join(' · ') }))];
   });
+
+  /** The player character's name (a narration line by the player shows no heading). */
+  const mine = $derived(speakers.find(s => s.label === 'You (the player character)')?.value ?? '');
 
   /** The speaker of the last line above position i (new lines start with it). */
   function speakerBefore(i: number): string {
@@ -126,8 +132,18 @@
           </div>
           <div class="said box">
             <span class="cap" aria-hidden="true">b · Words spoken</span>
-            <textarea class="say" bind:value={b.text} rows={Math.max(2, Math.ceil(b.text.length / 58))} placeholder="What do they say?"></textarea>
+            <textarea class="say" bind:value={b.text} rows={Math.max(2, Math.ceil(b.text.length / 58))} placeholder={headings !== undefined ? 'What happens, told as prose' : 'What do they say?'}></textarea>
           </div>
+          {#if headings !== undefined && b.speaker !== mine}
+            {@const [hp, hs] = splitHeading(b.menu ?? '')}
+            {@const [dp, ds] = splitHeading(headings)}
+            <div class="heading box">
+              <span class="cap" aria-hidden="true">c · Heading of this line</span>
+              <input value={hp} oninput={e => (b.menu = joinHeading((e.target as HTMLInputElement).value, hs) || undefined)} placeholder={dp || 'Place'} aria-label="Heading: place" />
+              <input value={hs} oninput={e => (b.menu = joinHeading(hp, (e.target as HTMLInputElement).value) || undefined)} placeholder={ds || 'Second line'} aria-label="Heading: second line" />
+              <small class="muted">Empty: the event’s heading. Set one when the scene moves somewhere else.</small>
+            </div>
+          {/if}
         </div>
 
       {:else if b.t === 'choice'}
@@ -157,7 +173,7 @@
                 </div>
               </details>
               <div class="then picked"><span class="subno" aria-hidden="true">{num(i)}{LETTER(oi)}</span>If picked:</div>
-              <div class="branch b-opt"><BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}{LETTER(oi)}." {sections} {game} /></div>
+              <div class="branch b-opt"><BlockList bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}{LETTER(oi)}." {sections} {game} {headings} /></div>
             </div>
           {/each}
         </div>
@@ -174,9 +190,9 @@
       {:else if b.t === 'if'}
         <div class="test"><span class="cap" aria-hidden="true">Test</span><RuleEditor bind:value={b.cond} empty="Add a test: the steps below play only when it is true" /></div>
         <div class="then yes"><span class="subno" aria-hidden="true">{num(i)}(a)</span>Then:</div>
-        <div class="branch b-yes"><BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}a." {sections} {game} /></div>
+        <div class="branch b-yes"><BlockList bind:blocks={b.then} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}a." {sections} {game} {headings} /></div>
         <div class="then no"><span class="subno" aria-hidden="true">{num(i)}(b)</span>Otherwise:</div>
-        <div class="branch b-no"><BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}b." {sections} {game} /></div>
+        <div class="branch b-no"><BlockList bind:blocks={b.else} depth={depth + 1} inherit={speakerBefore(i)} prefix="{num(i)}b." {sections} {game} {headings} /></div>
 
       {:else if b.t === 'set'}
         <ChangeEditor bind:value={b.code} />
@@ -262,6 +278,8 @@
   .line > .box { margin: 0 -1px 0 0; }
   .who { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: .45rem; align-items: center; align-content: start; }
   .who .cap { grid-column: 1 / -1; }
+  .line > .heading { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-top: -1px; }
+  .heading .cap, .heading small { grid-column: 1 / -1; }
   .pick { min-width: 0; }
   .pick :global(input) { border-color: transparent; background-color: transparent; padding-left: .1rem; font-weight: 700; }
   .pick :global(input:focus) { box-shadow: none; border-color: transparent; }

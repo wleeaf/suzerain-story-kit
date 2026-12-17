@@ -1,5 +1,5 @@
 // Compiles the authoring model into the game's own database records (the files the runtime merges).
-import { type Anchor, type Block, type ChoiceOption, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
+import { type Anchor, type Block, type ChoiceOption, type Conversation, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
 import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats, canHold, refs, type Node as ExprNode } from './expr.ts';
@@ -8,6 +8,7 @@ import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
 import { ACTIONS, gameAudio } from './rules.ts';
 import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
+import { isNarration, joinHeading, splitHeading } from './kinds.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
@@ -498,6 +499,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
 
   // Endings name their last scene: one of the mod's conversations.
   const endingOf = new Map(mod.items.filter(i => i.type === 'ending' && i.scene).map(i => [i.scene as string, i]));
+  // A conversation is the game's ConversationData; a narration event (kinds.ts) its NarrationData, which has no kind
+  // (TypeString) and lives beside the story's own narration events.
+  const sceneFile = (c: Conversation) => isNarration(c) ? 'NarrationData' : 'ConversationData';
+  const sceneProps = (c: Conversation, title: string, subtitle: string) => isNarration(c)
+    ? { NarrationProperties: { Title: title, Dialogue: `${root.name}/${mod.name}/${c.key}`, Subtitle: subtitle, IsOnStart: false } }
+    : { ConversationProperties: { Title: title, Dialogue: `${root.name}/${mod.name}/${c.key}`, Subtitle: subtitle, IsOnStart: false, TypeString: c.type } };
+  const scenePath = (c: Conversation) => `${root.name}/${isNarration(c) ? 'NarrationEvents' : 'Conversations'}/${mod.name}`;
   mod.conversations.forEach((c, ci) => {
     at = { conv: ci };
     const where = 'This conversation';
@@ -543,6 +551,17 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     }
     else if (c.music === MUSIC_USUAL) warn(`The editor doesn't know the usual music of ${storyName}'s conversations, so this one keeps the music that is playing. Pick a track under “Music”.`);
     nodes[startId].IsStartNode = true;
+    // A narration event: the heading of its lines (place and second line, at the top of the black panel). The game's
+    // own narration events give every line that isn't the player's one; a line without its own gets the event's.
+    const narration = isNarration(c);
+    if (narration) {
+      const heading = joinHeading(...splitHeading(c.heading));
+      const players = new Set([player?.id, actor?.id].filter(Boolean));
+      for (const n of Object.values(nodes))
+        if (n.type === 'FlowDialogueFragment' && !players.has(n.Speaker ?? '') && !n.MenuText) n.MenuText = heading;
+      if (!heading && !Object.values(nodes).some(n => n.type === 'FlowDialogueFragment' && n.MenuText && !players.has(n.Speaker ?? '')))
+        warn('A narration event shows a heading (a place, and a second line under it) at the top of its panel. Write one under “Heading”, or the panel’s top stays empty.');
+    }
 
     graphs[c.key] = { dialogueId: dlgId, start: startId, nodes };
     add('FlowDialogueData', node('FlowDialogue', dlgId, folderId, 100 + ci * 400, 0, [[]], { DisplayName: c.key, Text: c.title }));
@@ -550,13 +569,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       const { type, ...rest } = n;
       add(type + 'Data', { ...rest, ZIndex: 0, Color: COLORS[type] ?? COLORS.FlowFragment, Size: { w: 225, h: 150 } });
     }
-    add('ConversationData', {
+    add(sceneFile(c), {
       Id: id(`entity/${c.key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: c.key,
       TagsProperties: { Tags: '' },
-      ConversationProperties: { Title: c.title, Dialogue: `${root.name}/${mod.name}/${c.key}`, Subtitle: c.subtitle, IsOnStart: false, TypeString: c.type },
+      ...sceneProps(c, c.title, c.subtitle),
       AssignedTokenProperties: { AssignedToken: c.token },
       StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: ending ? allOf(c.condition, ending.rule) : c.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
-      Path: `${root.name}/Conversations/${mod.name}`,
+      Path: scenePath(c),
     });
     if (c.placement?.fragment) placements.push({ at, key: c.key, mode: c.placement.mode, anchor: c.placement.fragment });
     else if (ending) {
@@ -576,13 +595,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       if (!r.title.trim()) err(`${n} has no title. Give it one; the player sees it on the map.`);
       if (!r.token) warn(`${n} has no place on the map, so players can’t open it then.`);
       checkExpr(`The “only available if” rule of ${n.toLowerCase()}`, r.condition, 'condition');
-      add('ConversationData', {
+      add(sceneFile(c), {
         Id: id(`entity/${r.key}`), IsWIP: false, Notes: `Made with the mod kit editor (${mod.id})`, StoryPacks: [mod.pack], NameInDatabase: r.key,
         TagsProperties: { Tags: '' },
-        ConversationProperties: { Title: r.title, Dialogue: `${root.name}/${mod.name}/${c.key}`, Subtitle: r.subtitle, IsOnStart: false, TypeString: c.type },
+        ...sceneProps(c, r.title, r.subtitle),
         AssignedTokenProperties: { AssignedToken: r.token },
         StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: r.condition, OnStoryFragmentEndInstruction: c.onEnd, OnStoryFragmentBeginInstruction: c.onBegin },
-        Path: `${root.name}/Conversations/${mod.name}`,
+        Path: scenePath(c),
       });
       if (r.placement?.fragment) placements.push({ at, key: r.key, mode: r.placement.mode, anchor: r.placement.fragment });
       else if (!opened.has(r.key)) warn(`${n} isn’t placed in the story, so it never comes up. Choose when it happens.`);

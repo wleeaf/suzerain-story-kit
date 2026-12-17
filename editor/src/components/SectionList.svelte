@@ -4,8 +4,8 @@
   import BlockList from './BlockList.svelte';
   import { type Block, type GameLines, type Section, eachBlock, newLine, newSection } from '../lib/model.ts';
 
-  let { sections = $bindable(), lists, game = undefined, label = 'Shared sections' }:
-    { sections: Section[]; lists: Block[][]; game?: GameLines; label?: string } = $props();
+  let { sections = $bindable(), lists, game = undefined, label = 'Shared sections', headings = undefined }:
+    { sections: Section[]; lists: Block[][]; game?: GameLines; label?: string; headings?: string } = $props();
   let open = $state<Record<string, boolean>>({});
 
   /** How many "Continue at" steps lead to each section. */
@@ -43,7 +43,7 @@
         <small class="muted">{n === 0 ? 'nothing continues here' : `${n} step${n === 1 ? '' : 's'} continue${n === 1 ? 's' : ''} here`} · {s.body.length} step{s.body.length === 1 ? '' : 's'}</small>
         <button class="ghost small x" title="Delete this section" aria-label="Delete section {si + 1}" onclick={() => remove(si)}>✕</button>
       </div>
-      {#if open[s.id]}<div class="sbody"><BlockList bind:blocks={s.body} prefix="S{si + 1}." {sections} {game} /></div>{/if}
+      {#if open[s.id]}<div class="sbody"><BlockList bind:blocks={s.body} prefix="S{si + 1}." {sections} {game} {headings} /></div>{/if}
     </div>
   {/each}
   <button class="small addsec" onclick={add}>+ Add a shared section</button>
