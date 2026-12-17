@@ -75,6 +75,11 @@
               <select id="{uid}-{i}" value={args[i] ?? 'true'} onchange={e => set(i, (e.target as HTMLSelectElement).value)}><option value="true">yes</option><option value="false">no</option></select>
             {:else if k.lua === 'n'}
               <input id="{uid}-{i}" type="number" step="any" value={args[i] ?? ''} oninput={e => set(i, (e.target as HTMLInputElement).value)} />
+            {:else if p.kind === 'relationship' || p.kind === 'allegiance'}
+              <select id="{uid}-{i}" value={args[i] ?? ''} onchange={e => set(i, (e.target as HTMLSelectElement).value)}>
+                {#if !options(p.kind, i).some(o => o.value === args[i])}<option value={args[i] ?? ''}>{args[i] || 'Pick one'}</option>{/if}
+                {#each options(p.kind, i) as o}<option value={o.value}>{o.label}</option>{/each}
+              </select>
             {:else if p.kind === 'variable'}
               <VarPicker bind:value={() => args[i] ?? '', v => set(i, v)} />
             {:else if strict(p.kind)}
