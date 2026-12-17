@@ -147,5 +147,10 @@
   .nest { padding-left: .9rem; }
   .x { padding: .5rem .55rem; color: var(--muted); }
   .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
-  @container (max-width: 31rem) { .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; } .act .v { grid-column: auto; } }
+  @container (max-width: 31rem) {
+    .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; }
+    /* an action: its name on a line of its own, then what it names beside the remove button (a long name such as
+       “Publish news article” left the picker one letter wide) */
+    .act { grid-template-columns: minmax(0, 1fr) auto; } .act > .actlab { grid-column: 1 / -1; white-space: normal; } .act .v { grid-column: 1; }
+  }
 </style>

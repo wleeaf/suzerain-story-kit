@@ -261,14 +261,14 @@
 
   /* the clause head: a coloured band with the clause number and type */
   .head { display: flex; align-items: stretch; gap: .6rem; margin: 0 -.85rem .75rem; min-height: 2rem; border-bottom: 1px solid var(--rule-2); }
-  .band { display: inline-flex; align-items: stretch; background: var(--k); color: var(--on-fill); }
+  .band { display: inline-flex; align-items: stretch; background: var(--k); color: var(--on-fill); min-width: 0; overflow: hidden; }
   .sec { display: flex; align-items: center; padding: 0 .55rem 0 .5rem; font: 700 .9rem/1 var(--type); background: #00000026; white-space: nowrap; }
-  .tag { display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .7rem .05rem .5rem; font: 700 .86rem/1 var(--caps); white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .7rem .05rem .5rem; font: 700 .86rem/1 var(--caps); white-space: nowrap; min-width: 0; overflow: hidden; }
   .opts { letter-spacing: .08em; opacity: .9; margin-left: -.4rem; }
   .tico { display: grid; place-items: center; }
   .tico svg { width: .95rem; height: .95rem; }
   .rule { flex: 1; }
-  .tools { display: flex; align-items: center; gap: 0; opacity: .45; transition: opacity .15s; padding-right: .2rem; }
+  .tools { display: flex; align-items: center; gap: 0; opacity: .45; transition: opacity .15s; padding-right: .2rem; flex: none; }
   .block:hover > .head .tools, .block:focus-within > .head .tools { opacity: 1; }
   .tools button { padding: .15rem .45rem; font-size: .9rem; }
   .tools .del:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
@@ -358,6 +358,7 @@
   @media (max-width: 600px) {
     .b-opt, .picked, .more { margin-left: 0; } .branch { padding-left: .6rem; margin-left: .15rem; }
     .opts { display: none; }
+    .head { gap: .3rem; }
     .tools button { padding: .15rem .35rem; }
   }
 </style>
