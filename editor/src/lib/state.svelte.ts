@@ -5,6 +5,7 @@ import './types/index.ts';   // registers each content type's migration before t
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
 import { loadGid, syncChannel } from './tabsync.ts';
+import { dropJournals, readJournals, replayJournals } from './journal.ts';
 
 /** Where earlier editors kept the project (localStorage holds only about 5 MB; the Zille War alone is more). */
 const MOD_KEY = 'modkit.mod';
@@ -124,6 +125,17 @@ export async function loadProject() {
     local = true;
     app.status = 'This browser can’t keep your project in IndexedDB, so it is kept in localStorage, which holds only a few megabytes. ' + (e?.message ?? '');
   }
+  // The last edits of a page that went away before its save landed (lib/journal.ts): laid over the saved project, which
+  // is then saved with them, before the journals go.
+  let replayed: { text: string; ids: SavedIds | null } | null = null;
+  const journals = local ? [] : readJournals(localStorage);
+  if (journals.length && typeof saved === 'string') {
+    replayed = replayJournals(saved, ids ?? null, meta ?? null, journals.map(x => x.j));
+    if (replayed) {
+      saved = replayed.text; ids = replayed.ids ?? undefined;
+      meta = { proj: meta?.proj || 'p0', clock: Math.max(meta?.clock ?? 0, ...journals.map(x => x.j.clock)) };
+    }
+  }
   const legacy = (() => { try { return localStorage.getItem(MOD_KEY); } catch { return null; } })();
   const text = local ? legacy : typeof saved === 'string' ? saved : legacy;
   // A project saved before tabs were kept in sync has no id: every tab gives it the same one.
@@ -146,6 +158,9 @@ export async function loadProject() {
     }
   }
   await loadPictures().catch(() => {});
+  if (replayed && meta) await saveProject(replayed.text, replayed.ids ?? { conversations: [], items: [] }, meta, false)
+    .then(() => dropJournals(localStorage)).catch(() => {});
+  else if (journals.length) dropJournals(localStorage);
   loaded = true;
 }
 /** Another tab opened or started another project: this tab loads it too. */

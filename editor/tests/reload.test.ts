@@ -6,6 +6,7 @@ import { newMod, newConversation, migrateMod, keyFor, newLine, newChoice, newOpt
 import { Builder, LISTS, type ModMessage } from '../src/lib/builder.ts';
 import { LESSONS } from '../src/lib/lessons.ts';
 import { TYPES, newItem } from '../src/lib/types/index.ts';
+import { isJournal, replayJournals, type Journal } from '../src/lib/journal.ts';
 
 let fails = 0, passes = 0;
 function ok(cond: unknown, what: string) { if (cond) passes++; else { fails++; console.error('FAIL ' + what); } }
@@ -120,6 +121,33 @@ mod.conversations.push(c);
 for (const ty of TYPES) mod.items.push(newItem(mod, ty));
 mod.variables.push({ name: 'MyMod.Flag', type: 'Boolean', value: 'False', description: 'A flag' } as any);
 roundTrip(mod, 'every kind of step and item');
+
+// The journal a page going away writes (lib/journal.ts): laid over the saved project on the next load.
+{
+  const base = JSON.parse(JSON.stringify(mod)) as Mod;
+  const text = save(base);
+  const ids = { conversations: base.conversations.map((_, i) => 'c' + i), items: base.items.map((_, i) => 'i' + i) };
+  const meta = { proj: 'P1', clock: 5 };
+  const edited = structuredClone(base);
+  edited.name = 'Renamed just now';
+  edited.conversations[0].title = 'Typed just before F5';
+  edited.items[2].title = 'Also typed';
+  edited.variables.push({ name: 'MyMod.New', type: 'Integer', value: '0', description: '' });
+  const j: Journal = { v: 1, proj: 'P1', clock: 5, at: 1, top: { ...edited, conversations: undefined, items: undefined, variables: undefined, images: undefined },
+    variables: edited.variables, lists: { conversations: { len: 1, els: [[0, edited.conversations[0]]] }, items: { len: edited.items.length, els: [[2, edited.items[2]]] } } };
+  const r = replayJournals(text, ids, meta, [j]);
+  ok(!!r && lost(edited, open(r.text)) === null, 'a journal of the last edits laid over the saved project gives the edited project: ' + (r ? lost(edited, open(r.text)) : 'not applied'));
+  ok(r?.ids?.items[2] === 'i2', 'the parts keep their ids across tabs');
+  ok(replayJournals(text, ids, meta, [{ ...j, proj: 'P2' }]) === null, 'a journal of another project is not laid over');
+  ok(replayJournals(text, ids, { proj: 'P1', clock: 9 }, [j]) === null, 'a journal older than the saved project (another tab saved since) is not laid over');
+  ok(replayJournals(text, ids, meta, [{ ...j, lists: { items: { len: 3, els: [[0, {}]] } } }]) === null, 'a journal that doesn’t fit the saved lists is not laid over');
+  // a list whose order changed is kept whole
+  const moved = structuredClone(base);
+  moved.items.reverse();
+  const r2 = replayJournals(text, ids, meta, [{ v: 1, proj: 'P1', clock: 6, at: 2, lists: { items: { len: moved.items.length, all: moved.items, ids: [...ids.items].reverse() } } }]);
+  ok(!!r2 && lost(moved, open(r2.text)) === null && r2.ids?.items[0] === ids.items.at(-1) && r2.ids?.conversations[0] === 'c0', 'a reordered list is replaced whole, with its ids');
+  ok(isJournal(j) && !isJournal({ v: 2 }), 'isJournal tells a journal');
+}
 
 console.log(`reload: ${passes} passed, ${fails} failed`);
 if (fails) process.exit(1);

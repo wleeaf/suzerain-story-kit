@@ -16,6 +16,7 @@ import { dxFiles } from './dialogue.ts';
 import { LISTS, type ListKey, type ModMessage } from './builder.ts';
 import type { FromWorker, ToWorker } from './build.worker.ts';
 import type { FlowGraph } from './compile.ts';
+import { JOURNAL_PREFIX, type Journal } from './journal.ts';
 
 let worker: Worker | null = null;
 /** Changes sent, and the last one the worker has saved. */
@@ -30,7 +31,22 @@ const graphs = new Graphs();
 const asked = new Map<string, number>();
 
 const post = (m: ToWorker) => worker?.postMessage(m);
-const send = (m: ModMessage) => post({ ...m, n: ++sent } as ToWorker);
+const send = (m: ModMessage) => { post({ ...m, n: ++sent } as ToWorker); return sent; };
+
+// What was sent since the worker last saved, for the journal a closing page writes (lib/journal.ts): each element's
+// last change, the project's own fields, the memory list, a list whose order changed, and a project just given.
+const changed = new Map<object, number>();
+let topAt = 0, varsAt = 0, givenAt = 0;
+const orderAt: Record<ListKey, number> = { conversations: 0, items: 0 };
+const lastOrder: Record<ListKey, string> = { conversations: '', items: '' };
+/** This page's journal (each tab writes its own), and the change it covers up to (0: none written). */
+const journalKey = JOURNAL_PREFIX + Math.random().toString(36).slice(2, 10);
+let journaled = 0;
+function savedUpTo(n: number) {
+  saved = Math.max(saved, n);
+  for (const [el, at] of changed) if (at <= saved) changed.delete(el);
+  if (journaled && journaled <= saved) { try { localStorage.removeItem(journalKey); } catch { /* none */ } journaled = 0; }
+}
 
 let uids = 1;
 const uidOf = new WeakMap<object, number>();
@@ -75,8 +91,8 @@ export function startSync() {
         if (asked.get(m.key) === m.v) asked.delete(m.key);
         graphs.have = { ...graphs.have, [m.key]: { v: m.v, g: m.g } };
         break;
-      case 'saved': saved = Math.max(saved, m.n); break;
-      case 'saveText': storeProject(m.text); saved = Math.max(saved, m.n); break;
+      case 'saved': savedUpTo(m.n); break;
+      case 'saveText': storeProject(m.text); savedUpTo(m.n); break;
       case 'saveError': app.status = 'Your work could not be saved in this browser: ' + m.message; console.error(app.status); break;
       case 'files': case 'zip': waiting.get(m.req)?.(m); waiting.delete(m.req); break;
       case 'error': console.error('The check of your mod stopped: ' + m.message); break;
@@ -121,7 +137,7 @@ export function startSync() {
           if (!ids[key] || !live) continue;
           gids[key] = live.map((el, i) => { const g = saved ? givenGid(saved, key, i, live.length) : `${proj}.${key[0]}${i}`; tabIds.of.set(el, g); return g; });
         }
-        try { send({ t: 'load', lists, uids: ids, proj, gids, clock: saved?.clock ?? 0, fresh: !saved }); }
+        try { givenAt = send({ t: 'load', lists, uids: ids, proj, gids, clock: saved?.clock ?? 0, fresh: !saved }); changed.clear(); }
         catch { for (const key of LISTS) for (let i = 0; i < (ids[key]?.length ?? 0); i++) givenAs.delete(mod[key][i]); }
       });
       // its own fields, and the order of all of them
@@ -129,9 +145,9 @@ export function startSync() {
         const keys = Object.keys(mod);
         const value: Record<string, unknown> = {};
         for (const k of keys) if (!(LISTS as readonly string[]).includes(k)) value[k] = (WHOLE as readonly string[]).includes(k) ? undefined : $state.snapshot(mod[k]);
-        send({ t: 'top', value, keys });
+        topAt = send({ t: 'top', value, keys });
       });
-      for (const k of WHOLE) $effect(() => { send({ t: 'whole', key: k, value: $state.snapshot(mod[k]) }); });
+      for (const k of WHOLE) $effect(() => { const at = send({ t: 'whole', key: k, value: $state.snapshot(mod[k]) }); if (k === 'variables') varsAt = at; });
       for (const key of LISTS) {
         $effect(() => {
           const list: object[] = mod[key] ?? [];
@@ -147,12 +163,14 @@ export function startSync() {
               $effect(() => {
                 const plain = givenAs.get(el);
                 if (plain) { givenAs.delete(el); if (sameAs(el, plain)) return; }
-                send({ t: 'el', key, uid: u, value: $state.snapshot(el) });
+                changed.set(el, send({ t: 'el', key, uid: u, value: $state.snapshot(el) }));
               });
             }));
           }
           for (const [el, stop] of roots[key]) if (!live.has(el)) { stop(); roots[key].delete(el); }
-          send({ t: 'list', key, uids: order });
+          const at = send({ t: 'list', key, uids: order });
+          const sig = order.join(',');
+          if (sig !== lastOrder[key]) { lastOrder[key] = sig; orderAt[key] = at; }
         });
       }
       return () => { for (const k of LISTS) { for (const stop of roots[k].values()) stop(); roots[k].clear(); } };
@@ -237,10 +255,40 @@ function applyRemote(n: number, ops: PageOp[]) {
   renameCollisions(app.mod, el => tabIds.of.get(el));
 }
 
-// Closing or hiding the tab with a change the worker hasn't saved yet would lose it: save it from here, at once.
-addEventListener('pagehide', () => { if (worker && saved < sent) saveNow(); });
+/**
+ * Writes what the worker hasn't saved yet to this page's journal in localStorage, synchronously (lib/journal.ts): a
+ * reload or a closing tab tears the page down before an IndexedDB save lands, and the next load lays the journal over
+ * the saved project. Returns whether there was anything to keep.
+ */
+function writeJournal(): boolean {
+  if (!worker) return false;
+  flushSync();   // edits made just now, not sent yet
+  if (saved >= sent || saveMode().local) return false;
+  // A project just given (opened, or started) isn't saved yet at all: there is nothing to lay the edits over.
+  if (givenAt > saved) return true;
+  const mod = app.mod as unknown as Record<string, any>;
+  const j: Journal = { v: 1, proj: tabIds.proj, clock: tabIds.clock, at: Date.now(), lists: {} };
+  if (topAt > saved) {
+    j.top = {};
+    for (const k of Object.keys(mod)) if (!(LISTS as readonly string[]).includes(k) && !(WHOLE as readonly string[]).includes(k)) j.top[k] = $state.snapshot(mod[k]);
+  }
+  if (varsAt > saved) j.variables = $state.snapshot(mod.variables) as unknown[];
+  for (const key of LISTS) {
+    const list: object[] = mod[key] ?? [];
+    if (orderAt[key] > saved) { j.lists[key] = { len: list.length, all: list.map(el => $state.snapshot(el)), ids: list.map(el => tabIds.of.get(el) ?? '') }; continue; }
+    const els: [number, unknown][] = [];
+    list.forEach((el, i) => { if ((changed.get(el) ?? 0) > saved) els.push([i, $state.snapshot(el)]); });
+    if (els.length) j.lists[key] = { len: list.length, els };
+  }
+  try { localStorage.setItem(journalKey, JSON.stringify(j)); journaled = sent; } catch { /* too large, or no localStorage: the save below is all there is */ }
+  return true;
+}
+
+// Closing, reloading or hiding the tab with a change the worker hasn't saved yet would lose it: keep it in the journal
+// at once, and save it from here too (a hidden tab's save lands; a closing one's may not).
+addEventListener('pagehide', () => { if (writeJournal()) saveNow(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && worker && saved < sent) saveNow();
+  if (document.visibilityState === 'hidden' && writeJournal()) saveNow();
   // shown again: catch up with the other tabs (and load another project, if one of them opened one)
   if (document.visibilityState === 'visible') post({ t: 'wake' });
 });
