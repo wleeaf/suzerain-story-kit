@@ -183,6 +183,9 @@
         {/if}
 
         <h2 class="part"><span class="pn">Part C</span>Problems</h2>
+        {#if build.error}
+          <div class="callout bad" role="alert"><b>The editor couldn’t check your mod:</b> {build.error.replace(/\.$/, "")}. That is a bug in the editor; please report it with this message. Until a check succeeds, the problems below may be out of date. Changing back what you changed last may get it going again.</div>
+        {/if}
         <Problems />
 
         <h2 class="part"><span class="pn">Part D</span>Download</h2>
@@ -191,7 +194,7 @@
           <button class="primary" onclick={downloadNow} disabled={!build.out || zipping}>Download {app.mod.id}-{app.mod.version}.zip</button>
           <a class="btn" href="#/test">How to install and test it</a>
         </div>
-        {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>
+        {#if !build.out}<p class="hint">{!app.index ? 'Connect your game first (Set up, step 3): the editor needs it to build the mod.' : build.error ? 'Your mod can’t be built until the editor can check it (see Part C).' : 'Preparing your mod…'}</p>
         {:else if build.out.requires}
           {@const need = build.out.requires.version}
           <p class="hint">Players need the Story Kit {need} or newer{build.out.requires.because.length ? ` (for its ${build.out.requires.because.join(' and ')})` : ''}.{#if need !== FIRST_KIT}

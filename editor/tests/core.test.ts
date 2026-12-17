@@ -2111,6 +2111,22 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
   ok(old[0]?.k === 'choices', 'preview without the player characters known: any line with MenuText is a choice, as before');
 }
 
+// ===================== migrateMod: entries that aren't objects are dropped =====================
+{
+  const raw = { ...newMod(), variables: [null, 3, { name: 'M.A', type: 'Boolean', value: false }],
+    conversations: [null, 'x', { key: 'M_C', title: 'C', body: [null, { t: 'line', speaker: 'S', text: 'T' }, { t: 'if', cond: 'true', then: [null, 7], else: [false] },
+      { t: 'choice', options: [null, { menu: 'Go', body: [null] }] }], sections: [{ name: 'S', body: [null] }], repeats: [null] }] };
+  const m = migrateMod(JSON.parse(JSON.stringify(raw)));
+  const c = m.conversations[0];
+  const iff: any = c.body[1], ch: any = c.body[2];
+  ok(m.variables.length === 1 && m.variables[0].value === 'false' && m.conversations.length === 1 && c.body.length === 3 && iff.then.length === 0 && iff.else.length === 0
+    && ch.options.length === 1 && ch.options[0].body.length === 0 && c.sections[0].body.length === 0 && c.repeats!.length === 0,
+    'migrateMod drops nulls and other non-objects from memory, conversations, steps, options, sections and repeats');
+  let threw = '';
+  try { compile(m, normalizeIndex({ stamp: '', gameVersion: '', format: 9, variables: [], enums: [], storypacks: [], gameflow: [], flowRoots: [], entities: {}, luaFunctions: [] } as any)); } catch (e: any) { threw = e.message; }
+  ok(!threw, 'a project cleaned up by migrateMod compiles without throwing: ' + threw);
+}
+
 // ===================== Stories a mod can add to: packs with content only =====================
 {
   const pk = (n: string, root: string) => ({ NameInDatabase: n, DisplayName: n, RootContainer: root, VariableSets: [], EntityPathPrefix: '' });

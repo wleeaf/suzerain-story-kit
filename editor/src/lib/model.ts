@@ -278,22 +278,23 @@ export function migrateMod(m: any): Mod {
   if (typeof m.idSeed !== 'string' || !/^[0-9A-Fa-f]{4}$/.test(m.idSeed)) m.idSeed = base.idSeed;
   m.images = list(m, 'images').filter((i: any) => i && typeof i.name === 'string' && /^[A-Za-z0-9_-]+$/.test(i.name))
     .map((i: any) => ({ name: i.name, w: Number(i.w) || 0, h: Number(i.h) || 0, data: typeof i.data === 'string' ? i.data : '' }));
-  for (const v of list(m, 'variables')) {
+  // Entries that aren't objects (a null a hand edit left, say) are dropped: everything after reads their fields.
+  const objects = (o: any, k: string) => (o[k] = list(o, k).filter((x: any) => x && typeof x === 'object' && !Array.isArray(x)));
+  for (const v of objects(m, 'variables')) {
     str(v, 'name'); str(v, 'type', 'Boolean'); str(v, 'description');
     if (v.value == null) v.value = v.type === 'Boolean' ? 'False' : v.type === 'Integer' ? '0' : '';
     else v.value = String(v.value);
   }
-  const blocks = (bs: any[]) => {
-    for (const b of bs) {
-      if (!b || typeof b !== 'object') continue;
+  const blocks = (o: any, k: string) => {
+    for (const b of objects(o, k)) {
       str(b, 'id', uid());
       if (b.t === 'line') { str(b, 'speaker'); str(b, 'text'); }
       else if (b.t === 'set') str(b, 'code');
       else if (b.t === 'goto') { str(b, 'to'); if (b.expect != null && typeof b.expect !== 'string') b.expect = String(b.expect); }
-      else if (b.t === 'if') { str(b, 'cond'); blocks(list(b, 'then')); blocks(list(b, 'else')); }
-      else if (b.t === 'choice') for (const o of list(b, 'options')) {
+      else if (b.t === 'if') { str(b, 'cond'); blocks(b, 'then'); blocks(b, 'else'); }
+      else if (b.t === 'choice') for (const o of objects(b, 'options')) {
         str(o, 'id', uid()); for (const k of ['menu', 'text', 'cond', 'effects']) str(o, k);
-        blocks(list(o, 'body'));
+        blocks(o, 'body');
       }
     }
   };
@@ -306,17 +307,16 @@ export function migrateMod(m: any): Mod {
     // A map paint's `order` is its drawn order (a number), not a scene order.
     if (it.type !== 'mappaint') fixOrder(it);
   }
-  for (const c of list(m, 'conversations')) {
+  for (const c of objects(m, 'conversations')) {
     for (const k of ['key', 'title', 'subtitle', 'token', 'condition', 'onBegin', 'onEnd']) str(c, k);
     str(c, 'type', 'Administration');
     // A conversation saved before the music field plays none of its own, as before (no field: MUSIC_KEEP).
     if (c.music != null && typeof c.music !== 'string') c.music = MUSIC_KEEP;
     if (c.heading != null && typeof c.heading !== 'string') c.heading = String(c.heading);
     if (!c.placement || typeof c.placement.fragment !== 'string') c.placement = null;
-    blocks(list(c, 'body'));
-    c.sections = list(c, 'sections').filter((x: any) => x && typeof x === 'object');
-    for (const x of c.sections) { str(x, 'id', uid()); str(x, 'name', 'Section'); blocks(list(x, 'body')); }
-    c.repeats = list(c, 'repeats').filter((x: any) => x && typeof x === 'object');
+    blocks(c, 'body');
+    for (const x of objects(c, 'sections')) { str(x, 'id', uid()); str(x, 'name', 'Section'); blocks(x, 'body'); }
+    objects(c, 'repeats');
     for (const r of c.repeats) {
       for (const k of ['key', 'title', 'subtitle', 'token', 'condition']) str(r, k);
       if (!r.placement || typeof r.placement.fragment !== 'string') r.placement = null;

@@ -82,6 +82,7 @@ export function startSync() {
     const m = e.data;
     switch (m.t) {
       case 'result': {
+        build.error = '';
         if (!m.view) { build.out = null; break; }
         if (m.view.variables) lastVars = m.view.variables; else m.view.variables = lastVars;
         build.out = m.view;
@@ -95,7 +96,7 @@ export function startSync() {
       case 'saveText': storeProject(m.text); savedUpTo(m.n); break;
       case 'saveError': app.status = 'Your work could not be saved in this browser: ' + m.message; console.error(app.status); break;
       case 'files': case 'zip': waiting.get(m.req)?.(m); waiting.delete(m.req); break;
-      case 'error': console.error('The check of your mod stopped: ' + m.message); break;
+      case 'error': build.error = m.message; console.error('The check of your mod stopped: ' + m.message); break;
       case 'remote': applyRemote(m.n, m.ops); break;
       case 'gid': { const el = app.mod[m.key].find(x => uid(x) === m.uid); if (el) tabIds.of.set(el, m.gid); break; }
       case 'clock': tabIds.clock = m.clock; break;

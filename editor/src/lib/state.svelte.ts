@@ -201,7 +201,11 @@ export function setIndex(ix: GameIndex) {
 // The mod as last checked by the build worker (lib/sync.svelte.ts): its problems, which graphs it has, and the memory
 // items it makes. Kept as it comes (not made deeply reactive): it is replaced whole after every build.
 import type { BuildView } from './builder.ts';
-class Build { out = $state.raw<BuildView | null>(null); }
+class Build {
+  out = $state.raw<BuildView | null>(null);
+  /** Why the last check stopped (a bug of the editor, or a project it can't read), until a check completes again. */
+  error = $state('');
+}
 export const build = new Build();
 
 // --- The dialogue indexes (one per story; lib/dialogue.ts). The files are large, so they live outside the reactive
