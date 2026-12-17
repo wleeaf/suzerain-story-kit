@@ -17,7 +17,7 @@
 // The records index (lib/records.ts) is needed to pick and to show; compiling needs only what the item holds.
 import { changesHaveIf } from '../expr.ts';
 import { fpText, fpValue } from '../fingerprint.ts';
-import { elementPath, fileName, fpAt, kindOf, referencesTo, rxEntry, rxFiles, rxOf, rxRecord, throughList, valueAt, fieldLabel, type FieldKind } from '../records.ts';
+import { elementPath, fileName, fpAt, hasRecord, kindOf, refFiles, referencesTo, rxEntry, rxFiles, rxOf, rxRecord, throughList, valueAt, fieldLabel, type FieldKind } from '../records.ts';
 import type { ContentType, Ctx } from './schema.ts';
 
 export type RecOp = 'set' | 'append' | 'insert' | 'remove' | 'or' | 'and' | 'do' | 'text';
@@ -118,6 +118,9 @@ export function typedProblem(kind: FieldKind, v: unknown, enums: Record<string, 
   return typeof v === 'string' ? null : 'must be a text';
 }
 
+/** "a decision" or "a page of advisors or a page of factions", for a reference field's kind. */
+const refWords = (kind: string) => refFiles(kind).map(f => `a ${fileName(f).toLowerCase()}`).join(' or ');
+
 /** A dotted path written as nested objects ({"A": {"B": value}}), into `into`. */
 function nest(into: Record<string, any>, path: string, value: unknown) {
   const parts = path.split('.');
@@ -184,12 +187,12 @@ export const recordedit: ContentType = {
         if (why) ctx.err(`${where} ${why}.`);
         if (kind === 'rule') ctx.checkExpr(`The new rule of ${where}`, String(c.value ?? ''), 'condition');
         if (kind === 'lua') ctx.checkExpr(`The new changes of ${where}`, String(c.value ?? ''), 'instruction');
-        if (kind.startsWith('ref:') && typeof c.value === 'string' && c.value && !rxRecord(rx, kind.slice(4), c.value) && !ctx.mod.items.some(i => i.key === c.value) && !ctx.mod.conversations.some(x => x.key === c.value))
-          ctx.warn(`${where} names “${c.value}”, which is neither a ${fileName(kind.slice(4)).toLowerCase()} of ${ctx.storyName} nor part of your mod.`);
+        if (kind.startsWith('ref:') && typeof c.value === 'string' && c.value && !hasRecord(rx, refFiles(kind), c.value) && !ctx.mod.items.some(i => i.key === c.value) && !ctx.mod.conversations.some(x => x.key === c.value))
+          ctx.warn(`${where} names “${c.value}”, which is neither ${refWords(kind)} of ${ctx.storyName} nor part of your mod.`);
       }
       if ((c.op === 'append' || c.op === 'insert') && kind.startsWith('refs:'))
-        for (const v of c.values ?? []) if (typeof v === 'string' && !rxRecord(rx, kind.slice(5), v) && !ctx.mod.items.some(i => i.key === v))
-          ctx.warn(`${where}: “${v}” is neither a ${fileName(kind.slice(5)).toLowerCase()} of ${ctx.storyName} nor part of your mod.`);
+        for (const v of c.values ?? []) if (typeof v === 'string' && !hasRecord(rx, refFiles(kind), v) && !ctx.mod.items.some(i => i.key === v))
+          ctx.warn(`${where}: “${v}” is neither ${refWords(kind)} of ${ctx.storyName} nor part of your mod.`);
     }
     if (it.mode === 'edit' && it.remove) {
       const refs = referencesTo(rx, it.file, it.record);

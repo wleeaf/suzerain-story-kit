@@ -153,12 +153,17 @@ export function blankLike(v: unknown): unknown {
   return null;
 }
 
+/** The files a reference field names records of ("ref:A" or "refs:A, B": a field that may name either). */
+export const refFiles = (k: FieldKind): string[] => k.startsWith('ref:') || k.startsWith('refs:') ? k.slice(k.indexOf(':') + 1).split(/,\s*/).filter(Boolean) : [];
+/** Whether a story has a record of that name in any of the files. */
+export const hasRecord = (rx: RxFile | null | undefined, files: string[], name: string) => files.some(f => !!rxRecord(rx, f, name));
+
 /** The records of a story that name a record (through a ref or refs field): what may break when it is removed. */
 export function referencesTo(rx: RxFile | null | undefined, file: string, name: string): { file: string; name: string; path: string }[] {
   const out: { file: string; name: string; path: string }[] = [];
   if (!rx) return out;
   for (const e of rx.files) {
-    const paths = Object.entries(e.fields).filter(([, k]) => k === `ref:${file}` || k === `refs:${file}`).map(([p]) => p);
+    const paths = Object.entries(e.fields).filter(([, k]) => refFiles(k).includes(file)).map(([p]) => p);
     if (!paths.length) continue;
     for (const r of e.records) for (const p of paths) {
       const hit = (v: unknown, parts: string[]): boolean => {

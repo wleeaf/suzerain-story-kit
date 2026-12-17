@@ -8,7 +8,7 @@
   import VarPicker from './VarPicker.svelte';
   import NumberInput from './NumberInput.svelte';
   import { app, rxFor, rxAll } from '../lib/state.svelte.ts';
-  import { blankLike, fieldLabel, fieldsOf, fileName, isList, isScalar, recordLabel, referencesTo, rxEntry, rxRecord, valueAt, type FieldKind, type RxFile } from '../lib/records.ts';
+  import { blankLike, refFiles, fieldLabel, fieldsOf, fileName, isList, isScalar, recordLabel, referencesTo, rxEntry, rxRecord, valueAt, type FieldKind, type RxFile } from '../lib/records.ts';
   import { describeChange, makeChange, refreshChanges, staleChanges, typedProblem, type RecChange, type RecOp } from '../lib/types/recordedit.ts';
   import { storyName } from '../lib/gameindex.ts';
   import { fpValue } from '../lib/fingerprint.ts';
@@ -61,7 +61,7 @@
   const show = (v: unknown) => v === undefined ? '(none)' : typeof v === 'string' ? (v.trim() ? v : '(empty)') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : JSON.stringify(v);
   const changesAt = (path: string) => (item.changes as RecChange[]).map((c, i) => ({ c, i })).filter(x => x.c.path === path);
   const KIND_WORD: Record<string, string> = { text: 'words', string: 'text', rule: 'rule', lua: 'changes', variable: 'memory item', variables: 'memory items', image: 'picture', int: 'whole number', number: 'number', bool: 'yes/no', packs: 'stories', list: 'list', strings: 'names', numbers: 'numbers', flow: 'dialogue', color: 'colour' };
-  const kindWord = (k: FieldKind) => k.startsWith('ref:') ? fileName(k.slice(4)).toLowerCase() : k.startsWith('refs:') ? `${fileName(k.slice(5)).toLowerCase()}s` : k.startsWith('enum:') ? 'one of a list' : KIND_WORD[k] ?? k;
+  const kindWord = (k: FieldKind) => k.startsWith('ref:') ? refFiles(k).map(f => fileName(f).toLowerCase()).join(' or ') : k.startsWith('refs:') ? `list of ${refFiles(k).map(f => fileName(f).toLowerCase()).join(' or ')}` : k.startsWith('enum:') ? 'one of a list' : KIND_WORD[k] ?? k;
 
   function begin(path: string, op: RecOp, kind: FieldKind, value: unknown) {
     let draft: any = '';
@@ -100,9 +100,9 @@
   const removed = (listPath: string, el: unknown, kind: FieldKind) => (item.changes as RecChange[]).some(c => c.op === 'remove' && c.path === listPath && (kind === 'list' ? c.fp === fpOf(el) : c.value === el));
   /** The elements of a list of objects, by their place, for the "take out" buttons. */
   const elementOf = (path: string) => /^(.*)\.(\d+)\.[^.]+$/.exec(path);
-  const refOptions = (file: string) => {
+  const refOptions = (files: string[]) => {
     const out: { value: string; label: string; detail: string }[] = [];
-    for (const x of rxEntry(rx, file)?.records ?? []) out.push({ value: String(x.NameInDatabase), label: recordLabel(x) || String(x.NameInDatabase), detail: String(x.NameInDatabase) });
+    for (const file of files) for (const x of rxEntry(rx, file)?.records ?? []) out.push({ value: String(x.NameInDatabase), label: recordLabel(x) || String(x.NameInDatabase), detail: `${String(x.NameInDatabase)}${files.length > 1 ? ` · ${fileName(file).toLowerCase()}` : ''}` });
     for (const i of app.mod.items) out.push({ value: i.key, label: i.title || i.key, detail: 'Your mod' });
     return out;
   };
@@ -125,7 +125,7 @@
   {:else if kind === 'int' || kind === 'number' || kind === 'numbers'}<NumberInput step={kind === 'number' ? 0.01 : 1} bind:value={get, set} />
   {:else if kind === 'bool'}<select bind:value={() => get() ? 'yes' : 'no', v => set(v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>
   {:else if kind.startsWith('enum:')}<select bind:value={get, set}>{#each enums[kind.slice(5)] ?? [] as v}<option value={v}>{v}</option>{/each}</select>
-  {:else if kind.startsWith('ref:') || kind.startsWith('refs:')}<Typeahead bind:value={get, set} options={refOptions(kind.slice(kind.indexOf(':') + 1))} placeholder="Pick one" />
+  {:else if kind.startsWith('ref:') || kind.startsWith('refs:')}<Typeahead bind:value={get, set} options={refOptions(refFiles(kind))} placeholder="Pick one" />
   {:else if kind === 'text' || (typeof get() === 'string' && get().length > 60)}<textarea rows="4" bind:value={get, set}></textarea>
   {:else}<input bind:value={get, set} />{/if}
 {/snippet}

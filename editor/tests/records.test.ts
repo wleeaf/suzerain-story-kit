@@ -78,6 +78,10 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   ok(fieldLabel('DecisionProperties.Options.1.Condition') === 'Options 2 › Condition' && fieldLabel('BillProperties.IsVetoDisabledCondition') === 'Is veto disabled condition', 'plain field names: ' + fieldLabel('DecisionProperties.Options.1.Condition'));
   const refs = referencesTo(rx, 'AssignmentEntryData', 'Desk_A');
   ok(refs.length === 1 && refs[0].name === 'Panel_Desks', 'what names a record');
+  {
+    const two = structuredClone(rx); two.files[3].fields['AssignmentPanelProperties.Entries'] = 'refs:AssignmentEntryData, BillData';
+    ok(referencesTo(checkRx(two), 'AssignmentEntryData', 'Desk_A').length === 1 && referencesTo(checkRx(two), 'BillData', 'Desk_A').length === 1, 'a reference field that may name records of two files');
+  }
   let threw = false; try { checkRx({ pack: 'x' }); } catch { threw = true; }
   ok(threw, 'a file that is not a records index is refused');
 }

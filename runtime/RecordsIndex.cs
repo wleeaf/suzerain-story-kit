@@ -244,8 +244,9 @@ public static class RecordsIndex
         if (s.Arr && !s.Str && !s.Obj)
         {
             if (s.ArrObj) return "list";
-            if (declared != null && declared.TryGetValue(path, out var dl) && (dl.StartsWith("refs:", StringComparison.Ordinal) || dl is "variables" or "list" or "strings" or "numbers")) return dl;
             foreach (var (suffix, kind) in KnownFields) if (EndsWithPath(path, suffix)) return kind;
+            if (declared != null && declared.TryGetValue(path, out var dl) && (dl.StartsWith("refs:", StringComparison.Ordinal) || dl is "variables" or "list" or "numbers")) return dl;
+            // A list of names the game doesn't mark: a list of references when every name is one file's.
             if (s.ArrNum && !s.ArrStr) return "numbers";
             var target = RefTarget(s, names, file);
             return target != null ? "refs:" + target : "strings";
