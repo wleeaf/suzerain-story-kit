@@ -309,6 +309,74 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   ok(o.manifest.requiresKit === '0.3.0', 'needs Story Kit 0.3.0');
 }
 
+// ---- Places in a list after the item's own removals (COVERAGE 3.3) ----
+{
+  const SUM = { Id: '0xU1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Summary_A', SummaryProperties: { Lines: ['A', 'B', 'C', 'D'] } };
+  rx.files.push({ file: 'SummaryData', fields: { SummaryProperties: 'object', 'SummaryProperties.Lines': 'strings' }, records: [SUM] });
+  const m = project();
+  const L = 'SummaryProperties.Lines';
+  // Take out A and C, put X at place 4 (before D) and Y at place 2 (before B), given in that order.
+  record(m, 'Lines', { file: 'SummaryData', record: 'Summary_A', changes: [
+    ch('SummaryData', 'Summary_A', { op: 'remove', path: L, value: 'A', label: 'A' }),
+    ch('SummaryData', 'Summary_A', { op: 'insert', path: L, values: ['X'], at: 3 }),
+    ch('SummaryData', 'Summary_A', { op: 'remove', path: L, value: 'C', label: 'C' }),
+    ch('SummaryData', 'Summary_A', { op: 'insert', path: L, values: ['Y'], at: 1 }),
+  ] });
+  ok(m.items.at(-1)!.changes[0].place === 0 && m.items.at(-1)!.changes[2].place === 2, 'a removal notes the place of what it takes out');
+  // A new decision from a game one: its first option taken out, the second's words and rule changed, an option put first.
+  const first = fpValue(DECISION.DecisionProperties.Options[0]);
+  record(m, 'New bridge', { key: 'RecTest_Bridge2', autoKey: false, mode: 'new', file: 'DecisionData', record: DECISION.NameInDatabase, changes: [
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'insert', path: 'DecisionProperties.Options', values: [{ Text: 'Ask the unions', Condition: '', Instruction: '' }], at: 0 }),
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'remove', path: 'DecisionProperties.Options', fp: first, label: 'Options 1' }),
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'set', path: 'DecisionProperties.Options.1.Text', value: 'Wait a year' }),
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'and', path: 'DecisionProperties.Options.1.Condition', rule: 'RecTest.FinanceAngry == false' }),
+  ] });
+  const out = compile(m, ix);
+  ok(out.errors.length === 0, 'compiles: ' + out.errors.join(' / '));
+  const ins = out.files.SummaryData.items.filter((x: any) => x.SummaryProperties?.$insert).map((x: any) => x.SummaryProperties.$insert.Lines);
+  ok(JSON.stringify(ins) === JSON.stringify([{ at: 0, values: ['Y'] }, { at: 2, values: ['X'] }]), 'places worked out after the removals and the earlier insertion, by their place: ' + JSON.stringify(ins));
+  const nd = out.files.DecisionData.items;
+  const made = nd.find((x: any) => x.$clone);
+  ok(made && made.NameInDatabase === 'RecTest_Bridge2' && !made.$insert && !made.$removeFrom && !made.DecisionProperties?.$insert && made.$set['DecisionProperties.Options.1.Text'] === 'Wait a year'
+    && made.$expect['DecisionProperties.Options.1'] === fpValue(DECISION.DecisionProperties.Options[1]), 'a new record: its list changes are left out of it: ' + JSON.stringify(made));
+  const after = nd.filter((x: any) => x.NameInDatabase === 'RecTest_Bridge2' && x.$patch);
+  ok(after.length === 2 && after[0].$removeFrom && after[1].DecisionProperties.$insert.Options.at === 0 && !after.some((x: any) => x.$expect), 'and follow as patches of it, removals first: ' + JSON.stringify(after));
+  // An earlier item that takes out of a list another item reaches into by place.
+  const two = project();
+  record(two, 'Take first', { file: 'DecisionData', record: DECISION.NameInDatabase, changes: [ch('DecisionData', DECISION.NameInDatabase, { op: 'remove', path: 'DecisionProperties.Options', fp: first, label: 'Options 1' })] });
+  record(two, 'Change second', { file: 'DecisionData', record: DECISION.NameInDatabase, changes: [ch('DecisionData', DECISION.NameInDatabase, { op: 'set', path: 'DecisionProperties.Options.1.Text', value: 'Later' })] });
+  ok(compile(two, ix).warnings.some(w => w.includes('“Take first”, before this') && w.includes('Options 2 › Text')), 'a change whose place an earlier item moves is warned about: ' + compile(two, ix).warnings.join(' / '));
+  // An older removal with no place noted: looked up in the records index; with no index, said.
+  const old = project();
+  const noPlace = { op: 'remove', path: L, value: 'A', label: 'A' } as RecChange;
+  record(old, 'Old', { file: 'SummaryData', record: 'Summary_A', changes: [noPlace, ch('SummaryData', 'Summary_A', { op: 'insert', path: L, values: ['X'], at: 2 })] });
+  const oo = compile(old, ix);
+  ok(oo.files.SummaryData.items.find((x: any) => x.SummaryProperties?.$insert)?.SummaryProperties.$insert.Lines.at === 1 && !oo.warnings.some(w => w.includes('a place off')), 'an older removal’s place is looked up: ' + JSON.stringify(oo.files.SummaryData.items));
+  old.items[0].changes[0] = { op: 'remove', path: L, value: 'Z', label: 'Z' };
+  ok(compile(old, ix).warnings.some(w => w.includes('a place off')), 'one it can’t find is said');
+
+  const here = dirname(fileURLToPath(import.meta.url));
+  const dll = join(here, '..', '..', 'tests', 'MergeTest', 'bin', 'Release', 'net6.0', 'MergeTest.dll');
+  if (existsSync(dll)) {
+    const dir = mkdtempSync(join(tmpdir(), 'rec-test-'));
+    try {
+      const game = join(dir, 'game'), modDir = join(dir, 'mod'), outDir = join(dir, 'out');
+      mkdirSync(game); mkdirSync(join(modDir, 'data'), { recursive: true });
+      for (const e of rx.files) writeFileSync(join(game, `${e.file}.json`), JSON.stringify({ items: e.records }));
+      for (const f of ['_Variables', 'ConditionalInstructionData', '_GameFlow']) if (!existsSync(join(game, `${f}.json`))) writeFileSync(join(game, `${f}.json`), JSON.stringify({ items: [] }));
+      writeFileSync(join(game, '_StoryPacks.json'), JSON.stringify({ items: [{ NameInDatabase: PACK, VariableSets: [] }] }));
+      for (const [name, content] of Object.entries(modFiles(m, out))) { mkdirSync(dirname(join(modDir, name)), { recursive: true }); writeFileSync(join(modDir, name), content as any); }
+      const log = execFileSync('dotnet', [dll, game, modDir, outDir]).toString();
+      const read = (f: string) => JSON.parse(readFileSync(join(outDir, `${f}.json`), 'utf8')).items as any[];
+      ok(JSON.stringify(read('SummaryData')[0].SummaryProperties.Lines) === '["Y","B","X","D"]', 'merged: each put where the form showed it: ' + JSON.stringify(read('SummaryData')[0].SummaryProperties.Lines));
+      const o = read('DecisionData').find(x => x.NameInDatabase === 'RecTest_Bridge2')?.DecisionProperties.Options;
+      ok(o && o.length === 2 && o[0].Text === 'Ask the unions' && o[1].Text === 'Wait a year' && o[1].Condition === '(BaseGame.Budget > 2) && (RecTest.FinanceAngry == false)', 'merged new decision: the changes on the option the form showed: ' + JSON.stringify(o));
+      ok(read('DecisionData').find(x => x.NameInDatabase === DECISION.NameInDatabase).DecisionProperties.Options.length === 2, 'the template is unchanged');
+      ok(!/problem|NOT /i.test(log), 'merged without problems: ' + log);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+}
+
 // ---- An older project (without the type's fields) loads ----
 {
   const old: any = { ...project(), items: [{ id: 'x', type: 'recordedit', key: 'Old_Rec', title: 'Old', file: 'BillData', record: BILL.NameInDatabase, changes: [{ op: 'bogus', path: 1 }, null] }] };

@@ -94,6 +94,7 @@
       : { op: 'remove', path: listPath, value: el, label: String(el) };
     const made = makeChange(rec, c);
     if (kind === 'list') made.fp = fpOf(el);
+    made.place = index;
     item.changes.push(made);
   }
   const fpOf = (v: unknown) => fpValue(v ?? null);
@@ -224,7 +225,7 @@
                   {#if (o.op === 'set' || o.op === 'append') && problem(o.op === 'set' ? r.kind : '', o.draft)}<p class="badtext">It {problem(r.kind, o.draft)}.</p>{/if}
                   <div class="btns">
                     {#if o.op === 'append' || o.op === 'insert'}
-                      <label class="at">at place <NumberInput min={0} bind:value={() => o.at ?? 0, v => { o.at = v ?? 0; o.op = v && v > 0 ? 'insert' : 'append'; }} blank /> <small>(empty or 0: at the end)</small></label>
+                      <label class="at">at place <NumberInput min={0} bind:value={() => o.at ?? 0, v => { o.at = v ?? 0; o.op = v && v > 0 ? 'insert' : 'append'; }} blank /> <small>(empty or 0: at the end). Places count the game’s list as shown here; what you take out of it is made up for.</small></label>
                     {/if}
                     <button class="primary small" onclick={() => commit(r.kind)}>Keep this change</button>
                     <button class="small" onclick={() => (open = null)}>Cancel</button>

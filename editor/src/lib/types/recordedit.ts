@@ -29,8 +29,11 @@ export interface RecChange {
   value?: unknown;
   /** append, insert: what is added. */
   values?: unknown[];
-  /** insert: the place (0 = first). */
+  /** insert: the place among the game's elements, as the form lists them (0 = first); the editor works out where that is
+   *  after the item's own removals and earlier insertions (insertPlaces). */
   at?: number;
+  /** remove: the element's place in the game's list when it was taken out (for insertPlaces). */
+  place?: number;
   /** and, or: the rule. */
   rule?: string;
   /** do: the changes; text: the text added. */
@@ -70,8 +73,53 @@ export function makeChange(rec: Record<string, any> | undefined, c: RecChange): 
     const game = String(valueAt(rec, c.path) ?? '').trim();
     out.sep = !game || game.endsWith(';') ? '\n' : ';\n';
   }
+  if (c.op === 'remove' && out.place === undefined) { const p = gamePlace(rec, c); if (p >= 0) out.place = p; }
   return out;
 }
+
+/** The place of the element a removal takes out, in the game's list (-1 when it isn't there). */
+function gamePlace(rec: Record<string, any> | undefined, c: RecChange): number {
+  const list = valueAt(rec, c.path);
+  if (!Array.isArray(list)) return -1;
+  return c.fp ? list.findIndex(x => fpValue(x) === c.fp) : list.findIndex(x => x === c.value);
+}
+
+/**
+ * Where each "put at place N" lands when the game merges the item's changes in order: removals, then additions at the
+ * end, then insertions by their place. N counts the game's elements as the form lists them; an element the item takes
+ * out before it moves it one place up, and what an earlier insertion put before it one place down. Returns the place the
+ * runtime's "$insert" gets for each insertion, and the insertions whose list has a removal of unknown place (an older
+ * project made before places were noted, with no records index to look them up in).
+ */
+export function insertPlaces(changes: RecChange[], rec: Record<string, any> | undefined): { at: Map<RecChange, number>; unsure: RecChange[] } {
+  const at = new Map<RecChange, number>(), unsure: RecChange[] = [];
+  const lists = new Set(changes.filter(c => c.op === 'insert').map(c => c.path));
+  for (const path of lists) {
+    const places: number[] = [];
+    let unknown = false;
+    for (const r of changes.filter(c => c.op === 'remove' && c.path === path)) {
+      const p = r.place ?? gamePlace(rec, r);
+      if (p >= 0) places.push(p); else unknown = true;
+    }
+    const ins = changes.filter(c => c.op === 'insert' && c.path === path).map((c, i) => ({ c, i })).sort((a, b) => (a.c.at ?? 0) - (b.c.at ?? 0) || a.i - b.i);
+    let added = 0;
+    for (const { c } of ins) {
+      const n = c.at ?? 0;
+      at.set(c, Math.max(0, n - places.filter(p => p < n).length + added));
+      added += (c.values ?? []).length;
+      if (unknown) unsure.push(c);
+    }
+  }
+  return { at, unsure };
+}
+
+/** The changes in the order the game merges them: inside fields and list elements first, then what takes from and adds
+ *  to the lists, insertions by their place. */
+export function mergeOrder(changes: RecChange[]): RecChange[] {
+  return changes.map((c, i) => ({ c, i })).sort((a, b) => (RANK.get(a.c.op) ?? 9) - (RANK.get(b.c.op) ?? 9)
+    || (a.c.op === 'insert' && b.c.op === 'insert' && a.c.path === b.c.path ? (a.c.at ?? 0) - (b.c.at ?? 0) : 0) || a.i - b.i).map(x => x.c);
+}
+const LIST_OPS = new Set<RecOp>(['remove', 'append', 'insert']);
 
 /** Changes whose game value moved since they were made (the record's field or the list element they are in). */
 export function staleChanges(rec: Record<string, any> | undefined, changes: RecChange[]): RecChange[] {
@@ -92,7 +140,7 @@ export function describeChange(c: RecChange): string {
   switch (c.op) {
     case 'set': return `${f}: ${short(c.value)}`;
     case 'append': return `${f}: add ${(c.values ?? []).map(short).join(', ')}`;
-    case 'insert': return `${f}: put ${(c.values ?? []).map(short).join(', ')} at place ${(c.at ?? 0) + 1}`;
+    case 'insert': return `${f}: put ${(c.values ?? []).map(short).join(', ')} at place ${(c.at ?? 0) + 1} of the game’s list`;
     case 'remove': return `${f}: take out ${c.label ?? short(c.value)}`;
     case 'or': return `${f}: also if ${c.rule}`;
     case 'and': return `${f}: only if also ${c.rule}`;
@@ -167,7 +215,20 @@ export const recordedit: ContentType = {
     for (const r of changes.filter(c => c.op === 'remove' && c.fp))
       for (const c of changes) if (c !== r && c.op !== 'remove' && c.efp === r.fp && c.path.startsWith(r.path + '.'))
         ctx.err(`“${fieldLabel(elementPath(c.path))}” is taken out and also changed. Drop one of the two.`);
+    // An earlier item of the mod that takes out or puts in elements of a list this one reaches into by place: the game
+    // merges items in order, so the place would point at another element, and the game skips the change.
+    if (it.mode === 'edit' && !it.remove) {
+      const before = ctx.mod.items.slice(0, Math.max(0, ctx.mod.items.indexOf(it)))
+        .filter(o => o.type === 'recordedit' && o.mode === 'edit' && !o.remove && o.file === it.file && o.record === it.record);
+      for (const o of before) for (const l of new Set((o.changes as RecChange[]).filter(c => c.op === 'remove' || c.op === 'insert').map(c => c.path))) {
+        const hit = changes.find(c => c.path.startsWith(l + '.') && /^\d+(\.|$)/.test(c.path.slice(l.length + 1)));
+        if (hit) ctx.warn(`“${o.title || o.key}”, before this, takes out or puts in elements of “${fieldLabel(l)}”, so “${fieldLabel(hit.path)}” would point at another element, and the game skips the change. Make the changes in that item instead.`);
+      }
+    }
     const rx = rxOf(ctx.pack);
+    const tmplNow = rxRecord(rx, it.file, it.record) ?? Object.values(rxOfAll()).map(r => rxRecord(r, it.file, it.record)).find(Boolean);
+    for (const c of insertPlaces(changes, tmplNow).unsure)
+      ctx.warn(`“${fieldLabel(c.path)}”: the editor can’t tell where the elements you take out were, so “put at place ${(c.at ?? 0) + 1}” may land a place off. Take them out again (drop and redo the change) to fix it.`);
     if (!rx) { ctx.warn(`Connect the records index of ${ctx.storyName} (Set up, step 3) to check this against your game.`); return; }
     const e = rxEntry(rx, it.file);
     const rec = rxRecord(rx, it.file, it.record);
@@ -210,7 +271,9 @@ export const recordedit: ContentType = {
   compile(it, ctx) {
     if (!it.file || !it.record) return;
     const file = it.file as string, name = it.record as string;
-    const changes = [...(it.changes as RecChange[])].sort((a, b) => (RANK.get(a.op) ?? 9) - (RANK.get(b.op) ?? 9));
+    const changes = mergeOrder(it.changes as RecChange[]);
+    const tmpl = rxRecord(rxOf(ctx.pack), file, name) ?? Object.values(rxOfAll()).map(r => rxRecord(r, file, name)).find(Boolean);
+    const places = insertPlaces(changes, tmpl).at;
     if (it.mode === 'edit' && it.remove) { ctx.add(file, { NameInDatabase: name, $remove: true }); ctx.use(RECORD_OPS_REMOVE); return; }
     if (changes.some(c => needsNewKit(c, it.mode))) ctx.use(RECORD_OPS);
 
@@ -232,21 +295,16 @@ export const recordedit: ContentType = {
     const doText = (c: RecChange) => (c.sep ?? '\n') + (changesHaveIf(String(c.text ?? '')) ? viaInstruction(String(c.text)) : String(c.text ?? '').trim());
 
     if (it.mode === 'new') {
-      // One new record: the template's fields, then every change over them (the runtime's "$clone").
+      // One new record: the template's fields, then every change over them (the runtime's "$clone"). What takes from or
+      // adds to its lists follows as patches of the new record, in the order edits of a game record have, so places in
+      // its lists count the template's elements, as the form shows them (the runtime applies a record's own "$insert"
+      // before its "$set" and "$removeFrom").
       const rec: Record<string, any> = { Id: ctx.id(`entity/${it.key}`), IsWIP: false, Notes: `Made with the mod kit editor (${ctx.mod.id})`, StoryPacks: [ctx.pack], NameInDatabase: it.key, $clone: name };
       const op = (k: string) => (rec[k] ??= {}) as Record<string, any>;
       for (const c of changes) {
+        if (c.efp) op('$expect')[elementPath(LIST_OPS.has(c.op) ? c.path + '.x' : c.path)] = c.efp;
+        if (LIST_OPS.has(c.op)) continue;
         if (c.op === 'set') { if (throughList(c.path)) op('$set')[c.path] = valueOf(c); else nest(rec, c.path, valueOf(c)); }
-        else if (c.op === 'append') op('$append')[c.path] = [...(op('$append')[c.path] ?? []), ...(c.values ?? [])];
-        else if (c.op === 'insert') {
-          const cur = op('$insert')[c.path];
-          if (cur && cur.at !== c.at) ctx.warn(`Two places are given in “${fieldLabel(c.path)}”; the first is used for both.`);
-          op('$insert')[c.path] = { at: cur?.at ?? c.at ?? 0, values: [...(cur?.values ?? []), ...(c.values ?? [])] };
-        }
-        else if (c.op === 'remove') {
-          const r = (op('$removeFrom')[c.path] ??= {});
-          if (c.fp) (r.fingerprints ??= []).push(c.fp); else (r.values ??= []).push(c.value);
-        }
         else if (c.op === 'and') op('$andRule')[c.path] = op('$andRule')[c.path] ? `(${op('$andRule')[c.path]}) && (${String(c.rule).trim()})` : String(c.rule).trim();
         else if (c.op === 'or') {
           op('$prependText')[c.path] = '(';
@@ -255,16 +313,18 @@ export const recordedit: ContentType = {
         }
         else if (c.op === 'do') op('$appendText')[c.path] = (op('$appendText')[c.path] ?? '') + doText(c);
         else if (c.op === 'text') op('$appendText')[c.path] = (op('$appendText')[c.path] ?? '') + String(c.text ?? '');
-        if (c.efp) op('$expect')[elementPath(c.op === 'append' || c.op === 'insert' || c.op === 'remove' ? c.path + '.x' : c.path)] = c.efp;
       }
       ctx.add(file, rec);
-      return;
     }
 
+    // A change of a game record: one patch per change. A new record's list changes: patches of the new record, whose
+    // fingerprints the new record checked against its template above.
+    const target = it.mode === 'new' ? String(it.key) : name;
     for (const c of changes) {
-      const patch: Record<string, any> = { NameInDatabase: name, $patch: true };
+      if (it.mode === 'new' && !LIST_OPS.has(c.op)) continue;
+      const patch: Record<string, any> = { NameInDatabase: target, $patch: true };
       const expect: Record<string, string> = {};
-      if (c.efp) expect[elementPath(c.op === 'append' || c.op === 'insert' || c.op === 'remove' ? c.path + '.x' : c.path)] = c.efp;
+      if (c.efp && it.mode !== 'new') expect[elementPath(LIST_OPS.has(c.op) ? c.path + '.x' : c.path)] = c.efp;
       const parts = c.path.split('.'), last = parts.at(-1)!, parent = parts.slice(0, -1).join('.');
       switch (c.op) {
         case 'set':
@@ -277,7 +337,7 @@ export const recordedit: ContentType = {
           else if (parent) nest(patch, `${parent}.$append`, { [last]: c.values ?? [] }); else patch.$append = { [last]: c.values ?? [] };
           break;
         case 'insert': {
-          const spec = { at: c.at ?? 0, values: c.values ?? [] };
+          const spec = { at: places.get(c) ?? c.at ?? 0, values: c.values ?? [] };
           if (throughList(c.path)) patch.$insert = { [c.path]: spec };
           else if (parent) nest(patch, `${parent}.$insert`, { [last]: spec }); else patch.$insert = { [last]: spec };
           break;
