@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fileName } from '../lib/records.ts';
   import { app, build, loadHandle, dxFor } from '../lib/state.svelte.ts';
   import { download as save, writeFiles } from '../lib/exporter.ts';
   import { modFilesNow, modZipNow } from '../lib/sync.svelte.ts';
@@ -75,6 +76,10 @@
       case 'decision': case 'bill': return { where: 'On the map, at its place, in its step' };
       case 'report': return { where: 'The turn’s reports (on the map, at its place)' };
       case 'codex': return { where: 'The codex, once unlocked' };
+      case 'recordedit': {
+        const what = it.file ? `${fileName(it.file).toLowerCase()} “${it.record}”` : 'no record picked';
+        return { where: it.mode === 'new' ? `Wherever the game shows its ${it.file ? fileName(it.file).toLowerCase() : 'record'}s: your ${it.key}, made from ${what}` : it.remove ? `Nowhere: it removes the ${what}` : `Wherever the game shows the ${what}` };
+      }
       default: { const ty = typeById(it.type); return { where: ty ? `Where the game shows ${ty.plural.toLowerCase()}` : '' }; }
     }
   }

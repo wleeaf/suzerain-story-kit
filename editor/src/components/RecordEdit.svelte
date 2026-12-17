@@ -77,9 +77,9 @@
     if (!open) return;
     const o = open;
     const c: RecChange = { op: o.op, path: o.path };
-    if (o.op === 'set') c.value = o.draft;
-    else if (o.op === 'append') c.values = [o.draft];
-    else if (o.op === 'insert') { c.values = [o.draft]; c.at = Math.max(0, (o.at ?? 1) - 1); }
+    if (o.op === 'set') c.value = $state.snapshot(o.draft);
+    else if (o.op === 'append') c.values = [$state.snapshot(o.draft)];
+    else if (o.op === 'insert') { c.values = [$state.snapshot(o.draft)]; c.at = Math.max(0, (o.at ?? 1) - 1); }
     else if (o.op === 'and' || o.op === 'or') c.rule = String(o.draft ?? '').trim();
     else c.text = String(o.draft ?? '');
     item.changes.push(makeChange(rec, c));
