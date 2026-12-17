@@ -284,6 +284,7 @@ static class SelfTest
             Steps();
             Turns();
             StepCodeCases();
+            VariableStartCases();
             AtomicWrite();
             ConversationEditCases();
             FlowNodeEditCases();
@@ -799,6 +800,26 @@ static class SelfTest
             var rec = recs.Single();
             Ok(rec.Placed.Count == 1 && rec.NotPlaced.Count == 9 && StepCode(db, 1, 1) == "X.Ok = 1;", $"1 applied, 9 not: {rec.Placed.Count}/{rec.NotPlaced.Count}: " + string.Join(" | ", rec.NotPlaced));
         }
+    }
+
+    static void VariableStartCases()
+    {
+        Case("a game memory item's starting value: a patch by name, guarded by the game's value");
+        var sm = NewStoryMods("varstart");
+        Mod(sm, "1-a", M("a"), ("_Variables.json", $$"""
+            {"items": [{"name": "Set.B", "$patch": true, "$expect": {"value": "{{Fingerprint.Text("1")}}"}, "value": "7"},
+                       {"name": "Set.A", "$patch": true, "$expect": {"value": "{{Fingerprint.Text("True")}}"}, "value": "True"}]}
+            """));
+        Mod(sm, "2-b", M("b"), ("_Variables.json", $$"""
+            {"items": [{"name": "Set.B", "$patch": true, "$expect": {"value": "{{Fingerprint.Text("1")}}"}, "value": "9"}]}
+            """));
+        var (db, recs, _) = Load(sm);
+        var vars = Items(db, "_Variables");
+        string Val(string n) => vars.First(v => v!["name"]!.GetValue<string>() == n)!["value"]!.GetValue<string>();
+        var ra = recs.Single(r => r.ModId == "a"); var rb = recs.Single(r => r.ModId == "b");
+        Ok(ra.Patched.Contains("Set.B") && ra.NotExpected.Any(x => x.StartsWith("Set.A")) && Val("Set.A") == "False", "a fitting patch applies; one whose game value changed is left out: " + string.Join(" | ", ra.NotExpected));
+        Ok(Val("Set.B") == "9" && rb.Patched.Contains("Set.B") && rb.Problems.Concat(rb.Notes).Concat(rb.NotExpected).Any(x => x.Contains("'a'")), "a later mod's patch of the same item goes on top and names the earlier mod: " + string.Join(" | ", rb.Problems.Concat(rb.Notes)));
+        Ok(vars.Count == 2 && vars.All(v => v!["id"] != null), "no item added, the game's ids kept");
     }
 
     static void AtomicWrite()
