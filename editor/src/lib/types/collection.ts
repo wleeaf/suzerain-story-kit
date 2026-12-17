@@ -17,7 +17,7 @@ export const collection: ContentType = {
   keyWord: 'Keepsake',
   parts: [
     { title: 'The keepsake', fields: [
-      { key: 'picture', kind: 'image', label: 'Picture', hint: 'The object on a clear background, about square.' },
+      { key: 'picture', kind: 'image', label: 'Picture', hint: 'The object on a clear background, about square. The collection shows it in its list and, cut out to its shape, in its large view.' },
       { key: 'group', kind: 'text', label: 'Group', hint: 'The heading it is listed under, like the game’s “Investment”.', placeholder: 'e.g. Gifts' },
       { key: 'description', kind: 'longtext', rows: 4, label: 'Text', hint: 'What it is and why the player has it.', placeholder: 'e.g. A tin pin the dockers gave you…' },
     ] },
