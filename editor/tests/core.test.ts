@@ -2369,13 +2369,16 @@ if (needIndex('New panels: top-bar stats, a graph, a reminder panel, an assignme
   m.conversations.push(c);
   const o = compile(m, ix);
   ok(o.errors.length === 0 && !o.warnings.some(w => w.includes('No change') || w.includes('no change does')), 'the panels compile, and a generic call opens them: ' + [...o.errors, ...o.warnings].join(' / '));
-  ok(o.warnings.some(w => w.includes('doesn’t keep a stat shown by a change')), 'a stat shown by a change: a warning that saves don’t keep it');
+  ok(!o.warnings.some(w => w.includes('keep') && w.includes('save')), 'a stat shown by a change: no warning about saves (the Story Kit keeps it): ' + o.warnings.join(' / '));
   const rec = (file: string, name: string) => o.files[file]?.items.find((x: any) => x.NameInDatabase === name);
   const hs = rec('HUDStatData', amount.key)?.HUDStatProperties;
   ok(hs?.StatVariable === 'PanelTest.Stat_UnionStrength' && hs.MaxValue === 'PanelTest.Stat_UnionStrength_Max' && hs.ModifiersTotalVariable === 'PanelTest.Stat_UnionStrength_ModifiersTotal' && hs.IsStatValueColored === true,
     'an amount: its record and memory items');
   const vals = new Map(o.files._Variables.items.map((v: any) => [v.name, v.value]));
   ok(vals.get('PanelTest.Stat_UnionStrength') === '5' && vals.get('PanelTest.Stat_UnionStrength_Max') === '10' && vals.get('PanelTest.Stat_UnionStrength_Min') === '0', 'its value, highest and lowest start as written');
+  ok(vals.get('PanelTest.Stat_UnionStrength_OnTopBar') === 'True' && vals.get('PanelTest.Stat_UnionMood_OnTopBar') === 'False' && !vals.has('PanelTest.Stat_Fatigue_OnTopBar')
+    && o.files._Variables.items.find((v: any) => v.name === 'PanelTest.Stat_UnionMood_OnTopBar')?.type === 'Boolean',
+    'whether a stat is on the top bar, for saves: yes from the start, no until a change shows it; a meter has none');
   const slots = o.files.HUDPanelData?.items.find((x: any) => x.NameInDatabase === 'Rizia_HUD')?.HUDPanelProperties?.$append?.HUDSlots;
   ok(JSON.stringify(slots) === JSON.stringify([amount.key]), 'shown from the start: a slot on Rizia’s top bar; shown by a change, or a meter: none: ' + JSON.stringify(slots));
   const ts = rec('HUDTextStatData', words.key)?.HUDTextStatProperties;

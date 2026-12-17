@@ -2,10 +2,13 @@
 // HUDTextStatData, like The Neutral Lens's Ratings: Abysmal … Booming), or a meter beside the player's portrait with
 // tiers (its HUDPortraitStatData, like The Neutral Lens's Stress). Its value is a memory item of the mod, changed by
 // the mod's changes like any other. An amount or words are on the top bar from the start (a slot added to the story's
-// HUDPanelData), or once a change shows it ("AddHUDSlot"); "RemoveHUDSlot" takes it away again. The top bar
+// HUDPanelData), or once a change shows it ("AddHUDSlot"); "RemoveHUDSlot" takes it away again. The game keeps the slots
+// in that record only, not in saves: a yes/no memory item of the stat (its value's name and "_OnTopBar") holds whether
+// it is shown, and Story Kit 0.3.0 sets it when a slot is added or removed and puts the slots back from it when a save
+// is loaded (runtime HudSlotsKit). The top bar
 // (HUDPanel) only makes amounts and words; the meter is the bottom-left panel's, which shows the one portrait stat of
 // the story (Sordland and Rizia have none, The Neutral Lens has Stress).
-import { keyBody, modSet } from '../model.ts';
+import { keyBody, modSet, type VarType } from '../model.ts';
 import { flagName, ofStory, type ContentType, type Ctx } from './schema.ts';
 
 export const STAT_KINDS: [string, string][] = [['amount', 'An amount (like Budget)'], ['words', 'A word for a level (like Ratings)'], ['meter', 'A meter by the player’s portrait, with tiers (like Stress)']];
@@ -23,7 +26,7 @@ const isKind = (k: string) => (it: any) => it.kind === k;
 export function statVars(it: any, mod: { id: string; name: string; variables: any[] } & Record<string, any>) {
   const body = keyBody(mod as any, it.key), set = modSet(mod as any);
   const n = (k: string) => flagName(set, 'Stat', `${body}${k}`);
-  return { value: n(''), max: n('_Max'), min: n('_Min'), total: n('_ModifiersTotal'), tier: n('_Tier'), tierStart: (i: number) => n(`_Tier${i + 1}_From`) };
+  return { value: n(''), onTopBar: n('_OnTopBar'), max: n('_Max'), min: n('_Min'), total: n('_ModifiersTotal'), tier: n('_Tier'), tierStart: (i: number) => n(`_Tier${i + 1}_From`) };
 }
 
 /** The story's top bar (HUDPanelData). */
@@ -68,9 +71,12 @@ export const hudstat: ContentType = {
     veryBad: '', bad: '', neutral: '', good: '', veryGood: '', lowerBetter: false, tiers: [{ from: 0, changes: '' }], shown: 'start' }),
   memory: (it, mod) => {
     const v = statVars(it, mod), what = `the top-bar stat “${it.title}”`;
-    const num = (name: string, value: any, d: string) => ({ name, type: 'Integer' as const, value: String(Math.round(Number(value) || 0)), description: `Made by the editor: ${d}` });
+    const num = (name: string, value: any, d: string) => ({ name, type: 'Integer' as VarType, value: String(Math.round(Number(value) || 0)), description: `Made by the editor: ${d}` });
     const out = [num(v.value, it.kind === 'words' ? Math.max(-2, Math.min(2, Number(it.start) || 0)) : it.start, `the value of ${what}.`)];
     if (it.kind !== 'words') out.push(num(v.max, it.max, `the highest value of ${what}.`), num(v.min, it.min, `the lowest value of ${what}.`));
+    // Whether it is on the top bar, kept in saves (the Story Kit sets it as slots are added and removed, and puts the
+    // slot back from it when a save is loaded).
+    if (it.kind !== 'meter') out.push({ name: v.onTopBar, type: 'Boolean' as VarType, value: it.shown === 'change' ? 'False' : 'True', description: `Made by the editor: ${what} is on the top bar (the Story Kit keeps it in saves).` });
     if (it.kind === 'amount') out.push(num(v.total, 0, `the sum of ${what}’s resource lines (the game keeps it).`));
     if (it.kind === 'meter') {
       out.push(num(v.tier, 0, `the tier ${what} is in (the game keeps it).`));
@@ -108,9 +114,6 @@ export const hudstat: ContentType = {
       if (game) ctx.warn(`${ctx.storyName} has its own meter by the portrait (${game.title ?? game.name}); the game shows only one.`);
     } else if (it.shown === 'change') {
       if (!ctx.opened.has(it.key)) ctx.warn('It is shown once a change shows it, but no change does. Use “Show a top-bar stat” in a change, or show it from the start.');
-      // Seen in the game (4.0): a slot AddHUDSlot added is not in the save, so a save loaded in a new session shows
-      // the top bar without it.
-      else ctx.warn('The game doesn’t keep a stat shown by a change in its saves: after loading a save it is gone until the change runs again. Show it from the start if it must stay.');
     }
   },
 

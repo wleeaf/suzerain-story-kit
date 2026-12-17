@@ -48,6 +48,7 @@ export const KIT_FEATURES: KitFeature[] = [
   // Runtime 0.3.0: "$turns" (GameFlowOps) and the chapter cards it shows (ChapterCards).
   { version: '0.3.0', what: 'new turns and chapter cards', uses: (_mod, out) => !!out.uses?.includes('turns') },
   { version: '0.3.0', what: 'new characters', uses: mod => mod.items.some(i => i.type === 'character') },
+  // 0.3.0 also keeps a stat's slot in saves (runtime HudSlots, from the stat's _OnTopBar memory item).
   { version: '0.3.0', what: 'new top-bar stats', uses: (_mod, out) => !!out.uses?.includes('hudstat') },
   { version: '0.3.0', what: 'new graphs, reminder and assignment panels, keepsakes, codex topics and tooltips', uses: (_mod, out) => !!out.uses?.includes('panels') },
 ];
