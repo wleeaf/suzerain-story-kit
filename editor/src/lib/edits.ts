@@ -5,8 +5,10 @@
 import type { FlowGraph, FlowNode } from './compile.ts';
 import { fpNode } from './fingerprint.ts';
 
-export type EditOpName = 'insertAfter' | 'addScene' | 'addChanges' | 'redirect' | 'addOption' | 'gate' | 'hide' | 'replaceText';
-export const EDIT_OPS: EditOpName[] = ['insertAfter', 'addScene', 'addChanges', 'redirect', 'addOption', 'gate', 'hide', 'replaceText'];
+export type EditOpName = 'insertAfter' | 'addScene' | 'addChanges' | 'redirect' | 'addOption' | 'gate' | 'hide' | 'replaceText' | 'setCode' | 'relink';
+export const EDIT_OPS: EditOpName[] = ['insertAfter', 'addScene', 'addChanges', 'redirect', 'addOption', 'gate', 'hide', 'replaceText', 'setCode', 'relink'];
+/** The ops a Story Kit older than 0.3.0 doesn't know (lib/kitversion.ts). */
+export const OPS_0_3: EditOpName[] = ['setCode', 'relink'];
 
 /** One edit, as written to data/_ConversationEdits.json. */
 export interface EditOp {
@@ -19,6 +21,10 @@ export interface EditOp {
   after?: boolean;
   /** addOption after a line: more lines (beside the anchor) whose menus get the same new option. */
   also?: { id: string; expect: string }[];
+  /** setCode: the new Lua, how it joins the game's (set, append, and, or), and the rule it waits on (Story Kit 0.3.0). */
+  expression?: string; mode?: 'set' | 'append' | 'and' | 'or'; only?: string;
+  /** relink: the link it changes or removes (a jump's target now). */
+  from?: string;
 }
 export interface EditResult {
   id: string; op: string; applied: boolean; reason: string; nodes: string[];
@@ -79,9 +85,26 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
   if (e.to) {
     to = e.to.id;
     if (!to || !N[to]) throw new Failed(`the line it continues to (${to || 'none'}) is not in the game any more`);
-    if (N[to].Parent !== parent) throw new Failed(`the line it continues to (${to}) is not in the same part of the conversation as ${e.anchor}`);
+    const jump = e.op === 'relink' && anchor.type === 'FlowJump';
+    if (jump ? to === g.dialogueId : N[to].Parent !== parent)
+      throw new Failed(jump ? `the node it jumps to (${to}) is not part of '${e.conversation}'` : `the line it continues to (${to}) is not in the same part of the conversation as ${e.anchor}`);
     expect(N, to, e.to.expect, 'line it continues to', changedBy, mod);
   } else if (e.op === 'redirect') throw new Failed('a redirect needs “to”: the line to continue at');
+
+  if (e.op === 'relink') { relink(g, e, anchor, parent, pin, to); return; }
+  if (e.op === 'setCode') {
+    const cond = anchor.type === 'FlowCondition';
+    if (!cond && anchor.type !== 'FlowInstruction') throw new Failed('only an instruction’s changes or a condition’s rule can be changed this way');
+    const mode = e.mode ?? 'set';
+    if (e.expression === undefined) throw new Failed('a setCode needs “expression”');
+    if (!['set', 'append', 'and', 'or'].includes(mode)) throw new Failed(`“${mode}” is not a way to change code the runtime knows (set, append, and, or)`);
+    if (cond ? mode === 'append' : mode === 'and' || mode === 'or') throw new Failed(cond ? 'a condition’s rule can be set, or combined with “and” or “or”' : 'an instruction’s changes can be set, or added to with “append”');
+    if (cond && !e.expression.trim()) throw new Failed('a condition needs a rule (“true” for one that always holds)');
+    if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, before: nodeFp(anchor) });
+    anchor.Expression = combineCode(cond, mode, anchor.Expression ?? '', e.expression, (e.only ?? '').trim());
+    anchor.f = undefined;
+    return;
+  }
 
   // Lines of the game the new nodes link to, and the other menus an option joins: beside the anchor and unchanged.
   const beside = (list: { id: string; expect: string }[] | undefined, what: string) => {
@@ -199,6 +222,7 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
         if (anchor.IsStartNode) { anchor.IsStartNode = false; target.IsStartNode = true; }
         break;
       }
+      if (anchor.type !== 'FlowDialogueFragment') throw new Failed('only a line’s text can be replaced');
       if (e.text === undefined && e.menuText === undefined) throw new Failed('a replaceText needs “text” or “menuText” (or new nodes and a rule)');
       if (e.speaker !== undefined) {
         const sp = e.speaker === '$player' ? speakers.player : e.speaker === '$action' ? speakers.action || speakers.player : e.speaker;
@@ -213,6 +237,49 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
       break;
   }
   for (const n of created) { delete (n as any).$option; delete (n as any).$copyOf; N[n.Id] = n; r.nodes.push(n.Id); }
+}
+
+/** An instruction's or condition's new Lua, as the runtime writes it (ConversationEdits.Combine): `add` set in place of
+ *  `old`, added to it, or combined with it; with `only`, the change holds only while that rule does. */
+export function combineCode(cond: boolean, mode: string, old: string, add: string, only: string): string {
+  const none = !old.trim();
+  if (cond) {
+    let o = old.trim();
+    const n = add.trim();
+    if (!only) return mode === 'set' || none ? n : mode === 'and' ? `(${o}) && (${n})` : `(${o}) || (${n})`;
+    if (none) o = 'true';
+    return mode === 'set' ? `((${only}) && (${n})) || (!(${only}) && (${o}))` : mode === 'and' ? `(${o}) && (!(${only}) || (${n}))` : `(${o}) || ((${only}) && (${n}))`;
+  }
+  if (!only) return mode === 'append' && !none ? old.trimEnd() + '\n' + add : add;
+  const block = (t: string) => t.trim().split('\n').map(l => '  ' + l.trimEnd()).join('\n');
+  if (mode === 'append') return (none ? '' : old.trimEnd() + '\n') + `if ${only} then\n${block(add)}\nend`;
+  return none ? `if ${only} then\n${block(add)}\nend` : `if ${only} then\n${block(add)}\nelse\n${block(old)}\nend`;
+}
+
+/** relink: a jump's target, or one link of an output pin, changes (ConversationEdits.Relink). */
+function relink(g: FlowGraph, e: EditOp, anchor: FlowNode, parent: string, pin: number, to: string | undefined) {
+  const from = e.from;
+  if (e.nodes !== undefined) throw new Failed('a relink adds no nodes');
+  if (anchor.type === 'FlowJump') {
+    if (!to) throw new Failed('a jump’s new target needs “to”');
+    if (!from) throw new Failed('a jump’s relink needs “from”, the node it jumps to now');
+    if ((anchor.Target ?? '') !== from) throw new Failed(`the jump no longer goes to ${from}, as the edit expects`);
+    if (to === e.anchor) throw new Failed('a jump can’t jump to itself');
+    anchor.Target = to;
+    return;
+  }
+  if (!from && !to) throw new Failed('a relink needs “from” (the link to change or remove), “to” (the new link), or both');
+  if (to === e.anchor) throw new Failed('a node can’t lead to itself');
+  if (pin >= anchor.OutputPins.length && from) throw new Failed(`${e.anchor} has no output ${pin}`);
+  const ids = [...(anchor.OutputPins[pin]?.NextNodeIds ?? [])];
+  if (from && !ids.includes(from)) throw new Failed(`${e.anchor} no longer leads to ${from}, as the edit expects`);
+  const next = from && to ? [...new Set(ids.map(x => x === from ? to : x))] : to ? (ids.includes(to) ? ids : [...ids, to]) : ids.filter(x => x !== from);
+  if (next.length === 0 && anchor.type !== 'FlowCondition')
+    throw new Failed('removing that link leaves the node with nowhere to go; end the conversation there, or continue at another line, instead');
+  if (from) pinStarts(g, parent);
+  while (anchor.OutputPins.length <= pin) anchor.OutputPins.push({ NextNodeIds: [] });
+  anchor.OutputPins[pin].NextNodeIds = next;
+  if (anchor.IsExitNode && next.length > 0 && to) anchor.IsExitNode = false;
 }
 
 /** The node is as the edit saw it: as the game has it, or as it was before this same mod replaced its text. */

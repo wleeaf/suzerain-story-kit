@@ -7,16 +7,19 @@ import { dxConversation, dxGraph, dxNodes, type DxFile } from '../dialogue.ts';
 import { applyEdits, type EditOp } from '../edits.ts';
 import type { ContentType, Ctx } from './schema.ts';
 
-export type ConvEditOp = 'after' | 'before' | 'option' | 'menuoption' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene';
+export type ConvEditOp = 'after' | 'before' | 'option' | 'menuoption' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene'
+  // Story Kit 0.3.0: the game's own instructions, conditions, jumps, hubs and links.
+  | 'code' | 'alsodo' | 'alsoif' | 'either' | 'remove' | 'retarget' | 'link' | 'unlink';
 export interface ConvEdit {
   id: string;
   op: ConvEditOp;
   /** The game node it is attached to, and that node's fingerprint when the edit was written. */
   anchor: string;
   expect: string;
-  /** What the anchor is: a line, a player's option (a line in a menu), a condition of the game's ("only if"), a step that
-   *  passes the flow on (changes the game makes, or a hub), or something else (a jump). */
-  anchorKind: 'line' | 'option' | 'condition' | 'step' | 'other';
+  /** What the anchor is: a line, a player's option (a line in a menu), a condition of the game's ("only if"), a step
+   *  (changes the game makes), a hub or link that passes the flow on, a jump, or a part (a fragment or dialogue inside
+   *  the conversation). Edits written before Story Kit 0.3.0 call hubs and jumps steps too; "other" is anything else. */
+  anchorKind: 'line' | 'option' | 'condition' | 'step' | 'hub' | 'jump' | 'box' | 'other';
   /** On a condition: lines or changes added where it holds (0) or where it doesn't (1). */
   pin: number;
   /** "Show only if", "Hide only if", "Replace only if", "Continue there only if" (empty: always). */
@@ -38,20 +41,43 @@ export interface ConvEdit {
   sections: Section[];
   /** "Add an option to the menu after this": more lines whose menus get the same option. */
   also: { id: string; expect: string }[];
+  /** Change where it leads, remove a branch: the link changed (a jump's target when the edit was written). */
+  from: string;
 }
 
 /** Compiled.uses: an option added beside an answer that is in more than one of the game's menus (lib/kitversion.ts). */
 export const SEVERAL_MENUS = 'option-in-several-menus';
+/** Compiled.uses: an edit that changes the game's own instructions, conditions or links in place (Story Kit 0.3.0). */
+export const IN_PLACE_USE = 'flow-in-place';
+/** Compiled.uses: an edit of a story's prologue (Story Kit 0.3.0 lists them). */
+export const PROLOGUE_USE = 'prologue-edit';
 
 export const EDIT_LABELS: Record<ConvEditOp, string> = {
   after: 'Add lines after this', before: 'Add lines before this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
   changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
+  code: 'Change it', alsodo: 'Also do…', alsoif: 'Also only if…', either: 'Or if…', remove: 'Remove it',
+  retarget: 'Change where it leads', link: 'Add a way on', unlink: 'Remove a way on',
 };
-/** The actions offered for a line, an option, a condition or a step of the game. */
-export function actionsFor(kind: ConvEdit['anchorKind'], menuAfter = false): ConvEditOp[] {
+/** The labels of the edits as they read on a node of each kind (an instruction's "Change it" is "Change the changes"). */
+export function editLabel(op: ConvEditOp, kind: ConvEdit['anchorKind']): string {
+  if (op === 'code') return kind === 'condition' ? 'Change the rule' : 'Change the changes';
+  if (op === 'remove') return kind === 'condition' ? 'Remove the condition' : 'Remove the changes';
+  if (op === 'retarget' && kind === 'jump') return 'Jump somewhere else';
+  if (op === 'hide' && kind === 'box') return 'Skip this part';
+  if (op === 'only' && kind === 'box') return 'Play only if…';
+  return EDIT_LABELS[op];
+}
+/** The edits that change the game's own nodes in place (setCode, relink): Story Kit 0.3.0. */
+export const IN_PLACE: ConvEditOp[] = ['code', 'alsodo', 'alsoif', 'either', 'remove', 'retarget', 'link', 'unlink'];
+/** The actions offered for a node of the game, by its kind (`links`: how many ways on it has, for a hub or a part). */
+export function actionsFor(kind: ConvEdit['anchorKind'], menuAfter = false, links = 1): ConvEditOp[] {
   const ops: ConvEditOp[] = kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
     : kind === 'line' ? ['after', 'before', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
-    : kind === 'condition' ? ['after', 'before', 'changes'] : kind === 'step' ? ['after', 'before', 'changes'] : [];
+    : kind === 'condition' ? ['code', 'alsoif', 'either', 'remove', 'after', 'before', 'changes']
+    : kind === 'step' ? ['code', 'alsodo', 'remove', 'after', 'before', 'only', 'hide', 'goto']
+    : kind === 'hub' ? ['retarget', 'link', ...(links > 1 ? ['unlink' as const] : []), 'after', 'before', 'changes', 'only', 'hide']
+    : kind === 'jump' ? ['retarget', 'before']
+    : kind === 'box' ? ['only', 'hide', 'after', 'before', 'changes', 'retarget'] : [];
   if (menuAfter && ops.length) ops.splice(kind === 'option' ? 2 : 1, 0, 'menuoption');
   return ops;
 }
@@ -60,7 +86,7 @@ export function newEdit(op: ConvEditOp, anchor: string, expect: string, anchorKi
   return {
     id: uid(), op, anchor, expect, anchorKind, pin: 0, rule: '', body: op === 'after' || op === 'before' || op === 'scene' ? [{ t: 'line', id: uid(), speaker: '', text: '' }] : [],
     option: newOption(), text: '', menu: '', code: '', then: op === 'menuoption' ? 'end' : 'same', target: '', targetExpect: '',
-    sections: [], also: [],
+    sections: [], also: [], from: '',
   };
 }
 
@@ -83,8 +109,11 @@ export function kindOf(dx: DxFile | null, root: string, id: string): ConvEdit['a
   return n ? kindOfNode(n) : 'other';
 }
 export function kindOfNode(n: { k: string; r?: 1 }): ConvEdit['anchorKind'] {
-  return n.k === 'line' ? (n.r ? 'option' : 'line') : n.k === 'if' ? 'condition' : n.k === 'do' || n.k === 'hub' || n.k === 'jump' ? 'step' : 'other';
+  return n.k === 'line' ? (n.r ? 'option' : 'line') : n.k === 'if' ? 'condition' : n.k === 'do' ? 'step'
+    : n.k === 'hub' || n.k === 'link' ? 'hub' : n.k === 'jump' ? 'jump' : n.k === 'box' ? 'box' : 'other';
 }
+/** Can lines and changes go after a node of this kind (a jump has no way on of its own)? */
+const flowsOn = (k: ConvEdit['anchorKind']) => k !== 'other' && k !== 'jump';
 
 /** Compiles an item's edits into ops (and checks them). Returns the ops, in order. */
 export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
@@ -129,7 +158,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     const entryOf = (entries: string[], path: string) => entries.length === 1 ? entries[0] : mk('FlowHub', ctx.id(path), [entries], { DisplayName: 'Start' }, 0);
     const lineOnly = () => { if (e.anchorKind !== 'line' && e.anchorKind !== 'option') err('it can only be attached to a line or an option.'); };
     /** Lines and changes go after a line, an option, a condition (where it holds or where it doesn't) or a step. */
-    const flowOnly = () => { if (e.anchorKind === 'other') err('it can only be attached to a line, an option, a condition or a step of the game.'); };
+    const flowOnly = () => { if (!flowsOn(e.anchorKind)) err(e.anchorKind === 'jump' ? 'nothing follows a jump of the game; add the lines before it, or make it jump somewhere else.' : 'it can only be attached to a node of the game’s conversation.'); };
     const pinOf = () => e.anchorKind === 'condition' && e.pin === 1 ? 1 : 0;
     /** The entry, behind the item's "only while" rule: while it doesn't hold, the game's own continuation plays. */
     const guard = (entry: string, otherwise = '$next') => only ? mk('FlowCondition', ctx.id(P + '/only'), [[entry], [otherwise]], { DisplayName: only.slice(0, 40), Expression: only }, 0) : entry;
@@ -144,7 +173,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
       }
       case 'before': {
         // The game's links to the anchor go to the added lines, which then go on at the anchor.
-        if (e.anchorKind === 'option' || e.anchorKind === 'other') err('lines can be added before a line, a condition or a step of the game, not before an option.');
+        if (e.anchorKind === 'option' || e.anchorKind === 'other') err('lines can be added before a node of the game, not before an option.');
         if (e.body.length === 0) err('it adds no lines. Add a line, or remove the edit.');
         op.op = 'gate';
         op.entry = guard(entryOf(seq(e.body, next(), 1, P), P + '/start'), '$anchor');
@@ -184,7 +213,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
       }
       case 'only':
       case 'hide': {
-        lineOnly();
+        if (!['line', 'option', 'step', 'hub', 'box'].includes(e.anchorKind)) err('it can only be attached to a line, an option, changes, a hub or a part of the game.');
         if (e.op === 'only' && !e.rule.trim()) err('it has no rule. Say when the line shows.');
         ctx.checkExpr(`${where}: the rule`, e.rule, 'condition');
         op.op = e.op === 'only' ? 'gate' : 'hide';
@@ -221,7 +250,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         break;
       }
       case 'goto': {
-        lineOnly();
+        if (!['line', 'option', 'step', 'hub', 'box'].includes(e.anchorKind)) err('it can only be attached to a line, an option, changes, a hub or a part of the game.');
         if (!e.target) err('no line to continue at is picked. Click “Pick the line”.');
         op.op = 'redirect';
         op.to = { id: e.target, expect: e.targetExpect };
@@ -232,11 +261,40 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         }
         break;
       }
+      case 'code': case 'alsodo': case 'alsoif': case 'either': case 'remove': {
+        // The game's own instruction or condition, changed in place (setCode); "only while" goes into the code itself.
+        const cond = e.anchorKind === 'condition';
+        if (!cond && e.anchorKind !== 'step') err('it can only be attached to changes or a condition of the game.');
+        if ((e.op === 'alsodo' && cond) || ((e.op === 'alsoif' || e.op === 'either') && !cond)) err(cond ? 'a condition gets a rule, not changes.' : 'changes get more changes, not a rule.');
+        op.op = 'setCode';
+        const src = e.op === 'remove' ? (cond ? (e.pin === 1 ? 'false' : 'true') : '') : cond ? e.rule.trim() : e.code.trim();
+        if (e.op !== 'remove' && !src) err(cond ? 'it has no rule.' : e.op === 'code' ? 'it has no changes. To take the game’s changes out, use “Remove the changes”.' : 'it has no changes.');
+        if (src) ctx.checkExpr(`${where}: the ${cond ? 'rule' : 'changes'}`, src, cond ? 'condition' : 'instruction');
+        op.expression = src;
+        op.mode = e.op === 'alsodo' ? 'append' : e.op === 'alsoif' ? 'and' : e.op === 'either' ? 'or' : 'set';
+        if (only) op.only = only;
+        break;
+      }
+      case 'retarget': case 'link': case 'unlink': {
+        // Where the game's node leads, changed in place (relink): for good, so not behind "only while".
+        if (only) err('it changes where the game’s conversation goes for good, so it can’t wait on “These edits apply only while”. Put it in an edit item of its own, or use “Continue to…” with a rule on the line before.');
+        op.op = 'relink';
+        const jump = e.anchorKind === 'jump';
+        if (e.op !== 'link') { if (!e.from) err(jump ? 'it doesn’t know where the jump goes now. Remove the edit and add it again.' : 'no way on is picked. Pick the one to change or remove.'); op.from = e.from; }
+        if (e.op !== 'unlink') {
+          if (!e.target) err(jump ? 'no place to jump to is picked. Click “Pick the place”.' : 'no line to lead to is picked. Click “Pick the line”.');
+          op.to = { id: e.target, expect: e.targetExpect };
+        }
+        if (e.op === 'retarget' && e.target && e.target === e.from) err('it leads where it already does.');
+        if (e.anchorKind === 'condition' && e.pin === 1) op.pin = 1;
+        break;
+      }
       default:
         err('it is a kind of edit this editor doesn’t know.');
         return;
     }
     if (!e.anchor) err('it isn’t attached to a line.');
+    if (IN_PLACE.includes(e.op)) ctx.use(IN_PLACE_USE);
     for (const sec of seq.unused?.() ?? []) report && ctx.warn(`${where}: no step continues at the section “${sec.name}”, so it never plays.`);
     if (links.size) op.links = [...links].map(([id, expect]) => ({ id, expect }));
     if (nodes.length) op.nodes = nodes;
@@ -272,6 +330,7 @@ export const convedit: ContentType = {
   },
 
   compile(it, ctx) {
+    if (typeof it.conversation === 'string' && it.conversation.startsWith('$prologue:')) ctx.use(PROLOGUE_USE);
     // An edit already reported as unfinished ("it has no new text") isn't reported again as one the game won't apply.
     const unfinished = new Set<number>();
     const ops = compileEdits(it, { ...ctx, err: (t: string) => { const m = /^Edit (\d+) /.exec(t); if (m) unfinished.add(Number(m[1]) - 1); ctx.err(t); } });

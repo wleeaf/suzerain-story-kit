@@ -18,11 +18,11 @@ import { autoGroups, commonOf, facetsOf, gameValueInfo, groupsMatching, nameWord
 import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
-import { dxGraph, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
-import { applyEdits, menusOf } from '../src/lib/edits.ts';
+import { dxGraph, gamePictures, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
+import { applyEdits, combineCode, menusOf } from '../src/lib/edits.ts';
 import { GamePreview } from '../src/lib/preview.ts';
 import { scriptRows } from '../src/lib/script.ts';
-import { newEdit, type ConvEdit } from '../src/lib/types/convedit.ts';
+import { actionsFor, kindOfNode, newEdit, type ConvEdit } from '../src/lib/types/convedit.ts';
 import { decreeExpects } from '../src/lib/types/decreeedit.ts';
 import { playerOf } from '../src/lib/gameindex.ts';
 import { sampleEdits } from './sample-edits.ts';
@@ -992,6 +992,71 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ok(after.manifest.requiresKit === FIRST_KIT, 'an option added to the menu after a line (“after”) needs nothing newer: ' + after.manifest.requiresKit);
   }
   ok(compile(editMod(all), ix, null).warnings.some(w => w.includes('Connect the dialogue index')), 'without the dialogue index, edits compile and say they can\'t be checked');
+
+  // Story Kit 0.3.0: every flow node of the game's conversation is an anchor; its own changes, rules, jumps and links
+  // change in place (setCode, relink); the prologue is a conversation of its own.
+  {
+    const flow: DxFile = structuredClone(dxf);
+    const nd = flow.dialogues[0].nodes;
+    const x = (id: string) => nd.find(n => n.id === id)!;
+    x('L3').o = [['D1']]; x('L4').o = [['H1']];
+    nd.push({ id: 'D1', k: 'do', x: 'TestMod.Count += 1;', o: [['L5']], f: fpNode('FlowInstruction', '', '', '', 'TestMod.Count += 1;') },
+      { id: 'H1', k: 'hub', o: [['L5', 'L3']], f: fpNode('FlowHub', '', '', '', '') },
+      { id: 'J1', k: 'jump', j: 'L4', o: [[]], f: fpNode('FlowJump', '', '', '', '') },
+      { id: 'B1', k: 'box', n: 'Part', o: [['L5']], f: fpNode('FlowFragment', '', '', '', '') });
+    flow.conversations.push({ name: '$prologue:StoryPack_Rizia', kind: 'prologue', title: 'Prologue', subtitle: '', token: '', dialogue: 'X/Test', root: 'R' });
+    const fn = (id: string) => nd.find(n => n.id === id)!;
+    const on = (op: ConvEdit['op'], id: string, more: Partial<ConvEdit> = {}): ConvEdit => ({ ...newEdit(op, id, fn(id).f, kindOfNode(fn(id))), ...more });
+    ok(['D1', 'K1', 'H1', 'J1', 'B1', 'L1', 'O1'].map(id => kindOfNode(fn(id))).join() === 'step,condition,hub,jump,box,line,option', 'every kind of node is an anchor of its own kind');
+    ok(actionsFor('step').includes('code') && actionsFor('condition').includes('either') && actionsFor('jump').join() === 'retarget,before'
+      && !actionsFor('hub', false, 1).includes('unlink') && actionsFor('hub', false, 2).includes('unlink') && actionsFor('box').includes('hide'), 'the actions offered fit each kind');
+    const flowMod = (edits: ConvEdit[], conv = 'Test_Conv', onlyRule = '') => { const m = editMod(edits); (m.items[0] as any).conversation = conv; (m.items[0] as any).only = onlyRule; return m; };
+    const es = [
+      on('code', 'D1', { code: 'TestMod.Count += 5;' }),
+      on('alsodo', 'D1', { code: 'TestMod.Met = true;' }),
+      on('code', 'K1', { rule: 'TestMod.Count > 3' }),
+      on('alsoif', 'K1', { rule: 'TestMod.Met == true' }),
+      on('either', 'K1', { rule: 'TestMod.Count > 9' }),
+      on('retarget', 'J1', { from: 'L4', target: 'L1', targetExpect: fn('L1').f }),
+      on('retarget', 'H1', { from: 'L5', target: 'L2', targetExpect: fn('L2').f }),
+      on('link', 'H1', { target: 'L1', targetExpect: fn('L1').f }),
+      on('unlink', 'H1', { from: 'L3' }),
+      on('hide', 'B1', { rule: 'TestMod.Met == true' }),
+      on('before', 'H1', { body: [{ t: 'line', id: 'hb', speaker: 'Hugo Toras', text: 'Before the hub.' }] }),
+    ];
+    const fc = compile(flowMod(es), ix, flow);
+    ok(fc.errors.length === 0, 'edits of instructions, conditions, jumps, hubs and parts compile: ' + fc.errors.join(' / '));
+    const fo = fc.files._ConversationEdits.items;
+    ok(fo.map((o: any) => `${o.op}${o.mode ? ':' + o.mode : ''}`).join() === 'setCode:set,setCode:append,setCode:set,setCode:and,setCode:or,relink,relink,relink,relink,hide,gate', 'ops: ' + fo.map((o: any) => o.op + ':' + (o.mode ?? '')).join());
+    ok(fo[5].from === 'L4' && fo[5].to.id === 'L1' && fo[8].from === 'L3' && !fo[8].to && fo[7].to.id === 'L1' && !fo[7].from, 'relinks name the link they change and where it goes');
+    ok(fo.every((o: any) => !o.nodes || o.op === 'hide' || o.op === 'gate') && !JSON.stringify(fo).includes('Count += 1'), 'in-place edits add no nodes and copy none of the game\'s code');
+    ok(fc.manifest.requiresKit === '0.3.0' && fc.requires?.because.some(b => b.includes('changes, rules, jumps and links')), 'they need Story Kit 0.3.0: ' + fc.manifest.requiresKit);
+    const fg = fc.graphs['edit:EditTest_Conv'];
+    ok(fg.nodes.D1.Expression === 'TestMod.Count += 5;\nTestMod.Met = true;', 'the instruction after the edits: ' + JSON.stringify(fg.nodes.D1.Expression));
+    ok(fg.nodes.K1.Expression === '((TestMod.Count > 3) && (TestMod.Met == true)) || (TestMod.Count > 9)', 'the condition after the edits: ' + fg.nodes.K1.Expression);
+    ok(fg.nodes.J1.Target === 'L1' && fg.nodes.H1.OutputPins[0].NextNodeIds.join() === 'L2,L1', 'the jump and the hub lead elsewhere: ' + fg.nodes.H1.OutputPins[0].NextNodeIds.join());
+    const hubRows = scriptRows(dxGraph(flow, flow.conversations[0]), 4000, true);
+    ok(hubRows.some(r => r.kind === 'hub' && r.id === 'H1' && r.ways === 2) && !scriptRows(dxGraph(flow, flow.conversations[0])).some(r => r.kind === 'hub'), 'the script lists hubs only when asked (the edit view does)');
+    // Mistakes the editor reports as the runtime would.
+    const bad = compile(flowMod([on('unlink', 'D1', { from: 'L5' }), on('code', 'K1', { rule: '' }), on('alsodo', 'K1', { code: 'x = 1;' }), on('text', 'H1', { text: 'x' }), on('after', 'J1', { body: [{ t: 'line', id: 'j', speaker: 'Hugo Toras', text: 'x' }] })]), ix, flow).errors;
+    ok(bad.some(e => e.startsWith('Edit 1') && e.includes('nowhere to go')) && bad.some(e => e.startsWith('Edit 2') && e.includes('no rule')) && bad.some(e => e.startsWith('Edit 3') && e.includes('a condition gets a rule'))
+      && bad.some(e => e.startsWith('Edit 4') && e.includes('only be attached to a line')) && bad.some(e => e.startsWith('Edit 5') && e.includes('nothing follows a jump')), 'mistakes are reported: ' + bad.join(' / '));
+    const stale = compile(flowMod([on('retarget', 'J1', { from: 'L3', target: 'L1', targetExpect: fn('L1').f })]), ix, flow).errors;
+    ok(stale.some(e => e.includes('no longer goes to L3')), 'a jump that goes elsewhere now: ' + stale.join(' / '));
+    // "Only while": the change and the game's own code side by side behind the rule, never a copy of the game's code.
+    const oc = compile(flowMod([on('remove', 'D1'), on('remove', 'K1', { pin: 1 }), on('retarget', 'J1', { from: 'L4', target: 'L1', targetExpect: fn('L1').f })], 'Test_Conv', 'TestMod.Met == true'), ix, flow);
+    const [rmD, rmK] = oc.files._ConversationEdits.items;
+    ok(rmD.op === 'setCode' && rmD.expression === '' && rmD.only === 'TestMod.Met == true' && rmK.expression === 'false' && rmK.only === 'TestMod.Met == true', 'removed only while a rule holds');
+    ok(oc.graphs['edit:EditTest_Conv'].nodes.D1.Expression === 'if TestMod.Met == true then\n  \nelse\n  TestMod.Count += 1;\nend', 'the instruction keeps the game\'s changes while the rule fails: ' + JSON.stringify(oc.graphs['edit:EditTest_Conv'].nodes.D1.Expression));
+    ok(oc.errors.some(e => e.startsWith('Edit 3') && e.includes('for good')), 'a jump retargeted can\'t wait on the rule: ' + oc.errors.join(' / '));
+    ok(combineCode(true, 'and', 'A', 'B', 'M') === '(A) && (!(M) || (B))' && combineCode(true, 'or', 'A', 'B', 'M') === '(A) || ((M) && (B))' && combineCode(false, 'append', 'x;', 'y;', 'M') === 'x;\nif M then\n  y;\nend', 'combineCode writes what the runtime writes');
+    // The prologue: an edit of "$prologue:<pack>" needs 0.3.0; its slide pictures are offered.
+    const pc = compile(flowMod([on('text', 'L1', { text: 'A new first line.' })], '$prologue:StoryPack_Rizia'), ix, flow);
+    ok(pc.errors.length === 0 && pc.files._ConversationEdits.items[0].conversation === '$prologue:StoryPack_Rizia' && pc.manifest.requiresKit === '0.3.0', 'a prologue edit compiles and needs Story Kit 0.3.0: ' + pc.errors.join(' / ') + ' ' + pc.manifest.requiresKit);
+    const pics: DxFile = structuredClone(flow);
+    pics.dialogues[0].nodes.push({ id: 'P1', k: 'do', x: 'PrologueImage("Prologue/pe_city");\nAdvanceTimeline();', o: [[]], f: '' }, { id: 'P2', k: 'do', x: 'PrologueImage("");', o: [[]], f: '' });
+    ok(gamePictures([pics, null]).join() === 'Prologue/pe_city', 'the game\'s slide pictures, from the prologues and epilogues');
+  }
 
   // Game text edits: "$patch" + "$expect"; with a rule, a placeholder, a conditional instruction and "$valueFrom".
   const te = (more: any) => ({ id: 'te', type: 'textedit', key: 'EditTest_News', autoKey: false, title: 'News', target: 'NewsData/News_A', field: 'NewsProperties.Description',

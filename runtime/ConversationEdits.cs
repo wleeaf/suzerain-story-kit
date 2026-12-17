@@ -47,7 +47,8 @@ public class EditResult
 ///   setCode (Story Kit 0.3.0): the anchor is an instruction or a condition of the game; its Expression changes in place:
 ///       "mode" "set" (the default) replaces it with "expression" ("" for an instruction: it does nothing any more; "true"
 ///       for a condition: it always holds), "append" adds "expression" after an instruction's own, "and" / "or" combine a
-///       condition's rule with "expression" (both must hold / either holds).
+///       condition's rule with "expression" (both must hold / either holds). With "only" (a rule), the change holds only
+///       while that rule does: the runtime writes the game's own code and the mod's side by side behind it.
 ///   relink (Story Kit 0.3.0): changes where the anchor leads. A jump: "from" (its target now) and "to" (any node of the
 ///       same conversation) give its new target. Any other node: on output pin "pin", the link to "from" goes to "to"
 ///       instead; with only "to" a link is added; with only "from" that link is removed (a pin left with no link at all
@@ -263,14 +264,26 @@ public static class ConversationEdits
         var a = store.Edit(r.Anchor);
         shared.TextChangedBy.TryAdd(r.Anchor, (modId, Fingerprint.Node(type, a)));
         var old = Str(a, "Expression") ?? "";
-        a["Expression"] = mode switch
-        {
-            "append" => old.Trim().Length == 0 ? add : old.TrimEnd() + "\n" + add,
-            "and" => old.Trim().Length == 0 ? add : $"({old.Trim()}) && ({add.Trim()})",
-            "or" => old.Trim().Length == 0 ? add : $"({old.Trim()}) || ({add.Trim()})",
-            _ => add,
-        };
+        a["Expression"] = Combine(cond, mode, old, add, (Str(e, "only") ?? "").Trim());
         if (cond) r.Conditions.Add((r.Anchor, Str(a, "Expression")));
+    }
+
+    /// <summary>An instruction's or condition's new Lua: "add" set in place of "old", added to it, or combined with it;
+    /// with "only" (a rule), the change holds only while the rule does, and the game's own code runs otherwise.</summary>
+    internal static string Combine(bool cond, string mode, string old, string add, string only)
+    {
+        bool none = old.Trim().Length == 0;
+        if (cond)
+        {
+            string o = old.Trim(), n = add.Trim();
+            if (only.Length == 0) return mode == "set" || none ? n : mode == "and" ? $"({o}) && ({n})" : $"({o}) || ({n})";
+            if (none) o = "true";
+            return mode == "set" ? $"(({only}) && ({n})) || (!({only}) && ({o}))" : mode == "and" ? $"({o}) && (!({only}) || ({n}))" : $"({o}) || (({only}) && ({n}))";
+        }
+        if (only.Length == 0) return mode == "append" && !none ? old.TrimEnd() + "\n" + add : add;
+        string Block(string t) => string.Join("\n", t.Trim().Split('\n').Select(l => "  " + l.TrimEnd()));
+        if (mode == "append") return (none ? "" : old.TrimEnd() + "\n") + $"if {only} then\n{Block(add)}\nend";
+        return none ? $"if {only} then\n{Block(add)}\nend" : $"if {only} then\n{Block(add)}\nelse\n{Block(old)}\nend";
     }
 
     /// <summary>relink: where the anchor leads changes (a jump's target, or one link of an output pin).</summary>

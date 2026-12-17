@@ -10,24 +10,29 @@
   import { app, dxFor } from '../lib/state.svelte.ts';
   import { graphOf } from '../lib/sync.svelte.ts';
   import type { GameLines, Item } from '../lib/model.ts';
-  import { dxConversation, dxGraph, dxNodes } from '../lib/dialogue.ts';
+  import { dxConversation, dxGraph, dxNodes, PROLOGUES_FORMAT, type DxNode } from '../lib/dialogue.ts';
+  import { stampFormat } from '../lib/gameindex.ts';
   import { scriptRows, type Row } from '../lib/script.ts';
   import { describeCondition, describeChanges, ACTIONS, CUES } from '../lib/rules.ts';
   import { friendly } from '../lib/vars.svelte.ts';
   import { menusOf } from '../lib/edits.ts';
-  import { EDIT_LABELS, actionsFor, kindOfNode, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
+  import { actionsFor, editLabel, kindOfNode, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
   const uid = $props.id();
   const storyName = $derived(app.index?.storypacks.find(p => p.NameInDatabase === app.mod.pack)?.DisplayName ?? 'the story');
   const dx = $derived(dxFor(app.mod.pack));
   const conv = $derived(dxConversation(dx, item.conversation));
-  const convOptions = $derived((dx?.conversations ?? []).filter(c => c.root).map(c => ({ value: c.name, label: c.title || c.name, detail: `${c.kind === 'narration' ? 'Narration' : 'Conversation'} · ${c.name}${c.subtitle ? ' · ' + c.subtitle : ''}` })));
+  const KIND_NAME: Record<string, string> = { narration: 'Narration', epilogue: 'The story’s epilogue', prologue: 'The story’s prologue' };
+  const convOptions = $derived((dx?.conversations ?? []).filter(c => c.root).map(c => ({ value: c.name, label: c.title || c.name,
+    detail: c.kind === 'prologue' || c.kind === 'epilogue' ? KIND_NAME[c.kind] : `${KIND_NAME[c.kind] ?? 'Conversation'} · ${c.name}${c.subtitle ? ' · ' + c.subtitle : ''}` })));
+  /** An index written before Story Kit 0.3.0 doesn't list the prologues. */
+  const noPrologues = $derived(!!dx && stampFormat(dx.stamp) < PROLOGUES_FORMAT && !dx.conversations.some(c => c.kind === 'prologue'));
   let view = $state<'game' | 'after'>('game');
   const gameGraph = $derived(dx && conv?.root ? dxGraph(dx, conv) : null);
   const afterGraph = $derived(graphOf(`edit:${item.key}`) ?? null);
   const graph = $derived(view === 'after' && afterGraph ? afterGraph : gameGraph);
-  const rows = $derived(graph ? scriptRows(graph) : []);
+  const rows = $derived(graph ? scriptRows(graph, 4000, true) : []);
   let count = $state(250);
   let find = $state('');
   const matching = $derived.by(() => {
@@ -51,18 +56,42 @@
     for (let j = i; j < rows.length; j++) if (rows[j].no) return rows[j].no;
   }
   let selected = $state('');
-  /** A line being picked in the game's script: for an edit's "continue to", "also after", or a "Continue at" step. */
-  let picking = $state<{ edit: string; hint: string; done: (id: string, expect: string) => void } | null>(null);
-  function pick(e: ConvEdit, hint: string, done: (id: string, expect: string) => void) {
-    picking = { edit: e.id, hint, done }; view = 'game'; note = '';
+  /** A line being picked in the game's script: for an edit's "continue to", "also after", or a "Continue at" step.
+   *  `anywhere`: any node of the conversation (a jump's new target), not only one beside the edited node. */
+  let picking = $state<{ edit: string; hint: string; done: (id: string, expect: string) => void; anywhere?: boolean } | null>(null);
+  function pick(e: ConvEdit, hint: string, done: (id: string, expect: string) => void, anywhere = false) {
+    picking = { edit: e.id, hint, done, anywhere }; view = 'game'; note = '';
   }
   /** "Continue at" a line of the game, for the steps an edit adds. */
   const gameLines = (e: ConvEdit): GameLines => ({
     pick: done => pick(e, 'Click the line of the game the steps should continue at.', done),
     label: id => nodes?.get(id)?.k === 'if' ? `what follows “Only if ${short(rule(nodes.get(id)!.x ?? ''))}” (line ${lineNo(id) ?? '?'})` : `Line ${lineNo(id) ?? '?'}: “${short(nodes?.get(id)?.m || nodes?.get(id)?.t)}”`,
   });
-  /** Whether only options follow a line (so an option can be added to the menu after it). */
-  const menuAfter = (r: Row) => { const i = rows.indexOf(r); return rows[i + 1]?.kind === 'menu' && rows[i + 1].depth === r.depth; };
+  /** Whether only options follow a line (so an option can be added to the menu after it); a hub between them is passed. */
+  const menuAfter = (r: Row) => {
+    let i = rows.indexOf(r) + 1;
+    while (rows[i]?.kind === 'hub' && rows[i].depth === r.depth) i++;
+    return rows[i]?.kind === 'menu' && rows[i].depth === r.depth;
+  };
+  /** The kind of edit anchor a row's node is (the game's own nodes only). */
+  const kindOfRow = (r: Row) => { const n = r.id ? nodes?.get(r.id) : undefined; return n ? kindOfNode(n) : null; };
+  const actsOf = (r: Row) => { const n = nodes?.get(r.id); const k = kindOfRow(r); return n && k ? actionsFor(k, menuAfter(r), n.o[0]?.length ?? 0) : []; };
+  /** A node of the game in a few words, for a way on to pick or a jump's target. */
+  function nodeLabel(id: string): string {
+    const n = nodes?.get(id);
+    if (!n) return `a node no longer in the game (${id})`;
+    const at = lineNo(id);
+    switch (n.k) {
+      case 'line': return `Line ${at ?? '?'}: “${short(n.m || n.t)}”`;
+      case 'if': return `Only if ${short(rule(n.x ?? ''))}${at ? ` (before line ${at})` : ''}`;
+      case 'do': return `Changes: ${short(changes(n.x ?? ''))}${at ? ` (before line ${at})` : ''}`;
+      case 'hub': case 'link': return `A ${n.k === 'hub' ? 'hub' : 'link'}${n.n ? ` “${n.n}”` : ''}${at ? ` (before line ${at})` : ''}`;
+      case 'jump': return `A jump${at ? ` (before line ${at})` : ''}`;
+      default: return `The part “${n.n || id}”${at ? ` (line ${at} on)` : ''}`;
+    }
+  }
+  /** The ways on of an edit's node, on the pin it names. */
+  const waysOf = (e: ConvEdit) => nodes?.get(e.anchor)?.o[e.anchorKind === 'condition' ? e.pin : 0] ?? [];
   let open = $state<Record<string, boolean>>({});
   let note = $state('');
 
@@ -102,13 +131,13 @@
     return true;
   }
   function clickRow(r: Row) {
-    if (!r.id || (r.kind !== 'line' && r.kind !== 'option' && r.kind !== 'if' && r.kind !== 'do')) return;
-    if (picking && r.kind !== 'line' && r.kind !== 'option' && r.kind !== 'if') { note = 'Pick a line, an option or a condition of the game.'; return; }
+    if (!r.id) return;
     if (picking) {
       const e = (item.edits as ConvEdit[]).find(x => x.id === picking!.edit);
       const a = e && gameGraph?.nodes[e.anchor], t = gameGraph?.nodes[r.id];
       if (!e || !a || !t || !nodes?.get(r.id)) { note = 'Pick a line of the game’s own script.'; return; }
-      if (a.Parent !== t.Parent) { note = 'That line is in another part of the conversation. Pick a line in the same part as the one you edit.'; return; }
+      if (!picking.anywhere && a.Parent !== t.Parent) { note = 'That line is in another part of the conversation. Pick a line in the same part as the one you edit.'; return; }
+      if (r.id === e.anchor) { note = 'Pick another line than the one you edit.'; return; }
       picking.done(r.id, nodes.get(r.id)!.f); picking = null; note = '';
       return;
     }
@@ -119,6 +148,9 @@
     if (!n) { note = 'Edits can only be attached to the game’s own lines. Switch to “The game’s script”.'; return; }
     const e = newEdit(op, r.id, n.f, kindOfNode(n));
     if (e.body[0]?.t === 'line') e.body[0].speaker = '';
+    // Changing the game's rule or changes starts from what the game has; a jump or a single way on is the one changed.
+    if (op === 'code') { if (n.k === 'if') e.rule = n.x ?? ''; else e.code = n.x ?? ''; }
+    if (op === 'retarget' || op === 'unlink') e.from = n.k === 'jump' ? n.j ?? '' : (n.o[0]?.length === 1 ? n.o[0][0] : '');
     item.edits.push(e);
     open[e.id] = true;
     selected = '';
@@ -139,7 +171,8 @@
   const status = (e: ConvEdit) => {
     const n = nodes?.get(e.anchor);
     return !nodes ? 'unknown' : !n ? 'gone' : n.f !== e.expect ? 'changed' : e.target && nodes.get(e.target)?.f !== e.targetExpect ? 'target'
-      : e.also.some(a => nodes.get(a.id)?.f !== a.expect) ? 'also' : 'ok';
+      : e.also.some(a => nodes.get(a.id)?.f !== a.expect) ? 'also'
+      : e.from && (e.op === 'retarget' || e.op === 'unlink') && (n.k === 'jump' ? n.j !== e.from : !waysOf(e).includes(e.from)) ? 'from' : 'ok';
   };
   function stillFits(e: ConvEdit) {
     const n = nodes?.get(e.anchor);
@@ -157,7 +190,7 @@
   /** The game writes spoken lines with their quotation marks; descriptions have none. */
   const quoted = (t?: string) => /^\s*["“”«'‘]/.test(t ?? '');
   const quote = (t: string) => (quoted(t) ? t : `“${t}”`);
-  const anchorText = (e: ConvEdit) => { const n = nodes?.get(e.anchor); return n ? short(n.m || n.t) : 'a line that is no longer in the game'; };
+  const anchorText = (e: ConvEdit) => { const n = nodes?.get(e.anchor); return !n ? 'a line that is no longer in the game' : n.k === 'line' ? quote(short(n.m || n.t)) : nodeLabel(e.anchor); };
 </script>
 
 <div class="band ce">
@@ -167,7 +200,8 @@
     <div class="srow">
       <span class="slab"><i aria-hidden="true">2.</i>Conversation</span>
       <div class="sctl"><div class="grow"><Typeahead value={item.conversation} options={convOptions} placeholder="Search the game’s conversations by title or name" onpick={o => setConversation(o.value)} /></div>
-        <small class="shint">{conv ? `${conv.kind === 'narration' ? 'A narration' : 'A conversation'} of the game, ${rows.filter(r => r.no).length} lines and options.` : 'Pick the conversation to edit, by its title as the map shows it.'}</small></div>
+        <small class="shint">{conv ? `${conv.kind === 'narration' ? 'A narration' : conv.kind === 'prologue' ? 'The prologue' : conv.kind === 'epilogue' ? 'The epilogue' : 'A conversation'} of the game, ${rows.filter(r => r.no).length} lines and options.` : 'Pick the conversation to edit, by its title as the map shows it.'}</small>
+        {#if noPrologues}<small class="shint">The prologue isn’t listed: your dialogue index was written by an older Story Kit. Start the game once with Story Kit 0.3.0, then connect the index again on the <a href="#/setup">Set up</a> page.</small>{/if}</div>
     </div>
     <div class="srow">
       <label class="slab" for="{uid}-line">Or find a line</label>
@@ -208,23 +242,26 @@
               </button>
               {#if selected === r.id && !picking}
                 <div class="acts" role="group" aria-label="What to do with this line">
-                  {#each actionsFor(r.kind, menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}
+                  {#each actionsFor(r.kind, menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{editLabel(op, r.kind)}</button>{/each}
                   {#if r.kind === 'line' && !menuAfter(r)}<small class="acthint">To give the player a new answer in one of the game’s menus, click one of its answers (▸ You) or the line just before it. To start a new choice here, use <b>Add lines after this</b>, then <b>Add a choice</b>.</small>{/if}
                 </div>
               {/if}
             {:else if r.kind === 'menu'}<span class="meta">Menu</span>
             {:else if r.kind === 'if' && r.id && nodes?.get(r.id)}
               <button class="line meta-line" onclick={() => clickRow(r)} aria-expanded={selected === r.id}><span class="meta">Only if {rule(r.code ?? '')}</span>{#if marks}<span class="mark" title="Edits attached here">✎ {marks.join(', ')}</span>{/if}</button>
-              {#if selected === r.id && !picking}<div class="acts" role="group" aria-label="What to do with this condition">{#each actionsFor('condition', menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}</div>{/if}
+              {#if selected === r.id && !picking}<div class="acts" role="group" aria-label="What to do with this condition">{#each actsOf(r) as op}<button class="small" onclick={() => act(op, r)}>{editLabel(op, 'condition')}</button>{/each}</div>{/if}
             {:else if r.kind === 'if'}<span class="meta">Only if {rule(r.code ?? '')}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
             {:else if r.kind === 'else'}<span class="meta">Otherwise</span>
-            {:else if r.kind === 'do' && r.id && nodes?.get(r.id)}
-              <button class="line meta-line" onclick={() => clickRow(r)} aria-expanded={selected === r.id}><span class="meta chg">{changes(r.code ?? '')}</span>{#if marks}<span class="mark" title="Edits attached here">✎ {marks.join(', ')}</span>{/if}</button>
-              {#if selected === r.id && !picking}<div class="acts" role="group" aria-label="What to do with this step">{#each actionsFor('step', menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{EDIT_LABELS[op]}</button>{/each}</div>{/if}
+            {:else if (r.kind === 'do' || r.kind === 'end' || r.kind === 'hub' || r.kind === 'scene' || r.kind === 'goto') && r.id && nodes?.get(r.id)}
+              {@const k = kindOfRow(r)}
+              <button class="line meta-line" onclick={() => clickRow(r)} aria-expanded={selected === r.id}>
+                <span class="meta" class:chg={r.kind === 'do'} class:plumb={r.kind === 'hub' || r.kind === 'goto'}>{#if r.kind === 'do'}{changes(r.code ?? '')}{:else if r.kind === 'end'}The conversation ends.{:else if r.kind === 'hub'}{r.text ? `Hub “${r.text}”` : nodes.get(r.id)?.k === 'link' ? 'Link' : 'Hub'}{(r.ways ?? 0) > 1 ? `, ${r.ways} ways on` : ''}{:else if r.kind === 'scene'}Scene{r.text ? `: ${r.text}` : ''}{:else}Jumps to {r.target && nodes.get(r.target) ? nodeLabel(r.target) : 'another part of the game'}{/if}</span>{#if marks}<span class="mark" title="Edits attached here">✎ {marks.join(', ')}</span>{:else if r.edit !== undefined}<span class="mark new">edit {r.edit + 1}</span>{/if}</button>
+              {#if selected === r.id && !picking}<div class="acts" role="group" aria-label="What to do with this step">{#each actsOf(r) as op}<button class="small" onclick={() => act(op, r)}>{editLabel(op, k ?? 'step')}</button>{/each}</div>{/if}
             {:else if r.kind === 'do'}<span class="meta chg">{changes(r.code ?? '')}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
             {:else if r.kind === 'end'}<span class="meta">The conversation ends.</span>
             {:else if r.kind === 'scene'}<span class="meta">Scene{r.text ? `: ${r.text}` : ''}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
             {:else if r.kind === 'goto'}<span class="meta">{r.text ? `Goes on in ${r.text}.` : lineNo(r.target) ? `Continues at line ${lineNo(r.target)}.` : 'Continues further up.'}</span>
+            {:else if r.kind === 'hub'}<span class="meta plumb">{r.text ? `Hub “${r.text}”` : 'Hub'}{#if r.edit !== undefined} <span class="mark new">edit {r.edit + 1}</span>{/if}</span>
             {:else if r.kind === 'more'}<span class="meta">The script goes on.</span>{/if}
           </li>
         {/each}
@@ -241,7 +278,7 @@
       <li class="edit" id="edit-{e.id}">
         <div class="ehead">
           <button class="ghost etitle" onclick={() => (open[e.id] = !open[e.id])} aria-expanded={!!open[e.id]}>
-            <span class="en">Edit {i + 1}</span> {EDIT_LABELS[e.op]} <span class="at">at {quote(anchorText(e))}</span>
+            <span class="en">Edit {i + 1}</span> {editLabel(e.op, e.anchorKind)} <span class="at">at {anchorText(e)}</span>
           </button>
           <span class="tools">
             <button class="ghost small" onclick={() => showLine(e.anchor)}>Show in script</button>
@@ -250,15 +287,42 @@
         </div>
         {#if st === 'changed' || st === 'target' || st === 'also'}
           <div class="callout bad small">The game changed {st === 'target' ? 'the line it continues to' : st === 'also' ? 'a line whose menu the option joins' : 'this line'} since you wrote the edit, so the game would skip it. Read it again in the script. <button class="small" onclick={() => stillFits(e)}>It still fits</button></div>
+        {:else if st === 'from'}
+          <div class="callout bad small">The game no longer leads from here to {nodeLabel(e.from)}, so the game would skip this edit. Pick the way on again below.</div>
         {:else if st === 'gone'}
           <div class="callout bad small">This line is no longer in the game. Remove the edit, or attach a new one to another line.</div>
         {/if}
         {#if open[e.id]}
           <div class="ebody srows">
-            {#if (e.op === 'after' || e.op === 'changes' || e.op === 'menuoption') && e.anchorKind === 'condition'}
-              <label class="srow"><span class="slab">Where</span><div class="sctl"><select bind:value={e.pin}><option value={0}>where the condition holds</option><option value={1}>where it doesn’t hold</option></select></div></label>
+            {#if (e.op === 'after' || e.op === 'changes' || e.op === 'menuoption' || e.op === 'retarget' || e.op === 'link' || e.op === 'unlink') && e.anchorKind === 'condition'}
+              <label class="srow"><span class="slab">Where</span><div class="sctl"><select bind:value={e.pin} onchange={() => { if (e.op !== 'link') e.from = waysOf(e).length === 1 ? waysOf(e)[0] : ''; }}><option value={0}>where the condition holds</option><option value={1}>where it doesn’t hold</option></select></div></label>
             {/if}
-            {#if e.op === 'after' || e.op === 'scene' || e.op === 'before'}
+            {#if e.op === 'code' || e.op === 'alsoif' || e.op === 'either'}
+              {#if e.anchorKind === 'condition'}
+                <div class="srow"><span class="slab">{e.op === 'code' ? 'The rule' : e.op === 'alsoif' ? 'Also only if' : 'Or if'}</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Pick a rule" /></div>
+                  <small class="shint">{e.op === 'code' ? 'It replaces the game’s rule.' : e.op === 'alsoif' ? `The game’s rule (“${short(rule(nodes?.get(e.anchor)?.x ?? ''))}”) must hold, and this one too.` : `It holds when the game’s rule (“${short(rule(nodes?.get(e.anchor)?.x ?? ''))}”) does, or when this one does.`}</small></div></div>
+              {:else}
+                <div class="srow"><span class="slab">Changes</span><div class="sctl"><div class="grow"><ChangeEditor bind:value={e.code} empty="Pick a change" /></div><small class="shint">They replace the game’s changes here.</small></div></div>
+              {/if}
+            {:else if e.op === 'alsodo'}
+              <div class="srow"><span class="slab">Also do</span><div class="sctl"><div class="grow"><ChangeEditor bind:value={e.code} empty="Pick a change" /></div><small class="shint">Run right after the game’s changes here ({short(changes(nodes?.get(e.anchor)?.x ?? ''))}).</small></div></div>
+            {:else if e.op === 'remove'}
+              {#if e.anchorKind === 'condition'}
+                <label class="srow"><span class="slab">From now on</span><div class="sctl"><select bind:value={e.pin}><option value={0}>always go on as if the rule held</option><option value={1}>always go on as if it didn’t</option></select>
+                  <small class="shint">The game’s rule (“{short(rule(nodes?.get(e.anchor)?.x ?? ''))}”) is no longer checked.</small></div></label>
+              {:else}<p class="shint">The game’s changes here ({short(changes(nodes?.get(e.anchor)?.x ?? ''))}) no longer happen; the conversation goes on as before.</p>{/if}
+            {:else if e.op === 'retarget' || e.op === 'link' || e.op === 'unlink'}
+              {#if e.anchorKind === 'jump'}
+                <div class="srow"><span class="slab">Jumps now to</span><div class="sctl"><span class="target">{e.from ? nodeLabel(e.from) : 'nowhere'}</span></div></div>
+              {:else if e.op !== 'link'}
+                <label class="srow"><span class="slab">Way on</span><div class="sctl"><select bind:value={e.from}><option value="">Pick one</option>{#each waysOf(e) as w (w)}<option value={w}>{nodeLabel(w)}</option>{/each}</select>
+                  <small class="shint">{e.op === 'unlink' ? 'This way on is taken out; the others stay.' : 'This way on goes to the line you pick instead.'}</small></div></label>
+              {/if}
+              {#if e.op !== 'unlink'}
+                <div class="srow"><span class="slab">{e.anchorKind === 'jump' ? 'Jump to' : e.op === 'link' ? 'Also leads to' : 'Leads to instead'}</span><div class="sctl"><span class="target">{e.target ? nodeLabel(e.target) : 'Nothing picked'}</span>
+                  <button class="small" onclick={() => pick(e, e.anchorKind === 'jump' ? 'Click the place in the conversation the jump should go to.' : 'Click the line (or other step) it should lead to.', (id, f) => { e.target = id; e.targetExpect = f; }, e.anchorKind === 'jump')}>{e.anchorKind === 'jump' ? 'Pick the place' : 'Pick the line'}</button></div></div>
+              {/if}
+            {:else if e.op === 'after' || e.op === 'scene' || e.op === 'before'}
               <div class="blocks"><BlockList bind:blocks={e.body} sections={e.sections} game={gameLines(e)} /></div>
             {:else if e.op === 'option' || e.op === 'menuoption'}
               {#if e.op === 'menuoption'}
@@ -284,7 +348,7 @@
                 <small class="shint">{e.anchorKind === 'option' ? 'A hidden option isn’t offered.' : 'A hidden line is skipped; the conversation goes on after it.'}</small></div></div>
             {:else if e.op === 'text'}
               <label class="srow tall"><span class="slab">{e.anchorKind === 'option' ? 'You then say' : 'New text'}</span><div class="sctl"><textarea rows="3" bind:value={e.text} placeholder="Your text for the line"></textarea>
-                <small class="shint">The game has {quote(anchorText(e))} Write the whole line as it should read, with the quotation marks if it is spoken.</small></div></label>
+                <small class="shint">The game has {anchorText(e)} Write the whole line as it should read, with the quotation marks if it is spoken.</small></div></label>
               {#if e.anchorKind === 'option'}<label class="srow"><span class="slab">Button text</span><div class="sctl"><input bind:value={e.menu} placeholder="Optional: a new text for its button" /></div></label>{/if}
               <div class="srow"><span class="slab">Only if</span><div class="sctl"><div class="grow"><RuleEditor bind:value={e.rule} empty="Always" /></div><small class="shint">Otherwise the game’s own text is used.</small></div></div>
             {:else if e.op === 'changes'}
@@ -334,6 +398,7 @@
   .stage { color: var(--muted); }
   .meta { display: block; padding: .12rem .3rem .12rem 2.9rem; font: italic 400 .86rem/1.35 var(--body); color: var(--form); }
   .meta.chg { color: var(--k-set); }
+  .meta.plumb { color: var(--faint); font-size: .8rem; }
   .k-menu .meta { font: 700 .82rem/1.4 var(--caps); font-style: normal; }
   .edited > .line, .edited > .meta { box-shadow: inset 3px 0 0 var(--red); }
   .mark { font: 700 .82rem/1.4 var(--caps); color: var(--on-fill); background: var(--red); padding: 0 .35rem; border-radius: 2px; align-self: start; white-space: nowrap; }

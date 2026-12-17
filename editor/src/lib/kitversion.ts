@@ -10,7 +10,7 @@ import type { Mod } from './model.ts';
 import type { Compiled } from './compile.ts';
 import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
-import { SEVERAL_MENUS } from './types/convedit.ts';
+import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE } from './types/convedit.ts';
 import { RECORD_OPS } from './types/recordedit.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
@@ -40,6 +40,11 @@ export const KIT_FEATURES: KitFeature[] = [
   // record copied from the game's ("$set", "$removeFrom", dotted "$append"/"$insert", "$clone").
   { version: '0.3.0', what: 'changes to the game’s records that need Story Kit 0.3.0 (a field inside a list, something taken out of a list, a new record made from one of the game’s)',
     uses: (_mod, out) => !!out.uses?.includes(RECORD_OPS) },
+  // 0.3.0 runtime: conversation edits that change the game's own instructions, conditions, jumps and links (setCode,
+  // relink), and edits of a story's prologue ("$prologue:<pack>").
+  { version: '0.3.0', what: 'changed or removed changes, rules, jumps and links of the game’s conversations',
+    uses: (_mod, out) => !!out.uses?.includes(IN_PLACE_USE) },
+  { version: '0.3.0', what: 'edits of a story’s prologue', uses: (_mod, out) => !!out.uses?.includes(PROLOGUE_USE) },
 ];
 
 /**

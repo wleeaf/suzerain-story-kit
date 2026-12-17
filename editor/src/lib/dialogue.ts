@@ -20,8 +20,10 @@ export interface DxNode {
   /** Fingerprint (lib/fingerprint.ts). */
   f: string;
 }
+/** A conversation of the index. The story's epilogue is "$epilogue:<pack>" (kind "epilogue"), and from dialogue format 10
+ *  (Story Kit 0.3.0) its prologue "$prologue:<pack>" (kind "prologue"); an older index has no prologue. */
 export interface DxConversation {
-  name: string; kind: 'conversation' | 'narration' | 'epilogue'; title: string; subtitle: string; token: string; dialogue: string; root: string;
+  name: string; kind: 'conversation' | 'narration' | 'epilogue' | 'prologue'; title: string; subtitle: string; token: string; dialogue: string; root: string;
 }
 export interface DxEntity { file: string; name: string; fields: Record<string, unknown> }
 export interface DxFile {
@@ -32,6 +34,21 @@ export interface DxFile {
 }
 
 export const DX_PREFIX = 'dialogue-index-';
+/** The dialogue index format (the "|index N" its stamp ends with) that first lists the prologues. */
+export const PROLOGUES_FORMAT = 10;
+/** The name of a story's prologue in the dialogue index and in conversation edits. */
+export const prologueName = (pack: string) => `$prologue:${pack}`;
+
+/** The pictures the game's prologues and epilogues show (PrologueImage("Prologue/pe_city")), from the dialogue indexes
+ *  given, sorted; "" (no picture) is left out. */
+export function gamePictures(dxs: (DxFile | null | undefined)[]): string[] {
+  const out = new Set<string>();
+  for (const dx of dxs) for (const d of dx?.dialogues ?? []) for (const n of d.nodes) {
+    if (!n.x || !n.x.includes('PrologueImage')) continue;
+    for (const m of n.x.matchAll(/PrologueImage\(\s*"([^"]+)"/g)) out.add(m[1]);
+  }
+  return [...out].sort((a, b) => a.localeCompare(b));
+}
 
 /** The dialogue indexes the editor has, by story (filled by the Setup page and at start; not reactive, see dxState). */
 export const dxFiles: Record<string, DxFile> = {};

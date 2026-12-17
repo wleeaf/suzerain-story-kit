@@ -4,7 +4,7 @@
 import type { FlowGraph, FlowNode } from './compile.ts';
 import { startOf } from './dialogue.ts';
 
-export type RowKind = 'line' | 'option' | 'menu' | 'if' | 'else' | 'do' | 'scene' | 'goto' | 'end' | 'more';
+export type RowKind = 'line' | 'option' | 'menu' | 'if' | 'else' | 'do' | 'scene' | 'goto' | 'end' | 'more' | 'hub';
 export interface Row {
   /** The node (empty for "else" and "menu" rows). */
   id: string;
@@ -25,10 +25,13 @@ export interface Row {
   edit?: number;
   /** The node ends the conversation. */
   exit?: boolean;
+  /** A hub or link (with `hubs`): how many ways on it has. */
+  ways?: number;
 }
 
-/** The rows of a conversation, up to `limit`; the last row is "more" when there were more. */
-export function scriptRows(g: FlowGraph, limit = 4000): Row[] {
+/** The rows of a conversation, up to `limit`; the last row is "more" when there were more. With `hubs`, hubs and links
+ *  (which only pass the flow on) get a row of their own too, so an edit can be attached to them. */
+export function scriptRows(g: FlowGraph, limit = 4000, hubs = false): Row[] {
   const players = new Set(g.players ?? []);
   const rows: Row[] = [];
   const shown = new Map<string, number>();     // node → row index
@@ -94,6 +97,7 @@ export function scriptRows(g: FlowGraph, limit = 4000): Row[] {
         return;
       }
       default:   // hubs and connectors pass the flow on
+        if (hubs && (n.type === 'FlowHub' || n.type === 'FlowConnector') && !push({ id, kind: 'hub', depth, text: n.DisplayName || '', ways: outs.length, edit: edit(id) })) return;
         walk(outs, depth, guard);
     }
   };

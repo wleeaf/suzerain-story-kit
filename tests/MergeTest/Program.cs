@@ -975,6 +975,19 @@ static class SelfTest
                 "a line, a condition's mode on an instruction, an unknown mode: refused: " + string.Join(" | ", wrong.rec.Edits.Select(x => x.Reason)));
         }
 
+        Case("flow edit: code changes that hold only while a rule does");
+        {
+            Ok(ConversationEdits.Combine(false, "set", "Set.B += 1;", "Set.B += 5;", "M.War") == "if M.War then\n  Set.B += 5;\nelse\n  Set.B += 1;\nend", "set: " + ConversationEdits.Combine(false, "set", "Set.B += 1;", "Set.B += 5;", "M.War"));
+            Ok(ConversationEdits.Combine(false, "set", "Set.B += 1;", "", "M.War") == "if M.War then\n  \nelse\n  Set.B += 1;\nend", "removed while the rule holds");
+            Ok(ConversationEdits.Combine(false, "append", "Set.B += 1;", "Set.C = 1;\nSet.D = 2;", "M.War") == "Set.B += 1;\nif M.War then\n  Set.C = 1;\n  Set.D = 2;\nend", "also do");
+            Ok(ConversationEdits.Combine(true, "set", "Set.A", "true", "M.War") == "((M.War) && (true)) || (!(M.War) && (Set.A))", "a rule replaced");
+            Ok(ConversationEdits.Combine(true, "and", "Set.A", "Set.B > 2", "M.War") == "(Set.A) && (!(M.War) || (Set.B > 2))", "also only if");
+            Ok(ConversationEdits.Combine(true, "or", "Set.A", "Set.B > 2", "M.War") == "(Set.A) || ((M.War) && (Set.B > 2))", "either");
+            Ok(ConversationEdits.Combine(true, "or", "Set.A", "Set.B > 2", "") == "(Set.A) || (Set.B > 2)" && ConversationEdits.Combine(false, "set", "x", "y", "") == "y", "no rule: as before");
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "fe-only", ("m1", EditFile(Edit("o", "setCode", "0xK1", fK1, """, "mode": "or", "expression": "true", "only": "Set.B > 0" """))));
+            Ok(rec.Edits[0].Applied && Expr(db, "0xK1") == "(Set.A) || ((Set.B > 0) && (true))", "applied: " + Expr(db, "0xK1"));
+        }
+
         Case("flow edit: a condition's rule changed, combined, removed");
         {
             var and = RunEditsOn(FlowGraph(), "fe-cond-and", ("m1", EditFile(Edit("and", "setCode", "0xK1", fK1, """, "mode": "and", "expression": "Set.B > 2" """))));
