@@ -4,12 +4,14 @@
 import { type Block, type ChoiceOption, type Section, newOption, uid } from '../model.ts';
 import type { FlowGraph, FlowNode } from '../compile.ts';
 import { dxConversation, dxGraph, dxNodes, type DxFile } from '../dialogue.ts';
-import { applyEdits, type EditOp } from '../edits.ts';
+import { applyEdits, stageAfter, stageCalls, type EditOp } from '../edits.ts';
 import type { ContentType, Ctx } from './schema.ts';
 
 export type ConvEditOp = 'after' | 'before' | 'option' | 'menuoption' | 'only' | 'text' | 'changes' | 'hide' | 'goto' | 'scene'
   // Story Kit 0.3.0: the game's own instructions, conditions, jumps, hubs and links.
-  | 'code' | 'alsodo' | 'alsoif' | 'either' | 'remove' | 'retarget' | 'link' | 'unlink';
+  | 'code' | 'alsodo' | 'alsoif' | 'either' | 'remove' | 'retarget' | 'link' | 'unlink'
+  // Story Kit 0.3.0: a line's stage directions (who joins and leaves, music, sounds, achievements when it shows).
+  | 'stage' | 'alsostage' | 'unstage';
 export interface ConvEdit {
   id: string;
   op: ConvEditOp;
@@ -31,7 +33,7 @@ export interface ConvEdit {
   /** Replacement text (and button text for an option). */
   text: string;
   menu: string;
-  /** Changes to add. */
+  /** Changes to add (and a line's new stage directions: "stage", "alsostage"). */
   code: string;
   /** After the added lines or option: go on as before, end the conversation, or continue at another line. */
   then: 'same' | 'end' | 'goto';
@@ -41,7 +43,8 @@ export interface ConvEdit {
   sections: Section[];
   /** "Add an option to the menu after this": more lines whose menus get the same option. */
   also: { id: string; expect: string }[];
-  /** Change where it leads, remove a branch: the link changed (a jump's target when the edit was written). */
+  /** Change where it leads, remove a branch: the link changed (a jump's target when the edit was written); the stage
+   *  direction taken out ("unstage"). */
   from: string;
 }
 
@@ -51,12 +54,17 @@ export const SEVERAL_MENUS = 'option-in-several-menus';
 export const IN_PLACE_USE = 'flow-in-place';
 /** Compiled.uses: an edit of a story's prologue (Story Kit 0.3.0 lists them). */
 export const PROLOGUE_USE = 'prologue-edit';
+/** Compiled.uses: an edit of a line's stage directions (Story Kit 0.3.0, setCode on StageDirections). */
+export const STAGE_USE = 'stage-directions';
+/** A stage direction is a call: AddConversant("Name"), PlayMusic("Track", "Track_Loop"), UnlockAchievement("Id")… */
+export const isStageCall = (c: string) => /^[A-Za-z_][\w.]*\s*\([\s\S]*\)$/.test(c.trim());
 
 export const EDIT_LABELS: Record<ConvEditOp, string> = {
   after: 'Add lines after this', before: 'Add lines before this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
   changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
   code: 'Change it', alsodo: 'Also do…', alsoif: 'Also only if…', either: 'Or if…', remove: 'Remove it',
   retarget: 'Change where it leads', link: 'Add a way on', unlink: 'Remove a way on',
+  stage: 'Change the stage directions', alsostage: 'Add stage directions', unstage: 'Remove a stage direction',
 };
 /** The labels of the edits as they read on a node of each kind (an instruction's "Change it" is "Change the changes"). */
 export function editLabel(op: ConvEditOp, kind: ConvEdit['anchorKind']): string {
@@ -69,10 +77,14 @@ export function editLabel(op: ConvEditOp, kind: ConvEdit['anchorKind']): string 
 }
 /** The edits that change the game's own nodes in place (setCode, relink): Story Kit 0.3.0. */
 export const IN_PLACE: ConvEditOp[] = ['code', 'alsodo', 'alsoif', 'either', 'remove', 'retarget', 'link', 'unlink'];
-/** The actions offered for a node of the game, by its kind (`links`: how many ways on it has, for a hub or a part). */
-export function actionsFor(kind: ConvEdit['anchorKind'], menuAfter = false, links = 1): ConvEditOp[] {
-  const ops: ConvEditOp[] = kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
-    : kind === 'line' ? ['after', 'before', 'only', 'text', 'changes', 'hide', 'goto', 'scene']
+/** The edits of a line's stage directions. */
+export const STAGE_OPS: ConvEditOp[] = ['stage', 'alsostage', 'unstage'];
+/** The actions offered for a node of the game, by its kind (`links`: how many ways on it has, for a hub or a part;
+ *  `stage`: whether a line has stage directions). */
+export function actionsFor(kind: ConvEdit['anchorKind'], menuAfter = false, links = 1, stage = false): ConvEditOp[] {
+  const sd: ConvEditOp[] = stage ? ['stage', 'alsostage', 'unstage'] : ['alsostage'];
+  const ops: ConvEditOp[] = kind === 'option' ? ['after', 'option', 'only', 'text', 'changes', 'hide', 'goto', 'scene', ...sd]
+    : kind === 'line' ? ['after', 'before', 'only', 'text', 'changes', 'hide', 'goto', 'scene', ...sd]
     : kind === 'condition' ? ['code', 'alsoif', 'either', 'remove', 'after', 'before', 'changes']
     : kind === 'step' ? ['code', 'alsodo', 'remove', 'after', 'before', 'only', 'hide', 'goto']
     : kind === 'hub' ? ['retarget', 'link', ...(links > 1 ? ['unlink' as const] : []), 'after', 'before', 'changes', 'only', 'hide']
@@ -275,10 +287,44 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         if (only) op.only = only;
         break;
       }
+      case 'stage': case 'alsostage': case 'unstage': {
+        // A line's stage directions, changed in place (setCode on StageDirections). They are calls the game runs when
+        // the line shows, not Lua with rules: "only while" shows a copy of the line with the new ones instead.
+        lineOnly();
+        const mode = e.op === 'stage' ? 'set' : e.op === 'alsostage' ? 'append' : 'remove';
+        const calls = e.op === 'unstage' ? (e.from ? [e.from] : []) : stageCalls(e.code);
+        if (e.op === 'unstage' && !e.from) err('no stage direction is picked. Pick the one to take out.');
+        if (e.op === 'alsostage' && !calls.length) err('it adds no stage directions.');
+        for (const c of calls) if (!isStageCall(c))
+          err(`“${c.length > 60 ? c.slice(0, 58) + '…' : c}” isn’t a call. Stage directions are calls such as AddConversant("Name") or PlayMusic("Track", "Track_Loop"); a change of memory belongs in “Add changes”.`);
+        if (e.op !== 'unstage' && calls.length) ctx.checkExpr(`${where}: the stage directions`, calls.map(c => c + ';').join('\n'), 'instruction');
+        const expression = calls.join('; ');
+        if (only) {
+          const root = ctx.dx ? dxConversation(ctx.dx, conv)?.root : undefined;
+          const n = root ? dxNodes(ctx.dx!, root).get(e.anchor) : undefined;
+          if (!n) err('it waits on “These edits apply only while”, which needs the line’s stage directions from the dialogue index. Connect the index (Set up, step 3).');
+          else {
+            let sd = '';
+            try { sd = stageAfter(n.sd ?? '', mode, expression); } catch (x: any) { err(`${x.message}.`); }
+            op.op = 'replaceText';
+            const copy = ctx.id(P + '/stage');
+            nodes.push({ $type: 'FlowDialogueFragment', $copyOf: '$anchor', Id: copy, StageDirections: sd, OutputPins: [{ NextNodeIds: ['$next'] }] });
+            op.entry = mk('FlowCondition', ctx.id(P + '/if'), [[copy], ['$anchor']], { DisplayName: only.slice(0, 40), Expression: only }, 0);
+          }
+        } else {
+          op.op = 'setCode';
+          op.field = 'StageDirections';
+          op.mode = mode;
+          op.expression = expression;
+        }
+        ctx.use(STAGE_USE);
+        break;
+      }
       case 'retarget': case 'link': case 'unlink': {
-        // Where the game's node leads, changed in place (relink): for good, so not behind "only while".
-        if (only) err('it changes where the game’s conversation goes for good, so it can’t wait on “These edits apply only while”. Put it in an edit item of its own, or use “Continue to…” with a rule on the line before.');
+        // Where the game's node leads, changed in place (relink). With "only while", a new condition takes the link's
+        // place, so the game's own link stays where the rule doesn't hold.
         op.op = 'relink';
+        if (only) { op.only = only; op.entry = ctx.id(P + '/only'); }
         const jump = e.anchorKind === 'jump';
         if (e.op !== 'link') { if (!e.from) err(jump ? 'it doesn’t know where the jump goes now. Remove the edit and add it again.' : 'no way on is picked. Pick the one to change or remove.'); op.from = e.from; }
         if (e.op !== 'unlink') {

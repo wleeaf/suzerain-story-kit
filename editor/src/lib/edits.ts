@@ -3,7 +3,7 @@
 // the dialogue index: to show the conversation after the edits, to play it, and to find the edits the game no longer
 // fits, with the same reasons the runtime's load report gives. Keep this in step with ConversationEdits.cs.
 import type { FlowGraph, FlowNode } from './compile.ts';
-import { fpNode } from './fingerprint.ts';
+import { fpNode, fpNodeFits } from './fingerprint.ts';
 
 export type EditOpName = 'insertAfter' | 'addScene' | 'addChanges' | 'redirect' | 'addOption' | 'gate' | 'hide' | 'replaceText' | 'setCode' | 'relink';
 export const EDIT_OPS: EditOpName[] = ['insertAfter', 'addScene', 'addChanges', 'redirect', 'addOption', 'gate', 'hide', 'replaceText', 'setCode', 'relink'];
@@ -21,8 +21,9 @@ export interface EditOp {
   after?: boolean;
   /** addOption after a line: more lines (beside the anchor) whose menus get the same new option. */
   also?: { id: string; expect: string }[];
-  /** setCode: the new Lua, how it joins the game's (set, append, and, or), and the rule it waits on (Story Kit 0.3.0). */
-  expression?: string; mode?: 'set' | 'append' | 'and' | 'or'; only?: string;
+  /** setCode: the new Lua, how it joins the game's (set, append, and, or), and the rule it waits on (Story Kit 0.3.0).
+   *  With field "StageDirections", a line's stage directions instead: set, append, or remove one call. */
+  expression?: string; mode?: 'set' | 'append' | 'and' | 'or' | 'remove'; only?: string; field?: 'Expression' | 'StageDirections';
   /** relink: the link it changes or removes (a jump's target now). */
   from?: string;
 }
@@ -43,18 +44,59 @@ export interface Speakers {
 }
 
 class Failed extends Error {}
+/** Nodes a mod changed in place (a text, code, stage directions): the first mod that did, and the node's fingerprints
+ *  before (with and without its stage directions), so its own later edits still fit. */
+export type ChangedBy = Map<string, { mod: string; before: string; beforeOld?: string }>;
 const NEW_TYPES = ['FlowDialogueFragment', 'FlowCondition', 'FlowInstruction', 'FlowHub', 'FlowFragment'];
 
 /** The fingerprint of a node as it is now (the index's, unless an edit changed the node). */
 export function nodeFp(n: FlowNode): string {
-  return n.f ?? fpNode(n.type, n.Speaker, n.Text, n.MenuText, n.Expression);
+  return n.f ?? fpNode(n.type, n.Speaker, n.Text, n.MenuText, n.Expression, n.StageDirections);
+}
+/** Whether a fingerprint fits a node: its own (nodeFp), or either form computed from its fields (with the stage
+ *  directions, dialogue format 11; without, an edit written against an older index). */
+export function nodeFits(n: FlowNode, want: string): boolean {
+  return !!want && (nodeFp(n) === want || fpNodeFits(want, n.type, n.Speaker, n.Text, n.MenuText, n.Expression, n.StageDirections));
+}
+/** The fingerprints of a node before an edit changes it in place: with and without its stage directions. */
+const before = (n: FlowNode) => ({ before: fpNode(n.type, n.Speaker, n.Text, n.MenuText, n.Expression, n.StageDirections), beforeOld: fpNode(n.type, n.Speaker, n.Text, n.MenuText, n.Expression) });
+
+/** The calls of a line's stage directions: split at ";" outside quotes, trimmed, empty ones left out (the runtime's
+ *  ConversationEdits.StageCalls; the game turns them into Lua one by one). */
+export function stageCalls(sd: string | undefined | null): string[] {
+  const out: string[] = [];
+  let cur = '', quoted = false;
+  for (const ch of sd ?? '') {
+    if (ch === '"') quoted = !quoted;
+    if (ch === ';' && !quoted) { if (cur.trim()) out.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+/** Two calls are the same when they differ only in spaces outside quotes. */
+export function sameCall(a: string, b: string): boolean {
+  const squeeze = (s: string) => { let o = '', q = false; for (const ch of s) { if (ch === '"') q = !q; if (!q && /\s/.test(ch)) continue; o += ch; } return o; };
+  return squeeze(a) === squeeze(b);
+}
+/** A line's stage directions after a setCode on them: "set" (the calls given), "append", or "remove" (one call).
+ *  Throws the reason, as the runtime's load report gives it, when it doesn't fit. */
+export function stageAfter(old: string, mode: string, add: string): string {
+  const calls = stageCalls(old), mine = stageCalls(add);
+  if (mode === 'set') return mine.join('; ');
+  if (mode === 'append') { if (!mine.length) throw new Failed('it adds no stage directions'); return [...calls, ...mine].join('; '); }
+  if (mine.length !== 1) throw new Failed('a removal names one call of the stage directions');
+  const at = calls.findIndex(c => sameCall(c, mine[0]));
+  if (at < 0) throw new Failed(`the line's stage directions no longer have ${mine[0]}`);
+  calls.splice(at, 1);
+  return calls.join('; ');
 }
 
 /**
  * Applies edits to a graph, in place, in order; each edit is applied whole or not at all. `changedBy` notes which mod
  * replaced a line's text (and the line's fingerprint before), so later edits can be checked against what they saw.
  */
-export function applyEdits(g: FlowGraph, ops: EditOp[], speakers: Speakers, changedBy: Map<string, { mod: string; before: string }> = new Map(), mod = 'this mod'): EditResult[] {
+export function applyEdits(g: FlowGraph, ops: EditOp[], speakers: Speakers, changedBy: ChangedBy = new Map(), mod = 'this mod'): EditResult[] {
   const results: EditResult[] = [];
   for (const e of ops) {
     const r: EditResult = { id: e.id, op: e.op, applied: false, reason: '', nodes: [] };
@@ -72,7 +114,7 @@ export function applyEdits(g: FlowGraph, ops: EditOp[], speakers: Speakers, chan
   return results;
 }
 
-function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changedBy: Map<string, { mod: string; before: string }>, mod: string) {
+function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changedBy: ChangedBy, mod: string) {
   const N = g.nodes;
   if (!EDIT_OPS.includes(e.op)) throw new Failed(`“${e.op}” is not an edit the runtime knows`);
   const anchor = e.anchor ? N[e.anchor] : undefined;
@@ -91,7 +133,23 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
     expect(N, to, e.to.expect, 'line it continues to', changedBy, mod);
   } else if (e.op === 'redirect') throw new Failed('a redirect needs “to”: the line to continue at');
 
-  if (e.op === 'relink') { relink(g, e, anchor, parent, pin, to); return; }
+  if (e.op === 'relink') { relink(g, e, r, anchor, parent, pin, to, speakers); return; }
+  if (e.op === 'setCode' && (e.field ?? 'Expression') === 'StageDirections') {
+    if (anchor.type !== 'FlowDialogueFragment') throw new Failed('only a line has stage directions');
+    const mode = e.mode ?? 'set';
+    if (e.expression === undefined) throw new Failed('a setCode needs “expression”');
+    if (!['set', 'append', 'remove'].includes(mode)) throw new Failed(`“${mode}” is not a way to change stage directions the runtime knows (set, append, remove)`);
+    if ((e.only ?? '').trim()) throw new Failed('stage directions can’t wait on a rule (“only”); put the rule on a copy of the line instead');
+    const c = changedBy.get(e.anchor);
+    if ((anchor.StageDirections ?? '').trim() && fpNode(anchor.type, anchor.Speaker, anchor.Text, anchor.MenuText, anchor.Expression, anchor.StageDirections) !== e.expect && !(c && c.mod === mod && c.before === e.expect))
+      throw new Failed('its fingerprint of the line leaves out the line’s stage directions (written against an older dialogue index), so the runtime can’t tell whether the game changed them');
+    const next = stageAfter(anchor.StageDirections ?? '', mode, e.expression);
+    if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, ...before(anchor) });
+    anchor.StageDirections = next;
+    anchor.f = undefined;
+    return;
+  }
+  if (e.op === 'setCode' && (e.field ?? 'Expression') !== 'Expression') throw new Failed(`“${e.field}” is not code the runtime can change (Expression, StageDirections)`);
   if (e.op === 'setCode') {
     const cond = anchor.type === 'FlowCondition';
     if (!cond && anchor.type !== 'FlowInstruction') throw new Failed('only an instruction’s changes or a condition’s rule can be changed this way');
@@ -100,7 +158,7 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
     if (!['set', 'append', 'and', 'or'].includes(mode)) throw new Failed(`“${mode}” is not a way to change code the runtime knows (set, append, and, or)`);
     if (cond ? mode === 'append' : mode === 'and' || mode === 'or') throw new Failed(cond ? 'a condition’s rule can be set, or combined with “and” or “or”' : 'an instruction’s changes can be set, or added to with “append”');
     if (cond && !e.expression.trim()) throw new Failed('a condition needs a rule (“true” for one that always holds)');
-    if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, before: nodeFp(anchor) });
+    if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, ...before(anchor) });
     anchor.Expression = combineCode(cond, mode, anchor.Expression ?? '', e.expression, (e.only ?? '').trim());
     anchor.f = undefined;
     return;
@@ -230,7 +288,7 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
         if (why) throw new Failed(`the replaced line ${why}`);
         anchor.Speaker = sp;
       }
-      if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, before: nodeFp(anchor) });
+      if (!changedBy.has(e.anchor)) changedBy.set(e.anchor, { mod, ...before(anchor) });
       if (e.text !== undefined) anchor.Text = e.text;
       if (e.menuText !== undefined) anchor.MenuText = e.menuText;
       anchor.f = undefined;
@@ -257,14 +315,37 @@ export function combineCode(cond: boolean, mode: string, old: string, add: strin
 }
 
 /** relink: a jump's target, or one link of an output pin, changes (ConversationEdits.Relink). */
-function relink(g: FlowGraph, e: EditOp, anchor: FlowNode, parent: string, pin: number, to: string | undefined) {
+function relink(g: FlowGraph, e: EditOp, r: EditResult, anchor: FlowNode, parent: string, pin: number, to: string | undefined, speakers: Speakers) {
+  const N = g.nodes;
   const from = e.from;
+  const only = (e.only ?? '').trim();
   if (e.nodes !== undefined) throw new Failed('a relink adds no nodes');
+  // "Only while" a rule holds: a new condition takes the link's place (the runtime's ConversationEdits.Relink).
+  let cond: string | undefined;
+  if (only) {
+    cond = e.entry;
+    if (!cond) throw new Failed('a relink that waits on a rule (“only”) needs “entry”: the id of the condition it adds');
+    if (N[cond]) throw new Failed(`the new node ${cond} has an Id the game (or a mod) already uses`);
+  }
+  const players = g.players ?? [speakers.player, speakers.action ?? ''];
+  const isOption = (id: string) => N[id]?.type === 'FlowDialogueFragment' && players.includes(N[id].Speaker ?? '');
+  const condition = (where: string, yes: string[], no: string[]) => {
+    N[cond!] = { Id: cond!, type: 'FlowCondition', Parent: where, DisplayName: only.split('\n')[0], Expression: only, IsStartNode: false, IsExitNode: false,
+      OutputPins: [{ NextNodeIds: yes }, { NextNodeIds: no }], Position: { x: anchor.Position.x + 40, y: anchor.Position.y + 260 } };
+    r.nodes.push(cond!);
+  };
   if (anchor.type === 'FlowJump') {
     if (!to) throw new Failed('a jump’s new target needs “to”');
     if (!from) throw new Failed('a jump’s relink needs “from”, the node it jumps to now');
     if ((anchor.Target ?? '') !== from) throw new Failed(`the jump no longer goes to ${from}, as the edit expects`);
     if (to === e.anchor) throw new Failed('a jump can’t jump to itself');
+    if (cond) {
+      const where = N[to].Parent;
+      if (N[from]?.Parent !== where) throw new Failed('a jump can wait on a rule only when the place it goes now and the new one are in the same part of the conversation');
+      condition(where, [to], [from]);
+      anchor.Target = cond;
+      return;
+    }
     anchor.Target = to;
     return;
   }
@@ -273,21 +354,34 @@ function relink(g: FlowGraph, e: EditOp, anchor: FlowNode, parent: string, pin: 
   if (pin >= anchor.OutputPins.length && from) throw new Failed(`${e.anchor} has no output ${pin}`);
   const ids = [...(anchor.OutputPins[pin]?.NextNodeIds ?? [])];
   if (from && !ids.includes(from)) throw new Failed(`${e.anchor} no longer leads to ${from}, as the edit expects`);
-  const next = from && to ? [...new Set(ids.map(x => x === from ? to : x))] : to ? (ids.includes(to) ? ids : [...ids, to]) : ids.filter(x => x !== from);
+  let next = from && to ? [...new Set(ids.map(x => x === from ? to : x))] : to ? (ids.includes(to) ? ids : [...ids, to]) : ids.filter(x => x !== from);
   if (next.length === 0 && anchor.type !== 'FlowCondition')
     throw new Failed('removing that link leaves the node with nowhere to go; end the conversation there, or continue at another line, instead');
+  let made: (() => void) | undefined;
+  if (cond) {
+    if (from && to) { made = () => condition(parent, [to], [from]); next = [...new Set(ids.map(x => x === from ? cond! : x))]; }
+    else if (to) {
+      if (!isOption(to)) throw new Failed('a way on that is added only while a rule holds must be an answer in a menu (a line of the player); a step of the conversation would stop it where the rule doesn’t hold');
+      if (ids.includes(to)) throw new Failed(`${e.anchor} already leads to ${to}`);
+      made = () => condition(parent, [to], []); next = [...ids, cond];
+    } else {
+      if (!isOption(from!)) throw new Failed('a way on that is removed only while a rule holds must be an answer in a menu (a line of the player); a step of the conversation would stop it where the rule holds');
+      made = () => condition(parent, [], [from!]); next = ids.map(x => x === from ? cond! : x);
+    }
+  }
   if (from) pinStarts(g, parent);
+  made?.();
   while (anchor.OutputPins.length <= pin) anchor.OutputPins.push({ NextNodeIds: [] });
   anchor.OutputPins[pin].NextNodeIds = next;
   if (anchor.IsExitNode && next.length > 0 && to) anchor.IsExitNode = false;
 }
 
 /** The node is as the edit saw it: as the game has it, or as it was before this same mod replaced its text. */
-function expect(N: Record<string, FlowNode>, id: string, want: string, what: string, changedBy: Map<string, { mod: string; before: string }>, mod: string) {
+function expect(N: Record<string, FlowNode>, id: string, want: string, what: string, changedBy: ChangedBy, mod: string) {
   if (!want) throw new Failed(`it has no fingerprint for the ${what} (${id}), so the runtime can't tell whether the game changed it`);
-  if (nodeFp(N[id]) === want) return;
+  if (nodeFits(N[id], want)) return;
   const c = changedBy.get(id);
-  if (c && c.mod === mod && c.before === want) return;
+  if (c && c.mod === mod && (c.before === want || c.beforeOld === want)) return;
   throw new Failed(c && c.mod !== mod ? `mod '${c.mod}' (loaded earlier) changed the ${what} (${id}), so this edit no longer fits it` : `the game changed the ${what} (${id}) since the edit was written`);
 }
 

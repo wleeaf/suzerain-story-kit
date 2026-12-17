@@ -3,7 +3,10 @@
 // tell when a game update changed it. No game text is stored in a mod, only these 8 hex digits.
 //   norm(s)   CRLF → LF, then spaces, tabs and line breaks trimmed at both ends
 //   text(s)   FNV-1a 32-bit over the UTF-8 bytes of norm(s)
-//   node(...) FNV-1a 32-bit over norm(type) US norm(speaker) US norm(text) US norm(menuText) US norm(expression)
+//   node(...) FNV-1a 32-bit over norm(type) US norm(speaker) US norm(text) US norm(menuText) US norm(expression),
+//             then (dialogue format 11, Story Kit 0.3.0) US norm(stage directions) when a line has any; a line without
+//             keeps the fingerprint it had. An edit written against an older index (its fingerprint without the stage
+//             directions) still fits: see fpNodeFits.
 //   value(v)  text(v) for a string, else text of its canonical JSON (keys sorted, compact)
 
 const enc = new TextEncoder();
@@ -20,8 +23,15 @@ function fnv(s: string): string {
 
 export const fpText = (s: string | undefined | null) => fnv(norm(s));
 
-export function fpNode(type: string, speaker?: string, text?: string, menuText?: string, expression?: string): string {
-  return fnv([type, speaker, text, menuText, expression].map(norm).join('\u001f'));
+export function fpNode(type: string, speaker?: string, text?: string, menuText?: string, expression?: string, stage?: string): string {
+  const s = [type, speaker, text, menuText, expression].map(norm).join('\u001f'), sd = norm(stage);
+  return fnv(sd ? s + '\u001f' + sd : s);
+}
+
+/** Whether an edit's fingerprint fits a node's fields: as the index writes it now, or as an index before format 11 did
+ *  (without the stage directions). The runtime's Fingerprint.NodeFits. */
+export function fpNodeFits(want: string, type: string, speaker?: string, text?: string, menuText?: string, expression?: string, stage?: string): boolean {
+  return !!want && (fpNode(type, speaker, text, menuText, expression, stage) === want || fpNode(type, speaker, text, menuText, expression) === want);
 }
 
 /** A JSON value as compact text with sorted keys (the runtime's Fingerprint.Canonical). */

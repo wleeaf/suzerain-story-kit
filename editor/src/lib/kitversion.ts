@@ -10,7 +10,7 @@ import type { Mod } from './model.ts';
 import type { Compiled } from './compile.ts';
 import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
-import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE } from './types/convedit.ts';
+import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE } from './types/convedit.ts';
 import { RECORD_OPS } from './types/recordedit.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
@@ -45,6 +45,9 @@ export const KIT_FEATURES: KitFeature[] = [
   { version: '0.3.0', what: 'changed or removed changes, rules, jumps and links of the game’s conversations',
     uses: (_mod, out) => !!out.uses?.includes(IN_PLACE_USE) },
   { version: '0.3.0', what: 'edits of a story’s prologue', uses: (_mod, out) => !!out.uses?.includes(PROLOGUE_USE) },
+  // 0.3.0 runtime: setCode on a line's StageDirections (ConversationEdits.SetStage), and the dialogue index format 11
+  // whose fingerprints include them.
+  { version: '0.3.0', what: 'changed stage directions of the game’s lines (who joins, music, sounds)', uses: (_mod, out) => !!out.uses?.includes(STAGE_USE) },
   // Runtime 0.3.0: "$turns" (GameFlowOps) and the chapter cards it shows (ChapterCards).
   { version: '0.3.0', what: 'new turns and chapter cards', uses: (_mod, out) => !!out.uses?.includes('turns') },
   { version: '0.3.0', what: 'new characters', uses: mod => mod.items.some(i => i.type === 'character') },

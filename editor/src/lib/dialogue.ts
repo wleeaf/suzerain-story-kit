@@ -3,6 +3,7 @@
 // editor reads it to show a game conversation as a script, to attach edits to its lines, to check that the game has
 // not changed them since, and to play the edited conversation. It stays on the player's computer and in this browser.
 import type { FlowGraph, FlowNode } from './compile.ts';
+import { fpNode, fpNodeFits } from './fingerprint.ts';
 
 /** A node of the outline. Keys are short: the files hold about 100,000 nodes per story. */
 export interface DxNode {
@@ -80,6 +81,18 @@ export const dxEntity = (dx: DxFile | null | undefined, file: string, name: stri
 const TYPE: Record<DxNode['k'], string> = {
   line: 'FlowDialogueFragment', if: 'FlowCondition', do: 'FlowInstruction', hub: 'FlowHub', jump: 'FlowJump', link: 'FlowConnector', box: 'FlowFragment',
 };
+
+/** Whether an edit's fingerprint still fits a node of the index: the index's own, the form with the stage directions
+ *  (dialogue format 11), or the older one without (an edit written against an index before format 11). */
+export function dxFits(n: DxNode | undefined, want: string): boolean {
+  if (!n || !want) return false;
+  return n.f === want || fpNodeFits(want, TYPE[n.k], n.s, n.t, n.m, n.x, n.sd);
+}
+/** A node's fingerprint with its stage directions (dialogue format 11), whatever index format it was read from: what
+ *  an edit of the stage directions carries, so the runtime can tell whether the game changed them. */
+export const dxFp = (n: DxNode) => fpNode(TYPE[n.k], n.s, n.t, n.m, n.x, n.sd);
+/** The dialogue index format whose fingerprints include a line's stage directions. */
+export const STAGE_FORMAT = 11;
 
 /** A conversation as a flow graph for the preview and for applying edits: the dialogue and every node inside it. */
 export function dxGraph(dx: DxFile, conv: DxConversation): FlowGraph {

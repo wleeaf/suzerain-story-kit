@@ -19,8 +19,8 @@ import { autoGroups, commonOf, facetsOf, gameValueInfo, groupsMatching, nameWord
 import { hiddenUntil } from '../src/lib/types/decree.ts';
 import { councillors } from '../src/lib/types/schema.ts';
 import { fpNode, fpText, fpValue } from '../src/lib/fingerprint.ts';
-import { dxGraph, gamePictures, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
-import { applyEdits, combineCode, menusOf } from '../src/lib/edits.ts';
+import { dxFits, dxFp, dxGraph, gamePictures, type DxFile, type DxNode } from '../src/lib/dialogue.ts';
+import { applyEdits, combineCode, menusOf, sameCall, stageCalls } from '../src/lib/edits.ts';
 import { GamePreview } from '../src/lib/preview.ts';
 import { scriptRows } from '../src/lib/script.ts';
 import { actionsFor, kindOfNode, newEdit, type ConvEdit } from '../src/lib/types/convedit.ts';
@@ -1050,7 +1050,16 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     const [rmD, rmK] = oc.files._ConversationEdits.items;
     ok(rmD.op === 'setCode' && rmD.expression === '' && rmD.only === 'TestMod.Met == true' && rmK.expression === 'false' && rmK.only === 'TestMod.Met == true', 'removed only while a rule holds');
     ok(oc.graphs['edit:EditTest_Conv'].nodes.D1.Expression === 'if TestMod.Met == true then\n  \nelse\n  TestMod.Count += 1;\nend', 'the instruction keeps the game\'s changes while the rule fails: ' + JSON.stringify(oc.graphs['edit:EditTest_Conv'].nodes.D1.Expression));
-    ok(oc.errors.some(e => e.startsWith('Edit 3') && e.includes('for good')), 'a jump retargeted can\'t wait on the rule: ' + oc.errors.join(' / '));
+    // A relink waits on the rule through a new condition that takes the link's place (Story Kit 0.3.0).
+    const jo = oc.files._ConversationEdits.items[2], og = oc.graphs['edit:EditTest_Conv'];
+    ok(oc.errors.length === 0 && jo.op === 'relink' && jo.only === 'TestMod.Met == true' && /^0x/.test(jo.entry), 'a jump retargeted only while the rule holds: ' + oc.errors.join(' / '));
+    ok(og.nodes.J1.Target === jo.entry && og.nodes[jo.entry].Expression === 'TestMod.Met == true' && og.nodes[jo.entry].OutputPins.map(p => p.NextNodeIds.join()).join('|') === 'L1|L4',
+      'the jump goes to the condition: L1 while the rule holds, L4 as before otherwise');
+    const lo = compile(flowMod([on('unlink', 'L2', { from: 'O1' }), on('link', 'H1', { target: 'L1', targetExpect: fn('L1').f }), on('link', 'L1', { target: 'O2', targetExpect: fn('O2').f })], 'Test_Conv', 'TestMod.Met == true'), ix, flow);
+    const lg = lo.graphs['edit:EditTest_Conv'], [u0, , l2] = lo.files._ConversationEdits.items;
+    ok(lg.nodes.L2.OutputPins[0].NextNodeIds.join() === `${u0.entry},K1` && lg.nodes[u0.entry].OutputPins.map(p => p.NextNodeIds.join()).join('|') === '|O1', 'an answer taken out of its menu only while the rule holds');
+    ok(lo.errors.some(e => e.startsWith('Edit 2') && e.includes('answer in a menu')) && !lo.errors.some(e => e.startsWith('Edit 3')) && lg.nodes[l2.entry]?.OutputPins[0].NextNodeIds.join() === 'O2',
+      'a way on added only while a rule holds must be an answer: ' + lo.errors.join(' / '));
     ok(combineCode(true, 'and', 'A', 'B', 'M') === '(A) && (!(M) || (B))' && combineCode(true, 'or', 'A', 'B', 'M') === '(A) || ((M) && (B))' && combineCode(false, 'append', 'x;', 'y;', 'M') === 'x;\nif M then\n  y;\nend', 'combineCode writes what the runtime writes');
     // The prologue: an edit of "$prologue:<pack>" needs 0.3.0; its slide pictures are offered.
     const pc = compile(flowMod([on('text', 'L1', { text: 'A new first line.' })], '$prologue:StoryPack_Rizia'), ix, flow);
@@ -1058,6 +1067,31 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     const pics: DxFile = structuredClone(flow);
     pics.dialogues[0].nodes.push({ id: 'P1', k: 'do', x: 'PrologueImage("Prologue/pe_city");\nAdvanceTimeline();', o: [[]], f: '' }, { id: 'P2', k: 'do', x: 'PrologueImage("");', o: [[]], f: '' });
     ok(gamePictures([pics, null]).join() === 'Prologue/pe_city', 'the game\'s slide pictures, from the prologues and epilogues');
+
+    // A line's stage directions (dialogue format 11): in its fingerprint; set, added to, a call taken out.
+    const SD = 'AddConversant("Lucian Galade"); PlayMusic("S_Choices", "S_Choices_Loop")';
+    ok(fpNode('FlowDialogueFragment', '0xC4', 'Good', '', '', 'AddConversant("Monica"); PlayMusic("S_A", "S_A_Loop")') === 'b7e57fc8'
+      && fpNode('FlowDialogueFragment', '0xC4', 'Hello', '', '', ' ') === '23446242', 'stage directions in the fingerprint, as the runtime and tools/dialogue-index.py write it; none: as before');
+    ok(stageCalls('A("x; y");B() ;; C()').length === 3 && sameCall('A( "a b" )', 'A("a b")') && !sameCall('A("a b")', 'A("ab")'), 'calls split at ; outside quotes');
+    const st: DxFile = structuredClone(flow);
+    const L3 = st.dialogues[0].nodes.find(n => n.id === 'L3')!;
+    L3.sd = SD; L3.f = dxFp(L3);
+    const old = fpNode('FlowDialogueFragment', L3.s, L3.t, '', '');
+    ok(L3.f !== old && dxFits(L3, old) && dxFits(L3, L3.f), 'an edit written against an older index still fits the line');
+    const sOn = (op: ConvEdit['op'], more: Partial<ConvEdit> = {}): ConvEdit => ({ ...newEdit(op, 'L3', dxFp(L3), 'line'), ...more });
+    ok(actionsFor('line', false, 1, true).includes('unstage') && !actionsFor('line').includes('unstage') && actionsFor('option').includes('alsostage') && !actionsFor('step').includes('stage'), 'stage direction edits are offered on lines and options');
+    const sc = compile(flowMod([sOn('unstage', { from: 'AddConversant("Lucian Galade")' }), sOn('alsostage', { code: 'UnlockAchievement("X");' })]), ix, st);
+    const [s1, s2] = sc.files._ConversationEdits.items;
+    ok(sc.errors.length === 0 && s1.op === 'setCode' && s1.field === 'StageDirections' && s1.mode === 'remove' && s1.expression === 'AddConversant("Lucian Galade")' && s2.mode === 'append' && s2.expression === 'UnlockAchievement("X")',
+      'ops: ' + sc.errors.join(' / ') + JSON.stringify([s1, s2]));
+    ok(sc.graphs['edit:EditTest_Conv'].nodes.L3.StageDirections === 'PlayMusic("S_Choices", "S_Choices_Loop"); UnlockAchievement("X")' && s1.expect === L3.f, 'the line after the edits: ' + sc.graphs['edit:EditTest_Conv'].nodes.L3.StageDirections);
+    ok(sc.manifest.requiresKit === '0.3.0' && sc.requires?.because.some(b => b.includes('stage directions')), 'they need Story Kit 0.3.0');
+    const sbad = compile(flowMod([sOn('unstage', { from: 'AddConversant("Monica")' }), sOn('stage', { code: 'TestMod.Count = 1;' }), sOn('alsostage', { code: '' }), { ...sOn('stage', { code: '' }), expect: old }]), ix, st).errors;
+    ok(sbad.some(e => e.startsWith('Edit 1') && e.includes('no longer have')) && sbad.some(e => e.startsWith('Edit 2') && e.includes('isn’t a call')) && sbad.some(e => e.startsWith('Edit 3') && e.includes('adds no'))
+      && sbad.some(e => e.startsWith('Edit 4') && e.includes('older dialogue index')), 'mistakes: ' + sbad.join(' / '));
+    const so = compile(flowMod([sOn('unstage', { from: 'AddConversant("Lucian Galade")' })], 'Test_Conv', 'TestMod.Met == true'), ix, st);
+    const soOp = so.files._ConversationEdits.items[0];
+    ok(so.errors.length === 0 && soOp.op === 'replaceText' && soOp.nodes.some((n: any) => n.$copyOf === '$anchor' && n.StageDirections === 'PlayMusic("S_Choices", "S_Choices_Loop")'), 'only while a rule holds: a copy of the line with the new stage directions: ' + so.errors.join(' / '));
   }
 
   // Game text edits: "$patch" + "$expect"; with a rule, a placeholder, a conditional instruction and "$valueFrom".

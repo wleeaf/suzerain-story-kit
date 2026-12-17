@@ -11,13 +11,13 @@
   import { app, dxFor } from '../lib/state.svelte.ts';
   import { graphOf } from '../lib/sync.svelte.ts';
   import type { GameLines, Item } from '../lib/model.ts';
-  import { dxConversation, dxGraph, dxNodes, PROLOGUES_FORMAT, type DxNode } from '../lib/dialogue.ts';
+  import { dxConversation, dxFits, dxFp, dxGraph, dxNodes, PROLOGUES_FORMAT, type DxNode } from '../lib/dialogue.ts';
   import { stampFormat } from '../lib/gameindex.ts';
   import { scriptRows, type Row } from '../lib/script.ts';
   import { describeCondition, describeChanges, ACTIONS, CUES } from '../lib/rules.ts';
   import { friendly } from '../lib/vars.svelte.ts';
-  import { menusOf } from '../lib/edits.ts';
-  import { actionsFor, editLabel, kindOfNode, newEdit, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
+  import { menusOf, stageCalls } from '../lib/edits.ts';
+  import { actionsFor, editLabel, kindOfNode, newEdit, STAGE_OPS, type ConvEdit, type ConvEditOp } from '../lib/types/convedit.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
   const uid = $props.id();
@@ -147,8 +147,12 @@
   function act(op: ConvEditOp, r: Row) {
     const n = nodes?.get(r.id);
     if (!n) { note = 'Edits can only be attached to the game’s own lines. Switch to “The game’s script”.'; return; }
-    const e = newEdit(op, r.id, n.f, kindOfNode(n));
+    // An edit of the stage directions carries the fingerprint with them (dialogue format 11), even from an older index.
+    const e = newEdit(op, r.id, STAGE_OPS.includes(op) ? dxFp(n) : n.f, kindOfNode(n));
     if (e.body[0]?.t === 'line') e.body[0].speaker = '';
+    // Changing a line's stage directions starts from the game's; taking one out starts with the only one there is.
+    if (op === 'stage') e.code = stageCalls(n.sd).map(c => c + ';').join('\n');
+    if (op === 'unstage') { const calls = stageCalls(n.sd); e.from = calls.length === 1 ? calls[0] : ''; }
     // Changing the game's rule or changes starts from what the game has; a jump or a single way on is the one changed.
     if (op === 'code') { if (n.k === 'if') e.rule = n.x ?? ''; else e.code = n.x ?? ''; }
     if (op === 'retarget' || op === 'unlink') e.from = n.k === 'jump' ? n.j ?? '' : (n.o[0]?.length === 1 ? n.o[0][0] : '');
@@ -171,13 +175,14 @@
   /** Is the game's line still as it was when the edit was written? */
   const status = (e: ConvEdit) => {
     const n = nodes?.get(e.anchor);
-    return !nodes ? 'unknown' : !n ? 'gone' : n.f !== e.expect ? 'changed' : e.target && nodes.get(e.target)?.f !== e.targetExpect ? 'target'
-      : e.also.some(a => nodes.get(a.id)?.f !== a.expect) ? 'also'
+    return !nodes ? 'unknown' : !n ? 'gone' : !dxFits(n, e.expect) ? 'changed' : e.target && !dxFits(nodes.get(e.target), e.targetExpect) ? 'target'
+      : e.also.some(a => !dxFits(nodes.get(a.id), a.expect)) ? 'also'
+      : e.op === 'unstage' && e.from && !stageCalls(n.sd).some(c => c.replace(/\s+/g, '') === e.from.replace(/\s+/g, '')) ? 'nostage'
       : e.from && (e.op === 'retarget' || e.op === 'unlink') && (n.k === 'jump' ? n.j !== e.from : !waysOf(e).includes(e.from)) ? 'from' : 'ok';
   };
   function stillFits(e: ConvEdit) {
     const n = nodes?.get(e.anchor);
-    if (n) e.expect = n.f;
+    if (n) e.expect = STAGE_OPS.includes(e.op) ? dxFp(n) : n.f;
     if (e.target && nodes?.get(e.target)) e.targetExpect = nodes.get(e.target)!.f;
     for (const a of e.also) if (nodes?.get(a.id)) a.expect = nodes.get(a.id)!.f;
   }
@@ -243,7 +248,8 @@
               </button>
               {#if selected === r.id && !picking}
                 <div class="acts" role="group" aria-label="What to do with this line">
-                  {#each actionsFor(r.kind, menuAfter(r)) as op}<button class="small" onclick={() => act(op, r)}>{editLabel(op, r.kind)}</button>{/each}
+                  {#each actionsFor(r.kind, menuAfter(r), 1, !!r.stage) as op}<button class="small" onclick={() => act(op, r)}>{editLabel(op, r.kind)}</button>{/each}
+                  {#if r.stage}<small class="acthint">Stage directions: {stageCalls(r.stage).join(' · ')}. They run when the line shows (who joins and leaves, music, sounds, achievements).</small>{/if}
                   {#if r.kind === 'line' && !menuAfter(r)}<small class="acthint">To give the player a new answer in one of the game’s menus, click one of its answers (▸ You) or the line just before it. To start a new choice here, use <b>Add lines after this</b>, then <b>Add a choice</b>.</small>{/if}
                 </div>
               {/if}
@@ -290,6 +296,8 @@
           <div class="callout bad small">The game changed {st === 'target' ? 'the line it continues to' : st === 'also' ? 'a line whose menu the option joins' : 'this line'} since you wrote the edit, so the game would skip it. Read it again in the script. <button class="small" onclick={() => stillFits(e)}>It still fits</button></div>
         {:else if st === 'from'}
           <div class="callout bad small">The game no longer leads from here to {nodeLabel(e.from)}, so the game would skip this edit. Pick the way on again below.</div>
+        {:else if st === 'nostage'}
+          <div class="callout bad small">The line no longer has the stage direction {e.from}, so the game would skip this edit. Pick it again below.</div>
         {:else if st === 'gone'}
           <div class="callout bad small">This line is no longer in the game. Remove the edit, or attach a new one to another line.</div>
         {/if}
@@ -312,6 +320,14 @@
                 <label class="srow"><span class="slab">From now on</span><div class="sctl"><select bind:value={e.pin}><option value={0}>always go on as if the rule held</option><option value={1}>always go on as if it didn’t</option></select>
                   <small class="shint">The game’s rule (“{short(rule(nodes?.get(e.anchor)?.x ?? ''))}”) is no longer checked.</small></div></label>
               {:else}<p class="shint">The game’s changes here ({short(changes(nodes?.get(e.anchor)?.x ?? ''))}) no longer happen; the conversation goes on as before.</p>{/if}
+            {:else if e.op === 'stage' || e.op === 'alsostage'}
+              {@const now = stageCalls(nodes?.get(e.anchor)?.sd)}
+              <div class="srow"><span class="slab">{e.op === 'stage' ? 'Stage directions' : 'Also, when it shows'}</span><div class="sctl"><div class="grow"><ChangeEditor bind:value={e.code} empty={e.op === 'stage' ? 'None' : 'Pick a stage direction'} /></div>
+                <small class="shint">{e.op === 'stage' ? 'They replace the line’s stage directions' : 'Run when the line shows, after the line’s own stage directions'}{now.length ? ` (the game has: ${now.join(' · ')})` : ' (the game has none)'}. Only calls belong here: who joins or leaves (AddConversant, RemoveConversant), music, sounds, achievements. {e.op === 'stage' ? 'Leave it empty to take them all out.' : ''}</small></div></div>
+            {:else if e.op === 'unstage'}
+              {@const now = stageCalls(nodes?.get(e.anchor)?.sd)}
+              <label class="srow"><span class="slab">Take out</span><div class="sctl"><select bind:value={e.from}><option value="">Pick one</option>{#each now as c (c)}<option value={c}>{c}</option>{/each}</select>
+                <small class="shint">The line’s other stage directions stay.</small></div></label>
             {:else if e.op === 'retarget' || e.op === 'link' || e.op === 'unlink'}
               {#if e.anchorKind === 'jump'}
                 <div class="srow"><span class="slab">Jumps now to</span><div class="sctl"><span class="target">{e.from ? nodeLabel(e.from) : 'nowhere'}</span></div></div>
