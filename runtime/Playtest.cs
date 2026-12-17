@@ -1034,11 +1034,16 @@ public static class Playtest
             {
                 // The journal on its Decisions page; "journal:text" also says whether an entry holding the text is listed
                 // and scrolls it into view.
-                var p = Find<JournalPanel>(); p.Setup(); p.Show();
+                // Opened as the HUD's journal button opens it; the panel's own Show alone leaves it off screen.
+                var p = Find<JournalPanel>();
+                var nav = Find<NavigationPanel>();
+                // The journal button: its toggle turned on, as a click turns it (the toggle's listeners open the panel).
+                var jt = nav?.journalToggle?.toggle;
+                if (jt != null) jt.isOn = true; else if (nav != null) nav.OnJournalToggleValueChanged(true); else { p.Setup(); p.Show(); }
                 try { p.OnCategoryChanged(0); } catch { }
-                _then = () => Say("  " + JournalEntries(p, name));
+                _then = () => Say($"  {JournalEntries(p, name)} (panel showing {p.IsShowing()}, journal button {(jt != null ? jt.isOn.ToString() : "not found")})");
                 if (name.Length > 0) _scroll = () => JournalEntries(p, name, quiet: true);
-                _shown = () => p.OnCloseButtonClick(); break;
+                _shown = () => { if (jt != null) jt.isOn = false; else if (nav != null) nav.OnJournalToggleValueChanged(false); else p.OnCloseButtonClick(); }; break;
             }
             default: Say($"  show: unknown panel {what}"); return;
         }
@@ -1134,6 +1139,15 @@ public static class Playtest
         string what = $"journal lists {texts.Count}: {string.Join(" | ", texts.TakeLast(10))}";
         if (want.Length == 0) return what;
         if (hit == null) return what + $"; no entry holds \"{want}\"";
+        // Its turn opened (the journal lists turns folded), as a click on the turn's heading opens it.
+        if (!quiet)
+            try
+            {
+                var turn = hit.GetComponentInParent<TemplateJournalTurn>();
+                var tg = turn?.GetComponentInChildren<UnityEngine.UI.Toggle>();
+                if (tg != null) tg.isOn = true; else turn?.OnJournalTurnValueChanged(true);
+            }
+            catch { }
         try
         {
             Canvas.ForceUpdateCanvases();
