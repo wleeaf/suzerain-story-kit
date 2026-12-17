@@ -44,6 +44,7 @@ public static class DatabaseMerger
         var edits = new ConversationEdits.Shared();
         Kit.Clear();
         Localisation.Clear();
+        var loaded = new List<StoryMod>();
         foreach (var mod in mods)
         {
             var before = new Dictionary<string, MergeDb.Snapshot>(StringComparer.Ordinal);   // file → its text before this mod
@@ -132,6 +133,14 @@ public static class DatabaseMerger
                     Kit.AddImages(mod, irec);
                     if (irec.Problems.Count > 0) warn(irec.ToString()); else info(irec.ToString());
                 }
+                if (mod.Audio.Count > 0)
+                {
+                    var arec = new MergeRecord { ModId = mod.Id, File = "kit/audio" };
+                    records.Add(arec);
+                    Kit.AddAudio(mod, arec);
+                    if (arec.Problems.Count > 0) warn(arec.ToString()); else info(arec.ToString());
+                }
+                loaded.Add(mod);
                 // Translations: a bad file is reported, the mod still loads.
                 foreach (var (language, path) in mod.LangFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
@@ -148,6 +157,18 @@ public static class DatabaseMerger
                     if (rec.Problems.Count > 0) warn(rec.ToString()); else info(rec.ToString());
                 }
             }
+        }
+        // Music and sounds the mods play by name that no loaded mod has (any mod's: one may play another's).
+        foreach (var mod in loaded)
+        {
+            var arec = records.FirstOrDefault(r => r.ModId == mod.Id && r.File == "kit/audio");
+            var fresh = arec == null;
+            arec ??= new MergeRecord { ModId = mod.Id, File = "kit/audio" };
+            int before = arec.Problems.Count;
+            try { Kit.CheckAudioUses(mod, arec); } catch (Exception e) { arec.Problems.Add("could not check the music and sounds it plays: " + e.Message); }
+            if (arec.Problems.Count == before) continue;
+            if (fresh) records.Add(arec);
+            warn(arec.ToString());
         }
         // The step markers GameFlowOps uses while merging are ours, not the game's; the chapters' cards are noted on the way.
         GameFlowOps.Chapters.Clear();

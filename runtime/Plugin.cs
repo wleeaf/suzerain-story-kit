@@ -58,6 +58,7 @@ public static class Plugin
         Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate));
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
         Patch(typeof(KeepsakeCardOnInspect));
+        Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
     }
 
     static void PtPatches()
@@ -100,6 +101,7 @@ public static class Plugin
     {
         Perf.Frame();
         if (Playtest.Bare) { if (Playtest.Armed) Playtest.Update(); return; }
+        AudioBridge.Update();
         ForcedDecisions.Update();
         MapPaintBridge.Update();
         WarMapPrep.Update();

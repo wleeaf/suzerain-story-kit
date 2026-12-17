@@ -6,6 +6,7 @@
     <LangVersion>12.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <!-- The runtime's game-independent parts: discovery, merge, schedule ops, kit files, war boards, war index. -->
   <ItemGroup>
@@ -33,5 +34,8 @@
     <Compile Include="../../runtime/HudSlotsKit.cs" />
     <Compile Include="../../runtime/KeepsakeShape.cs" />
     <Compile Include="../../runtime/Localisation.cs" />
+    <Compile Include="../../runtime/AudioKit.cs" />
+    <Compile Include="../../runtime/ThirdParty/NVorbis/**/*.cs" />
+    <None Include="../audio/tone.ogg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

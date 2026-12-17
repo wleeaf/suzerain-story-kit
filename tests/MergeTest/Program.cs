@@ -2263,6 +2263,62 @@ static class SelfTest
             Ok(ImageKit.Check(Path.Combine(dir, "images", "logo.png")) is (1600, 285, null), "the size is read from the header");
         }
 
+        Case("audio: audio/*.ogg and *.wav load as mod:<id>/<name>; bad ones and missing ones are reported");
+        {
+            var sm = NewStoryMods("kit-audio");
+            var dir = KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", """{"format": 1, "items": [{"name": "Op_M1", "base": "Operation_1", "settings": {"musicIntro": "mod:m1/war", "musicLoop": "Music/R_Traitor_Loop.ogg"}}]}""") },
+                ("FlowInstructionData.json", """{"items": [{"Id": "0x1", "Expression": "PlayMusic(\"mod:m1/theme\", \"mod:m1/theme_Loop\"); PlaySoundEffect(\"mod:m1/bell\"); PlaySoundEffect(\"mod:m1/gone\"); PlayMusic(\"S_Master\", \"S_Master_Loop\")"}]}"""));
+            var a = Path.Combine(dir, "audio");
+            Directory.CreateDirectory(a);
+            var tone = Path.Combine(AppContext.BaseDirectory, "tone.ogg");   // tests/audio/tone.ogg: a 440 Hz sine, 0.5 s, mono, at ffmpeg's 1/8 level
+            File.Copy(tone, Path.Combine(a, "theme.ogg"));
+            // a WAV: 16-bit stereo, 0.25 s at 8000 Hz, left a ramp, right silent
+            static byte[] Wav(int frames, int rate)
+            {
+                var ms = new MemoryStream(); var w = new BinaryWriter(ms);
+                w.Write("RIFF"u8); w.Write(36 + frames * 4); w.Write("WAVE"u8);
+                w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)2); w.Write(rate); w.Write(rate * 4); w.Write((short)4); w.Write((short)16);
+                w.Write("LIST"u8); w.Write(3); w.Write("abc"u8); w.Write((byte)0);   // an odd-sized chunk before the data
+                w.Write("data"u8); w.Write(frames * 4);
+                for (int i = 0; i < frames; i++) { w.Write((short)(i * 16)); w.Write((short)0); }
+                return ms.ToArray();
+            }
+            File.WriteAllBytes(Path.Combine(a, "bell.wav"), Wav(2000, 8000));
+            File.WriteAllText(Path.Combine(a, "broken.ogg"), "not a sound");
+            File.WriteAllText(Path.Combine(a, "notes.mp3"), "x");
+            File.Copy(tone, Path.Combine(a, "bad name.ogg"));
+            var info = new List<string>();
+            var mods = StoryMod.Discover(sm, new List<ModProblem>(), info.Add);
+            Ok(mods[0].Audio.Keys.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(new[] { "bell", "broken", "theme" }), "ogg and wav files with good names are found: " + string.Join(",", mods[0].Audio.Keys));
+            Ok(info.Any(i => i.Contains("notes.mp3")) && info.Any(i => i.Contains("bad name.ogg")), "other files are named and ignored: " + string.Join(" | ", info));
+            var (_, recs, _) = Load(sm);
+            var r = recs.First(x => x.File == "kit/audio");
+            Ok(r.Added.SequenceEqual(new[] { "mod:m1/bell", "mod:m1/theme" }) && Kit.Audio.ContainsKey("mod:m1/theme") && !Kit.Audio.ContainsKey("mod:m1/broken") && !r.ModLeftOut,
+                "the good files load under their keys, the mod still loads: " + r);
+            Ok(r.Problems.Any(p => p.Contains("broken.ogg") && p.Contains("Ogg Vorbis")), "a file that isn't sound is reported: " + string.Join(" | ", r.Problems));
+            Ok(r.Problems.Any(p => p.Contains("mod:m1/gone") && p.Contains("FlowInstructionData")) && r.Problems.Any(p => p.Contains("mod:m1/war") && p.Contains("kit/WarOperation")),
+                "tracks and sounds played that no mod has are reported, with the file that plays them: " + string.Join(" | ", r.Problems));
+            Ok(!r.Problems.Any(p => p.Contains("theme") || p.Contains("bell") || p.Contains("S_Master")), "a track's missing loop part loops the track; the game's own names are not checked");
+            Ok(AudioKit.Resolve(Kit.Audio, "mod:m1/theme_Loop", out var used) != null && used == "mod:m1/theme", "theme_Loop falls back to theme");
+            Ok(AudioKit.KeyIn("Assets/Addressable Assets/Audio/mod:m1/theme.ogg") == "mod:m1/theme" && AudioKit.KeyIn("mod:m1/bell") == "mod:m1/bell" && AudioKit.KeyIn("Music/R_Traitor.ogg") == null,
+                "a mod key is found in the paths the game makes");
+            Ok(AudioKit.Check(Path.Combine(a, "theme.ogg")) is (1, 22050, > 0.45 and < 0.55, null), "an Ogg's header: " + AudioKit.Check(Path.Combine(a, "theme.ogg")));
+            using (var p = AudioKit.Open(Path.Combine(a, "theme.ogg")))
+            {
+                var buf = new float[30000]; int n = 0, k;
+                while ((k = p.Read(buf, n, buf.Length - n)) > 0) n += k;
+                float peak = 0; for (int i = 0; i < n; i++) peak = Math.Max(peak, Math.Abs(buf[i]));
+                Ok(Math.Abs(n - 11025) < 64 && peak > 0.1, $"the Ogg decodes whole: {n} samples, peak {peak:0.00}");
+            }
+            Ok(AudioKit.Check(Path.Combine(a, "bell.wav")) is (2, 8000, 0.25, null), "a WAV's header: " + AudioKit.Check(Path.Combine(a, "bell.wav")));
+            using (var p = AudioKit.Open(Path.Combine(a, "bell.wav")))
+            {
+                var buf = new float[5000]; int n = 0, k;
+                while ((k = p.Read(buf, n, 1000)) > 0) n += k;
+                Ok(n == 4000 && buf[2] == 16 / 32768f && buf[3] == 0 && buf[3998] == 1999 * 16 / 32768f, $"the WAV reads as floats: {n} samples");
+            }
+        }
+
         Case("news pictures and map places: kit files checked against the merged database");
         {
             var sm = NewStoryMods("kit-places");

@@ -29,6 +29,8 @@ public class StoryMod
     public Dictionary<string, string> KitFiles = new(StringComparer.Ordinal);
     /// <summary>Picture name (file name without .png) → path of the mod's images/&lt;name&gt;.png (see <see cref="ImageKit"/>).</summary>
     public Dictionary<string, string> Images = new(StringComparer.Ordinal);
+    /// <summary>Track or sound name (file name without .ogg/.wav) → path of the mod's audio/&lt;name&gt; file (see <see cref="AudioKit"/>).</summary>
+    public Dictionary<string, string> Audio = new(StringComparer.Ordinal);
     /// <summary>lang/&lt;Language&gt;.json: the mod's translations (<see cref="Localisation"/>), language → path.</summary>
     public Dictionary<string, string> LangFiles = new(StringComparer.Ordinal);
 
@@ -145,6 +147,18 @@ public class StoryMod
                         if (!ImageKit.NameOk(key)) { info?.Invoke($"{m.Id}: images/{name}: a picture's name may only use letters, digits, _ and -; ignored."); continue; }
                         m.Images[key] = file;
                     }
+                var audio = Path.Combine(dir, AudioKit.Folder);
+                if (Directory.Exists(audio))
+                    foreach (var file in Directory.GetFiles(audio).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        if (!AudioKit.IsAudioFile(file)) { info?.Invoke($"{m.Id}: audio/{name} is not an .ogg or .wav file; ignored."); continue; }
+                        var key = Path.GetFileNameWithoutExtension(file);
+                        if (!AudioKit.NameOk(key)) { info?.Invoke($"{m.Id}: audio/{name}: a track's name may only use letters, digits, _ and -; ignored."); continue; }
+                        if (m.Audio.ContainsKey(key)) { info?.Invoke($"{m.Id}: audio/{name}: there is another file named {key}; ignored."); continue; }
+                        m.Audio[key] = file;
+                    }
                 var lang = Path.Combine(dir, Localisation.Folder);
                 if (Directory.Exists(lang))
                     foreach (var file in Directory.GetFiles(lang).OrderBy(p => p, StringComparer.Ordinal))
@@ -155,7 +169,7 @@ public class StoryMod
                         if (l < 0) { info?.Invoke($"{m.Id}: lang/{name} is not a translation (lang/<Language>.json, one of {string.Join(", ", Localisation.Languages.Skip(1))}); ignored."); continue; }
                         m.LangFiles[Localisation.Languages[l]] = file;
                     }
-                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.LangFiles.Count == 0)
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0)
                     problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json or kit/*.json files, so the mod changes nothing."));
                 mods.Add(m);
             }

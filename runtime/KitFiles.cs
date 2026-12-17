@@ -58,10 +58,12 @@ public static class Kit
     public static readonly List<MainMenuLookSpec> MenuLooks = new();
     /// <summary>Pictures of the loaded mods: "mod:&lt;mod&gt;/&lt;name&gt;" → the PNG file (see <see cref="ImageKit"/>).</summary>
     public static readonly Dictionary<string, string> Images = new(StringComparer.Ordinal);
+    /// <summary>The loaded mods' music and sounds: "mod:&lt;mod&gt;/&lt;name&gt;" → the file (AudioKit).</summary>
+    public static readonly Dictionary<string, string> Audio = new(StringComparer.Ordinal);
 
     public static void Clear()
     {
-        Operations.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear(); SceneOrders.Clear(); Paints.Clear(); Credits.Clear(); SaveImports.Clear(); MenuLooks.Clear();
+        Operations.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); Audio.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear(); SceneOrders.Clear(); Paints.Clear(); Credits.Clear(); SaveImports.Clear(); MenuLooks.Clear();
     }
 
     /// <summary>Reads one kit file of a mod. Returns what it holds, to be committed with <see cref="Commit"/> once the
@@ -245,9 +247,40 @@ public static class Kit
         }
     }
 
+    /// <summary>Checks a mod's music and sounds and keeps the good ones under their keys; a bad file is reported and
+    /// left out (it never leaves the mod out).</summary>
+    public static void AddAudio(StoryMod mod, MergeRecord rec)
+    {
+        foreach (var (name, path) in mod.Audio.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            var key = AudioKit.Key(mod.Id, name);
+            var (channels, rate, seconds, problem) = AudioKit.Check(path);
+            rec.ItemKeys.Add(("audio", key));
+            rec.Items.Add(JsonDocument.Parse(JsonSerializer.Serialize(new { key, channels, rate, seconds = Math.Round(seconds, 2) })).RootElement.Clone());
+            if (problem != null) { rec.Problems.Add($"audio/{Path.GetFileName(path)} {problem}; left out"); continue; }
+            Audio[key] = path;
+            rec.Added.Add(key);
+        }
+    }
+
+    /// <summary>The mod tracks and sounds a mod's files play that no loaded mod has (a name ending in "_Loop" is found
+    /// when its track is: the track then loops whole), as problems of its audio record.</summary>
+    public static void CheckAudioUses(StoryMod mod, MergeRecord rec)
+    {
+        foreach (var (folder, files) in new[] { ("data", mod.DataFiles), ("kit", mod.KitFiles) })
+            foreach (var (name, path) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                string text;
+                try { text = StoryMod.ReadText(path); } catch { continue; }
+                foreach (var key in AudioKit.PlayedIn(text))
+                    if (AudioKit.Resolve(Audio, key, out _) == null)
+                        rec.Problems.Add($"{folder}/{name}.json plays {key}, which no loaded mod has (StoryMods/{key.Substring(ImageKit.Prefix.Length).Split('/')[0]}/audio/{key.Split('/').Last()}.ogg or .wav); it stays silent");
+            }
+    }
+
     /// <summary>What the load report counts a kit file's items as.</summary>
     public static string Word(string type) => type switch
     {
-        WarKit.FileType => "operation(s)", ObjectiveKit.FileType => "objective(s)", UnitTypeKit.FileType => "unit type(s)", NewsPictureKit.FileType => "news picture(s)", MapPlaceKit.FileType => "map place(s)", WarMapKit.FileType => "war map(s)", SceneOrderKit.FileType => "scene order(s)", MapPaintKit.FileType => "map paint(s)", CreditsKit.FileType => "credits line set(s)", SaveImportKit.FileType => "older save reader(s)", MainMenuLookKit.FileType => "main menu look(s)", "images" => "picture(s)", _ => "item(s)",
+        WarKit.FileType => "operation(s)", ObjectiveKit.FileType => "objective(s)", UnitTypeKit.FileType => "unit type(s)", NewsPictureKit.FileType => "news picture(s)", MapPlaceKit.FileType => "map place(s)", WarMapKit.FileType => "war map(s)", SceneOrderKit.FileType => "scene order(s)", MapPaintKit.FileType => "map paint(s)", CreditsKit.FileType => "credits line set(s)", SaveImportKit.FileType => "older save reader(s)", MainMenuLookKit.FileType => "main menu look(s)", "images" => "picture(s)", "audio" => "track(s) and sound(s)", _ => "item(s)",
     };
 }
