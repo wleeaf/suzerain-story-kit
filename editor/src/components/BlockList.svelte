@@ -1,5 +1,6 @@
 <script lang="ts">
   // The script of a conversation: lines, choices, "only if" branches, memory changes and an ending.
+  import { modCharacters } from '../lib/ids.ts';
   import BlockList from './BlockList.svelte';
   import RuleEditor from './RuleEditor.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
@@ -35,16 +36,16 @@
     const ix = app.index;
     if (!ix) return [];
     const pack = app.mod.pack;
-    const rank = (c: any) => (c.packs?.includes(pack) ? 0 : c.name === 'Narrator' ? 1 : 2);
-    const all = ix.entities.CharacterData ?? [];
+    const rank = (c: any) => (c.mine ? -1 : c.packs?.includes(pack) ? 0 : c.name === 'Narrator' ? 1 : 2);
+    const all = [...(ix.entities.CharacterData ?? []), ...modCharacters(app.mod)];
     const story = 'This story';
     const storyOf = (c: any) => rank(c) === 2 ? (c.packs ?? []).map((p: string) => storyName(ix, p)) : [story];
     const me = all.filter(c => c.player && c.packs?.includes(pack) && !/italic/i.test(c.name))
       .map(c => ({ value: c.name, label: 'You (the player character)', detail: 'The person the player plays', common: true, groups: { Story: [story] } }));
     return [...me, ...[...all].filter(c => !c.player)
       .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-      .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? c.title : c.name, common: rank(c) === 1, groups: { Story: storyOf(c) },
-        detail: [c.characterTitle && c.characterTitle !== '-' ? c.characterTitle : '', rank(c) === 2 ? `from ${storyOf(c).join(', ')}` : ''].filter(Boolean).join(' · ') }))];
+      .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? c.title : c.name, common: rank(c) === 1 || rank(c) === -1, groups: { Story: storyOf(c) },
+        detail: [c.mine ? 'Your character' : '', c.characterTitle && c.characterTitle !== '-' ? c.characterTitle : '', rank(c) === 2 ? `from ${storyOf(c).join(', ')}` : ''].filter(Boolean).join(' · ') }))];
   });
 
   /** The player character's name (a narration line by the player shows no heading). */

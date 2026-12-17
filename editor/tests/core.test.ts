@@ -47,6 +47,7 @@ import { NARRATION, TNL, conversationKinds, defaultKind, hasNarration, isNarrati
 import { FIRST_KIT, KIT_FEATURES, compareVersions, parseVersion } from '../src/lib/kitversion.ts';
 import { PANEL_FILES, alwaysOnly, textFields } from '../src/lib/types/textedit.ts';
 import { gameRecord } from '../src/lib/types/schema.ts';
+import { modCharacters } from '../src/lib/ids.ts';
 
 // The game's index (the runtime writes StoryMods/game-index.json from the player's game). Without it, the tests
 // that compile against it are skipped, with a note; the rest run.
@@ -2273,6 +2274,71 @@ if (needIndex('The Neutral Lens: narration events, kinds and panel texts') && ix
       'a panel text can’t wait on a rule or be hidden, and nothing is made for it: ' + bad.errors.join(' / '));
     ok(compile(t, ix, tdx).manifest.requiresKit === '0.2.0', 'rewritten panel texts need Story Kit 0.2.0 (its dialogue index lists them)');
   } else skipped.push(`The Neutral Lens panel texts (MODKIT_TNL_DX=<a format-9 dialogue-index-StoryPack_Stories_NeutralLens.json>${tdx ? `; the one given is ${String(tdx.stamp ?? '').split('|').at(-1)}, without panel records` : ''})`);
+}
+
+// New characters: a record of the mod's, a speaker like the game's people, on the compass if asked.
+if (needIndex('New characters: a record of the mod’s, a speaker like the game’s people')) {
+  const m = { ...newMod(), id: 'char-test', name: 'Char Test', pack: 'StoryPack_Main' };
+  const lena = Object.assign(newItem(m, typeById('character')!, 'Lena Voss'), { role: 'Union Organiser', colour: '7a2e2e', portrait: 'lena' });
+  m.items.push(lena);
+  m.images.push({ ...artImage('havas_bridge'), name: 'lena' });
+  const c = newConversation('CharTest_Docks'); c.title = 'Docks'; c.type = 'Personal'; c.token = 'Sordland_City_Lachaven';
+  c.placement = { mode: 'with', fragment: 'Turn01_Start_Inauguration' };
+  c.body = [{ t: 'line', id: 'l1', speaker: lena.key, text: 'The dockers sent me.' }, { t: 'set', id: 's1', code: `AddConversant("${lena.key}");` }];
+  m.conversations.push(c);
+  const o = compile(m, ix);
+  const rec = o.files.CharacterData?.items[0];
+  ok(rec?.NameInDatabase === lena.key && rec.CharacterProperties.CharacterName === 'Lena Voss' && rec.CharacterProperties.CharacterTitle === 'Union Organiser'
+    && rec.CharacterProperties.ColourHexCode === '#7A2E2E' && rec.CharacterProperties.PortraitImagePath === 'mod:char-test/lena' && rec.CharacterProperties.NoCodexEntry === true
+    && rec.CharacterProperties.IsPlayer === false && JSON.stringify(rec.StoryPacks) === '["StoryPack_Main"]', 'a character: its record, the portrait as a mod: key');
+  const said = o.files.FlowDialogueFragmentData.items.find((n: any) => n.Text === 'The dockers sent me.');
+  ok(said?.Speaker === rec?.Id, 'their line names their record’s id as its speaker');
+  ok(!o.errors.some(e => e.includes('isn\'t a character')) && !o.errors.some(e => e.includes('already has something called')), 'a mod’s character is a speaker, and their name is not taken by themselves: ' + o.errors.join(' / '));
+  ok(o.manifest.requiresKit === '0.3.0' && o.requires?.because.includes('new characters'), 'a mod with a new character needs Story Kit 0.3.0');
+  const coded = { ...m, items: [...m.items, Object.assign(newItem(m, typeById('codex')!, 'Lena Voss'), { topic: 'CodexTopic_Characters_Assembly', text: 'An organiser.', unlock: 'start' })] };
+  ok(compile(coded, ix).files.CharacterData.items[0].CharacterProperties.NoCodexEntry === false, 'a codex entry with their name: their name links to it');
+  const bad = structuredClone(m); bad.items[0].colour = 'red';
+  ok(compile(bad, ix).errors.some(e => e.includes('isn’t a colour')), 'a colour that isn’t #rrggbb is an error');
+  const comp = structuredClone(m); Object.assign(comp.items[0], { compass: true, compassX: 4, compassY: -3 });
+  const co = compile(comp, ix);
+  ok(co.files.CompassCharacterData?.items[0]?.CompassCharacterProperties?.Character === lena.key && co.files.CompassCharacterData.items[0].CompassCharacterProperties.GridX === 4
+    && JSON.stringify(co.files.CompassCharacterGroupData?.items[0]?.CompassCharacterGroupProperties?.$append?.Characters) === `["${lena.key}_Compass"]`, 'on the compass: a compass record and a row added to the story’s group');
+  ok(modCharacters(m)[0].id === rec?.Id && modCharacters(m)[0].name === lena.key && modCharacters(m)[0].mine === true, 'the editor lists the character with the id the compiler gives the record');
+  const edit = structuredClone(m); edit.conversations[0].body[0] = { t: 'line', id: 'l1', speaker: 'Nobody At All', text: 'x' };
+  ok(compile(edit, ix).errors.some(e => e.includes('isn\'t a character')), 'a speaker who is neither the game’s nor the mod’s is still an error');
+}
+
+// New turns and chapter cards: "$turns" before "$steps", scenes placed in a new turn's steps.
+if (needIndex('New turns and chapter cards')) {
+  const m = { ...newMod(), id: 'turn-test', name: 'Turn Test', pack: 'StoryPack_Rizia' };
+  const t = Object.assign(newItem(m, typeById('turn')!, 'Three Weeks Later'), { kind: 'new', after: '4', subtitle: 'The Strike', steps: 2, onStart: 'RiziaDLC.Resources_Budget += 1;' });
+  const card = Object.assign(newItem({ ...m, items: [t] }, typeById('turn')!, 'Card'), { kind: 'card', after: '2', keepTitle: true, subtitle: 'A new line', picture: '' });
+  m.items.push(t, card);
+  const mk = (key: string, fragment: string, mode: 'with' | 'before' | 'after' = 'with') => {
+    const c = newConversation(key); c.title = key; c.type = 'Personal'; c.token = 'Rizia_City_PorteDrazon'; c.placement = { mode, fragment };
+    c.body = [{ t: 'line', id: key + 'l', speaker: 'Hugo Toras', text: 'News.' }]; return c;
+  };
+  m.conversations.push(mk('TurnTest_A', `$turn:${t.key}:1`), mk('TurnTest_B', `$turn:${t.key}:2`, 'after'), mk('TurnTest_C', 'TurnTest_A'));
+  const o = compile(m, ix);
+  ok(o.errors.length === 0, 'a mod with a new turn compiles: ' + o.errors.join(' / '));
+  const flow = o.files._GameFlow?.items;
+  ok(flow?.length === 1 && Object.keys(flow[0]).indexOf('$turns') < Object.keys(flow[0]).indexOf('$steps'), 'one schedule item, its "$turns" before its "$steps"');
+  const ops = flow?.[0].$turns ?? [];
+  ok(JSON.stringify(ops[0]) === JSON.stringify({ newTurn: t.key, after: 4, title: 'Three Weeks Later<br>The Strike', image: '', onStart: 'RiziaDLC.Resources_Budget += 1;', steps: 2 }), 'the new turn: ' + JSON.stringify(ops[0]));
+  const own = String(ix.gameflow.find((g: any) => g.StoryPack === 'StoryPack_Rizia').Turns[1].TransitionTitle).split('<br>')[0];
+  ok(JSON.stringify(ops[1]) === JSON.stringify({ card: 2, title: `${own}<br>A new line` }), 'a game turn’s card keeping its title: ' + JSON.stringify(ops[1]));
+  const st = flow?.[0].$steps ?? [];
+  ok(JSON.stringify(st) === JSON.stringify([{ add: ['TurnTest_A'], turn: t.key, step: 1 }, { add: ['TurnTest_B'], turn: t.key, newStep: 3 }, { add: ['TurnTest_C'], with: 'TurnTest_A' }]),
+    'scenes in its steps (with: that step; after step 2: a new last step), and next to a scene in it: ' + JSON.stringify(st));
+  ok(o.manifest.requiresKit === '0.3.0' && o.requires?.because.includes('new turns and chapter cards'), 'a mod with a new turn needs Story Kit 0.3.0');
+  const far = structuredClone(m); far.conversations[0].placement = { mode: 'with', fragment: `$turn:${t.key}:5` };
+  ok(compile(far, ix).errors.some(e => e.includes('step 5') && e.includes('has 2 steps')), 'a scene in a step the turn doesn’t have is an error');
+  const gone = structuredClone(m); gone.items = gone.items.filter(i => i.kind !== 'new');
+  ok(compile(gone, ix).errors.some(e => e.includes('no longer has')), 'a scene in a turn that was deleted is an error');
+  const late = structuredClone(m); late.items[0].after = '99';
+  ok(compile(late, ix).errors.some(e => e.includes('has no turn 99')), 'a turn after a turn the story doesn’t have is an error');
+  const two = structuredClone(m); two.items.push({ ...structuredClone(card), id: 'c2', key: 'TurnTest_Card2' });
+  ok(compile(two, ix).errors.some(e => e.includes('Two cards')), 'two cards for one game turn are an error');
 }
 
 if (skipped.length) console.log(`note: ${skipped.length} groups of tests need the game's index and were skipped (npm test -- <game folder>/StoryMods/game-index.json runs them):\n${skipped.map(x => '  skipped: ' + x).join('\n')}`);

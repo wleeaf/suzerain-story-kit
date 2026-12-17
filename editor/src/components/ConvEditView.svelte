@@ -2,6 +2,7 @@
   // A game conversation as a script, with the edits attached to its lines. Pick the conversation, click a line or an
   // option, then what to do with it; each edit is an entry below the script, edited with the usual blocks, rules and
   // changes. "After your edits" shows the script as the game will run it.
+  import { modCharacters } from '../lib/ids.ts';
   import BlockList from './BlockList.svelte';
   import SectionList from './SectionList.svelte';
   import RuleEditor from './RuleEditor.svelte';
@@ -41,7 +42,7 @@
     return q ? all.filter(({ r }) => (r.text ?? '').toLowerCase().includes(q) || (r.menu ?? '').toLowerCase().includes(q)) : all;
   });
   const visible = $derived(matching.slice(0, count));
-  const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'You' : (c.title || c.name)])));
+  const names = $derived(new Map([...(app.index?.entities.CharacterData ?? []), ...modCharacters(app.mod)].map(c => [c.id, c.player ? 'You' : (c.title || c.name)])));
   const nodes = $derived(dx && conv?.root ? dxNodes(dx, conv.root) : null);
   const editsAt = $derived.by(() => {
     const m = new Map<string, number[]>();

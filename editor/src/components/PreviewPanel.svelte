@@ -1,5 +1,6 @@
 <script lang="ts">
   // Plays the conversation the way the game does, in a panel that looks like the game's.
+  import { modCharacters } from '../lib/ids.ts';
   import { Preview, GamePreview, type Step } from '../lib/preview.ts';
   import { app, build } from '../lib/state.svelte.ts';
   import { graphOf } from '../lib/sync.svelte.ts';
@@ -18,7 +19,7 @@
   let showVars = $state(false);
   let box: HTMLDivElement;
 
-  const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'YOU' : (c.title || c.name)])));
+  const names = $derived(new Map([...(app.index?.entities.CharacterData ?? []), ...modCharacters(app.mod)].map(c => [c.id, c.player ? 'YOU' : (c.title || c.name)])));
   // the italic player characters: what they "say" is an action
   const actors = $derived(new Set((app.index?.entities.CharacterData ?? []).filter(c => c.player && /italic/i.test(c.name)).map(c => c.id)));
   // the player characters: only their lines are the player's choices (a narration event's lines carry its heading)

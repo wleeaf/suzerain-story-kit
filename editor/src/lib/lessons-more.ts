@@ -27,6 +27,63 @@ const PLAY = (what: string): string[] => [
 
 export const MORE_LESSONS: Lesson[] = [
   {
+    id: 'character',
+    title: 'Add a new character',
+    minutes: 4,
+    summary: 'A new person with a name, a role, a colour and a portrait, who can speak in your conversations.',
+    body: [
+      { p: 'A **character** is a person of the story: the game shows their name in their colour above their lines, the role under it, and their portrait beside them and among the people present. Once you make one, they are in every speaker list of your mod, next to the game’s people, and in every change that names a character (“joins the conversation”, say).' },
+      { steps: [
+        'In the left sidebar, under **Story › Characters**, click **+ New character**. Name her “Lena Voss”.',
+        'Write her role, “Union Organiser”, and pick a colour.',
+        'Upload a portrait: a square picture, 278×278 pixels like the game’s, head and shoulders on a plain background.',
+        'Open a conversation and pick **Lena Voss** as the speaker of a line. She is at the top of the list.',
+      ] },
+      { tip: 'Write a codex entry with her name as its title, and her name links to it as the game’s own people do.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the conversation: her portrait is beside her line, with her name and role.') },
+    ],
+    tryIt: {
+      label: 'Add this character and a conversation with her',
+      build: mod => {
+        const lena = made(mod, 'character', 'Lena Voss', { role: 'Union Organiser', colour: '#7A2E2E' });
+        const c = newConversation(keyFor(mod, 'A Word from the Docks'));
+        c.title = 'A Word from the Docks'; c.subtitle = 'Palas Rezna'; c.type = 'Personal'; c.token = CAPITAL; c.placement = TURN1;
+        c.body = [{ t: 'line', id: uid(), speaker: lena.key, text: 'The dockers of Porte Drazon sent me, Your Majesty. They ask only to be heard.' }];
+        return { items: [lena], conversations: [c] };
+      },
+    },
+  },
+  {
+    id: 'turn',
+    title: 'Add a new turn with its chapter card',
+    minutes: 5,
+    summary: 'A turn of your own after one of the game’s, opened by its own chapter card.',
+    body: [
+      { p: 'Between the game’s turns, a **chapter card** fills the screen: a title, a second line and a picture. A **new turn** of your mod comes after one of the game’s turns, once all its scenes are done, and opens with a card of its own. Your scenes are placed in it under their **When and where**.' },
+      { p: 'It doesn’t change the game’s turn numbers: everything the game does in its later turns still comes when it should, and a save made during your turn is a save of the game turn before it.' },
+      { steps: [
+        'In the left sidebar, under **Story › Turns**, click **+ New turn**. Title it “Three Weeks Later”.',
+        'Under **The game’s turn**, pick **Turn 1**. Write a second line, “The Strike”, and upload a picture (1920×1080) if you like.',
+        'Open a conversation’s **When and where**, choose **at the same time as**, and pick **Three Weeks Later** from the list.',
+      ] },
+      { tip: 'To change the card of one of the game’s turns instead, choose **A new card for one of the game’s turns** under **What it is**.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play turn 1 to its end: your card comes up, then your scene.') },
+    ],
+    tryIt: {
+      label: 'Add this turn and a scene in it',
+      build: mod => {
+        const t = made(mod, 'turn', 'Three Weeks Later', { kind: 'new', after: '1', subtitle: 'The Strike', steps: 1 });
+        const c = newConversation(keyFor(mod, 'The Strike Begins'));
+        c.title = 'The Strike Begins'; c.subtitle = 'Palas Rezna'; c.type = 'Personal'; c.token = CAPITAL;
+        c.placement = { mode: 'with', fragment: `$turn:${t.key}:1` };
+        c.body = [{ t: 'line', id: uid(), speaker: 'Hugo Toras', text: 'The docks have stopped, Your Majesty. Not a ship has left Porte Drazon in three days.' }];
+        return { items: [t], conversations: [c] };
+      },
+    },
+  },
+  {
     id: 'decision',
     title: 'Offer a decision',
     minutes: 5,

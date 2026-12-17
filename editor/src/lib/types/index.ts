@@ -32,15 +32,17 @@ import { credits } from './credits.ts';
 import { saveimport } from './saveimport.ts';
 import { menulook } from './menulook.ts';
 import { recordedit } from './recordedit.ts';
+import { character } from './character.ts';
+import { turn } from './turn.ts';
 
-export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, scenegate, instgate];
+export const TYPES: ContentType[] = [decision, character, turn, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** The families the Write sidebar groups the types into, each type in one; `conversations`: the family that also lists
  *  the mod's conversations. */
 export interface Family { id: string; name: string; types: string[]; conversations?: boolean }
 export const FAMILIES: Family[] = [
-  { id: 'story', name: 'Story', conversations: true, types: ['decision', 'choicepanel', 'report', 'codex', 'ending', 'credits', 'menulook'] },
+  { id: 'story', name: 'Story', conversations: true, types: ['character', 'turn', 'decision', 'choicepanel', 'report', 'codex', 'ending', 'credits', 'menulook'] },
   { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'lasting', 'relation'] },
   { id: 'press', name: 'Press', types: ['newspaper', 'news'] },
   { id: 'map', name: 'Map', types: ['mapplace', 'mapstatus', 'mappaint'] },

@@ -159,6 +159,8 @@ export interface Ctx {
   luaRules: (rules: string[], name?: string) => SharedRules;
   /** The type of a memory item: the game's, the mod's story memory, or one the editor makes; undefined when unknown. */
   memType: (name: string) => VarType | undefined;
+  /** Adds an operation to the story's "$turns" (a new turn of the mod, a game turn's new card: types/turn.ts). */
+  turns: (op: any) => void;
   /** Notes that the mod uses something only a newer Story Kit has (Compiled.uses, read by lib/kitversion.ts). */
   use: (feature: string) => void;
 }

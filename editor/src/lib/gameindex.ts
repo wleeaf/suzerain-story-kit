@@ -18,6 +18,8 @@ export interface IndexEntity {
   /** Index format 9: a resource line's own rule (HUDPeriodicStatModifierData, "" when it has none); the rows of a
    *  summary segment (SummarySegmentData) or of a compass title (CompassTitleData), each its rule (c) and text (t). */
   rule?: string; lines?: { c: string; t: string }[];
+  /** Not the game's: one of the mod's own (a character of the mod, listed with the game's by compile.ts withModCharacters). */
+  mine?: boolean;
 }
 export interface GameIndex {
   stamp: string; gameVersion: string; format: number;

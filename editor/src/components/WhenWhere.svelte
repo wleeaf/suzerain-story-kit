@@ -10,6 +10,7 @@
   import { typeById } from '../lib/types/index.ts';
   import { sources } from '../lib/types/schema.ts';
   import { TNL } from '../lib/kinds.ts';
+  import { modTurnSteps, parseTurnAnchor } from '../lib/types/turn.ts';
   /** A place of each story's map, for the picker's example. */
   const EXAMPLE_PLACE: Record<string, string> = { StoryPack_Rizia: 'Porte Drazon', StoryPack_Main: 'Lachaven', [TNL]: 'Old Town' };
 
@@ -46,6 +47,8 @@
       for (const r of c.repeats ?? []) if (r.key !== self && r.placement?.fragment) out.push({ value: r.key, label: r.title, detail: 'Your conversation' });
     }
     for (const i of app.mod.items) if (i.key !== self && typeById(i.type)?.placeable && i.placement?.fragment) out.push({ value: i.key, label: i.title, detail: `Your ${typeById(i.type)!.label}` });
+    // The steps of the mod's new turns (types/turn.ts): "at the same time as" one is in that step.
+    for (const t of modTurnSteps(app.mod)) out.push({ value: t.value, label: t.label, detail: t.detail });
     return out;
   });
   const when = $derived(placement?.fragment ? events.find(e => e.value === placement!.fragment)?.detail : undefined);
@@ -84,7 +87,8 @@
         <button class="primary small" onclick={() => (placement = { mode: 'with', fragment: '' })}>Choose when</button>
         {#if openedBy}<small>{openedBy}</small>{/if}
       {/if}
-      {#if when && placement?.mode !== 'with'}<small>Your {word} gets a new step of its own, {placement?.mode === 'before' ? 'just before' : 'just after'} that one.</small>{/if}
+      {#if when && placement?.mode !== 'with'}<small>Your {word} gets a new step of its own, {placement?.mode === 'before' ? 'just before' : 'just after'} that one.</small>
+      {:else if placement?.mode === 'with' && parseTurnAnchor(placement.fragment)}<small>In that step of your new turn.</small>{/if}
     </div>
   </div>
   <div class="srow">

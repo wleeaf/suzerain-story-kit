@@ -13,6 +13,9 @@ import { isNarration, joinHeading, splitHeading } from './kinds.ts';
 import { requiredKit } from './kitversion.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
+import { parseTurnAnchor } from './types/turn.ts';
+import { hash48, withModCharacters } from './ids.ts';
+export { entityId, modCharacters, withModCharacters } from './ids.ts';
 import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
 import { allOf } from './types/schema.ts';
 
@@ -72,17 +75,6 @@ export interface SectionScope {
   path: string;
   end: () => string[];
   game?: (id: string, expect: string) => string | null;
-}
-
-// Deterministic ids: "0x" + 4 hex digits of the mod's seed + 12 hex digits hashed from a stable path.
-function hash48(s: string): string {
-  let h1 = 0x811c9dc5, h2 = 0x01000193;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0;
-  }
-  return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 12).toUpperCase();
 }
 
 const COLORS: Record<string, { r: number; g: number; b: number }> = {
@@ -267,7 +259,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   // instruction holding "Variable[" to Lua untouched. Such changes are written out whole as Lua at the end.
   const INSTRUCTION_FIELDS = new Set(['Instruction', 'Expression', 'OnStoryFragmentEndInstruction', 'OnStoryFragmentBeginInstruction',
     'OnDecreeEnact', 'SignVariables', 'VetoVariables', 'OnAddStatusEffectInstruction', 'OnProgressCompletedInstruction',
-    'OnRemoveStatusEffectInstruction', 'OnStepStartInstruction']);
+    'OnRemoveStatusEffectInstruction', 'OnStepStartInstruction', 'onStart']);
   const enumNames = new Set((ix.enums ?? []).map(e => e.name));
   const isEnum = (name: string) => !knownVars.has(name) && enumNames.has(name.slice(0, name.indexOf('.')));
   const luaPass = () => {
@@ -301,7 +293,9 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const root = packRoot(ix, mod.pack);
   const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor' };
   if (!root) { err(`Your game data has no story called ${mod.pack}. Pick another story on the Overview page.`); return finish(manifest); }
-  // Any character may speak (the Narrator belongs to Sordland but speaks in every story).
+  // Any character may speak (the Narrator belongs to Sordland but speaks in every story), the mod's own too.
+  const gameIx = ix;
+  ix = withModCharacters(ix, mod);
   const charByName = new Map((ix.entities.CharacterData ?? []).map(c => [c.name, c]));
   const player = playerOf(ix, mod.pack);
   const actor = actionPlayerOf(ix, mod.pack);
@@ -331,8 +325,9 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const places = new Set([...(ix.entities.MapTokenData ?? []).map(e => e.name), ...mod.items.filter(i => i.type === 'mapplace').map(i => i.key)]);
   const keys = new Set<string>();
   const hidden: string[] = [];   // flags the editor makes for "only once" options
-  const existing = new Set(Object.values(ix.entities).flat().map(e => e.name));
+  const existing = new Set(Object.values(gameIx.entities).flat().map(e => e.name));
   const placements: { at: typeof at; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
+  const turnOps: any[] = [];   // the story's "$turns" (types/turn.ts), applied before its "$steps"
   const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
   // What changes in the mod open, publish or make available (EnableNews("X"), ..., a decree's flag set to true).
   const opened = openedKeys(mod, source);
@@ -690,6 +685,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     },
     graph: (key, g) => { graphs[key] = g; },
     use: f => { uses.add(f); },
+    turns: op => { turnOps.push(op); },
     war: war && typeof war === 'object' && war.map ? withModUnits(war, mod) : null,
     kit: (type, item) => { (kit[type] ??= { format: 1, items: [] }).items.push(item); },
     image: (name, what) => {
@@ -873,8 +869,11 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
 
   // Turn schedule. The runtime applies the $steps in order and finds an anchor in the story's live schedule, so an
   // anchor must be in this story's schedule or be one of this mod's conversations placed earlier in the list.
+  const steps: any[] = [];
   if (placements.length) {
     const sched = scheduleOf(ix, mod.pack);
+    // A step of one of the mod's new turns ("$turn:<key>:<step>", types/turn.ts).
+    const modTurns = new Map(mod.items.filter(i => i.type === 'turn' && i.kind === 'new').map(i => [i.key, Math.max(1, Math.min(10, Math.round(Number(i.steps) || 1)))]));
     const fragsOf = (g: GameIndex['gameflow'][number] | undefined) => new Set(g?.Turns.flatMap(t => t.Steps.flatMap(s => s.Fragments)) ?? []);
     const inSchedule = fragsOf(sched);
     const byKey = new Map(placements.map(p => [p.key, p]));
@@ -884,6 +883,11 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       if (!sched) err(`${storyName} has no turn schedule in your game data, so the conversation can't be placed.`);
       else if (p.anchor === p.key) err('It is placed next to itself. Choose another moment under “When and where”.');
       else if (inSchedule.has(p.anchor) || byKey.has(p.anchor)) continue;
+      else if (parseTurnAnchor(p.anchor)) {
+        const t = parseTurnAnchor(p.anchor)!, n = modTurns.get(t.key);
+        if (n === undefined) err('It is placed in a new turn your mod no longer has. Choose again under “When and where”.');
+        else if (t.step > n) err(`It is placed in step ${t.step} of “${titleOf(t.key)}”, which has ${n} step${n === 1 ? '' : 's'}. Choose again under “When and where”.`);
+      }
       else if (mine.has(p.anchor)) err(`It is placed next to “${titleOf(p.anchor)}”, which isn’t placed in the story itself.`);
       else {
         const other = ix.gameflow.find(g => g.StoryPack !== mod.pack && fragsOf(g).has(p.anchor));
@@ -893,7 +897,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       }
     }
     // Emit each placement after the one its anchor needs.
-    const steps: any[] = [], state = new Map<string, 'busy' | 'done'>();
+    const state = new Map<string, 'busy' | 'done'>();
     const visit = (p: typeof placements[number]) => {
       if (state.get(p.key) === 'done') return;
       if (state.get(p.key) === 'busy') { at = p.at; err('Parts of your mod are placed next to each other in a circle, so none of them can be placed.'); return; }
@@ -901,11 +905,15 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       const dep = byKey.get(p.anchor);
       if (dep && dep !== p) visit(dep);
       state.set(p.key, 'done');
-      steps.push({ add: [p.key], [p.mode]: p.anchor });
+      const t = parseTurnAnchor(p.anchor);
+      // In a step of a new turn: that step, or a new step of the turn just before or after it.
+      steps.push(t ? { add: [p.key], turn: t.key, ...(p.mode === 'with' ? { step: t.step } : { newStep: p.mode === 'before' ? t.step : t.step + 1 }) }
+        : { add: [p.key], [p.mode]: p.anchor });
     };
     placements.forEach(visit);
-    add('_GameFlow', { StoryPack: mod.pack, $patch: true, $steps: steps });
   }
+  if (placements.length || turnOps.length)
+    add('_GameFlow', { StoryPack: mod.pack, $patch: true, ...(turnOps.length ? { $turns: turnOps } : {}), ...(placements.length ? { $steps: steps } : {}) });
 
   for (const h of hidden) add('_Variables', { id: id('var/' + h).slice(2).toLowerCase(), name: h, type: 'Boolean', enumName: '', value: 'False', description: 'Made by the editor: an option was picked.' });
   if (hidden.length) sets.push(modSet(mod));
