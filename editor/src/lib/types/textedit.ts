@@ -30,9 +30,13 @@ export const RULE_FILES = ['NewsData', 'ReportData', 'DecisionData', 'SituationD
 export const PANEL_FILES = ['AssignmentPanelData', 'AssignmentEntryData', 'PagedDecisionPanelData', 'CarouselChoicePageData', 'CarouselChoiceOptionData',
   'MultipleChoicePageData', 'MultipleChoiceOptionData', 'GraphPanelData', 'HUDTextStatData', 'HUDStatData', 'HUDPortraitStatData',
   'HUDPeriodicStatModifierData', 'ConversationData', 'NarrationData', 'MapTokenData', 'TooltipData', 'TimelineElementData'];
-export const TEXT_FILES = [...RULE_FILES, ...PANEL_FILES];
-/** Whether a text can only be changed for good (no rule, no hiding, no versions): a panel's, the map's or the top bar's. */
-export const alwaysOnly = (target: string) => PANEL_FILES.includes(parts(target)[0]);
+/** Texts read from the story's records index (the dialogue index doesn't list them): a bill's. Changed for good only:
+ *  whether the game fills in "{Set.Name}" placeholders in them is not known. */
+export const RECORD_TEXT_FILES = ['BillData'];
+export const TEXT_FILES = [...RULE_FILES, ...PANEL_FILES, ...RECORD_TEXT_FILES];
+/** Whether a text can only be changed for good (no rule, no hiding, no versions): a panel's, the map's, the top bar's
+ *  or a bill's. */
+export const alwaysOnly = (target: string) => PANEL_FILES.includes(parts(target)[0]) || RECORD_TEXT_FILES.includes(parts(target)[0]);
 
 /** The text fields the editor offers, in plain words. */
 const FIELD_LABELS: Record<string, string> = {
@@ -75,12 +79,12 @@ export function expectOf(it: any, ctx: Pick<Ctx, 'dx'>): string {
 
 export const textedit: ContentType = {
   id: 'textedit', label: 'game text edit', plural: 'Game text edits', icon: 'Ŧ', formNo: '5T', formName: 'Amendment to a published text',
-  help: 'Rewrite or add to the title or text of the game’s own news, reports, decisions, situations, policies, journal entries or codex entries; or the words of its panels, map and top bar: a conversation’s or narration event’s title on the map, a map place, a tooltip, The Neutral Lens’s Send Correspondents desks, its Prologue Choices pages and options, the TV Ratings graph and the Ratings words (Weak, Stable, Growing…). Your mod holds only your words: if a game update rewrites the text, the game skips your change and the load report says so.',
+  help: 'Rewrite or add to the title or text of the game’s own news, reports, decisions, bills, situations, policies, journal entries or codex entries; or the words of its panels, map and top bar: a conversation’s or narration event’s title on the map, a map place, a tooltip, The Neutral Lens’s Send Correspondents desks, its Prologue Choices pages and options, the TV Ratings graph and the Ratings words (Weak, Stable, Growing…). Your mod holds only your words: if a game update rewrites the text, the game skips your change and the load report says so.',
   title: { label: 'Name of this change', hint: 'For you and the load report only.', placeholder: 'e.g. The Herald mentions the bridge', fresh: 'Changes to a game text' },
   keyWord: 'Text',
   parts: [
     { title: 'The text', fields: [
-      { key: 'target', kind: 'gamepick', files: TEXT_FILES, label: 'Text of the game', hint: 'Search by title or internal name.', placeholder: 'Pick a news article, report, codex entry…' },
+      { key: 'target', kind: 'gamepick', files: TEXT_FILES, label: 'Text of the game', hint: 'Search by title or internal name.', placeholder: 'Pick a news article, report, bill, codex entry…' },
       { key: 'field', kind: 'pick', source: (_ix, mod, it) => textFields(gameRecord(dxOf(mod.pack), it?.target ?? '')?.fields), label: 'Part', hint: 'Which part of it to change.', placeholder: 'Title or text', show: it => it.mode !== 'hide' },
       { key: 'original', kind: 'original', path: it => it.field, label: 'As the game has it', hint: 'From your game. It is not copied into your mod.', show: it => it.mode !== 'hide' },
     ] },
