@@ -1048,6 +1048,24 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'gamewar',
+    title: 'Rebalance one of the game’s wars',
+    minutes: 3,
+    summary: 'More war turns, fewer enemy reinforcements, a stronger fort, in Rizia’s own operations.',
+    body: [
+      { p: 'A **game war rebalance** changes one of Rizia’s own war operations without rebuilding it. What you leave as the game’s stays the game’s: its phases, units, events and the story around them.' },
+      { steps: [
+        'In the left sidebar, under **War › Game war rebalances**, click **+ New game war rebalance**.',
+        'Pick **the game’s operation**: Operation 1, Operation 2 or the tutorial.',
+        'Set a **war setting**: 14 war turns per phase, say, or enemy reinforcements only below 5 units.',
+        'Under **Tiles**, add a tile and give it a fort of 2, or have the enemy hold it.',
+      ] },
+      { p: 'The settings hold only while that operation is on the table. A tile the game itself strengthens by rule (its stronger border forts) still follows the game’s rule. Only one mod can rebalance an operation: the first one loaded keeps it.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the operation’s phase: the war map shows your forts, and the turn counter your number of turns.') },
+    ],
+  },
+  {
     id: 'phasetext',
     title: 'Tell a war phase by phase',
     minutes: 7,

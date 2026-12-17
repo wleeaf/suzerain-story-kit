@@ -2382,6 +2382,23 @@ if (needIndex('New turns and chapter cards')) {
   ok(compile(two, ix).errors.some(e => e.includes('Two cards')), 'two cards for one game turn are an error');
 }
 
+// A rebalance of one of the game's war operations: a kit item named after it, with only what the mod gives.
+if (needIndex('A rebalance of one of the game’s war operations')) {
+  const m = { ...newMod(), id: 'gamewar-test', name: 'Game War Test', pack: 'StoryPack_Rizia' };
+  const gw = (title: string, more: any) => Object.assign(newItem(m, typeById('gamewar')!, title), more);
+  m.items.push(gw('Longer', { operation: 'Operation_1', turnLimit: 14, reinforcementThreshold: 5, tiles: [{ tile: '14', owner: '', fort: 2, defence: '' }, { tile: '41', owner: 'Enemy', fort: null, defence: 'City' }] }));
+  const o = compile(m, ix);
+  ok(o.errors.length === 0, 'a rebalance compiles: ' + o.errors.join(' / '));
+  const item = o.kit.WarOperation?.items.find((x: any) => x.operation === 'Operation_1');
+  ok(JSON.stringify(item) === JSON.stringify({ operation: 'Operation_1', tileSetups: [{ when: '', tiles: [{ tile: '14', fort: 2 }, { tile: '41', owner: 'Enemy', defence: 'City' }] }], settings: { turnLimit: 14, reinforcementThreshold: 5 } }),
+    'only what it gives: ' + JSON.stringify(item));
+  ok(!o.files.OperationData && !o.files.WarFragmentData, 'no operation or phase of its own');
+  ok(o.manifest.requiresKit === '0.3.0' && o.requires?.because.some(b => b.includes('rebalanced war operations')), 'it needs Story Kit 0.3.0');
+  const bad = { ...m, pack: 'StoryPack_Main', items: [gw('A', { operation: 'Operation_9' }), gw('B', { operation: 'Operation_1', tiles: [{ tile: '', owner: '' }] })] };
+  const be = compile(bad, ix).errors;
+  ok(be.some(e => e.includes('Rizia’s')) && be.some(e => e.includes('no war operation “Operation_9”')) && be.some(e => e.includes('has no tile')), 'mistakes: ' + be.join(' / '));
+}
+
 // The starting value of a game memory item: a "$patch" of its _Variables record, with the fingerprint of the game's.
 if (needIndex('The starting value of a game memory item')) {
   const m = { ...newMod(), id: 'varstart-test', name: 'Var Start Test', pack: 'StoryPack_Rizia' };

@@ -11,6 +11,7 @@ import { convedit } from './convedit.ts';
 import { textedit } from './textedit.ts';
 import { decreeedit } from './decreeedit.ts';
 import { warop } from './warop.ts';
+import { gamewar } from './gamewar.ts';
 import { objective } from './objective.ts';
 import { unittype } from './unittype.ts';
 import { newspaper } from './newspaper.ts';
@@ -44,7 +45,7 @@ import { collection } from './collection.ts';
 import { codextopic } from './codextopic.ts';
 import { tooltip } from './tooltip.ts';
 
-export const TYPES: ContentType[] = [decision, character, turn, hudstat, graph, reminder, assignment, collection, codextopic, tooltip, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, turncode, varstart, scenegate, instgate];
+export const TYPES: ContentType[] = [decision, character, turn, hudstat, graph, reminder, assignment, collection, codextopic, tooltip, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, gamewar, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, turncode, varstart, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** The families the Write sidebar groups the types into, each type in one; `conversations`: the family that also lists
@@ -55,7 +56,7 @@ export const FAMILIES: Family[] = [
   { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'hudstat', 'graph', 'reminder', 'lasting', 'relation'] },
   { id: 'press', name: 'Press', types: ['newspaper', 'news'] },
   { id: 'map', name: 'Map', types: ['mapplace', 'mapstatus', 'mappaint'] },
-  { id: 'war', name: 'War', types: ['warop', 'warmap', 'objective', 'unittype'] },
+  { id: 'war', name: 'War', types: ['warop', 'gamewar', 'warmap', 'objective', 'unittype'] },
   { id: 'gameedits', name: 'Game edits', types: ['convedit', 'textedit', 'decreeedit', 'rowsedit', 'recordedit', 'turncode', 'varstart'] },
   { id: 'advanced', name: 'Advanced', types: ['facts', 'routine', 'scenegate', 'instgate', 'saveimport'] },
 ];
