@@ -161,6 +161,8 @@ export interface Ctx {
   memType: (name: string) => VarType | undefined;
   /** Adds an operation to the story's "$turns" (a new turn of the mod, a game turn's new card: types/turn.ts). */
   turns: (op: any) => void;
+  /** Adds a "code" operation to the story's "$steps" (the game's own turn and step code: types/turncode.ts). */
+  steps: (op: any) => void;
   /** Notes that the mod uses something only a newer Story Kit has (Compiled.uses, read by lib/kitversion.ts). */
   use: (feature: string) => void;
 }

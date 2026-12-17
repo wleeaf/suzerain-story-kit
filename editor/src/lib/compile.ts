@@ -339,6 +339,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const existing = new Set(Object.values(gameIx.entities).flat().map(e => e.name));
   const placements: { at: typeof at; key: string; mode: 'with' | 'before' | 'after'; anchor: string }[] = [];
   const turnOps: any[] = [];   // the story's "$turns" (types/turn.ts), applied before its "$steps"
+  const codeOps: any[] = [];   // "code" operations of its "$steps": the game's own turn and step code (types/turncode.ts)
   const titleOf = (k: string) => mod.conversations.find(c => c.key === k)?.title || mod.conversations.flatMap(c => c.repeats ?? []).find(r => r.key === k)?.title || mod.items.find(i => i.key === k)?.title || k;
   // What changes in the mod open, publish or make available (EnableNews("X"), ..., a decree's flag set to true).
   const opened = openedKeys(mod, source);
@@ -699,6 +700,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     graph: (key, g) => { graphs[key] = g; },
     use: f => { uses.add(f); },
     turns: op => { turnOps.push(op); },
+    steps: op => { codeOps.push(op); },
     war: war && typeof war === 'object' && war.map ? withModUnits(war, mod) : null,
     kit: (type, item) => { (kit[type] ??= { format: 1, items: [] }).items.push(item); },
     image: (name, what) => {
@@ -925,8 +927,9 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     };
     placements.forEach(visit);
   }
-  if (placements.length || turnOps.length)
-    add('_GameFlow', { StoryPack: mod.pack, $patch: true, ...(turnOps.length ? { $turns: turnOps } : {}), ...(placements.length ? { $steps: steps } : {}) });
+  steps.push(...codeOps);
+  if (placements.length || turnOps.length || codeOps.length)
+    add('_GameFlow', { StoryPack: mod.pack, $patch: true, ...(turnOps.length ? { $turns: turnOps } : {}), ...(steps.length ? { $steps: steps } : {}) });
 
   for (const h of hidden) add('_Variables', { id: id('var/' + h).slice(2).toLowerCase(), name: h, type: 'Boolean', enumName: '', value: 'False', description: 'Made by the editor: an option was picked.' });
   if (hidden.length) sets.push(modSet(mod));

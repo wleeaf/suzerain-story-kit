@@ -2382,6 +2382,32 @@ if (needIndex('New turns and chapter cards')) {
   ok(compile(two, ix).errors.some(e => e.includes('Two cards')), 'two cards for one game turn are an error');
 }
 
+// Changes to the game's own turns and steps: "code" operations of "$steps", with the fingerprint of the game's code.
+if (needIndex('Changes to the game’s own turns and steps')) {
+  const m = { ...newMod(), id: 'turncode-test', name: 'Turn Code Test', pack: 'StoryPack_Rizia' };
+  const turns = ix.gameflow.find((g: any) => g.StoryPack === 'StoryPack_Rizia').Turns;
+  const tn = turns.findIndex((t: any) => (t.Condition ?? '').trim()) + 1;
+  const sn = turns.findIndex((t: any) => t.Steps.some((s: any) => s.OnStepStartInstruction.trim())) + 1;
+  const stn = turns[sn - 1].Steps.findIndex((s: any) => s.OnStepStartInstruction.trim()) + 1;
+  ok(tn > 0 && sn > 0 && stn > 0, `Rizia has a turn with a rule (${tn}) and a step with changes (turn ${sn} step ${stn})`);
+  const tc = (title: string, more: any) => Object.assign(newItem(m, typeById('turncode')!, title), more);
+  m.items.push(
+    tc('Rule', { turn: String(tn), what: 'condition', mode: 'or', rule: 'RiziaDLC.Resources_Budget > 5' }),
+    tc('Step', { turn: String(sn), what: 'stepStart', step: String(stn), mode: 'append', code: 'RiziaDLC.Resources_Budget += 1;', only: 'RiziaDLC.Resources_Budget > 1' }),
+    tc('Start', { turn: '2', what: 'turnStart', mode: 'set', code: '' }));
+  const o = compile(m, ix);
+  ok(o.errors.length === 0, 'changes to the game’s turns compile: ' + o.errors.join(' / '));
+  const st = o.files._GameFlow?.items[0].$steps ?? [];
+  ok(JSON.stringify(st[0]) === JSON.stringify({ code: 'turnCondition', turn: tn, mode: 'or', expression: 'RiziaDLC.Resources_Budget > 5', expect: fpText(turns[tn - 1].Condition) }), 'a turn’s rule: ' + JSON.stringify(st[0]));
+  ok(st[1].code === 'stepStart' && st[1].step === stn && st[1].mode === 'append' && st[1].only === 'RiziaDLC.Resources_Budget > 1' && st[1].expect === fpText(turns[sn - 1].Steps[stn - 1].OnStepStartInstruction), 'a step’s changes, only while a rule holds');
+  ok(st[2].code === 'turnStart' && st[2].mode === 'set' && st[2].expression === '' && st[2].expect === fpText(turns[1].OnTurnStartInstruction ?? ''), 'a turn’s changes taken out');
+  ok(!JSON.stringify(o.files._GameFlow).includes(turns[sn - 1].Steps[stn - 1].OnStepStartInstruction.trim().slice(0, 30)), 'none of the game’s code is copied into the mod');
+  ok(o.manifest.requiresKit === '0.3.0' && o.requires?.because.some(b => b.includes('turns and steps')), 'it needs Story Kit 0.3.0');
+  const bad = { ...m, items: [tc('Bad', { turn: '99', what: 'condition', mode: 'append', rule: 'x' }), tc('Bad2', { turn: '2', what: 'stepStart', step: '40', mode: 'or', code: 'x = 1;' })] };
+  const be = compile(bad, ix).errors;
+  ok(be.some(e => e.includes('has no turn 99')) && be.some(e => e.includes('A rule is replaced')) && be.some(e => e.includes('has no step 40')) && be.some(e => e.includes('Changes are added')), 'mistakes: ' + be.join(' / '));
+}
+
 // New panels: top-bar stats, a graph, a reminder panel, an assignment panel, a keepsake, a codex topic and a tooltip.
 if (needIndex('New panels: top-bar stats, a graph, a reminder panel, an assignment panel…')) {
   const m = { ...newMod(), id: 'panel-test', name: 'Panel Test', pack: 'StoryPack_Rizia' };

@@ -12,6 +12,7 @@ import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
 import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE } from './types/convedit.ts';
 import { RECORD_OPS } from './types/recordedit.ts';
+import { TURN_CODE_USE } from './types/turncode.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
 export const KIT_VERSION = '0.3.0';
@@ -50,6 +51,8 @@ export const KIT_FEATURES: KitFeature[] = [
   { version: '0.3.0', what: 'changed stage directions of the game’s lines (who joins, music, sounds)', uses: (_mod, out) => !!out.uses?.includes(STAGE_USE) },
   // Runtime 0.3.0: "$turns" (GameFlowOps) and the chapter cards it shows (ChapterCards).
   { version: '0.3.0', what: 'new turns and chapter cards', uses: (_mod, out) => !!out.uses?.includes('turns') },
+  // Runtime 0.3.0: "code" operations of "$steps" (GameFlowOps.DoCode).
+  { version: '0.3.0', what: 'changed code of the game’s turns and steps', uses: (_mod, out) => !!out.uses?.includes(TURN_CODE_USE) },
   { version: '0.3.0', what: 'new characters', uses: mod => mod.items.some(i => i.type === 'character') },
   // 0.3.0 also keeps a stat's slot in saves (runtime HudSlots, from the stat's _OnTopBar memory item).
   { version: '0.3.0', what: 'new top-bar stats', uses: (_mod, out) => !!out.uses?.includes('hudstat') },

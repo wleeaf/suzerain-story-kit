@@ -26,7 +26,9 @@ export interface GameIndex {
   variables: { name: string; type: string; enum: string; value: string; description: string }[];
   enums: { id: string; name: string; values: string[]; description: string }[];
   storypacks: { NameInDatabase: string; DisplayName: string; RootContainer: string; VariableSets: string[]; EntityPathPrefix: string }[];
-  gameflow: { id: string; StoryPack: string; Turns: { TransitionTitle: string; Steps: { Fragments: string[]; OnStepStartInstruction: string }[] }[] }[];
+  gameflow: { id: string; StoryPack: string; Turns: { TransitionTitle: string; Steps: { Fragments: string[]; OnStepStartInstruction: string }[];
+    /** The turn's rule and start instruction (types/turncode.ts); an index that lacks them can't change them. */
+    Condition?: string; OnTurnStartInstruction?: string }[] }[];
   flowRoots: { id: string; name: string }[];
   entities: Record<string, IndexEntity[]>;
   luaFunctions: { name: string; params: { name: string; type: string }[]; returns: string }[];
