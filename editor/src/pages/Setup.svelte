@@ -1,6 +1,7 @@
 <script lang="ts">
   import OpenMod from '../components/OpenMod.svelte';
-  import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war } from '../lib/state.svelte.ts';
+  import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war, setRx, rx } from '../lib/state.svelte.ts';
+  import { isRecordsIndex } from '../lib/records.ts';
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
   import { PANEL_TEXTS_FORMAT, sameGame, stampFormat, storyName } from '../lib/gameindex.ts';
@@ -30,10 +31,12 @@
     const ixFile = files.find(f => f.name === 'game-index.json');
     const dxs = files.filter(f => isDialogueIndex(f.name));
     const warFile = files.find(f => f.name === WAR_INDEX_FILE);
-    if (!ixFile && !dxs.length && !warFile) throw new Error('Pick game-index.json, and the dialogue-index-….json and war-index.json files next to it, from the StoryMods folder.');
+    const rxs = files.filter(f => isRecordsIndex(f.name));
+    if (!ixFile && !dxs.length && !warFile && !rxs.length) throw new Error('Pick game-index.json, and the dialogue-index-….json and war-index.json files next to it, from the StoryMods folder.');
     if (ixFile) { setIndex(JSON.parse(await (await ixFile.file()).text())); tick('started', true); }
     for (const f of dxs) { loading = `Reading ${f.name}…`; setDx(JSON.parse(await (await f.file()).text())); }
     if (warFile) { loading = 'Reading the war index…'; setWar(JSON.parse(await (await warFile.file()).text())); }
+    for (const f of rxs) { loading = `Reading ${f.name}…`; setRx(JSON.parse(await (await f.file()).text())); }
     loading = '';
   }
   async function pickFile(e: Event) {
@@ -49,7 +52,7 @@
       const dir: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ id: 'storymods', mode: 'readwrite' });
       await dir.getFileHandle('game-index.json');   // NotFoundError when it is the wrong folder
       const files: { name: string; file: () => Promise<File> }[] = [];
-      for await (const [name, h] of (dir as any).entries()) if (h.kind === 'file' && (name === 'game-index.json' || name === WAR_INDEX_FILE || isDialogueIndex(name))) files.push({ name, file: () => h.getFile() });
+      for await (const [name, h] of (dir as any).entries()) if (h.kind === 'file' && (name === 'game-index.json' || name === WAR_INDEX_FILE || isDialogueIndex(name) || isRecordsIndex(name))) files.push({ name, file: () => h.getFile() });
       await readFiles(files);
       await saveHandle(dir);
       err = '';
@@ -167,6 +170,12 @@
       {:else}
         <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
       {/if}
+      {#if rx.packs.length}
+        <div class="callout good"><b>Records index connected</b> for {rx.packs.map(p => `${storyName(app.index, p.pack)} (${p.records.toLocaleString('en')} records)`).join(', ')}.
+          {#if rx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+      {:else}
+        <div class="callout warn"><b>The records index isn’t connected yet.</b> You need it only for <b>Game records</b>: changing, removing or copying any record of the game. It is written by Story Kit 0.3.0 and later: start the game once with it, then choose the folder again, or pick the <code>records-….json</code> files.</div>
+      {/if}
       {#if war.tiles}
         <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'game' ? ', as your last war set it up' : ', made from the game files'}.</div>
       {/if}
@@ -186,6 +195,7 @@
       <tbody>
         <tr><td><code>game-index.json</code></td><td><b>Needed.</b> The characters, places, turns and values of your game.</td></tr>
         <tr><td><code>dialogue-index-StoryPack_Rizia.json</code>, <code>dialogue-index-StoryPack_Main.json</code> (Sordland), …</td><td>One per story. Needed to change the game’s own conversations, texts and decrees.</td></tr>
+        <tr><td><code>records-StoryPack_Rizia.json</code>, <code>records-StoryPack_Main.json</code>, …</td><td>One per story. Every record of the game, for <b>Game records</b> (Story Kit 0.3.0 and later).</td></tr>
         <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map. The runtime writes it with the game index when the game first starts with the kit, from the game’s own files.</td></tr>
       </tbody>
     </table>

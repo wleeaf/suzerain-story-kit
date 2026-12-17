@@ -6,13 +6,14 @@
 // changes; the lists send their order, the project's own fields, its memory list and its pictures go apart. Checking,
 // compiling and saving happen in the worker, so typing never waits for them.
 import { flushSync, untrack } from 'svelte';
-import { app, build, dx, givenGid, reloadProject, saveMode, saveNow, storeProject, tabIds, warNow } from './state.svelte.ts';
+import { app, build, dx, rx, givenGid, reloadProject, saveMode, saveNow, storeProject, tabIds, warNow } from './state.svelte.ts';
 import { applyOp, newTabId, withExtras } from './tabsync.ts';
 import { renameCollisions } from './autonames.ts';
 import type { PageOp } from './build.worker.ts';
 import { route } from './router.svelte.ts';
 import { goNow } from './write.svelte.ts';
 import { dxFiles } from './dialogue.ts';
+import { rxFiles } from './records.ts';
 import { LISTS, type ListKey, type ModMessage } from './builder.ts';
 import type { FromWorker, ToWorker } from './build.worker.ts';
 import type { FlowGraph } from './compile.ts';
@@ -109,6 +110,7 @@ export function startSync() {
     // The indexes: copied when they change (rarely).
     $effect(() => { post({ t: 'ix', ix: app.index }); });
     $effect(() => { void dx.version; post({ t: 'dx', files: Object.values(dxFiles) }); });
+    $effect(() => { void rx.version; post({ t: 'rx', files: Object.values(rxFiles) }); });
     $effect(() => { post({ t: 'war', war: warNow() }); });
 
     // The project: all of it again when it is replaced (opened, or a new one), then part by part.

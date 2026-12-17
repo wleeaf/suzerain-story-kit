@@ -16,6 +16,7 @@
   import ImageField from './ImageField.svelte';
   import NumberInput from './NumberInput.svelte';
   import TextVersions from './TextVersions.svelte';
+  import RecordEdit from './RecordEdit.svelte';
   import { app, dxFor, warNow } from '../lib/state.svelte.ts';
   import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord, sources } from '../lib/types/schema.ts';
@@ -114,6 +115,11 @@
   </div>
 {:else if f.kind === 'convedits'}
   <ConvEditView bind:item />
+{:else if f.kind === 'recordedit'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <RecordEdit bind:item />
+  </div>
 {:else if f.kind === 'original'}
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>

@@ -49,6 +49,9 @@ export type Field =
   /** One of the game's own records (from the dialogue index), of the files given; picking it notes the fingerprints
    *  of its texts in item.expects. */
   | FieldBase & { kind: 'gamepick'; files: string[]; placeholder?: string }
+  /** Any record of the game, from the records index (lib/records.ts): its file, the record, and the changes to it
+   *  (types/recordedit.ts, components/RecordEdit.svelte). */
+  | FieldBase & { kind: 'recordedit' }
   /** The game's own value of a field of the picked record, shown as the game has it (never copied into the mod). */
   | FieldBase & { kind: 'original'; path: (item: Item) => string }
   /** A read-only list worked out from the item and the game (the rows of a game instruction a gate takes, say):

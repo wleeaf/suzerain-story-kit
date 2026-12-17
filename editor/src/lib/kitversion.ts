@@ -11,9 +11,10 @@ import type { Compiled } from './compile.ts';
 import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
 import { SEVERAL_MENUS } from './types/convedit.ts';
+import { RECORD_OPS } from './types/recordedit.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
-export const KIT_VERSION = '0.2.0';
+export const KIT_VERSION = '0.3.0';
 /** The first Story Kit; a mod using nothing newer needs this one. */
 export const FIRST_KIT = '0.1.0';
 
@@ -35,6 +36,10 @@ export const KIT_FEATURES: KitFeature[] = [
   // 0.1.0 adds an option put beside an answer to the first menu listing that answer only (runtime 0c500c3).
   { version: '0.2.0', what: 'options added beside an answer that is in more than one menu',
     uses: (_mod, out) => !!out.uses?.includes(SEVERAL_MENUS) },
+  // The merge operators of 0.3.0 (runtime/JsonMerge.cs): a field inside a list, an element taken out of a list, a new
+  // record copied from the game's ("$set", "$removeFrom", dotted "$append"/"$insert", "$clone").
+  { version: '0.3.0', what: 'changes to the game’s records that need Story Kit 0.3.0 (a field inside a list, something taken out of a list, a new record made from one of the game’s)',
+    uses: (_mod, out) => !!out.uses?.includes(RECORD_OPS) },
 ];
 
 /**

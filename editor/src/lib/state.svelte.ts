@@ -232,6 +232,26 @@ export function setDx(file: unknown) {
 export function dxFor(pack: string): DxFile | null { void dx.version; return dxFiles[pack] ?? null; }
 loadAllDx().then(list => { for (const f of list) if (!dxFiles[f.pack]) dxFiles[f.pack] = f; refreshDx(); }).catch(() => {});
 
+// --- The records indexes (one per story; lib/records.ts), kept like the dialogue indexes: rx.version changes whenever
+// one is added. ---
+import { rxFiles, loadAllRx, saveRx, checkRx, type RxFile } from './records.ts';
+export const rx = $state<{ version: number; packs: { pack: string; stamp: string; records: number }[] }>({ version: 0, packs: [] });
+function refreshRx() {
+  rx.packs = Object.values(rxFiles).map(f => ({ pack: f.pack, stamp: f.stamp, records: f.files.reduce((n, e) => n + e.records.length, 0) })).sort((a, b) => a.pack.localeCompare(b.pack));
+  rx.version++;
+}
+export function setRx(file: unknown) {
+  const f = checkRx(file);
+  rxFiles[f.pack] = f;
+  refreshRx();
+  saveRx(f).then(() => tabs?.postMessage('rx')).catch(e => { app.status = 'The records index could not be kept in this browser; you may have to pick it again next time. ' + (e?.message ?? ''); console.error(app.status); });
+}
+/** The records index of a story (reading rx.version, so it updates when one is connected). */
+export function rxFor(pack: string): RxFile | null { void rx.version; return rxFiles[pack] ?? null; }
+/** Every records index the editor has (templates for a new record may come from another story's). */
+export function rxAll(): RxFile[] { void rx.version; return Object.values(rxFiles); }
+loadAllRx().then(list => { for (const f of list) if (!rxFiles[f.pack]) rxFiles[f.pack] = f; refreshRx(); }).catch(() => {});
+
 // --- The war index (lib/warindex.ts): kept outside the reactive state like the dialogue indexes; war.version changes
 // whenever it does. ---
 import { checkWar, loadWar, saveWar, warStore, type WarIndex } from './warindex.ts';
@@ -257,6 +277,7 @@ const tabs: BroadcastChannel | null = typeof BroadcastChannel === 'function' ? n
 if (tabs) tabs.onmessage = (e: MessageEvent) => {
   if (e.data === 'index') loadIndex().then(ix => { if (ix) app.index = ix; }).catch(() => {});
   else if (e.data === 'dx') loadAllDx().then(list => { for (const f of list) dxFiles[f.pack] = f; refreshDx(); }).catch(() => {});
+  else if (e.data === 'rx') loadAllRx().then(list => { for (const f of list) rxFiles[f.pack] = f; refreshRx(); }).catch(() => {});
   else if (e.data === 'war') loadWar().then(w => { if (w) { warStore.current = w; refreshWar(); } }).catch(() => {});
 };
 // A tab of another version of the Story Kit (one left open while the site was updated) doesn't follow this one's edits,

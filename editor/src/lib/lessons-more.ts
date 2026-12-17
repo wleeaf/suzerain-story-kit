@@ -719,6 +719,26 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'recordedit',
+    title: 'Change, remove or add any record of the game',
+    minutes: 5,
+    summary: 'Any kind of record: a bill’s effect, a decision’s option, a journal entry, a desk of the Send Correspondents panel.',
+    body: [
+      { p: 'A **game record** reaches every record the game keeps, of every kind and in every story: bills, decisions, journal entries, map statuses, characters, the desks of The Neutral Lens’s Send Correspondents panel, and dozens more. It is the plain, complete tool under the friendlier forms: it shows a record’s fields as the game has them, and you change what you need.' },
+      { steps: [
+        'Under **Set up**, step 3, connect the StoryMods folder again after starting the game once with Story Kit 0.3.0: it then has the `records-….json` files.',
+        'In the left sidebar, under **Game edits › Game records**, click **+ New game record**.',
+        'Pick the **kind of record**, then the **record** (search by its title or internal name).',
+        'Next to a field, click **Change** to give it a new value; next to a rule, **Also only if** or **Either**; next to changes, **Also do**; next to a list, **Add**, or **Take it out** on one of its entries.',
+      ] },
+      { h: 'Remove a record, or make a new one' },
+      { p: 'Tick **Remove this record from the game** to take it out; the form says which records of the game still name it. To add a record of any kind, choose **Make a new record from one of the game’s**, pick the record to start from, and change what differs: its internal name is the new record’s name. A new journal entry, for example, is made from one of the game’s, with your own text and the memory item that shows it.' },
+      { p: 'Your mod holds only your changes, each with a fingerprint of what it changes. If a game update changes that field, the game skips your change and the load report says so.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to where the record comes up and check it reads and works as you changed it.') },
+    ],
+  },
+  {
     id: 'scenegate',
     title: 'Keep a game scene from coming up',
     minutes: 3,

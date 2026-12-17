@@ -31,8 +31,9 @@ import { rowsedit } from './rowsedit.ts';
 import { credits } from './credits.ts';
 import { saveimport } from './saveimport.ts';
 import { menulook } from './menulook.ts';
+import { recordedit } from './recordedit.ts';
 
-export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, scenegate, instgate];
+export const TYPES: ContentType[] = [decision, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, warmap, objective, unittype, convedit, textedit, decreeedit, recordedit, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** The families the Write sidebar groups the types into, each type in one; `conversations`: the family that also lists
@@ -44,7 +45,7 @@ export const FAMILIES: Family[] = [
   { id: 'press', name: 'Press', types: ['newspaper', 'news'] },
   { id: 'map', name: 'Map', types: ['mapplace', 'mapstatus', 'mappaint'] },
   { id: 'war', name: 'War', types: ['warop', 'warmap', 'objective', 'unittype'] },
-  { id: 'gameedits', name: 'Game edits', types: ['convedit', 'textedit', 'decreeedit', 'rowsedit'] },
+  { id: 'gameedits', name: 'Game edits', types: ['convedit', 'textedit', 'decreeedit', 'rowsedit', 'recordedit'] },
   { id: 'advanced', name: 'Advanced', types: ['facts', 'routine', 'scenegate', 'instgate', 'saveimport'] },
 ];
 export const familyOf = (typeId: string) => FAMILIES.find(f => f.types.includes(typeId));

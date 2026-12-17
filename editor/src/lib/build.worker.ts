@@ -5,6 +5,7 @@ import { Builder, LISTS, type ListKey, type ModMessage } from './builder.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
 import { TabSync, diff, elRoot, getAt, LIST_ROOT, loadGid, newTabId, syncChannel, type Op, type ListChange } from './tabsync.ts';
 import { warStore } from './warindex.ts';
+import { rxFiles } from './records.ts';
 import { zip } from './zip.ts';
 import './types/index.ts';
 
@@ -12,6 +13,8 @@ export type ToWorker =
   | (ModMessage & { n: number })
   | { t: 'ix'; ix: any }
   | { t: 'dx'; files: any[] }
+  /** The records indexes (lib/records.ts), read by the "Game record" type's check. */
+  | { t: 'rx'; files: any[] }
   | { t: 'war'; war: any }
   /** Save from now on: in IndexedDB, or (`local`) by sending the text back for localStorage. */
   | { t: 'save'; local: boolean; pictures: string }
@@ -263,6 +266,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       break;
     case 'ix': b.ix = m.ix; b.stale(); schedule(0); break;
     case 'dx': for (const f of m.files) b.dx[f.pack] = f; b.stale(); schedule(0); break;
+    case 'rx': for (const f of m.files) rxFiles[f.pack] = f; b.stale(); schedule(0); break;
     case 'war': b.war = m.war; warStore.current = m.war; b.stale(); schedule(0); break;
     case 'save':
       // From now on (the project is loaded): saved once now, as the editor always did on start, then after changes.

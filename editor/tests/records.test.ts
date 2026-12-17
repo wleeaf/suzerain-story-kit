@@ -1,0 +1,250 @@
+// node --experimental-strip-types tests/records.test.ts — the "Game record" type (types/recordedit.ts): every operator it
+// writes, on a small records index (lib/records.ts), its checks, the Story Kit it needs, an older project, and (when
+// tests/MergeTest is built) the runtime's merge of what it writes into the game's files.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compile } from '../src/lib/compile.ts';
+import { modFiles } from '../src/lib/exporter.ts';
+import { fpText, fpValue } from '../src/lib/fingerprint.ts';
+import { normalizeIndex, type GameIndex } from '../src/lib/gameindex.ts';
+import { migrateMod, newMod, type Mod } from '../src/lib/model.ts';
+import { checkRx, fieldLabel, fieldsOf, kindOf, pattern, referencesTo, rxEntry, rxFiles, rxRecord, valueAt, type RxFile } from '../src/lib/records.ts';
+import { makeChange, RECORD_OPS, refreshChanges, staleChanges, type RecChange } from '../src/lib/types/recordedit.ts';
+import { newItem, typeById } from '../src/lib/types/index.ts';
+import { KIT_VERSION } from '../src/lib/kitversion.ts';
+
+let fails = 0, passes = 0;
+function ok(cond: unknown, what: string) { if (cond) passes++; else { fails++; console.error('FAIL ' + what); } }
+
+const PACK = 'StoryPack_Main';
+const BILL = { Id: '0xB1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Turn01_Bill_Finance',
+  BillProperties: { Title: 'Finance Bill', Description: 'Money.', SignVariables: 'BaseGame.Signed = true;', VetoVariables: 'BaseGame.Vetoed = true', IsVetoDisabledCondition: 'BaseGame.NoVeto == true' },
+  StoryFragmentProperties: { IsDone: false, StoryFragmentCondition: '' } };
+const DECISION = { Id: '0xD1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Turn02_Decision_Bridge',
+  DecisionProperties: { Title: 'The bridge', Options: [
+    { Text: 'Build it', Condition: '', Instruction: 'BaseGame.Bridge = true;' },
+    { Text: 'Wait', Condition: 'BaseGame.Budget > 2', Instruction: 'BaseGame.Budget -= 1' }] } };
+const JOURNAL = { Id: '0xJ1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Turn01_Journal_Finance',
+  JournalEntryProperties: { Index: -1, TurnNo: -1, Description: 'I signed the bill.', IsEnabledVariable: 'BaseGameSupport.Journal_Finance', IsNotificationActive: false }, Path: 'Sordland/Journal' };
+const PANEL = { Id: '0xA0', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Panel_Desks', AssignmentPanelProperties: { Title: 'Desks', Entries: ['Desk_A', 'Desk_B'] } };
+const DESK = { Id: '0xA1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Desk_A', AssignmentEntryProperties: { Cost: 2, Title: 'Agnolia', SelectInstruction: 'Set.N += 1' } };
+const DESK_B = { ...structuredClone(DESK), Id: '0xA2', NameInDatabase: 'Desk_B' };
+const rx: RxFile = checkRx({
+  stamp: 'Suzerain 4.0|db 1|runtime 0.3.0|index 1', format: 1, pack: PACK, enums: {},
+  files: [
+    { file: 'BillData', fields: { 'BillProperties.Title': 'text', 'BillProperties.Description': 'text', 'BillProperties.SignVariables': 'lua', 'BillProperties.VetoVariables': 'lua', 'BillProperties.IsVetoDisabledCondition': 'rule', 'StoryFragmentProperties.IsDone': 'bool', 'StoryFragmentProperties.StoryFragmentCondition': 'rule', BillProperties: 'object', StoryFragmentProperties: 'object', StoryPacks: 'packs' }, records: [BILL] },
+    { file: 'DecisionData', fields: { DecisionProperties: 'object', 'DecisionProperties.Title': 'text', 'DecisionProperties.Options': 'list', 'DecisionProperties.Options.*': 'object', 'DecisionProperties.Options.*.Text': 'text', 'DecisionProperties.Options.*.Condition': 'rule', 'DecisionProperties.Options.*.Instruction': 'lua' }, records: [DECISION] },
+    { file: 'JournalEntryData', fields: { JournalEntryProperties: 'object', 'JournalEntryProperties.Index': 'int', 'JournalEntryProperties.TurnNo': 'int', 'JournalEntryProperties.Description': 'text', 'JournalEntryProperties.IsEnabledVariable': 'variable', 'JournalEntryProperties.IsNotificationActive': 'bool' }, records: [JOURNAL] },
+    { file: 'AssignmentPanelData', fields: { AssignmentPanelProperties: 'object', 'AssignmentPanelProperties.Title': 'text', 'AssignmentPanelProperties.Entries': 'refs:AssignmentEntryData' }, records: [PANEL] },
+    { file: 'AssignmentEntryData', fields: { AssignmentEntryProperties: 'object', 'AssignmentEntryProperties.Cost': 'int', 'AssignmentEntryProperties.Title': 'text', 'AssignmentEntryProperties.SelectInstruction': 'lua' }, records: [DESK, DESK_B] },
+  ],
+});
+rxFiles[PACK] = rx;
+const ix: GameIndex = normalizeIndex({
+  stamp: 'Suzerain 4.0|db 1|runtime 0.3.0|index 10', gameVersion: '4.0', format: 10,
+  flowRoots: [{ id: '0xR', name: 'Sordland' }],
+  storypacks: [{ NameInDatabase: PACK, DisplayName: 'Sordland', RootContainer: '0xR', VariableSets: ['BaseGame', 'BaseGameSupport'], EntityPathPrefix: 'Sordland' }],
+  variables: [{ name: 'BaseGame.Signed', type: 'Boolean', value: 'False' }, { name: 'BaseGame.Vetoed', type: 'Boolean', value: 'False' }, { name: 'BaseGame.NoVeto', type: 'Boolean', value: 'False' },
+    { name: 'BaseGame.Bridge', type: 'Boolean', value: 'False' }, { name: 'BaseGame.Budget', type: 'Integer', value: '5' }, { name: 'BaseGameSupport.Journal_Finance', type: 'Boolean', value: 'False' }],
+  entities: { BillData: [{ id: '0xB1', name: BILL.NameInDatabase, packs: [PACK] }], DecisionData: [{ id: '0xD1', name: DECISION.NameInDatabase, packs: [PACK] }],
+    JournalEntryData: [{ id: '0xJ1', name: JOURNAL.NameInDatabase, packs: [PACK] }], AssignmentEntryData: [{ id: '0xA1', name: 'Desk_A', packs: [PACK] }, { id: '0xA2', name: 'Desk_B', packs: [PACK] }],
+    AssignmentPanelData: [{ id: '0xA0', name: 'Panel_Desks', packs: [PACK] }] },
+  luaFunctions: [{ name: 'EvaluateConditionalInstruction', params: [{ name: 'name', type: 'String' }], returns: 'Void' }],
+} as any);
+
+function project(): Mod {
+  const m = newMod(PACK); m.id = 'rec-test'; m.name = 'Rec test'; m.idSeed = '1234';
+  m.variables.push({ name: 'RecTest.FinanceAngry', type: 'Boolean', value: 'False', description: '' }, { name: 'RecTest.Journal_Angry', type: 'Boolean', value: 'False', description: '' });
+  return m;
+}
+function record(m: Mod, title: string, more: Record<string, any>) {
+  const it = newItem(m, typeById('recordedit')!, title);
+  Object.assign(it, more);
+  m.items.push(it);
+  return it;
+}
+const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx, file, name), c);
+
+// ---- lib/records.ts ----
+{
+  ok(pattern('DecisionProperties.Options.12.Condition') === 'DecisionProperties.Options.*.Condition', 'a path as the index writes it');
+  ok(kindOf(rxEntry(rx, 'DecisionData'), 'DecisionProperties.Options.1.Condition') === 'rule', 'the kind of a field inside a list element');
+  ok(valueAt(DECISION, 'DecisionProperties.Options.1.Text') === 'Wait' && valueAt(DECISION, 'DecisionProperties.Options.5.Text') === undefined, 'values by path');
+  const f = fieldsOf(rxEntry(rx, 'DecisionData'), DECISION).map(x => x.path);
+  ok(f.includes('DecisionProperties.Options') && f.includes('DecisionProperties.Options.1.Instruction') && !f.includes('DecisionProperties'), 'fields of a record, list elements by place: ' + f.join(', '));
+  ok(fieldLabel('DecisionProperties.Options.1.Condition') === 'Options 2 › Condition' && fieldLabel('BillProperties.IsVetoDisabledCondition') === 'Is veto disabled condition', 'plain field names: ' + fieldLabel('DecisionProperties.Options.1.Condition'));
+  const refs = referencesTo(rx, 'AssignmentEntryData', 'Desk_A');
+  ok(refs.length === 1 && refs[0].name === 'Panel_Desks', 'what names a record');
+  let threw = false; try { checkRx({ pack: 'x' }); } catch { threw = true; }
+  ok(threw, 'a file that is not a records index is refused');
+}
+
+// ---- Edits of game records, each operator ----
+{
+  const m = project();
+  // Sordland: what signing a bill does, its veto rule, and a field of its own.
+  record(m, 'Bill angers', { file: 'BillData', record: BILL.NameInDatabase, changes: [
+    ch('BillData', BILL.NameInDatabase, { op: 'do', path: 'BillProperties.SignVariables', text: 'RecTest.FinanceAngry = true;\nRecTest.Journal_Angry = true;' }),
+    ch('BillData', BILL.NameInDatabase, { op: 'do', path: 'BillProperties.VetoVariables', text: 'RecTest.FinanceAngry = false;' }),
+    ch('BillData', BILL.NameInDatabase, { op: 'and', path: 'BillProperties.IsVetoDisabledCondition', rule: 'RecTest.FinanceAngry == false' }),
+    ch('BillData', BILL.NameInDatabase, { op: 'or', path: 'BillProperties.IsVetoDisabledCondition', rule: 'BaseGame.Budget < 1' }),
+    ch('BillData', BILL.NameInDatabase, { op: 'set', path: 'BillProperties.Title', value: 'The Finance Bill' }),
+    ch('BillData', BILL.NameInDatabase, { op: 'text', path: 'BillProperties.Description', text: '\n\nUnions object.' }),
+  ] });
+  // Rizia-like: a decision's option effect, its rule, an option added and one taken out.
+  record(m, 'Bridge', { file: 'DecisionData', record: DECISION.NameInDatabase, changes: [
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'set', path: 'DecisionProperties.Options.0.Instruction', value: 'BaseGame.Bridge = true;\nBaseGame.Budget -= 2;' }),
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'and', path: 'DecisionProperties.Options.0.Condition', rule: 'BaseGame.Bridge == false' }),
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'text', path: 'DecisionProperties.Options.1.Text', text: ' for now' }),
+    ch('DecisionData', DECISION.NameInDatabase, { op: 'append', path: 'DecisionProperties.Options', values: [{ Text: 'Sell it', Condition: '', Instruction: 'BaseGame.Budget += 3;' }] }),
+  ] });
+  const t = rxRecord(rx, 'DecisionData', DECISION.NameInDatabase);
+  const take = makeChange(t, { op: 'remove', path: 'DecisionProperties.Options', label: 'Options 2' }); take.fp = fpValue(DECISION.DecisionProperties.Options[1]);
+  {
+    const both = project();
+    record(both, 'Both', { file: 'DecisionData', record: DECISION.NameInDatabase, changes: [...structuredClone(m.items.at(-1)!.changes), take] });
+    ok(compile(both, ix).errors.some(e => e.includes('taken out and also changed')), 'an element taken out and changed is an error');
+    m.items.at(-1)!.changes = m.items.at(-1)!.changes.filter((c: RecChange) => !c.path.includes('Options.1'));
+    m.items.at(-1)!.changes.push(take);
+  }
+  // The Neutral Lens-like: a new desk from a game desk, on the panel; a game desk taken off.
+  record(m, 'Wehlen desk', { key: 'RecTest_Desk_Wehlen', autoKey: false, mode: 'new', file: 'AssignmentEntryData', record: 'Desk_A', changes: [
+    ch('AssignmentEntryData', 'Desk_A', { op: 'set', path: 'AssignmentEntryProperties.Title', value: 'Wehlen' }),
+    ch('AssignmentEntryData', 'Desk_A', { op: 'set', path: 'AssignmentEntryProperties.Cost', value: 3 }),
+    ch('AssignmentEntryData', 'Desk_A', { op: 'do', path: 'AssignmentEntryProperties.SelectInstruction', text: 'RecTest.FinanceAngry = true;' }),
+  ] });
+  record(m, 'Panel', { file: 'AssignmentPanelData', record: 'Panel_Desks', changes: [
+    ch('AssignmentPanelData', 'Panel_Desks', { op: 'insert', path: 'AssignmentPanelProperties.Entries', values: ['RecTest_Desk_Wehlen'], at: 1 }),
+    ch('AssignmentPanelData', 'Panel_Desks', { op: 'remove', path: 'AssignmentPanelProperties.Entries', value: 'Desk_B', label: 'Desk_B' }),
+  ] });
+  // A new journal entry from a game one, shown by a memory item of the mod's.
+  record(m, 'Angry journal', { key: 'RecTest_Journal_Angry', autoKey: false, mode: 'new', file: 'JournalEntryData', record: JOURNAL.NameInDatabase, changes: [
+    ch('JournalEntryData', JOURNAL.NameInDatabase, { op: 'set', path: 'JournalEntryProperties.Description', value: 'The unions marched against the finance bill.' }),
+    ch('JournalEntryData', JOURNAL.NameInDatabase, { op: 'set', path: 'JournalEntryProperties.IsEnabledVariable', value: 'RecTest.Journal_Angry' }),
+  ] });
+  // Removed whole.
+  record(m, 'No desk B', { file: 'AssignmentEntryData', record: 'Desk_B', remove: true });
+
+  const out = compile(m, ix);
+  ok(out.errors.length === 0, 'compiles: ' + out.errors.join(' / '));
+  const bills = out.files.BillData.items;
+  ok(bills.length === 6 && bills.every((b: any) => b.NameInDatabase === BILL.NameInDatabase && b.$patch === true), 'one patch per change: ' + bills.length);
+  const set = bills.find((b: any) => b.BillProperties?.Title);
+  ok(set && set.$expect['BillProperties.Title'] === fpText('Finance Bill') && !set.$set, 'a field of a group: a nested patch with its fingerprint');
+  const sign = bills.find((b: any) => b.$appendText?.['BillProperties.SignVariables']);
+  ok(sign && sign.$appendText['BillProperties.SignVariables'] === '\nRecTest.FinanceAngry = true;\nRecTest.Journal_Angry = true;' && !sign.$expect, 'also do, after changes that end with “;”: ' + JSON.stringify(sign));
+  const veto = bills.find((b: any) => b.$appendText?.['BillProperties.VetoVariables']);
+  ok(veto.$appendText['BillProperties.VetoVariables'] === ';\nRecTest.FinanceAngry = false;', 'also do, after changes that don’t: ' + JSON.stringify(veto.$appendText));
+  const iOr = bills.findIndex((b: any) => b.$prependText), iAnd = bills.findIndex((b: any) => b.$andRule);
+  ok(iOr >= 0 && iOr < iAnd && bills[iOr].$expect['BillProperties.IsVetoDisabledCondition'] === fpText('BaseGame.NoVeto == true') && bills[iOr].$appendText['BillProperties.IsVetoDisabledCondition'] === ') || (BaseGame.Budget < 1)',
+    '“either” before “also only if”, with the rule’s fingerprint');
+  const decs = out.files.DecisionData.items;
+  const opt = decs.find((d: any) => d.$set);
+  ok(opt && opt.$set['DecisionProperties.Options.0.Instruction'].includes('-= 2') && opt.$expect['DecisionProperties.Options.0.Instruction'] === fpText('BaseGame.Bridge = true;')
+    && opt.$expect['DecisionProperties.Options.0'] === fpValue(DECISION.DecisionProperties.Options[0]), 'a field inside a list: $set, its fingerprint and its element’s');
+  const and1 = decs.find((d: any) => d.$andRule);
+  ok(and1.$andRule['DecisionProperties.Options.0.Condition'] === 'BaseGame.Bridge == false' && and1.$expect['DecisionProperties.Options.0'] === fpValue(DECISION.DecisionProperties.Options[0]), 'a rule inside a list element: its element expected');
+  ok(decs.findIndex((d: any) => d.$andRule) < decs.findIndex((d: any) => d.$removeFrom), 'changes inside elements come before elements taken out');
+  const app = decs.find((d: any) => d.DecisionProperties?.$append);
+  ok(app && app.DecisionProperties.$append.Options[0].Text === 'Sell it' && !app.$expect, 'an element added to a list of a group: nested $append');
+  const rem = decs.find((d: any) => d.$removeFrom);
+  ok(rem && rem.$removeFrom['DecisionProperties.Options'].fingerprints[0] === fpValue(DECISION.DecisionProperties.Options[1]), 'an element taken out by its fingerprint');
+  const desks = out.files.AssignmentEntryData.items;
+  const desk = desks.find((d: any) => d.NameInDatabase === 'RecTest_Desk_Wehlen');
+  ok(desk && desk.$clone === 'Desk_A' && desk.Id && desk.StoryPacks[0] === PACK && desk.AssignmentEntryProperties.Title === 'Wehlen' && desk.AssignmentEntryProperties.Cost === 3
+    && desk.$appendText['AssignmentEntryProperties.SelectInstruction'] === ';\nRecTest.FinanceAngry = true;' && !JSON.stringify(desk).includes('Agnolia'), 'a new record: $clone, its own keys, its changes, nothing of the template');
+  ok(desks.some((d: any) => d.NameInDatabase === 'Desk_B' && d.$remove === true), 'a record removed');
+  const panel = out.files.AssignmentPanelData.items;
+  ok(panel.some((p: any) => p.AssignmentPanelProperties?.$insert?.Entries?.at === 1) && panel.some((p: any) => p.$removeFrom?.['AssignmentPanelProperties.Entries']?.values?.[0] === 'Desk_B'), 'a name put into a list, one taken out');
+  const j = out.files.JournalEntryData.items[0];
+  ok(j.$clone === JOURNAL.NameInDatabase && j.NameInDatabase === 'RecTest_Journal_Angry' && j.JournalEntryProperties.IsEnabledVariable === 'RecTest.Journal_Angry', 'a new journal entry');
+  ok(out.manifest.requiresKit === '0.3.0' && out.uses?.includes(RECORD_OPS) && KIT_VERSION === '0.3.0', 'needs Story Kit 0.3.0: ' + out.manifest.requiresKit);
+  ok(out.warnings.some(w => w.includes('name “Desk_B”')), 'removing a record others name is warned about: ' + out.warnings.join(' / '));
+
+  // Only changes the first Story Kit's merge can make: no 0.3.0 needed.
+  const m2 = project();
+  record(m2, 'Old ops', { file: 'BillData', record: BILL.NameInDatabase, changes: [
+    ch('BillData', BILL.NameInDatabase, { op: 'set', path: 'BillProperties.Title', value: 'T' }),
+    ch('BillData', BILL.NameInDatabase, { op: 'do', path: 'BillProperties.SignVariables', text: 'RecTest.FinanceAngry = true;' })] });
+  const o2 = compile(m2, ix);
+  ok(o2.errors.length === 0 && o2.manifest.requiresKit !== '0.3.0', 'changes of fields of groups need no newer Story Kit: ' + o2.manifest.requiresKit);
+
+  // Changes with an "if": a conditional instruction of the mod's own, run from the record.
+  const m3 = project();
+  record(m3, 'If', { file: 'BillData', record: BILL.NameInDatabase, changes: [ch('BillData', BILL.NameInDatabase, { op: 'do', path: 'BillProperties.SignVariables', text: 'if BaseGame.Budget > 3 then\n  RecTest.FinanceAngry = true;\nend' })] });
+  const o3 = compile(m3, ix);
+  const ci = o3.files.ConditionalInstructionData?.items[0];
+  ok(o3.errors.length === 0 && ci && o3.files.BillData.items[0].$appendText['BillProperties.SignVariables'] === `\nEvaluateConditionalInstruction("${ci.NameInDatabase}");`, 'an “if” goes in an instruction of the mod’s own: ' + o3.errors.join(' / '));
+
+  // Round trip: the runtime merges what the editor wrote into the game's files.
+  const here = dirname(fileURLToPath(import.meta.url));
+  const dll = join(here, '..', '..', 'tests', 'MergeTest', 'bin', 'Release', 'net6.0', 'MergeTest.dll');
+  if (!existsSync(dll)) console.log('skip the merge round trip (build tests/MergeTest first)');
+  else {
+    const dir = mkdtempSync(join(tmpdir(), 'rec-test-'));
+    try {
+      const game = join(dir, 'game'), modDir = join(dir, 'mod'), outDir = join(dir, 'out');
+      mkdirSync(game); mkdirSync(join(modDir, 'data'), { recursive: true });
+      for (const e of rx.files) writeFileSync(join(game, `${e.file}.json`), JSON.stringify({ items: e.records }));
+      writeFileSync(join(game, '_Variables.json'), JSON.stringify({ items: [] }));
+      writeFileSync(join(game, 'ConditionalInstructionData.json'), JSON.stringify({ items: [] }));
+      writeFileSync(join(game, '_StoryPacks.json'), JSON.stringify({ items: [{ NameInDatabase: PACK, VariableSets: [] }] }));
+      writeFileSync(join(game, '_GameFlow.json'), JSON.stringify({ items: [] }));
+      for (const [name, content] of Object.entries(modFiles(m, out))) {
+        mkdirSync(dirname(join(modDir, name)), { recursive: true });
+        writeFileSync(join(modDir, name), content as any);
+      }
+      const log = execFileSync('dotnet', [dll, game, modDir, outDir]).toString();
+      const read = (f: string) => JSON.parse(readFileSync(join(outDir, `${f}.json`), 'utf8')).items as any[];
+      const bill = read('BillData')[0].BillProperties;
+      ok(bill.Title === 'The Finance Bill' && bill.SignVariables.endsWith('RecTest.Journal_Angry = true;') && bill.IsVetoDisabledCondition === '((BaseGame.NoVeto == true) || (BaseGame.Budget < 1)) && (RecTest.FinanceAngry == false)'
+        && bill.Description === 'Money.\n\nUnions object.', 'merged bill: ' + JSON.stringify(bill));
+      const opts = read('DecisionData')[0].DecisionProperties.Options;
+      ok(opts.length === 2 && opts[0].Instruction.includes('-= 2') && opts[1].Text === 'Sell it' && opts[0].Condition === '(BaseGame.Bridge == false)', 'merged decision: ' + JSON.stringify(opts));
+      const deskOut = read('AssignmentEntryData');
+      const w = deskOut.find(d => d.NameInDatabase === 'RecTest_Desk_Wehlen');
+      ok(w && w.AssignmentEntryProperties.Title === 'Wehlen' && w.AssignmentEntryProperties.Cost === 3 && w.AssignmentEntryProperties.SelectInstruction === 'Set.N += 1;\nRecTest.FinanceAngry = true;'
+        && !deskOut.some(d => d.NameInDatabase === 'Desk_B'), 'merged desks: ' + JSON.stringify(deskOut));
+      ok(JSON.stringify(read('AssignmentPanelData')[0].AssignmentPanelProperties.Entries) === '["Desk_A","RecTest_Desk_Wehlen"]', 'merged panel: ' + JSON.stringify(read('AssignmentPanelData')[0]));
+      const jo = read('JournalEntryData').find(x => x.NameInDatabase === 'RecTest_Journal_Angry');
+      ok(jo && jo.JournalEntryProperties.TurnNo === -1 && jo.Path === 'Sordland/Journal' && jo.JournalEntryProperties.Description.startsWith('The unions'), 'merged journal entry: ' + JSON.stringify(jo));
+      ok(!/problem|NOT /i.test(log), 'merged without problems: ' + log);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+}
+
+// ---- Checks: a game update since, types, rules ----
+{
+  const m = project();
+  const it = record(m, 'Stale', { file: 'BillData', record: BILL.NameInDatabase, changes: [ch('BillData', BILL.NameInDatabase, { op: 'set', path: 'BillProperties.Title', value: 'X' })] });
+  const changed = structuredClone(BILL); changed.BillProperties.Title = 'Finance Bill (updated)';
+  ok(staleChanges(changed, it.changes).length === 1 && staleChanges(BILL, it.changes).length === 0, 'a change the game moved since is found');
+  ok(staleChanges(changed, refreshChanges(changed, it.changes)).length === 0, '“It still fits” takes the game’s new fingerprints');
+  rx.files[0].records = [changed];
+  const o = compile(m, ix);
+  ok(o.errors.some(e => e.includes('The game changed this record')), 'and the check says so: ' + o.errors.join(' / '));
+  rx.files[0].records = [BILL];
+  const bad = project();
+  record(bad, 'Bad', { file: 'JournalEntryData', record: JOURNAL.NameInDatabase, changes: [
+    ch('JournalEntryData', JOURNAL.NameInDatabase, { op: 'set', path: 'JournalEntryProperties.TurnNo', value: 'three' }),
+    ch('JournalEntryData', JOURNAL.NameInDatabase, { op: 'and', path: 'JournalEntryProperties.Description', rule: '' })] });
+  const ob = compile(bad, ix);
+  ok(ob.errors.some(e => e.includes('whole number')) && ob.errors.some(e => e.includes('rule added') && e.includes('empty')), 'wrong values are errors: ' + ob.errors.join(' / '));
+  const none = project();
+  record(none, 'Missing', { file: 'BillData', record: 'No_Such_Bill', changes: [] });
+  ok(compile(none, ix).errors.some(e => e.includes('no bill “No_Such_Bill”')), 'a record the game doesn’t have');
+}
+
+// ---- An older project (without the type's fields) loads ----
+{
+  const old: any = { ...project(), items: [{ id: 'x', type: 'recordedit', key: 'Old_Rec', title: 'Old', file: 'BillData', record: BILL.NameInDatabase, changes: [{ op: 'bogus', path: 1 }, null] }] };
+  const mm = migrateMod(old);
+  const it = mm.items[0];
+  ok(it.mode === 'edit' && Array.isArray(it.changes) && it.changes.length === 0 && it.remove === false, 'migrated: ' + JSON.stringify(it));
+}
+
+console.log(`${passes} passed, ${fails} failed`);
+process.exit(fails ? 1 : 0);
