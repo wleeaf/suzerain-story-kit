@@ -82,7 +82,7 @@
     if (!n) return `a node no longer in the game (${id})`;
     const at = lineNo(id);
     switch (n.k) {
-      case 'line': return `Line ${at ?? '?'}: “${short(n.m || n.t)}”`;
+      case 'line': return `Line ${at ?? '?'}: “${short(n.r ? n.m || n.t : n.t || n.m)}”`;
       case 'if': return `Only if ${short(rule(n.x ?? ''))}${at ? ` (before line ${at})` : ''}`;
       case 'do': return `Changes: ${short(changes(n.x ?? ''))}${at ? ` (before line ${at})` : ''}`;
       case 'hub': case 'link': return `A ${n.k === 'hub' ? 'hub' : 'link'}${n.n ? ` “${n.n}”` : ''}${at ? ` (before line ${at})` : ''}`;
