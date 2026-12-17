@@ -121,7 +121,7 @@
 </WizardDialog>
 
 <style>
-  .picked { margin: 0 0 12px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--bg-2, var(--hover)); line-height: 1.45; }
+  .picked { margin: 0 0 12px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface-2); line-height: 1.45; }
   .reply { display: grid; gap: 6px; }
   .reply select { justify-self: start; }
   textarea { width: 100%; box-sizing: border-box; }

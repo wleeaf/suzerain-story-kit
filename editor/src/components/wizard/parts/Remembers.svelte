@@ -19,6 +19,7 @@
 </div>
 
 <style>
-  .rem { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  .rem { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; }
   .v { flex: 1 1 16rem; min-width: 0; }
+  .rem select { width: auto; flex: 0 0 auto; }
 </style>

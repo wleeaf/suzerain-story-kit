@@ -21,7 +21,8 @@
     const all = rows.map((r, i) => ({ r, i }));
     return q ? all.filter(({ r }) => `${r.text ?? ''} ${r.menu ?? ''}`.toLowerCase().includes(q)) : all;
   });
-  const said = (r: Row) => (r.menu ? `[${r.menu}] ` : '') + (r.text ?? '');
+  // an answer shows the words on its button; a line what is said
+  const said = (r: Row) => (r.kind === 'option' && r.menu?.trim() ? r.menu : r.text ?? '');
 </script>
 
 <label class="find"><span class="sr">Find a line</span><input type="search" bind:value={find} placeholder="Find a line by its words" /></label>
@@ -47,13 +48,13 @@
 <style>
   .find { display: block; margin: 0 0 8px; }
   .find input { width: 100%; box-sizing: border-box; }
-  .script { list-style: none; margin: 0 0 8px; padding: 4px 0; max-height: 19rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .script { list-style: none; margin: 0 0 8px; padding: 4px 0; max-height: 19rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
   .script li { padding-left: calc(var(--d) * 14px); }
   .ln { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 2rem 6.5rem 1fr; gap: 8px; width: 100%; padding: 4px 8px; cursor: pointer; line-height: 1.4; }
   .ln:hover:not(:disabled) { background: var(--hover); }
   .ln:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .ln:disabled { cursor: default; opacity: .5; }
-  .ln.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .ln.on, .ln.on:hover:not(:disabled) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
   .no { color: var(--faint); text-align: right; font-size: .85rem; padding-top: 1px; }
   .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .opt .who { color: var(--accent-2); }

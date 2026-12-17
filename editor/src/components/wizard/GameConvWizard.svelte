@@ -51,8 +51,9 @@
     only: !!a.rule.trim(), hide: hideAlways || !!a.rule.trim(),
   })[a.action]);
   const can = $derived([!!conv?.root, !!n && actions.length > 0, actions.includes(a.action), wrote, true][step]);
-  const said = (t?: string, m?: string) => (m && m !== t ? `[${m}] ` : '') + (t ?? '');
-  const STEPS = ['Which conversation', 'Which line', 'What to do', 'Write it', 'Check and add'];
+  // an answer by the words on its button, a line by what is said
+  const said = (t?: string, m?: string) => (m?.trim() ? m : t ?? '');
+  const STEPS = $derived(['Which conversation', 'Which line', 'What to do', a.action === 'only' || a.action === 'hide' ? 'When' : 'Write it', 'Check and add']);
   const SUBS = ['One of the game’s own conversations. Your mod keeps only your change, never the game’s words.',
     'Click the line or the player’s answer to change.', 'Pick one change. You can add more to the same conversation in the editor.',
     '', 'This is what will be added to your mod. Undo takes it all back in one go.'];
@@ -76,7 +77,7 @@
     {:else if k === 0}
       <div class="field"><span>Conversation</span>
         <Typeahead bind:value={a.conversation} options={convs} placeholder="Search by its title, e.g. {convs[0]?.label ?? 'a meeting'}" empty="The game’s conversations aren’t listed for this story." />
-        <small>{conv ? (conv.root ? `Picked: ${conv.title || conv.name}` : 'The game has no lines for this one. Pick another.') : `${convs.length} conversations, the prologue and the epilogue included.`}</small></div>
+        <small>{conv ? (conv.root ? '' : 'The game has no lines for this one. Pick another.') : `${convs.length} conversations${convs.some(c => c.value.startsWith('$prologue:')) ? ', the prologue and the epilogue included' : ''}.`}</small></div>
     {:else if k === 1}
       <GameScript {dx} conversation={a.conversation} bind:picked={a.anchor} can={r => !!actionsOf(dx, a.conversation, r.id ?? '').length} label="The conversation’s lines" />
       {#if n}<p class="picked"><b>{answer ? 'Your answer' : whoSays}:</b> {said(n.t, n.m)}</p>{/if}
@@ -85,7 +86,8 @@
       <Choose bind:value={a.action} label="What to do with it" options={actions.map(x => ({ value: x, label: ACTION_WORDS[x][0], hint: ACTION_WORDS[x][1] }))} />
     {:else if k === 3}
       {#if a.action === 'text'}
-        <p class="picked"><b>The game has:</b> {said(n?.t, n?.m)}</p>
+        {#if answer && n?.m?.trim()}<p class="picked"><b>The button says:</b> {n.m}<br /><b>Then you say:</b> {n.t}</p>
+        {:else}<p class="picked"><b>The game has:</b> {n?.t}</p>{/if}
         <label class="field"><span>{answer ? 'What you say when you pick it' : `What ${whoSays} says instead`}</span><textarea rows="3" bind:value={a.text} placeholder={n?.t ?? ''}></textarea></label>
         {#if answer}<label class="field"><span>The button</span><input bind:value={a.menu} placeholder={n?.m || n?.t || ''} /><small>The short text on the answer’s button.</small></label>{/if}
       {:else if a.action === 'after'}
@@ -108,14 +110,14 @@
         ['Conversation', conv?.title || a.conversation],
         [answer ? 'Answer' : 'Line', `${answer ? '' : whoSays + ': '}${said(n?.t, n?.m)}`],
         ['Change', ACTION_WORDS[a.action][0]],
-        [a.action === 'hide' || a.action === 'only' ? 'When' : 'New words', what],
+        [a.action === 'hide' || a.action === 'only' ? 'When' : a.action === 'after' ? 'Your lines' : a.action === 'text' ? 'New words' : 'Your answer', what],
       ]} next="It opens in the editor as a change to this conversation, where you can add more changes and preview the conversation." />
     {/if}
   {/snippet}
 </WizardDialog>
 
 <style>
-  .picked { margin: 0 0 12px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--bg-2, var(--hover)); line-height: 1.45; }
+  .picked { margin: 0 0 12px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface-2); line-height: 1.45; }
   .reply { display: grid; gap: 6px; }
   .reply select { justify-self: start; }
   textarea { width: 100%; box-sizing: border-box; }

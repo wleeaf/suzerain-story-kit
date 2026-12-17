@@ -29,8 +29,10 @@
 
 <style>
   .stats { list-style: none; margin: 0 0 10px; padding: 0; border-top: 1px solid var(--line); }
-  .stats li { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
-  .v { flex: 1 1 14rem; min-width: 0; }
+  .stats li { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
+  .v { flex: 1 1 100%; min-width: 0; }
+  .stats li > button { margin-left: auto; }
+  .stats select { width: auto; flex: 0 0 auto; }
   .n :global(input) { width: 5.5rem; }
   .none { color: var(--muted); margin: 0 0 10px; }
 </style>
