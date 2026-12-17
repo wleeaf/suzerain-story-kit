@@ -6,6 +6,7 @@
 // and items one by one (each with a number of its own, `uid`), with the order of each list. A part that changes is sent
 // again, alone. Every part is frozen here: nothing changes it after, so what is worked out from it (its text, below; the
 // texts it opens, compile.ts) is kept until it is replaced.
+import { modTexts, type ModText } from './translations.ts';
 import { compile, type Compiled, type FlowGraph } from './compile.ts';
 import type { Mod } from './model.ts';
 import type { GameIndex } from './gameindex.ts';
@@ -41,6 +42,8 @@ export interface BuildView {
   variables: any[];
   /** The lowest Story Kit the mod needs, and what of the mod needs it. */
   requires?: { version: string; because: string[] };
+  /** The texts of the built mod a player reads, for the Translations page (lib/translations.ts). */
+  texts?: ModText[];
 }
 
 export function deepFreeze<T>(x: T): T {
@@ -162,7 +165,9 @@ export class Builder {
       if (n === undefined) { n = this.nextGraph++; this.graphIds.set(g, n); }
       graphs[k] = n;
     }
-    return { problems: out.problems, errors: out.errors, warnings: out.warnings, graphs, variables: out.files._Variables?.items ?? [], requires: out.requires };
+    const mod = this.project();
+    return { problems: out.problems, errors: out.errors, warnings: out.warnings, graphs, variables: out.files._Variables?.items ?? [], requires: out.requires,
+      texts: mod ? modTexts(mod, out) : [] };
   }
 
   /** The files of the mod folder. */

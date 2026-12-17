@@ -120,6 +120,8 @@ export interface Mod {
   items: Item[];
   /** Uploaded PNG pictures (lib/images.ts), used by picture fields as "mod:<id>/<name>". */
   images: ModImage[];
+  /** Translations into the game's other languages (lib/translations.ts): language → English text → translation. */
+  lang?: Record<string, Record<string, string>>;
 }
 
 export interface ModImage { name: string; w: number; h: number; /** the PNG file, base64 */ data: string }

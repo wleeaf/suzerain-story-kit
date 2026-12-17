@@ -11,6 +11,7 @@ import { OLD_ROWS, OPENS, checkCall, type CallLookups } from './luafns.ts';
 import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { isNarration, joinHeading, splitHeading } from './kinds.ts';
 import { requiredKit } from './kitversion.ts';
+import { langFiles, languageName, modTexts } from './translations.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 import { parseTurnAnchor } from './types/turn.ts';
@@ -40,6 +41,8 @@ export interface Compiled {
   requires?: { version: string; because: string[] };
   /** What the compile found the mod using that only some Story Kits have (Ctx.use; lib/kitversion.ts reads it). */
   uses?: string[];
+  /** Translations (lang/<Language>.json, lib/translations.ts): language → its file. */
+  lang?: Record<string, { texts: any[] }>;
 }
 export interface FlowNode {
   Id: string; type: string; Parent: string; DisplayName?: string; Text?: string; MenuText?: string; Speaker?: string;
@@ -246,10 +249,15 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const err = (text: string) => problems.push({ level: 'error', text, ...at });
   const warn = (text: string) => problems.push({ level: 'warning', text, ...at });
   const finish = (manifest: any): Compiled => {
+    // Translations into the game's other languages: of the texts as built. Ones no text has any more are noted.
+    const tr = mod.lang ? langFiles(mod, modTexts(mod, { files, graphs })) : null;
+    for (const [l, en] of Object.entries(tr?.unused ?? {}))
+      warn(`${en.length} ${languageName(l)} translation${en.length === 1 ? ' is' : 's are'} of a text your mod no longer has (its English was changed or removed), so ${en.length === 1 ? 'it isn’t' : 'they aren’t'} used: “${en[0].slice(0, 60)}”${en.length > 1 ? ' and more' : ''}. See Translations.`);
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
     const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
-      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images, uses: [...uses] };
+      warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images, uses: [...uses],
+      ...(tr && Object.keys(tr.files).length ? { lang: tr.files } : {}) };
     // The lowest Story Kit the mod needs (lib/kitversion.ts): an older kit skips it and tells the player to update.
     const need = requiredKit(mod, out);
     out.manifest = { ...manifest, requiresKit: need.version };

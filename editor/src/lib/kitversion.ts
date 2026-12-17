@@ -51,6 +51,8 @@ export const KIT_FEATURES: KitFeature[] = [
   // 0.3.0 also keeps a stat's slot in saves (runtime HudSlots, from the stat's _OnTopBar memory item).
   { version: '0.3.0', what: 'new top-bar stats', uses: (_mod, out) => !!out.uses?.includes('hudstat') },
   { version: '0.3.0', what: 'new graphs, reminder and assignment panels, keepsakes, codex topics and tooltips', uses: (_mod, out) => !!out.uses?.includes('panels') },
+  // Runtime 0.3.0 (Localisation.cs): lang/<Language>.json, read by the merge and shown through the game's Localize.
+  { version: '0.3.0', what: 'translations into the game’s other languages', uses: (_mod, out) => !!out.lang && Object.keys(out.lang).length > 0 },
 ];
 
 /**

@@ -13,6 +13,7 @@ export function modFiles(mod: Mod, out: Compiled): Record<string, string | Uint8
   for (const [name, content] of Object.entries(out.files)) files[`data/${name}.json`] = JSON.stringify(content, null, 1);
   for (const [type, content] of Object.entries(out.kit ?? {})) files[`kit/${type}.json`] = JSON.stringify(content, null, 1);
   for (const [name, data] of Object.entries(out.images ?? {})) if (data) files[`images/${name}.png`] = fromBase64(data);
+  for (const [lang, content] of Object.entries(out.lang ?? {})) files[`lang/${lang}.json`] = JSON.stringify(content, null, 1);
   return files;
 }
 
@@ -29,14 +30,14 @@ export function downloadZip(mod: Mod, out: Compiled) {
   download(`${mod.id}-${mod.version}.zip`, zip(files));
 }
 
-/** Writes the mod straight into the game's StoryMods folder (Chromium browsers). Replaces the mod's data, kit and images folders. */
+/** Writes the mod straight into the game's StoryMods folder (Chromium browsers). Replaces the mod's data, kit, images and lang folders. */
 export async function writeToFolder(dir: FileSystemDirectoryHandle, mod: Mod, out: Compiled) {
   await writeFiles(dir, mod.id, modFiles(mod, out));
 }
-/** Writes a mod folder's files (modFiles) into StoryMods/<id>, replacing its data, kit and images folders. */
+/** Writes a mod folder's files (modFiles) into StoryMods/<id>, replacing its data, kit, images and lang folders. */
 export async function writeFiles(dir: FileSystemDirectoryHandle, id: string, files: Record<string, string | Uint8Array>) {
   const target = await dir.getDirectoryHandle(id, { create: true });
-  for (const sub of ['data', 'kit', 'images']) try { await target.removeEntry(sub, { recursive: true }); } catch { /* not there yet */ }
+  for (const sub of ['data', 'kit', 'images', 'lang']) try { await target.removeEntry(sub, { recursive: true }); } catch { /* not there yet */ }
   for (const [path, content] of Object.entries(files)) {
     const parts = path.split('/');
     let d = target;
