@@ -189,6 +189,8 @@ public static class Playtest
 
     /// <summary>A cue (music, sound, camera) the game played, for the transcript.</summary>
     public static void Cue(string s) { if (Armed) Say("    ♪ " + s); }
+    /// <summary>After a cue that names a mod's track or sound: what the game's audio sources are playing now.</summary>
+    public static void CueState(string name) { if (Armed && name != null && name.Contains(ImageKit.Prefix)) Say("    ♪ now: " + AudioState()); }
 
     static void Say(string s)
     {
@@ -275,12 +277,13 @@ public static class Playtest
             static string Of(TemplateAudioSource t)
             {
                 var a = t != null ? t.GetAudioSource() : null;
-                return a == null ? null : $"{(a.clip != null ? a.clip.name : "?")}{(a.isPlaying ? "" : " (stopped)")}";
+                return a == null ? null : $"{(a.clip != null ? a.clip.name : "?")}{(a.clip != null && a.clip.name.StartsWith(ImageKit.Prefix, StringComparison.Ordinal) ? $" {a.clip.length:0.0}s" : "")}{(a.isPlaying ? "" : " (stopped)")}";
             }
             var music = new List<string>();
             if (am.currentMusicSources != null) foreach (var t in am.currentMusicSources) { var x = Of(t); if (x != null) music.Add(x); }
             var map = Of(am.currentMapMusicAudioSource);
-            return $"music [{string.Join(", ", music)}]; map music {map ?? "none"}";
+            var sfx = am.dialogueSfxAudioSource;
+            return $"music [{string.Join(", ", music)}]; map music {map ?? "none"}; sound source {(sfx == null ? "none" : sfx.isPlaying ? "playing" : "quiet")}";
         }
         catch (Exception e) { return "unknown (" + e.Message + ")"; }
     }
@@ -1490,9 +1493,9 @@ static class PtChoice3 { static void Postfix(NarrationConversationHandler __inst
 /// <summary>Music, sounds and the camera, as a scene's cues play them: written to the transcript. (Whether the game has
 /// the track shows in the game's own log: a name it doesn't have is reported there by the AudioManager.)</summary>
 [HarmonyPatch(typeof(AudioManager), nameof(AudioManager.PlayMusic), new[] { typeof(string), typeof(string) })]
-static class PtMusic { static void Postfix(string introTrackName, string loopTrackName) { try { Playtest.Cue($"Music: {introTrackName} / {loopTrackName}"); } catch { } } }
+static class PtMusic { static void Postfix(string introTrackName, string loopTrackName) { try { Playtest.Cue($"Music: {introTrackName} / {loopTrackName}"); Playtest.CueState(introTrackName); } catch { } } }
 [HarmonyPatch(typeof(AudioManager), nameof(AudioManager.PlaySoundEffect))]
-static class PtSound { static void Postfix(string trackName) { try { Playtest.Cue("Sound: " + trackName); } catch { } } }
+static class PtSound { static void Postfix(string trackName) { try { Playtest.Cue("Sound: " + trackName); Playtest.CueState(trackName); } catch { } } }
 [HarmonyPatch(typeof(AudioManager), nameof(AudioManager.StopMusic))]
 static class PtStopMusic { static void Postfix() { try { Playtest.Cue("Music stopped"); } catch { } } }
 [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.LookAt), new[] { typeof(string) })]
