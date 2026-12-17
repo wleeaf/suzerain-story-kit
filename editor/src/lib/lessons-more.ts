@@ -927,12 +927,12 @@ export const MORE_LESSONS: Lesson[] = [
     id: 'turncode',
     title: 'Change what one of the game’s turns does by itself',
     minutes: 3,
-    summary: 'The changes a game turn or one of its steps makes when it begins, or the rule a turn waits on.',
+    summary: 'The changes a game turn or one of its steps makes when it begins, or the rule a turn needs.',
     body: [
-      { p: 'The game runs some changes by itself when a turn begins, or when one of its steps begins, and Rizia skips its later turns once a rule fails. A **change to a game turn** adds to those changes, replaces them, or changes the rule.' },
+      { p: 'The game runs some changes by itself when a turn begins, or when one of its steps begins, and some turns need a rule: when it fails as play reaches the turn, the story ends there and the epilogue plays (Rizia ends this way when its last turn’s rule fails). A **change to a game turn** adds to those changes, replaces them, or changes the rule.' },
       { steps: [
         'In the left sidebar, under **Game edits › Changes to game turns**, click **+ New change to a game turn**.',
-        'Pick **the game’s turn**, then **what to change**: the changes when the turn begins, the changes when one of its steps begins (pick the step), or the rule the turn waits on. **The game has** shows what is there now.',
+        'Pick **the game’s turn**, then **what to change**: the changes when the turn begins, the changes when one of its steps begins (pick the step), or the rule the turn needs. **The game has** shows what is there now.',
         'Pick **how**: add your changes to the game’s, or replace them; for a rule, replace it, or add one that must hold too (**also only if**) or is enough by itself (**or if**).',
         'Write your changes or rule. Under **Only while**, a rule keeps your change to the games your story is about; otherwise the game’s own code runs.',
       ] },

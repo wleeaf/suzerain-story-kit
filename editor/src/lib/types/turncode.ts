@@ -1,7 +1,7 @@
 // A change to the code of one of the game's own turns or steps ("code" operations of "$steps", runtime GameFlowOps
 // DoCode, Story Kit 0.3.0): the changes the game makes when a turn begins (OnTurnStartInstruction), when one of its
-// steps begins (OnStepStartInstruction), or the rule a turn waits on (its Condition: a turn whose rule fails is
-// skipped). The mod holds only its own code and the fingerprint of the game's, taken from the game index when the mod
+// steps begins (OnStepStartInstruction), or the rule a turn needs (its Condition: when it fails as play reaches the
+// turn, the story ends there and the epilogue plays; seen in the game, Story Kit 0.3.0). The mod holds only its own code and the fingerprint of the game's, taken from the game index when the mod
 // is built: if a game update changes that code, the runtime leaves the change out and the load report says so.
 import type { GameIndex } from '../gameindex.ts';
 import { fpText } from '../fingerprint.ts';
@@ -11,7 +11,7 @@ import type { ContentType, Source } from './schema.ts';
 export const TURN_CODE_WHAT: [string, string][] = [
   ['turnStart', 'The changes when the turn begins'],
   ['stepStart', 'The changes when one of its steps begins'],
-  ['condition', 'The rule the turn waits on'],
+  ['condition', 'The rule the turn needs'],
 ];
 export const TURN_CODE_MODES: [string, string][] = [
   ['append', 'Add to the game’s changes'], ['set', 'Replace the game’s (changes or rule)'], ['and', 'Also only if (a rule)'], ['or', 'Or if (a rule)'],
@@ -39,13 +39,13 @@ export function gameTurnCode(ix: GameIndex | null, pack: string, it: Record<stri
 
 export const turncode: ContentType = {
   id: 'turncode', label: 'change to a game turn', plural: 'Changes to game turns', icon: '⟳', formNo: '5T', formName: 'Amendment to the schedule',
-  help: 'Change what one of the game’s turns does by itself: the changes it makes when it begins or when one of its steps begins, or the rule it waits on (a turn whose rule fails is skipped). Your mod holds only your code: if a game update changes the game’s, the game leaves yours out and the load report says so.',
+  help: 'Change what one of the game’s turns does by itself: the changes it makes when it begins or when one of its steps begins, or the rule it needs (when a turn’s rule fails, the story ends before that turn and the epilogue plays). Your mod holds only your code: if a game update changes the game’s, the game leaves yours out and the load report says so.',
   title: { label: 'Name of the change', hint: 'For you and the load report only.', placeholder: 'e.g. Turn 3 starts with a strike', fresh: 'Change to a game turn' },
   keyWord: 'TurnCode',
   parts: [
     { title: 'Where', fields: [
       { key: 'turn', kind: 'pick', source: turns, label: 'The game’s turn', hint: 'One of the story’s own turns.', placeholder: 'Pick a turn of the game' },
-      { key: 'what', kind: 'select', options: TURN_CODE_WHAT, label: 'What to change', hint: 'Changes run once, when the turn (or the step) begins; a turn waits on its rule.' },
+      { key: 'what', kind: 'select', options: TURN_CODE_WHAT, label: 'What to change', hint: 'Changes run once, when the turn (or the step) begins. A turn whose rule fails when play reaches it ends the story there: the epilogue plays.' },
       { key: 'step', kind: 'pick', source: steps, label: 'The step', hint: 'One of the turn’s own steps, as the game numbers them (steps mods add don’t count).', placeholder: 'Pick a step', show: it => it.what === 'stepStart' },
       { key: 'game', kind: 'preview', label: 'The game has', hint: 'From your game index, not copied into your mod.', empty: 'Nothing (or pick a turn first).',
         rows: (it, ix, mod) => { const v = gameTurnCode(ix, mod.pack, it); return v?.trim() ? v.trim().split('\n').map(text => ({ text })) : []; } },

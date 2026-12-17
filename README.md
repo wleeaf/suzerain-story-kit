@@ -79,8 +79,9 @@ steps this or earlier mods have inserted. `remove` takes fragments out of their 
 ```
 
 `code` is `stepStart` (a step's `OnStepStartInstruction`), `turnStart` (a turn's `OnTurnStartInstruction`) or
-`turnCondition` (the turn's `Condition`: a turn whose rule fails is skipped). The step is `turn` + `step` (the game's
-own steps, or a chapter's) or the step holding the fragment `with`; `before`, `after` and `newStep` are refused, and a
+`turnCondition` (the turn's `Condition`: when it fails as play reaches the turn, `GameFlow.GetTurn` gives no turn and the
+story ends there with the epilogue, seen in the game; Rizia's turn 11 needs `RiziaDLC.SkipToEpilogue == false`). The
+step is `turn` + `step` (the game's own steps, or a chapter's) or the step holding the fragment `with`; `before`, `after` and `newStep` are refused, and a
 chapter has no `turnStart` or `turnCondition` (its `onStart` is its own). `mode`: `append` (after the game's changes)
 or `set` for changes; `set`, `and` (`(game's) && (new)`) or `or` for a rule. `expect` (required except for `append`) is
 `Fingerprint.Text` of the game's own code: when it no longer fits (a game update) the op is left out and the load
