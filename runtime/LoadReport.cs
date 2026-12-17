@@ -81,8 +81,9 @@ public static class LoadReport
         }
         var modList = mods.Select(m => (object)new { m.Id, m.Name, m.Version, loaded = !merges.Any(r => r.ModId == m.Id && r.ModLeftOut) })
             .Concat(problems.Where(p => p.File == "mod.json" && !mods.Any(m => string.Equals(m.Id, p.Mod, StringComparison.OrdinalIgnoreCase)))
-                .Select(p => p.Mod).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(id => (object)new { Id = id, Name = id, Version = "", loaded = false }))
+                .GroupBy(p => p.Mod, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (object)new { Id = g.Key, Name = g.Select(p => p.ModName).FirstOrDefault(n => n != null) ?? g.Key, Version = "", loaded = false,
+                    needsKit = g.Select(p => p.NeedsKit).FirstOrDefault(n => n != null) }))
             .ToList();
         var doc = new
         {
@@ -165,7 +166,8 @@ public static class LoadReport
             }
         }
         // A response must be spoken by a player character of the conversation's story pack: with another pack's
-        // player (Sordland's "Player" in Rizia, say) the game never makes the menu clickable.
+        // player (Sordland's "Player" in Rizia, say) the game never makes the menu clickable. Only player lines are
+        // responses: a narration event's lines by the Narrator (StoryPack_Main) carry their heading as MenuText.
         if (rec.File == "FlowDialogueFragmentData" && modPacks.TryGetValue(rec.ModId, out var packs) && entities != null)
             foreach (var item in rec.Items)
                 if (Str(item, "MenuText") is string mt && mt.Length > 0 && Str(item, "Speaker") is string spk)
@@ -174,7 +176,7 @@ public static class LoadReport
                     var chPacks = new List<string>();
                     if (ch?.StoryPacks != null) foreach (var p in ch.StoryPacks) chPacks.Add(p);
                     if (ch == null) badExpr.Add($"response '{mt}' has no known speaker");
-                    else if (chPacks.Count > 0 && !chPacks.Any(packs.Contains))
+                    else if (ch.CharacterProperties?.IsPlayer == true && chPacks.Count > 0 && !chPacks.Any(packs.Contains))
                         badExpr.Add($"response '{mt}' is spoken by {ch.NameInDatabase} ({string.Join(", ", chPacks)}), not a character of {string.Join(", ", packs)}");
                 }
         // Fragments placed in the turn schedule must be in the live schedule and be real story fragments.
