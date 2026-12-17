@@ -14,7 +14,7 @@ import { normalizeIndex, type GameIndex } from '../src/lib/gameindex.ts';
 import { migrateMod, newMod, type Item, type Mod } from '../src/lib/model.ts';
 import { checkRx, rxFiles, type RxFile } from '../src/lib/records.ts';
 import { RECORD_OPS } from '../src/lib/types/recordedit.ts';
-import { ek } from '../src/lib/types/gamerec.ts';
+import { ek, plainPath } from '../src/lib/types/gamerec.ts';
 import { newItem, typeById, TYPES, FAMILIES } from '../src/lib/types/index.ts';
 import { sources } from '../src/lib/types/schema.ts';
 import { dxFiles, type DxFile } from '../src/lib/dialogue.ts';
@@ -204,6 +204,11 @@ const patches = (o: any, file: string) => (o.files[file]?.items ?? []) as any[];
   const mig = migrateMod(JSON.parse(JSON.stringify(old)));
   ok((mig.items[0] as any).onOpen === '' && patches(compile(mig, ix, dx), 'DecisionData')[0].StoryFragmentProperties.OnStoryFragmentBeginInstruction === '', 'an older decision opens with nothing, as before');
 }
+
+// ---- Plain paths ----
+ok(plainPath('DecisionProperties.Options.2.Condition') === 'option 3’s rule', 'a list element is an option by default');
+ok(plainPath('RoutineProperties.Rows.1.Instruction', 'row') === 'row 2’s changes', 'or the word a form gives');
+ok(plainPath('CharacterProperties.Subtitle', 'row', { Subtitle: 'subtitle' }) === 'subtitle' && plainPath('X.CharacterName') === 'name', 'a form can rename a field');
 
 // ---- Journal entry ----
 {

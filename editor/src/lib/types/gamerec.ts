@@ -106,8 +106,9 @@ export function ruleChange(ctx: Ctx, it: Item, file: string, name: string, path:
 /** Two pieces of changes as one text (a ";" between them when the first doesn't end with one). */
 export const joinChanges = (a: string, b: string) => `${a}${a.trimEnd().endsWith(';') ? '' : ';'}\n${b}`;
 
-/** A field path in plain words ("DecisionProperties.Options.2.Condition" → "option 3’s rule"). */
-export function plainPath(path: string): string {
+/** A field path in plain words ("DecisionProperties.Options.2.Condition" → "option 3’s rule"). `word` names a list's
+ *  element ("row 2’s rule"); `names` overrides the plain word of a field. */
+export function plainPath(path: string, word = 'option', names: Record<string, string> = {}): string {
   const parts = path.split('.');
   const last = parts.at(-1)!;
   const words: Record<string, string> = {
@@ -116,11 +117,13 @@ export function plainPath(path: string): string {
     OnStoryFragmentBeginInstruction: '“when it opens” changes', OnStoryFragmentEndInstruction: '“afterwards” changes',
     SignVariables: '“when signed” changes', VetoVariables: '“when vetoed” changes', IsVetoDisabledCondition: '“no veto while” rule',
     PanelBarIncrement: 'bar move', PanelCounterIncrement: 'counter move', Subtitle: 'question', MinimumChoiceCount: 'at least, ticked',
-    MaximumChoiceCount: 'at most, ticked (−1: no limit)', ImagePath: 'picture',
+    MaximumChoiceCount: 'at most, ticked (−1: no limit)', ImagePath: 'picture', CharacterName: 'name', CharacterTitle: 'role',
+    ColourHexCode: 'colour', PortraitImagePath: 'portrait', Variable: 'amount from',
+    ...names,
   };
   const i = parts.findIndex(p => /^\d+$/.test(p));
   if (i > 0 && /^\d+$/.test(parts[i])) {
-    const el = `option ${Number(parts[i]) + 1}`;
+    const el = `${word} ${Number(parts[i]) + 1}`;
     return /^\d+$/.test(last) ? el : `${el}’s ${words[last] ?? last}`;
   }
   return words[last] ?? last;

@@ -8,10 +8,11 @@
   import { ek, plainPath } from '../lib/types/gamerec.ts';
   import { typeById } from '../lib/types/index.ts';
   import type { Item } from '../lib/model.ts';
+  import type { RecShowAt } from '../lib/types/schema.ts';
 
   let { top, at, empty = 'Pick it first.' }: {
     /** the item (the edit itself, also when the record shown is for a row of one of its lists) */ top: Item;
-    at: { file: string; name: string; paths: string[] } | null; empty?: string;
+    at: RecShowAt | null; empty?: string;
   } = $props();
   const rx = $derived(rxFor(app.mod.pack));
   const rec = $derived(at ? rxRecord(rx, at.file, at.name) : undefined);
@@ -21,7 +22,7 @@
     return !!rec && !!was && fpValue(valueAt(rec, p) ?? null) !== was;
   };
   const anyChanged = $derived(!!at && at.paths.some(changed));
-  const label = (p: string) => { const s = plainPath(p); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const label = (p: string) => { const s = plainPath(p, at?.word, at?.names); return s.charAt(0).toUpperCase() + s.slice(1); };
   function stillFits() { const ty = typeById(top.type); ty?.picked?.(top, '', app.mod.pack); }
 </script>
 

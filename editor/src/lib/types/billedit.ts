@@ -60,7 +60,7 @@ export const billedit: ContentType = {
     if (!it.newNoVeto.trim() && it.noVetoAnd.trim() && (!lock || lock === 'false'))
       ctx.warn('The game never locks this bill’s veto, so “veto locked only while also” changes nothing. Use “also no veto while”.');
     const moved = stale(it, ctx.pack, usedPaths(it));
-    if (moved.length) ctx.err(`The game changed this bill since you wrote your change (${moved.map(plainPath).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
+    if (moved.length) ctx.err(`The game changed this bill since you wrote your change (${moved.map(p => plainPath(p)).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
   },
 
   compile(it, ctx) {

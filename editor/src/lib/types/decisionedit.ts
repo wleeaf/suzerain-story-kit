@@ -109,7 +109,7 @@ export const decisionedit: ContentType = {
     const removed = rows.filter(o => o.action === 'remove' && o.at !== '').length;
     if (game.length && removed >= game.length && !(it.added as any[]).length) ctx.err('Every option of the decision is taken out, and none is added: the player couldn’t finish it. Keep one, or add one.');
     const moved = stale(it, ctx.pack, usedPaths(it));
-    if (moved.length) ctx.err(`The game changed this decision since you wrote your change (${moved.map(plainPath).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
+    if (moved.length) ctx.err(`The game changed this decision since you wrote your change (${moved.map(p => plainPath(p)).join(', ')}), so the game will skip that part. Read it again; if your change still fits, click “It still fits”.`);
   },
 
   compile(it, ctx) {

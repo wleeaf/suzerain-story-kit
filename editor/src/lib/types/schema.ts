@@ -57,7 +57,7 @@ export type Field =
   | FieldBase & { kind: 'recpick'; files: string[]; source?: Source; placeholder?: string }
   /** Fields of one of the game's records as the game has them, from the records index (shown only, never copied into
    *  the mod); marked when the game changed one since it was picked (item.expects, keys from types/gamerec.ts). */
-  | FieldBase & { kind: 'recshow'; at: (item: Item, parent?: Item) => { file: string; name: string; paths: string[] } | null; empty?: string }
+  | FieldBase & { kind: 'recshow'; at: (item: Item, parent?: Item) => RecShowAt | null; empty?: string }
   /** Any record of the game, from the records index (lib/records.ts): its file, the record, and the changes to it
    *  (types/recordedit.ts, components/RecordEdit.svelte). */
   | FieldBase & { kind: 'recordedit' }
@@ -68,6 +68,10 @@ export type Field =
   | FieldBase & { kind: 'preview'; rows: (item: Item, ix: GameIndex | null, mod: Mod) => { text: string; on?: boolean }[]; empty: string };
 
 export interface Part { title: string; fields: Field[]; advanced?: boolean }
+
+/** What a 'recshow' field shows: fields of one game record; `word` names a list's element in the labels ("row 2’s
+ *  rule"; default "option"), `names` overrides a field's plain word. */
+export interface RecShowAt { file: string; name: string; paths: string[]; word?: string; names?: Record<string, string> }
 
 export interface ContentType {
   id: string;
