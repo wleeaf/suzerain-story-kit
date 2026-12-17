@@ -942,6 +942,23 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'varstart',
+    title: 'Start one of the game’s memory items at another value',
+    minutes: 2,
+    summary: 'A bigger budget at the start, a flag already set: where a new game begins.',
+    body: [
+      { p: 'Every memory item of the game starts a new game at a value of its own: Rizia’s energy at 11, most yes/no items at no. A **game memory start** changes that value.' },
+      { steps: [
+        'In the left sidebar, under **Game edits › Game memory starts**, click **+ New game memory start**.',
+        'Pick the **memory item** (search by its name). **The game starts it at** shows its value now.',
+        'Under **Start it at**, write the new value: yes or no, a whole number, or a text.',
+      ] },
+      { p: 'Only a new game starts at the new value; a game loaded from a save keeps the values it was saved with. To change a value in the middle of a story, use changes in a scene or a routine instead. If a game update changes the game’s starting value, the game keeps its own and the load report says so.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Start a new game and look at the value (the top bar, or a memory item in the playtest).') },
+    ],
+  },
+  {
     id: 'scenegate',
     title: 'Keep a game scene from coming up',
     minutes: 3,

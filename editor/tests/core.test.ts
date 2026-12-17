@@ -2382,6 +2382,22 @@ if (needIndex('New turns and chapter cards')) {
   ok(compile(two, ix).errors.some(e => e.includes('Two cards')), 'two cards for one game turn are an error');
 }
 
+// The starting value of a game memory item: a "$patch" of its _Variables record, with the fingerprint of the game's.
+if (needIndex('The starting value of a game memory item')) {
+  const m = { ...newMod(), id: 'varstart-test', name: 'Var Start Test', pack: 'StoryPack_Rizia' };
+  const g = ix.variables.find((v: any) => v.name === 'RiziaDLC.Resources_Energy');
+  const vs = (title: string, more: any) => Object.assign(newItem(m, typeById('varstart')!, title), more);
+  m.items.push(vs('Energy', { variable: 'RiziaDLC.Resources_Energy', value: ' 23 ' }), vs('Flag', { variable: 'RiziaDLC.Resources_Military_BombUpgrade', value: 'yes' }));
+  const o = compile(m, ix);
+  const items = o.files._Variables?.items ?? [];
+  ok(o.errors.length === 0 && JSON.stringify(items[0]) === JSON.stringify({ name: 'RiziaDLC.Resources_Energy', $patch: true, $expect: { value: fpText(g.value) }, value: '23' }) && items[1].value === 'True',
+    'a patch of the game’s record by name, with the fingerprint of its value: ' + o.errors.join(' / ') + JSON.stringify(items));
+  ok(o.manifest.requiresKit === undefined || o.manifest.requiresKit === '0.1.0', 'the first Story Kit merges it: ' + o.manifest.requiresKit);
+  const bad = { ...m, items: [vs('A', { variable: 'RiziaDLC.Resources_Energy', value: 'lots' }), vs('B', { variable: 'BaseGame.Economy', value: '3' }), vs('C', { variable: 'Nope.Nope', value: '1' }), vs('D', { variable: 'RiziaDLC.Resources_Energy', value: '2' })] };
+  const be = compile(bad, ix).errors;
+  ok(be.some(e => e.includes('whole number')) && be.some(e => e.includes('another story')) && be.some(e => e.includes('no memory item “Nope.Nope”')) && be.some(e => e.includes('Keep one')), 'mistakes: ' + be.join(' / '));
+}
+
 // Changes to the game's own turns and steps: "code" operations of "$steps", with the fingerprint of the game's code.
 if (needIndex('Changes to the game’s own turns and steps')) {
   const m = { ...newMod(), id: 'turncode-test', name: 'Turn Code Test', pack: 'StoryPack_Rizia' };
