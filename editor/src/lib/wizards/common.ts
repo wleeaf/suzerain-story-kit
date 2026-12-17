@@ -159,3 +159,21 @@ export function scriptOf(people: string[], lines: LineAnswer[], answers: AnswerC
   })) });
   return body;
 }
+
+// --- edits of the game's own things ---
+
+/** A new item that changes one of the game's own things (a text, a decree, a decision, a bill, a resource line):
+ *  `pick` picks the game's thing as the form's picker does (noting what the item expects of it), then the fields are
+ *  filled in, and the item goes into the mod whole. */
+export function addEditOf(mod: Mod, type: string, title: string, pick: (it: Item) => void, fields: Record<string, any> = {}): Item {
+  const ty = typeById(type);
+  if (!ty) throw new Error(`No content type “${type}”`);
+  const it = newItem(mod, ty, title.trim() || ty.title.fresh);
+  pick(it);
+  Object.assign(it, structuredClone(fields));
+  mod.items.push(it);
+  return mod.items[mod.items.length - 1];
+}
+
+/** "Only while the story remembers <a yes/no memory item>", as the rule rows write it ('' for none). */
+export const whileYes = (name: string) => (name.trim() ? `${name.trim()} == true` : '');
