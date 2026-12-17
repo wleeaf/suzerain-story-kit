@@ -9,7 +9,8 @@ namespace ModKit.Runtime;
 /// Unattended playtest, armed only by StoryMods/.playtest.json (deleted when read, so it runs once):
 /// starts a new campaign of the given story pack and plays it - continues dialogue, picks choices, signs bills, takes
 /// decisions (a bill: "picks" {"Bill": "sign" | "veto"}; a paged panel: {"Panel": "1,3"}, the options ticked on each page,
-/// or {"Panel": "3|1||2,4"}, page by page),
+/// or {"Panel": "3|1||2,4"}, page by page; an assignment panel, The Neutral Lens's Send Correspondents: {"Panel": 2}, the
+/// first 2 entries it can afford, or {"Panel": "Agnolia, Qinal"}, entries by name or title, then Finish),
 /// opens the next story fragment - until the target fragment is done or time runs out. Every line and choice
 /// goes to StoryMods/playtest/transcript.txt, screenshots to StoryMods/playtest/shots. Normal play never touches it:
 /// without a fresh flag file (written in the last hour) nothing here runs and its Harmony patches are not even applied.
@@ -490,6 +491,11 @@ public static class Playtest
             else { Say("Paged decision: finish stays disabled"); _pagedTurns = 0; }
             _at = now + 2; _idle = 0; return;
         }
+        // An assignment panel (The Neutral Lens's Send Correspondents): entries picked, photographed, then Finish
+        // (its "Are you sure?" is answered above).
+        var assign = Find<AssignmentPanel>();
+        if (assign == null || !assign.IsShowing()) _assignStage = 0;
+        else if (!assign.isFinishConfirmationShowing) { Assign(assign, now); return; }
         // The end of the story: the summary (after the epilogue).
         var sum = Find<SummaryPanel>();
         if (sum != null && sum.IsShowing())
@@ -905,13 +911,26 @@ public static class Playtest
     {
         foreach (var b in UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.Button>())
         {
-            if (!b.isActiveAndEnabled || !b.interactable) continue;
+            if (!b.isActiveAndEnabled || !b.interactable || !OnScreen(b)) continue;
             var label = string.Join(" ", b.GetComponentsInChildren<Il2CppTMPro.TMP_Text>().Select(t => t.text)).Replace("\n", " ");
             if (label.IndexOf(text, StringComparison.OrdinalIgnoreCase) < 0) continue;
             b.onClick.Invoke();
             return $"\"{label.Trim()}\" ({b.name})";
         }
         return $"no button with \"{text}\" on screen";
+    }
+
+    /// <summary>Whether a control can be seen and clicked: a hidden panel keeps its buttons active, behind a canvas
+    /// group that is transparent or ignores clicks (a "click" once pressed the closed character customization's Finish).</summary>
+    static bool OnScreen(Component c)
+    {
+        foreach (var g in c.GetComponentsInParent<CanvasGroup>(true))
+        {
+            if (!g.enabled) continue;
+            if (g.alpha <= 0.01f || !g.interactable || !g.blocksRaycasts) return false;
+            if (g.ignoreParentGroups) break;
+        }
+        return true;
     }
 
     // --- panels opened for a screenshot, closed after it ---
@@ -1124,6 +1143,68 @@ public static class Playtest
                 _at = now + 2; return;
             }
         }
+    }
+
+    static int _assignStage;
+
+    /// <summary>Answers an assignment panel, step by step: lists its entries (photographed), picks them, photographs
+    /// the picks, then Finish. "picks" {"Panel": 2} picks the first 2 entries it can afford (0: none), {"Panel":
+    /// "Agnolia, Qinal"} the entries whose name or title holds each text (a regex); without picks, the first it can
+    /// afford. Entries committed earlier stay as they are: the driver never recalls one.</summary>
+    static void Assign(AssignmentPanel p, float now)
+    {
+        string pname = "?"; try { pname = p.currentAssignmentPanelData?.NameInDatabase ?? "?"; } catch { }
+        var entries = new List<TemplateAssignmentEntry>();
+        if (p.instantiatedEntries != null) foreach (var e in p.instantiatedEntries) if (e != null && e.gameObject.activeInHierarchy) entries.Add(e);
+        string Name(TemplateAssignmentEntry e) { try { return e.currentEntryData?.NameInDatabase ?? "?"; } catch { return "?"; } }
+        string Title(TemplateAssignmentEntry e) { try { return e.title?.text ?? ""; } catch { return ""; } }
+        string Stat() { try { return p.hasStat ? $"{p.statTitle?.text} {p.currentStatValue}" : "no stat"; } catch { return "?"; } }
+        string Counter() { try { return p.assignedCounterText?.text ?? ""; } catch { return ""; } }
+        bool Free(TemplateAssignmentEntry e) => !e.IsSelected() && !e.IsLocked() && e.toggle != null && e.toggle.interactable;
+        _idle = 0;
+        switch (_assignStage)
+        {
+            case 0:
+            {
+                _assignStage = 1;
+                Shot("assignment");
+                Say($"Assignment panel {pname} \"{p.title?.text}\" ({Stat()}, {Counter()}): [{string.Join(" | ", entries.Select(e => $"{Title(e)} ({Name(e)}, cost {e.GetCost()}{(e.IsSelected() ? ", assigned" : "")}{(e.IsLocked() ? ", locked" : "")}{(e.WasPreCommitted() ? ", sent before" : "")})"))}]");
+                _at = now + 1; return;
+            }
+            case 1:
+            {
+                _assignStage = 2;
+                int max = 0; try { max = p.currentAssignmentPanelData?.AssignmentPanelProperties?.MaximumSelectionCount ?? 0; } catch { }
+                var want = _picks.TryGetValue(pname, out var w) ? w.Trim() : "1";
+                var chosen = new List<TemplateAssignmentEntry>();
+                if (int.TryParse(want, out var n))
+                    foreach (var e in entries) { if (chosen.Count >= n) break; if (Free(e) && p.CanAfford(e.GetCost())) { Pick(e); if (e.IsSelected()) chosen.Add(e); } }
+                else
+                    foreach (var rx in want.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        var e = entries.FirstOrDefault(x => System.Text.RegularExpressions.Regex.IsMatch(Name(x), rx, Rx) || System.Text.RegularExpressions.Regex.IsMatch(Title(x), rx, Rx));
+                        if (e == null) { Say($"  assignment: no entry like \"{rx}\""); continue; }
+                        if (!Free(e)) { Say($"  assignment: {Name(e)} can't be picked{(e.IsSelected() ? " (already assigned)" : "")}"); continue; }
+                        Pick(e);
+                        if (e.IsSelected()) chosen.Add(e); else Say($"  assignment: {Name(e)} not taken (cost {e.GetCost()}, {Stat()})");
+                    }
+                Say($"Assignment {pname}: picked [{string.Join(", ", chosen.Select(Name))}] ({Stat()}, {Counter()}{(max > 0 ? $", at most {max}" : "")})");
+                _at = now + 1; return;
+            }
+            case 2:
+                _assignStage = 3; Shot("assignment_picked"); _at = now + 1; return;
+            default:
+                // Finish, once (a second could apply the assignments twice); the panel asks "Are you sure?", which
+                // the confirmation handler answers. Should it stay up, it is closed as its close button would.
+                if (_assignStage == 3) { Say($"Assignment {pname}: finish"); p.OnFinish(); _assignStage = 4; _at = now + 3; return; }
+                if (_assignStage++ < 8) { _at = now + 2; return; }
+                Say($"Assignment {pname}: still open after Finish; closed");
+                try { p.OnCloseButtonClick(); } catch (Exception e) { Say("  close: " + e.Message); }
+                _assignStage = 0; _at = now + 3; return;
+        }
+
+        // As a click on the entry: its toggle, which tells the panel (OnEntryToggled); the panel refuses what it can't afford.
+        static void Pick(TemplateAssignmentEntry e) { try { e.toggle.isOn = true; } catch { } }
     }
 
     static int _idleRounds;
