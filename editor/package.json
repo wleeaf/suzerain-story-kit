@@ -10,7 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "predev": "node scripts/copy-runtime.mjs",
     "prebuild": "node scripts/copy-runtime.mjs",
-    "test": "node --experimental-strip-types tests/core.test.ts && node --experimental-strip-types tests/tabsync.test.ts && node --experimental-strip-types tests/openmod.test.ts && node --experimental-strip-types tests/reload.test.ts && node --experimental-strip-types tests/refs.test.ts && node --experimental-strip-types tests/history.test.ts && node --experimental-strip-types tests/functions.test.ts && node --experimental-strip-types tests/records.test.ts && node --experimental-strip-types tests/forms.test.ts && node --experimental-strip-types tests/translations.test.ts && node --experimental-strip-types tests/audio.test.ts"
+    "test": "node --experimental-strip-types tests/core.test.ts && node --experimental-strip-types tests/tabsync.test.ts && node --experimental-strip-types tests/openmod.test.ts && node --experimental-strip-types tests/reload.test.ts && node --experimental-strip-types tests/refs.test.ts && node --experimental-strip-types tests/history.test.ts && node --experimental-strip-types tests/functions.test.ts && node --experimental-strip-types tests/records.test.ts && node --experimental-strip-types tests/forms.test.ts && node --experimental-strip-types tests/forms2.test.ts && node --experimental-strip-types tests/translations.test.ts && node --experimental-strip-types tests/audio.test.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
