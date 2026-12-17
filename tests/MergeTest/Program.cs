@@ -263,6 +263,7 @@ static class SelfTest
             ExpectCases();
             WarCases();
             MenuMarkerCases();
+            PanelTitleCases();
             CameraBoundsCases();
         }
         catch (Exception e) { _fail++; Console.WriteLine($"  FAIL [{_case}] threw {e}"); }
@@ -1828,6 +1829,38 @@ static class SelfTest
             Ok(b.x0 > 1.104 + 0.1 && b.x1 < 2.578 - 0.1 && b.z1 < 0.687 - 0.1, "tighter than 2.0.0's outer box");
             var tiny = WarMapKit.CameraBounds(Box(0.4, 0, 0.5, 0.05), sheet, game);
             Ok(tiny.x0 == tiny.x1 && tiny.z0 == tiny.z1, $"a camera box smaller than the margins keeps its middle: {tiny}");
+        }
+    }
+
+    static void PanelTitleCases()
+    {
+        Case("panel titles: the Prologue Choices title a mod rewrote is noted with the game's and the panel's pages");
+        {
+            var db = Game();
+            db.T["PagedDecisionPanelData"] = """
+                {"items": [
+                  {"Id": "0x61", "NameInDatabase": "Panel_X_PrologueSkip", "PagedDecisionPanelProperties": {"Pages": ["Page_A", "Page_B"], "Title": "Prologue Choices", "Description": ""}},
+                  {"Id": "0x62", "NameInDatabase": "Panel_Y", "PagedDecisionPanelProperties": {"Pages": ["Page_C"], "Title": "Other", "Description": ""}}
+                ]}
+                """;
+            var sm = NewStoryMods("panel-titles");
+            Mod(sm, "a", M("a"), ("PagedDecisionPanelData.json", """
+                {"items": [{"NameInDatabase": "Panel_X_PrologueSkip", "$patch": true, "PagedDecisionPanelProperties": {"Title": "Before the Show"}},
+                           {"NameInDatabase": "Panel_Y", "$patch": true, "PagedDecisionPanelProperties": {"Description": "only the text"}}]}
+                """));
+            Load(sm, db);
+            Ok(PanelTitles.Paged.Count == 1 && PanelTitles.Paged.TryGetValue("Panel_X_PrologueSkip", out var c)
+               && c.Game == "Prologue Choices" && c.Mod == "Before the Show" && c.Pages.SequenceEqual(new[] { "Page_A", "Page_B" }),
+               "only the record whose title changed: " + string.Join("; ", PanelTitles.Paged.Values));
+            Ok(PanelTitles.ForPages(new[] { "Page_B" })?.Name == "Panel_X_PrologueSkip" && PanelTitles.ForPages(new[] { "Page_C" }) == null && PanelTitles.ForPages(Array.Empty<string>()) == null,
+               "found by a page the panel shows");
+        }
+        Case("panel titles: a load without such a change leaves none from an earlier load");
+        {
+            var sm = NewStoryMods("panel-titles-none");
+            Mod(sm, "b", M("b"), ("ConversationData.json", """{"items": [{"NameInDatabase": "Conv_A", "$patch": true, "ConversationProperties": {"Title": "A2"}}]}"""));
+            Load(sm);
+            Ok(PanelTitles.Paged.Count == 0, "cleared: " + PanelTitles.Paged.Count);
         }
     }
 

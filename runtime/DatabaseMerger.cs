@@ -145,6 +145,13 @@ public static class DatabaseMerger
             try { db.Set(file, GameFlowOps.StripMarkers(db.Get(file))); }
             catch (Exception e) { warn($"{file}: could not tidy the schedule markers: {e.Message}"); }
         }
+        // Panel titles the game shows from a text of its own (the Prologue Choices heading): what the mods made them.
+        try
+        {
+            bool touched = records.Any(r => r.File == PanelTitles.File && r.Error == null && !r.ModLeftOut);
+            PanelTitles.Collect(touched ? db.Get(PanelTitles.File) : null, k => vanilla.Item(PanelTitles.File, k));
+        }
+        catch (Exception e) { warn($"{PanelTitles.File}: could not note the panel titles mods changed: {e.Message}"); }
         return records;
     }
 

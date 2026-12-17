@@ -27,5 +27,6 @@
     <Compile Include="../../runtime/MainMenuLookKit.cs" />
     <Compile Include="../../runtime/SaveImportKit.cs" />
     <Compile Include="../../runtime/MenuMarkerText.cs" />
+    <Compile Include="../../runtime/PanelTitles.cs" />
   </ItemGroup>
 </Project>
