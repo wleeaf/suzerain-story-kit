@@ -36,7 +36,7 @@ export const journal: ContentType = {
   parts: [
     { title: 'What the journal says', fields: [
       { key: 'text', kind: 'longtext', rows: 3, label: 'Text', hint: 'One or two sentences, as the player would write them: “I …”.', placeholder: 'e.g. I signed the finance bill, and the unions marched on the capital.' },
-      { key: 'turn', kind: 'number', blank: true, min: 1, max: 30, label: 'Listed under turn', hint: 'The turn the journal files it under. Empty: the turn it is written in (as Rizia’s entries do).', placeholder: 'The turn it is written' },
+      { key: 'turn', kind: 'number', blank: true, min: 1, max: 30, label: 'Listed under turn', hint: 'The turn the journal files it under: usually the turn it is written in. The journal lists an entry only under its own turn, so one with no turn is never shown.', placeholder: 'Turn' },
     ] },
     { title: 'When it is written', fields: [
       { key: 'rule', kind: 'rule', label: 'Written once this holds', hint: 'Checked at the start of every step. Leave it empty to write it only from a change (“Add journal entry”).', empty: 'Only from a change' },
@@ -48,12 +48,13 @@ export const journal: ContentType = {
     ] },
   ],
   defaults: () => ({ text: '', turn: null as number | null, rule: '', flag: '', template: '' }),
-  summary: it => `${it.turn ? `turn ${it.turn}` : 'its turn'}${it.rule?.trim() ? ' · when a rule holds' : ''}`,
+  summary: it => `${it.turn ? `turn ${it.turn}` : 'no turn yet'}${it.rule?.trim() ? ' · when a rule holds' : ''}`,
   memory: (it, mod) => it.flag ? [] : [{ name: journalFlag(mod, it), type: 'Boolean', value: 'False', description: `Made by the editor: the journal entry “${it.title}” is written.` }],
 
   check(it, ctx) {
     if (!String(it.text ?? '').trim() && !(it.variants?.text ?? []).length && !(it.assembly?.text?.parts?.length)) ctx.err('It has no text.');
-    if (it.turn != null && (!Number.isInteger(Number(it.turn)) || Number(it.turn) < 1)) ctx.err('“Listed under turn” must be a turn number from 1, or empty.');
+    if (it.turn == null || String(it.turn) === '') ctx.err('Say which turn the journal lists it under (“Listed under turn”): the journal never shows an entry with no turn.');
+    else if (!Number.isInteger(Number(it.turn)) || Number(it.turn) < 1) ctx.err('“Listed under turn” must be a turn number from 1.');
     ctx.checkExpr('The “written once this holds” rule', it.rule, 'condition');
     if (it.flag) {
       const t = ctx.memType(it.flag);
@@ -73,7 +74,7 @@ export const journal: ContentType = {
     const flag = it.flag || journalFlag(ctx.mod, it);
     const ch: RecChange[] = [
       { op: 'set', path: `${P}.Description`, value: String(it.text ?? '') },
-      { op: 'set', path: `${P}.TurnNo`, value: it.turn != null && String(it.turn) !== '' ? Number(it.turn) : -1 },
+      { op: 'set', path: `${P}.TurnNo`, value: Number(it.turn) },
       { op: 'set', path: `${P}.IsEnabledVariable`, value: flag },
       { op: 'set', path: `${P}.IsNotificationActive`, value: false },
     ];

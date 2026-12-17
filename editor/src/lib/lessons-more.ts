@@ -962,7 +962,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **journal entry** is a line in the journal’s Decisions page, under a turn: “I signed the finance bill, and the unions marched.” The game’s own entries record the player’s choices this way.' },
       { steps: [
-        'In the left sidebar, under **Story › Journal entries**, click **+ New journal entry** and write its text.',
+        'In the left sidebar, under **Story › Journal entries**, click **+ New journal entry**, write its text and say which turn the journal lists it under (usually the turn it is written in).',
         'Add it from a change elsewhere (an option, a line, a bill): **Add journal entry**, then pick it. Or give it a rule under **Written once this holds**.',
       ] },
       { p: 'The editor makes the memory item that shows it. Pick one of yours under **Shown while** to write it simply by setting that item to yes.' },

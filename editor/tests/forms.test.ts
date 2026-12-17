@@ -209,7 +209,7 @@ const patches = (o: any, file: string) => (o.files[file]?.items ?? []) as any[];
 {
   const m = project();
   const j = add(m, 'journal', 'Unions marched', { text: 'I signed it, and the unions marched.', turn: 3 });
-  const j2 = add(m, 'journal', 'Bridge built', { text: 'I built the bridge.', rule: 'BaseGame.Bridge == true', flag: 'FormsTest.Angry' });
+  const j2 = add(m, 'journal', 'Bridge built', { text: 'I built the bridge.', rule: 'BaseGame.Bridge == true', flag: 'FormsTest.Angry', turn: 5 });
   add(m, 'billedit', 'Sign', { record: BILL.NameInDatabase, onSign: `EnableJournalEntry("${j.key}")` }, ['record']);
   const out = compile(m, ix, dx);
   ok(out.errors.length === 0, 'journal entries compile: ' + errs(out));
@@ -219,7 +219,7 @@ const patches = (o: any, file: string) => (o.files[file]?.items ?? []) as any[];
     && a.JournalEntryProperties.IsEnabledVariable === `FormsTest.Journal_${j.key.replace(/^FormsTest_/, '')}` && a.StoryPacks[0] === PACK && !a.$patch, 'a new entry, a copy of the story’s usual one: ' + JSON.stringify(a));
   ok(m.variables.length === 2 && out.files._Variables?.items.some((v: any) => v.name === a.JournalEntryProperties.IsEnabledVariable) !== false, 'its memory item is made by the editor');
   const b = js.find(x => x.NameInDatabase === j2.key);
-  ok(b && b.JournalEntryProperties.IsEnabledVariable === 'FormsTest.Angry' && b.JournalEntryProperties.TurnNo === -1, 'a picked memory item; no turn: -1, as Rizia’s');
+  ok(b && b.JournalEntryProperties.IsEnabledVariable === 'FormsTest.Angry' && b.JournalEntryProperties.TurnNo === 5, 'a picked memory item');
   const ci = patches(out, 'ConditionalInstructionData').find(x => x.NameInDatabase === `${j2.key}_Write`);
   ok(ci && ci.ConditionalInstructionProperties.ConditionalInstructions[0].Condition === 'FormsTest.Angry == false && (BaseGame.Bridge == true)'
     && ci.ConditionalInstructionProperties.ConditionalInstructions[0].Instruction.startsWith(`EnableJournalEntry("${j2.key}")`), 'a rule writes it once: ' + JSON.stringify(ci));
@@ -228,9 +228,10 @@ const patches = (o: any, file: string) => (o.files[file]?.items ?? []) as any[];
   // Checks
   const bad = project();
   add(bad, 'journal', 'Empty', { text: '', turn: 0, flag: 'BaseGame.Budget' });
-  add(bad, 'journal', 'Never', { text: 'x' });
+  add(bad, 'journal', 'Never', { text: 'x', turn: 1 });
+  add(bad, 'journal', 'No turn', { text: 'x', rule: 'BaseGame.Budget > 1' });
   const ob = compile(bad, ix, dx);
-  ok(ob.errors.some(e => e.includes('no text')) && ob.errors.some(e => e.includes('turn number')) && ob.errors.some(e => e.includes('isn’t a yes/no')), 'a journal entry’s checks: ' + errs(ob));
+  ok(ob.errors.some(e => e.includes('no text')) && ob.errors.some(e => e.includes('turn number')) && ob.errors.some(e => e.includes('never shows an entry with no turn')) && ob.errors.some(e => e.includes('isn’t a yes/no')), 'a journal entry’s checks: ' + errs(ob));
   ok(ob.warnings.some(w => w.includes('never written')), 'one nothing writes is noted');
   const tmpl = project();
   add(tmpl, 'journal', 'Other', { text: 'x', rule: 'true', template: 'NoSuchEntry' });
