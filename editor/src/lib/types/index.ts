@@ -51,16 +51,19 @@ import { choicepaneledit } from './choicepaneledit.ts';
 import { routineedit } from './routineedit.ts';
 import { characteredit } from './characteredit.ts';
 import { mapplaceedit } from './mapplaceedit.ts';
+import { storyflags } from './storyflags.ts';
+import { cabinet, govpost } from './cabinet.ts';
+import { helppanel } from './helppanel.ts';
 
-export const TYPES: ContentType[] = [decision, character, turn, hudstat, graph, reminder, assignment, collection, codextopic, tooltip, journal, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, saveimport, warop, gamewar, warmap, objective, unittype, convedit, textedit, decreeedit, decisionedit, billedit, choicepaneledit, routineedit, characteredit, mapplaceedit, recordedit, turncode, varstart, scenegate, instgate];
+export const TYPES: ContentType[] = [decision, character, turn, hudstat, graph, reminder, assignment, collection, codextopic, tooltip, helppanel, journal, bill, choicepanel, decree, news, newspaper, report, codex, mapplace, mapstatus, mappaint, situation, resource, cabinet, govpost, lasting, facts, routine, relation, ending, rowsedit, credits, menulook, storyflags, saveimport, warop, gamewar, warmap, objective, unittype, convedit, textedit, decreeedit, decisionedit, billedit, choicepaneledit, routineedit, characteredit, mapplaceedit, recordedit, turncode, varstart, scenegate, instgate];
 export const typeById = (id: string) => TYPES.find(t => t.id === id);
 
 /** The families the Write sidebar groups the types into, each type in one; `conversations`: the family that also lists
  *  the mod's conversations. */
 export interface Family { id: string; name: string; types: string[]; conversations?: boolean }
 export const FAMILIES: Family[] = [
-  { id: 'story', name: 'Story', conversations: true, types: ['character', 'turn', 'decision', 'choicepanel', 'assignment', 'report', 'codex', 'codextopic', 'journal', 'tooltip', 'collection', 'ending', 'credits', 'menulook'] },
-  { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'hudstat', 'graph', 'reminder', 'lasting', 'relation'] },
+  { id: 'story', name: 'Story', conversations: true, types: ['character', 'turn', 'decision', 'choicepanel', 'assignment', 'report', 'codex', 'codextopic', 'journal', 'tooltip', 'helppanel', 'collection', 'ending', 'credits', 'menulook', 'storyflags'] },
+  { id: 'government', name: 'Government', types: ['bill', 'decree', 'situation', 'resource', 'cabinet', 'govpost', 'hudstat', 'graph', 'reminder', 'lasting', 'relation'] },
   { id: 'press', name: 'Press', types: ['newspaper', 'news'] },
   { id: 'map', name: 'Map', types: ['mapplace', 'mapstatus', 'mappaint'] },
   { id: 'war', name: 'War', types: ['warop', 'gamewar', 'warmap', 'objective', 'unittype'] },

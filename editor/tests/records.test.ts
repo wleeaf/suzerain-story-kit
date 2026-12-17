@@ -279,7 +279,7 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   clone('RecTest_Tut', 'TutorialPanelData', 'Tutorial_Map');
   clone('RecTest_News', 'NewsData', 'News_Strike');
   clone('RecTest_Dec', 'DecisionData', DECISION.NameInDatabase);
-  ok(itemType(m.items.find(i => i.key === 'RecTest_Journal')!) === 'journal' && itemType(m.items.find(i => i.key === 'RecTest_Tut')!) === 'record:TutorialPanelData'
+  ok(itemType(m.items.find(i => i.key === 'RecTest_Journal')!) === 'journal' && itemType(m.items.find(i => i.key === 'RecTest_Tut')!) === 'helppanel'
     && itemType({ type: 'recordedit', mode: 'edit', file: 'JournalEntryData' }) === 'recordedit', 'a new record counts as its file’s kind; a change of a game record does not');
   const calls = ['EnableJournalEntry("RecTest_Journal")', 'AddConversant("RecTest_Char")', 'EnactDecree("RecTest_Decree")', 'EnableCollectionItem("RecTest_Keep")',
     'AddTokenStatusImmediately("Place_Capital", "RecTest_Status")', 'SetupAndShowTutorialPanel("RecTest_Tut")', 'EnableNews("RecTest_News")', 'EnableDecision("RecTest_Dec")'];

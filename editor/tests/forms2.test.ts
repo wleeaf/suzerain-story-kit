@@ -45,6 +45,19 @@ const GROUP = (n: string, s: string) => ({ Id: '0xG' + n, IsWIP: false, Notes: '
   ConditionalTokenStatusEffectGroupProperties: { StatusEffectConditions: [{ Condition: 'RiziaDLC.Police == true', StatusEffect: s }] }, Path: 'Rizia/Tokens/Conditional' });
 const STATUS = { Id: '0xS1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'City_Riots', TagsProperties: { Tags: '' },
   TokenStatusEffectProperties: { Title: 'Riots', Subtitle: 'In the streets', ImagePath: 'Icons/ui_icon_protest', EndingTurn: -1, StartingTurn: -1, CodexEntryTitle: '', ImageColorString: 'RedNegative', ProgressPercentage: 0, IsNotificationActive: false, OnAddStatusEffectInstruction: '', OnProgressCompletedInstruction: '', OnRemoveStatusEffectInstruction: '' }, Path: 'Rizia/Tokens/Statuses' };
+const DETAILS = { Id: '0xD1', IsWIP: false, Notes: '', StoryPacks: [], NameInDatabase: 'StoryPackDetails_Rizia',
+  FeatureFlagProperties: { NewsPanel: false, CodexPanel: true, JournalPanel: true, OverviewPanel: true, ConnectionsPanel: true, CountryRelations: false, CountryDetailsPanel: true }, Path: 'Story Packs' };
+const PERSON = (n: string, who: string) => ({ Id: '0xP' + n, IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: n,
+  ConnectionProperties: { Name: who, Title: '', ImagePath: 'Codex Entries/c_' + who.toLowerCase(), AffiliationName: '', AffiliationImagePath: '' }, Path: 'Rizia/Connections/Council/People' });
+const POSTREC = (n: string, title: string, who: string) => ({ Id: '0xQ' + n, IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: n,
+  ConnectionPositionProperties: { Name: title, AssignedConnection: who, IsNotificationActive: false, HideOnEmptyConnection: false }, Path: 'Rizia/Connections/Council' });
+const COUNCIL = { Id: '0xA1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Page_Council',
+  AdvisorsPageProperties: { Name: 'The Royal Council', ImagePath: 'Connections/icon_cabinet', Positions: ['Position_GrandVizier', 'Position_Treasury'] }, Path: 'Rizia/Connections/Council' };
+const SUMMARY = { Id: '0xU1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Rizia_Summary', SummaryProperties: { SummaryTitle: 'Summary', Segments: ['Rizia_SummarySegment_1', 'Rizia_SummarySegment_2'] }, Path: 'Rizia/Summary' };
+const SEG = (n: string, t: string) => ({ Id: '0xE' + n, IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: n,
+  SummarySegmentProperties: { SegmentConditions: [{ Text: t, Condition: 'RiziaDLC.Police == true' }], DefaultSegmentText: '' }, Path: 'Rizia/Summary' });
+const TPANEL = { Id: '0xW1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'War_Tutorial_Panel', TutorialPanelProperties: { Pages: ['War_Tutorial_Page_Objective'], Title: 'War Tutorial' }, Path: 'Rizia/Tutorial Panel' };
+const TPAGE = { Id: '0xW2', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'War_Tutorial_Page_Objective', TutorialPageProperties: { Title: 'Objective', ImagePath: 'Tutorial/tutorial_war_objective', Description: 'Win.' }, Path: 'Rizia/Tutorial Panel' };
 
 const rx: RxFile = checkRx({
   stamp: 'Suzerain 4.0|db 1|runtime 0.3.0|index 1', format: 1, pack: PACK, enums: {},
@@ -55,6 +68,15 @@ const rx: RxFile = checkRx({
     { file: 'MapTokenData', fields: { MapTokenProperties: 'object', 'MapTokenProperties.Title': 'text', 'MapTokenProperties.Subtitle': 'text', 'MapTokenProperties.ImagePath': 'image', DescriptionProperties: 'object', 'DescriptionProperties.Description': 'text', StatusEffectsProperties: 'object', 'StatusEffectsProperties.ConditionalStatusEffectGroups': 'refs:ConditionalTokenStatusEffectGroupData' }, records: [PLACE] },
     { file: 'ConditionalTokenStatusEffectGroupData', fields: { ConditionalTokenStatusEffectGroupProperties: 'object', 'ConditionalTokenStatusEffectGroupProperties.StatusEffectConditions': 'list' }, records: [GROUP('Cities_Strike', 'City_Riots'), GROUP('Cities_Plague', 'City_Riots')] },
     { file: 'TokenStatusEffectData', fields: { TokenStatusEffectProperties: 'object' }, records: [STATUS] },
+    { file: 'StoryPackDetails', fields: { FeatureFlagProperties: 'object', ...Object.fromEntries(Object.keys(DETAILS.FeatureFlagProperties).map(k => [`FeatureFlagProperties.${k}`, 'bool'])) }, records: [DETAILS] },
+    { file: 'ConnectionData', fields: { ConnectionProperties: 'object', 'ConnectionProperties.Name': 'text', 'ConnectionProperties.Title': 'text', 'ConnectionProperties.ImagePath': 'image', 'ConnectionProperties.AffiliationName': 'text', 'ConnectionProperties.AffiliationImagePath': 'image' }, records: [PERSON('Council_GrandVizier_Hugo', 'Hugo'), PERSON('Council_Treasury_Vina', 'Vina')] },
+    { file: 'ConnectionPositionData', fields: { ConnectionPositionProperties: 'object', 'ConnectionPositionProperties.Name': 'text', 'ConnectionPositionProperties.AssignedConnection': 'ref:ConnectionData', 'ConnectionPositionProperties.IsNotificationActive': 'bool', 'ConnectionPositionProperties.HideOnEmptyConnection': 'bool' },
+      records: [POSTREC('Position_GrandVizier', 'Grand Vizier', 'Council_GrandVizier_Hugo'), POSTREC('Position_Treasury', 'Treasury', 'Council_Treasury_Vina')] },
+    { file: 'AdvisorsPageData', fields: { AdvisorsPageProperties: 'object', 'AdvisorsPageProperties.Name': 'text', 'AdvisorsPageProperties.Positions': 'refs:ConnectionPositionData' }, records: [COUNCIL] },
+    { file: 'SummaryData', fields: { SummaryProperties: 'object', 'SummaryProperties.Segments': 'refs:SummarySegmentData' }, records: [SUMMARY] },
+    { file: 'SummarySegmentData', fields: { SummarySegmentProperties: 'object', 'SummarySegmentProperties.SegmentConditions': 'list', 'SummarySegmentProperties.DefaultSegmentText': 'text' }, records: [SEG('Rizia_SummarySegment_1', 'The revolution.'), SEG('Rizia_SummarySegment_2', 'The economy.')] },
+    { file: 'TutorialPanelData', fields: { TutorialPanelProperties: 'object', 'TutorialPanelProperties.Title': 'text', 'TutorialPanelProperties.Pages': 'refs:TutorialPageData' }, records: [TPANEL] },
+    { file: 'TutorialPageData', fields: { TutorialPageProperties: 'object', 'TutorialPageProperties.Title': 'text', 'TutorialPageProperties.ImagePath': 'image', 'TutorialPageProperties.Description': 'text' }, records: [TPAGE] },
   ],
 });
 rxFiles[PACK] = rx;
@@ -74,8 +96,16 @@ const ix: GameIndex = normalizeIndex({
     TokenStatusEffectData: [{ id: '0xS1', name: 'City_Riots', packs: [PACK] }],
     ConversationData: [{ id: '0xV1', name: 'Floating_Hugo_RoyalDecreeCounsel', packs: [PACK], title: 'Meeting with Hugo' }],
     ReusableDecreesPanelData: [{ id: '0xDP', name: 'Rizia_DecreesPanel', packs: [PACK], path: 'Rizia/Decrees' }],
+    ConnectionData: [{ id: '0xPC', name: 'Council_GrandVizier_Hugo', packs: [PACK], title: 'Hugo' }, { id: '0xPV', name: 'Council_Treasury_Vina', packs: [PACK], title: 'Vina' }],
+    ConnectionPositionData: [{ id: '0xQG', name: 'Position_GrandVizier', packs: [PACK] }, { id: '0xQT', name: 'Position_Treasury', packs: [PACK] }],
+    AdvisorsPageData: [{ id: '0xA1', name: 'Page_Council', packs: [PACK], title: 'The Royal Council' }],
+    SummaryData: [{ id: '0xU1', name: 'Rizia_Summary', packs: [PACK] }],
+    SummarySegmentData: [{ id: '0xE1', name: 'Rizia_SummarySegment_1', packs: [PACK], lines: [{ t: 'The revolution.', c: 'RiziaDLC.Police == true' }] }, { id: '0xE2', name: 'Rizia_SummarySegment_2', packs: [PACK], lines: [{ t: 'The economy.', c: 'RiziaDLC.Police == true' }] }],
+    TutorialPanelData: [{ id: '0xW1', name: 'War_Tutorial_Panel', packs: [PACK], title: 'War Tutorial' }],
   },
-  luaFunctions: [{ name: 'EvaluateConditionalInstruction', params: [{ name: 'name', type: 'String' }], returns: 'Void' }],
+  luaFunctions: [{ name: 'EvaluateConditionalInstruction', params: [{ name: 'name', type: 'String' }], returns: 'Void' },
+    { name: 'AssignConnection', params: [{ name: 'page', type: 'String' }, { name: 'position', type: 'String' }, { name: 'connection', type: 'String' }], returns: 'Void' },
+    { name: 'SetupAndShowTutorialPanel', params: [{ name: 'name', type: 'String' }], returns: 'Void' }],
 } as any);
 
 function project(): Mod {
@@ -98,7 +128,7 @@ const patches = (o: any, file: string) => (o.files[file]?.items ?? []) as any[];
 const L = `${CIP}.ConditionalInstructions`;
 
 // ---- The types are registered, in one family each ----
-for (const id of ['routineedit', 'characteredit', 'mapplaceedit']) {
+for (const id of ['routineedit', 'characteredit', 'mapplaceedit', 'storyflags', 'cabinet', 'govpost', 'helppanel']) {
   ok(TYPES.some(t => t.id === id), `${id} is a type`);
   ok(FAMILIES.filter(f => f.types.includes(id)).length === 1, `${id} is in one family`);
 }
@@ -293,6 +323,112 @@ for (const id of ['routineedit', 'characteredit', 'mapplaceedit']) {
   ok((mig.items[0] as any).counselIf === '' && od.DecreeCounselCondition === '' && od.DecreeCounselConversation === '', 'an older decree asks for no counsel, as before');
 }
 
+// ---- Story panels ----
+{
+  const m = project();
+  const it = add(m, 'storyflags', 'Panels', { NewsPanel: 'on', ConnectionsPanel: 'off' });
+  const out = compile(m, ix);
+  ok(out.errors.length === 0, 'story panels compile: ' + errs(out));
+  const p = patches(out, 'StoryPackDetails');
+  ok(p.length === 2 && p.every(x => x.NameInDatabase === 'StoryPackDetails_Rizia' && x.$patch && !('CodexPanel' in x.FeatureFlagProperties))
+    && p[0].FeatureFlagProperties.NewsPanel === true && p[0].$expect['FeatureFlagProperties.NewsPanel'] === fpValue(false)
+    && p[1].FeatureFlagProperties.ConnectionsPanel === false && p[1].$expect['FeatureFlagProperties.ConnectionsPanel'] === fpValue(true),
+    'a patch of the story’s details per switch changed, the game’s value expected (another update’s change to one skips only that one): ' + JSON.stringify(p));
+  ok(out.manifest.requiresKit !== '0.3.0', 'switches are fields of a group: any Story Kit: ' + out.manifest.requiresKit);
+  ok(out.warnings.some(w => w.includes('Newspapers is turned on') && w.includes('no newspaper')), 'the news panel on with no newspaper is noted: ' + warns(out));
+  add(m, 'newspaper', 'Gazette', { logo: 'hugo_old', button: 'hugo_old' });
+  ok(!compile(m, ix).warnings.some(w => w.includes('no newspaper')), 'a newspaper of the mod quiets it');
+  it.CodexPanel = 'on';
+  ok(compile(m, ix).warnings.some(w => w.includes('Codex is already on')), 'a switch already as asked is noted');
+  const none = project(); add(none, 'storyflags', 'Nothing', {});
+  ok(compile(none, ix).warnings.some(w => w.includes('changes nothing')) && !patches(compile(none, ix), 'StoryPackDetails').length, 'nothing switched: nothing written, noted');
+  const two = project(); add(two, 'storyflags', 'A', { NewsPanel: 'on' }); add(two, 'storyflags', 'B', { JournalPanel: 'off' });
+  ok(compile(two, ix).errors.some(e => e.includes('more than one')), 'two of them in a mod is an error');
+  const old: any = { id: 'x', type: 'storyflags', key: 'K', title: 'Old', NewsPanel: true };
+  typeById('storyflags')!.migrate!(old, project());
+  ok(old.NewsPanel === 'keep' && old.JournalPanel === 'keep', 'migrate: unknown values become “as the game has it”');
+}
+
+// ---- Cabinet member and government post ----
+{
+  const m = project();
+  const who = add(m, 'cabinet', 'Lena Voss', { role: 'Bridges', picture: 'hugo_old', party: 'Builders' });
+  const post = add(m, 'govpost', 'Minister of Bridges', { page: 'Page_Council', place: '1', holder: who.key, hideVacant: true });
+  const out = compile(m, ix);
+  ok(out.errors.length === 0, 'a cabinet member and a post compile: ' + errs(out));
+  const person = patches(out, 'ConnectionData')[0];
+  ok(person?.NameInDatabase === who.key && person.$clone === 'Council_GrandVizier_Hugo' && person.ConnectionProperties.Name === 'Lena Voss' && person.ConnectionProperties.Title === 'Bridges'
+    && person.ConnectionProperties.ImagePath === 'mod:forms2-test/hugo_old' && person.ConnectionProperties.AffiliationName === 'Builders', 'the person, a copy of one of the game’s: ' + JSON.stringify(person));
+  const pp = patches(out, 'ConnectionPositionData')[0];
+  ok(pp?.NameInDatabase === post.key && pp.$clone === 'Position_GrandVizier' && pp.ConnectionPositionProperties.AssignedConnection === who.key && pp.ConnectionPositionProperties.HideOnEmptyConnection === true, 'the post, a copy of the page’s first post, held by the person: ' + JSON.stringify(pp));
+  const pg = patches(out, 'AdvisorsPageData')[0];
+  ok(pg?.NameInDatabase === 'Page_Council' && JSON.stringify(pg.AdvisorsPageProperties.$insert) === JSON.stringify({ Positions: { at: 1, values: [post.key] } }), 'put on the page at its place: ' + JSON.stringify(pg));
+  ok(!out.warnings.some(w => w.includes('never shows')), 'a person who holds a post of the mod isn’t “never shown”: ' + warns(out));
+  // the mod's people and posts are offered by "Put someone in a position" (and accepted by its checks)
+  const { kindOptions } = await import('../src/lib/luafns.ts');
+  ok(kindOptions('connection', { ix, mod: m }).some(o => o.value === who.key) && kindOptions('position', { ix, mod: m }).some(o => o.value === post.key), 'pickers include the mod’s people and posts');
+  const c = add(m, 'routine', 'Swap', { rules: [{ cond: 'true', effects: `AssignConnection("Page_Council", "${post.key}", "Council_Treasury_Vina")` }] });
+  ok(!compile(m, ix).errors.some(e => e.includes(post.key)), 'a change naming the mod’s post is accepted: ' + errs(compile(m, ix)));
+  m.items.splice(m.items.indexOf(c), 1);
+  // last on the page: appended
+  post.place = '';
+  ok(JSON.stringify(patches(compile(m, ix), 'AdvisorsPageData')[0].AdvisorsPageProperties.$append) === JSON.stringify({ Positions: [post.key] }), 'no place: appended last');
+  // holds one of the game's posts from the start
+  const m2 = project();
+  const v = add(m2, 'cabinet', 'Ana', { gamePicture: 'Codex Entries/c_vina', startPost: 'Position_Treasury' });
+  const o2 = compile(m2, ix);
+  const hold = patches(o2, 'ConnectionPositionData').find(x => x.$patch);
+  ok(o2.errors.length === 0 && hold?.NameInDatabase === 'Position_Treasury' && hold.ConnectionPositionProperties.AssignedConnection === v.key && hold.$expect['ConnectionPositionProperties.AssignedConnection'] === fpValue('Council_Treasury_Vina'),
+    'holds a game post from the start: a patch with the game’s holder expected: ' + errs(o2) + JSON.stringify(hold));
+  ok(patches(o2, 'ConnectionData')[0].ConnectionProperties.ImagePath === 'Codex Entries/c_vina', 'a picture of the game’s');
+  // checks
+  const m3 = project();
+  add(m3, 'cabinet', 'Nobody', {});
+  add(m3, 'govpost', 'Nowhere', { page: 'Page_Nope', holder: 'Someone' });
+  const o3 = compile(m3, ix);
+  ok(o3.warnings.some(w => w.includes('no picture')) && o3.warnings.some(w => w.includes('never shows them')), 'a person with no picture and no post is noted: ' + warns(o3));
+  ok(o3.errors.some(e => e.includes('no page “Page_Nope”')) && o3.errors.some(e => e.includes('“Someone” is neither')), 'an unknown page and holder are errors: ' + errs(o3));
+}
+
+// ---- A summary segment of its own ----
+{
+  const m = project();
+  const it = add(m, 'rowsedit', 'Bridges', { target: '$new', segAt: '1', rows: [{ text: 'The bridge stands.', rule: 'FormsTwo.Angry == false' }], otherwise: 'No bridge.' });
+  const out = compile(m, ix);
+  ok(out.errors.length === 0, 'a new segment compiles: ' + errs(out));
+  const seg = patches(out, 'SummarySegmentData')[0];
+  ok(seg?.NameInDatabase === it.key && seg.SummarySegmentProperties.DefaultSegmentText === 'No bridge.' && seg.SummarySegmentProperties.SegmentConditions[0].Condition === 'FormsTwo.Angry == false', 'the segment: ' + JSON.stringify(seg));
+  const sum = patches(out, 'SummaryData')[0];
+  ok(sum?.$patch && JSON.stringify(sum.SummaryProperties.$insert) === JSON.stringify({ Segments: { at: 1, values: [it.key] } }), 'put among the summary’s segments at its place: ' + JSON.stringify(sum));
+  it.segAt = '';
+  ok(JSON.stringify(patches(compile(m, ix), 'SummaryData')[0]) === JSON.stringify({ NameInDatabase: 'Rizia_Summary', $patch: true, $append: { 'SummaryProperties.Segments': [it.key] } })
+    || JSON.stringify(patches(compile(m, ix), 'SummaryData')[0]).includes('"$append"'), 'no place: last: ' + JSON.stringify(patches(compile(m, ix), 'SummaryData')[0]));
+  it.segAt = '7';
+  ok(compile(m, ix).errors.some(e => e.includes('has 2 segments')), 'a place past the end is an error');
+  const old: any = { id: 'x', type: 'rowsedit', key: 'K', title: 'Old', target: 'SummarySegmentData/Rizia_SummarySegment_1', at: 'first', after: 0, rows: [] };
+  typeById('rowsedit')!.migrate!(old, project());
+  ok(old.segAt === '' && old.otherwise === '', 'migrate: older rows edits get the new fields empty');
+}
+
+// ---- Help panel ----
+{
+  const m = project();
+  const it = add(m, 'helppanel', 'How bridges work', { pages: [{ heading: 'Building', picture: 'porte_ruins', text: 'Build.' }, { heading: 'Crossing', picture: '', text: 'Cross.' }] });
+  let out = compile(m, ix);
+  ok(out.errors.length === 0, 'a help panel compiles: ' + errs(out));
+  const pages = patches(out, 'TutorialPageData'), panel = patches(out, 'TutorialPanelData')[0];
+  ok(pages.length === 2 && pages[0].$clone === 'War_Tutorial_Page_Objective' && pages[0].TutorialPageProperties.ImagePath === 'mod:forms2-test/porte_ruins' && pages[1].TutorialPageProperties.Title === 'Crossing', 'its pages, copies of the game’s: ' + JSON.stringify(pages));
+  ok(panel?.NameInDatabase === it.key && panel.$clone === 'War_Tutorial_Panel' && JSON.stringify(panel.TutorialPanelProperties.Pages) === JSON.stringify(pages.map(p => p.NameInDatabase)) && panel.TutorialPanelProperties.Title === 'How bridges work', 'the panel lists them: ' + JSON.stringify(panel));
+  ok(out.warnings.some(w => w.includes('Nothing opens it')) && out.warnings.some(w => w.includes('Page 2 has no picture')), 'nothing opening it, and a page with no picture, are noted: ' + warns(out));
+  add(m, 'routine', 'Open', { rules: [{ cond: 'true', effects: `SetupAndShowTutorialPanel("${it.key}")` }] });
+  out = compile(m, ix);
+  ok(!out.warnings.some(w => w.includes('Nothing opens it')) && !out.errors.some(e => e.includes(it.key)), 'opened by a change (which accepts the mod’s panel): ' + errs(out) + warns(out));
+  const { kindOptions } = await import('../src/lib/luafns.ts');
+  ok(kindOptions('tutorialPanel', { ix, mod: m })[0]?.value === it.key, 'the picker offers it first');
+  it.pages = [{ heading: '', picture: '', text: '' }];
+  ok(compile(m, ix).errors.some(e => e.includes('neither a heading nor a text')), 'an empty page is an error');
+}
+
 // ---- Round trip: the runtime merges what the forms wrote into the game's files ----
 {
   const m = project();
@@ -302,6 +438,11 @@ for (const id of ['routineedit', 'characteredit', 'mapplaceedit']) {
   add(m, 'characteredit', 'Hugo', { record: 'Hugo Ravero', newRole: 'Former Grand Vizier', gamePortrait: 'Portraits/p_alma' }, ['record']);
   const ln = add(m, 'resource', 'Lean police', { kind: 'amount', amountLine: LINE.NameInDatabase, amountFrom: 'fixed', amount: -1 }, ['amountLine']);
   add(m, 'mapplaceedit', 'Porte', { record: PLACE.NameInDatabase, newTitle: 'Drazon', statuses: [{ status: 'City_Riots', rule: 'RiziaDLC.Strike == true' }], dropGroups: [{ group: 'Cities_Plague' }] }, ['record']);
+  add(m, 'storyflags', 'Panels', { NewsPanel: 'on', CodexPanel: 'off' });
+  const who = add(m, 'cabinet', 'Lena Voss', { gamePicture: 'Codex Entries/c_vina' });
+  const post = add(m, 'govpost', 'Minister of Bridges', { page: 'Page_Council', place: '0', holder: who.key });
+  const seg = add(m, 'rowsedit', 'Bridges', { target: '$new', segAt: '1', rows: [{ text: 'The bridge stands.', rule: 'true' }], otherwise: '' });
+  const help = add(m, 'helppanel', 'Help', { pages: [{ heading: 'One', picture: '', text: 'First.' }] });
   const out = compile(m, ix);
   ok(out.errors.length === 0, 'the round-trip mod compiles: ' + errs(out));
   const here = dirname(fileURLToPath(import.meta.url));
@@ -332,6 +473,15 @@ for (const id of ['routineedit', 'characteredit', 'mapplaceedit']) {
       const t = read('MapTokenData')[0];
       ok(t.MapTokenProperties.Title === 'Drazon' && JSON.stringify(t.StatusEffectsProperties.ConditionalStatusEffectGroups) === JSON.stringify(['Cities_Strike', patches(out, 'ConditionalTokenStatusEffectGroupData')[0].NameInDatabase]), 'merged place: ' + JSON.stringify(t));
       ok(read('ConditionalTokenStatusEffectGroupData').length === 3, 'the mod’s status group is added');
+      const f = read('StoryPackDetails')[0].FeatureFlagProperties;
+      ok(f.NewsPanel === true && f.CodexPanel === false && f.JournalPanel === true, 'merged story panels: ' + JSON.stringify(f));
+      const pe = read('ConnectionData').find(x => x.NameInDatabase === who.key), po = read('ConnectionPositionData').find(x => x.NameInDatabase === post.key);
+      ok(pe?.ConnectionProperties.Name === 'Lena Voss' && pe.ConnectionProperties.ImagePath === 'Codex Entries/c_vina' && pe.Path === PERSON('x', 'x').Path, 'merged person (a full copy): ' + JSON.stringify(pe));
+      ok(po?.ConnectionPositionProperties.AssignedConnection === who.key && po.ConnectionPositionProperties.Name === 'Minister of Bridges', 'merged post: ' + JSON.stringify(po));
+      ok(JSON.stringify(read('AdvisorsPageData')[0].AdvisorsPageProperties.Positions) === JSON.stringify([post.key, 'Position_GrandVizier', 'Position_Treasury']), 'merged page: ' + JSON.stringify(read('AdvisorsPageData')[0]));
+      ok(JSON.stringify(read('SummaryData')[0].SummaryProperties.Segments) === JSON.stringify(['Rizia_SummarySegment_1', seg.key, 'Rizia_SummarySegment_2']) && read('SummarySegmentData').some(x => x.NameInDatabase === seg.key), 'merged summary: ' + JSON.stringify(read('SummaryData')[0]));
+      const tp = read('TutorialPanelData').find(x => x.NameInDatabase === help.key), tg = read('TutorialPageData').find(x => x.NameInDatabase === `${help.key}_Page1`);
+      ok(tp?.TutorialPanelProperties.Title === 'Help' && tp.TutorialPanelProperties.Pages.length === 1 && tg?.TutorialPageProperties.Description === 'First.', 'merged help panel: ' + JSON.stringify(tp) + JSON.stringify(tg));
       ok(!/problem|NOT /i.test(log), 'merged without problems: ' + log);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
