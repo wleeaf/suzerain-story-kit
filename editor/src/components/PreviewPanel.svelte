@@ -157,7 +157,7 @@
   .feed { flex: 1; min-height: 14rem; overflow: auto; display: flex; flex-direction: column; }
   .strip { margin-top: auto; width: 100%; min-height: 12rem; font-size: .95rem; border-radius: 8px 8px 0 0; border-bottom: none; }
   .strip.idle { display: flex; flex-direction: column; }
-  .sys { display: flex; gap: .6rem; align-items: flex-start; margin: .2rem 0 0; font: 400 .92rem/1.45 var(--body); color: var(--text-2); }
+  .sys { display: flex; gap: .6rem; align-items: flex-start; margin: .2rem 0 0; font: 400 .92rem/1.45 var(--body); color: var(--telex-ink-2); }
   .glyph { flex: none; display: grid; place-items: center; width: 1.2rem; height: 1.45rem; font: 700 .8rem/1 var(--body); color: var(--accent); }
   .sys.warn { color: var(--bad); }
   .sys.warn .glyph { color: var(--bad); }
@@ -166,14 +166,14 @@
   .choices li { padding-top: .12rem; padding-bottom: .12rem; }
   .choices li::before { top: .5rem; }
   .choices li::after { top: .32rem; }
-  .choices button { all: unset; display: block; cursor: pointer; font: 400 .95rem/1.45 var(--script); color: var(--text); padding: .18rem .4rem; margin-left: -.4rem; border-radius: 4px; }
+  .choices button { all: unset; display: block; cursor: pointer; font: 400 .95rem/1.45 var(--script); color: var(--telex-ink); padding: .18rem .4rem; margin-left: -.4rem; border-radius: 4px; }
   .choices button:hover:not(:disabled), .choices button:focus-visible { background: var(--accent-soft); }
   .choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .choices button:disabled { cursor: default; }
   .choices.decided li::before { content: "✓"; display: grid; place-items: center; font: 700 .8rem/1 var(--body); color: var(--accent); }
   @keyframes print { from { visibility: hidden; } }
   .mem { margin: 0 0 .5rem; font: 600 .82rem/1.4 var(--body); color: var(--good); animation: print .01s var(--d, 0ms) backwards; }
-  .end { text-align: center; margin: .9rem 0 0; font: 600 .85rem/1.3 var(--body); color: var(--muted); animation: print .01s var(--d, 0ms) backwards; }
+  .end { text-align: center; margin: .9rem 0 0; font: 600 .85rem/1.3 var(--body); color: var(--telex-dim); animation: print .01s var(--d, 0ms) backwards; }
   .err { color: var(--bad); font: 600 .9rem/1.4 var(--body); animation: print .01s var(--d, 0ms) backwards; }
   .cont { margin: .2rem 0 0; animation: print .01s var(--d, 0ms) backwards; }
 

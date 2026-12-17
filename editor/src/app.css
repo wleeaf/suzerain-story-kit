@@ -6,7 +6,7 @@
    working. Two themes, light and dark, share these names: components use only the variables, never a colour of their
    own, except in the game previews, which keep the game's look in both themes. */
 
-:root, .telex, .game-look {
+:root, .game-look {
   /* surfaces: --bg is the chrome (bars, sidebar), --surface the work area */
   --bg: #f4f4f3; --surface: #ffffff; --surface-2: #f7f7f6;
   --line: #e1e2e4; --line-2: #ececeb; --field-line: #c4c7cc;
@@ -20,6 +20,8 @@
 
   /* text */
   --text: #18191b; --text-2: #3d4045; --muted: #63676f; --placeholder: #8a8e95; --faint: #a4a8ae; --typed: var(--text);
+  /* the telex: the conversation previews, typed on a strip of warm paper (a dark strip in the dark theme) */
+  --telex-paper: #fffdf7; --telex-ink: #1d1c19; --telex-ink-2: #4a473f; --telex-dim: #8a857a; --telex-rule: #e7e1d2;
 
   /* states */
   --good: #2b7446; --good-soft: #eaf4ed; --good-line: #c9e3d2; --dot-good: #3f9d5d;
@@ -65,8 +67,8 @@
 
 /* The dark theme: the same names on near-black greys, the orange lifted so it reads on them. index.html sets
    data-theme before the first paint from the writer's choice (System, Light, Dark) or the system's preference, and
-   lib/theme.svelte.ts keeps it up to date. The game previews (.telex, .game-look) take the light values above again,
-   since they imitate how the game prints its words. */
+   lib/theme.svelte.ts keeps it up to date. The game's cards (.game-look) take the light values above again, since
+   they imitate how the game prints them; the telex (the conversation previews) has a dark strip of its own. */
 :root[data-theme="dark"] {
   --bg: #131416; --surface: #1a1c1f; --surface-2: #212327;
   --line: #2d3035; --line-2: #25282c; --field-line: #40444b;
@@ -77,6 +79,7 @@
   --link: #ff8a57;
 
   --text: #e6e7e9; --text-2: #c3c6cb; --muted: #949aa2; --placeholder: #737980; --faint: #5d636b;
+  --telex-paper: #1f1f1d; --telex-ink: #ebe7dc; --telex-ink-2: #c4bfb2; --telex-dim: #8d887c; --telex-rule: #36352f;
 
   --good: #74c48f; --good-soft: #1a2b20; --good-line: #2c4a36; --dot-good: #4fb873;
   --warn: #e0b765; --warn-soft: #2e2619; --warn-line: #54442a; --warn-mark: #c99a45;
@@ -98,7 +101,7 @@
 
 .game-look { color: var(--text); }
 /* a game preview: a clear frame so it sits well on the dark page */
-:root[data-theme="dark"] .telex, :root[data-theme="dark"] .game-look { box-shadow: 0 0 0 1px #000; }
+:root[data-theme="dark"] .game-look { box-shadow: 0 0 0 1px #000; }
 
 * { box-sizing: border-box; }
 html { font-size: 13.5px; }
@@ -238,19 +241,19 @@ details[open] > summary::before { transform: none; }
 .dropdown:not(.placed) { visibility: hidden; }
 
 /* the game's words, as a preview prints them */
-.telex { position: relative; color: var(--text); font-family: var(--script); font-size: 1.04rem; line-height: 1.5; padding: .9rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.telex { position: relative; color: var(--telex-ink); font-family: var(--script); font-size: 1.04rem; line-height: 1.5; padding: .9rem 1rem; background: var(--telex-paper); border: 1px solid var(--telex-rule); border-radius: 6px; }
 .telex .tx-who { font-weight: 700; text-transform: uppercase; letter-spacing: .03em; font-size: .95rem; }
 .telex .tx-line { margin: 0 0 .8rem; }
 .telex .tx-text { padding-left: 1rem; }
-.telex .tx-narr { font-style: italic; color: var(--text-2); padding-left: 0; }
-.telex .tx-head { white-space: nowrap; overflow: hidden; display: flex; justify-content: space-between; gap: .6rem; font: 500 .85rem/1 var(--body); color: var(--muted); border-bottom: 1px solid var(--line-2); padding-bottom: .5rem; margin-bottom: .85rem; }
+.telex .tx-narr { font-style: italic; color: var(--telex-ink-2); padding-left: 0; }
+.telex .tx-head { white-space: nowrap; overflow: hidden; display: flex; justify-content: space-between; gap: .6rem; font: 500 .85rem/1 var(--body); color: var(--telex-dim); border-bottom: 1px dashed var(--telex-rule); padding-bottom: .5rem; margin-bottom: .85rem; }
 .telex .tx-ballot { list-style: none; margin: .2rem 0 .9rem; padding: 0; counter-reset: b; }
 .telex .tx-ballot li { counter-increment: b; position: relative; padding: .18rem 0 .18rem 3rem; }
-.telex .tx-ballot li::before { content: ""; position: absolute; left: .15rem; top: .38rem; width: .95rem; height: .95rem; border: 1.5px solid var(--text-2); border-radius: 3px; background: var(--surface); }
+.telex .tx-ballot li::before { content: ""; position: absolute; left: .15rem; top: .38rem; width: .95rem; height: .95rem; border: 1.5px solid var(--telex-ink-2); border-radius: 3px; background: var(--telex-paper); }
 .telex .tx-ballot li::after { content: counter(b, upper-alpha) "."; position: absolute; left: 1.55rem; top: .18rem; font-weight: 700; }
 .telex .tx-ballot li.picked::before { content: "✓"; display: grid; place-items: center; font: 700 .85rem/1 var(--body); color: var(--accent); }
 .telex .tx-ballot li.faded { opacity: .45; }
-.telex .tx-note { font: 500 .85rem/1.4 var(--body); color: var(--muted); border-top: 1px solid var(--line-2); padding-top: .45rem; margin: .2rem 0 .7rem; }
+.telex .tx-note { font: 500 .85rem/1.4 var(--body); color: var(--telex-dim); border-top: 1px dashed var(--telex-rule); padding-top: .45rem; margin: .2rem 0 .7rem; }
 
 /* ---------- the content forms: parts, sentence rows and bands (shared by every form) ---------- */
 h2.part, h3.part { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .6rem; padding-bottom: .35rem; border-bottom: 1px solid var(--line);
