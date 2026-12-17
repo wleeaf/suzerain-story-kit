@@ -61,7 +61,7 @@ public static class Plugin
     static void PtPatches()
     {
         Patch(typeof(PtLine1), typeof(PtLine2), typeof(PtLine3), typeof(PtChoice1), typeof(PtChoice2), typeof(PtChoice3), typeof(PtWarEndButton), typeof(PtFinish), typeof(PtFinishWar),
-            typeof(PtMusic), typeof(PtSound), typeof(PtStopMusic), typeof(PtLookAt));
+            typeof(PtMusic), typeof(PtSound), typeof(PtStopMusic), typeof(PtLookAt), typeof(PtCardShot));
     }
 
     static void Patch(params Type[] patches)
@@ -99,7 +99,7 @@ public static class Plugin
         MapPaintBridge.Update();
         WarMapPrep.Update();
         WarIndexStart.Update();
-        if (Playtest.Armed) Playtest.Update();
+        if (Playtest.Armed) { PtCardShot.Update(); Playtest.Update(); }
     }
 }
 

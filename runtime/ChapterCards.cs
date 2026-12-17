@@ -71,3 +71,28 @@ static class ChapterOnEvaluate
         try { ChapterCards.Evaluated(); } catch (Exception e) { Plugin.Log.Warning("Chapters: " + e.Message); }
     }
 }
+
+/// <summary>Playtest only: every chapter card (the game's turn cards and the mods' chapters) photographed once it has
+/// faded in.</summary>
+[HarmonyPatch(typeof(FadePanel), nameof(FadePanel.Setup))]
+static class PtCardShot
+{
+    static float _at = -1;
+    static string _title;
+    static void Postfix(string titleText)
+    {
+        if (!Playtest.Armed) return;
+        _at = Time.realtimeSinceStartup + 1.6f;
+        _title = titleText;
+    }
+
+    /// <summary>From Plugin.Update while a playtest runs.</summary>
+    public static void Update()
+    {
+        if (_at < 0 || Time.realtimeSinceStartup < _at) return;
+        _at = -1;
+        var name = new string((_title ?? "").Where(char.IsLetterOrDigit).Take(24).ToArray());
+        Plugin.Log.Msg($"[Playtest] chapter card on screen: \"{_title}\"");
+        Playtest.Shot("card_" + name);
+    }
+}
