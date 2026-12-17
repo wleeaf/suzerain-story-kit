@@ -1039,7 +1039,10 @@ public static class Playtest
             case "collection":
             {
                 // The escape menu's collections page, on the keepsake.
-                var p = Find<EscapeMenuPanel>(); p.Show(); p.OnCollectionsClick(name);
+                // (the collections button works once the menu is open: pressed a second after it opens)
+                var p = Find<EscapeMenuPanel>(); p.Show();
+                float t0 = now; bool pressed = false; _shownAt = now + 4.5f;
+                _scroll = () => { if (!pressed && Time.realtimeSinceStartup > t0 + 1.2f) { pressed = true; p.OnCollectionsClick(name); } };
                 _shown = () => { try { p.OnHeaderBackClick(); } catch { } p.Hide(); }; break;
             }
             case "place":

@@ -77,22 +77,26 @@ static class ChapterOnEvaluate
 [HarmonyPatch(typeof(FadePanel), nameof(FadePanel.Setup))]
 static class PtCardShot
 {
-    static float _at = -1;
+    /// <summary>The card fades in and out: photographed three times.</summary>
+    static readonly float[] After = { 0.8f, 2.2f, 3.6f };
+    static float _start = -1;
+    static int _next;
     static string _title;
     static void Postfix(string titleText)
     {
         if (!Playtest.Armed) return;
-        _at = Time.realtimeSinceStartup + 1.6f;
+        _start = Time.realtimeSinceStartup;
+        _next = 0;
         _title = titleText;
     }
 
     /// <summary>From Plugin.Update while a playtest runs.</summary>
     public static void Update()
     {
-        if (_at < 0 || Time.realtimeSinceStartup < _at) return;
-        _at = -1;
-        var name = new string((_title ?? "").Where(char.IsLetterOrDigit).Take(24).ToArray());
-        Plugin.Log.Msg($"[Playtest] chapter card on screen: \"{_title}\"");
-        Playtest.Shot("card_" + name);
+        if (_start < 0 || Time.realtimeSinceStartup < _start + After[_next]) return;
+        var name = new string((_title ?? "").Replace("<br>", " ").Where(char.IsLetterOrDigit).Take(24).ToArray());
+        if (_next == 0) Plugin.Log.Msg($"[Playtest] chapter card on screen: \"{_title}\"");
+        Playtest.Shot($"card_{name}_{_next + 1}");
+        if (++_next == After.Length) _start = -1;
     }
 }
