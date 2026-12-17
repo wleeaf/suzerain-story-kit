@@ -1141,10 +1141,50 @@ public static class Playtest
                 if (name.Length > 0) _scroll = () => JournalEntries(p, name, quiet: true);
                 _shown = () => { if (jt != null) jt.isOn = false; else if (nav != null) nav.OnJournalToggleValueChanged(false); else p.OnCloseButtonClick(); }; break;
             }
+            case "connections":
+            {
+                // The government panel, opened as its HUD button opens it; "connections:Page_Council" turns to a page.
+                // The posts each page lists, and who holds them, are written to the transcript.
+                var p = Find<ConnectionsPanel>();
+                var nav = Find<NavigationPanel>();
+                if (nav != null) nav.OnConnectionsToggleValueChanged(true); else { p.Setup(); p.Show(); }
+                if (name.Length > 0) try { p.GoToConnectionsPage(name); } catch (Exception e) { Say($"  connections: no page {name} ({e.Message})"); }
+                _then = () => Say("  " + ConnectionPosts());
+                _shown = () => { if (nav != null) nav.OnConnectionsToggleValueChanged(false); else p.OnCloseButtonClick(); }; break;
+            }
+            case "tutorial":
+            {
+                // A tutorial (help) panel, as "Open tutorial panel" opens it; "tutorial:Name/2" turns to its third page.
+                var parts = name.Split('/');
+                var p = Find<TutorialPanel>(); p.SetupAndShowTutorialPanel(parts[0]);
+                if (parts.Length > 1 && int.TryParse(parts[1], out var pg)) for (int k = 0; k < pg; k++) p.IncrementPageIndex(1);
+                _shownName = "tutorial_" + System.Text.RegularExpressions.Regex.Replace(name, @"[^A-Za-z0-9_.-]", "_");
+                _shown = () => p.OnCloseButtonClick(); break;
+            }
             default: Say($"  show: unknown panel {what}"); return;
         }
         Say($"  show {what}");
     }
+
+    /// <summary>Each page of the government panels and its posts: "Page: Post = person (name), …".</summary>
+    static string ConnectionPosts()
+    {
+        var people = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var c in EntityDataManager.ConnectionData) if (c != null) people[c.NameInDatabase] = c.ConnectionProperties?.Name;
+        var posts = new Dictionary<string, ConnectionPositionData>(StringComparer.Ordinal);
+        foreach (var c in EntityDataManager.ConnectionPositionData) if (c != null) posts[c.NameInDatabase] = c;
+        string Post(string n) => posts.TryGetValue(n, out var c) ? $"{c.ConnectionPositionProperties?.Name} = {c.ConnectionPositionProperties?.AssignedConnection}{(people.TryGetValue(c.ConnectionPositionProperties?.AssignedConnection ?? "", out var who) ? $" ({who})" : "")}" : $"{n}: not found";
+        var o = new List<string>();
+        foreach (var pg in EntityDataManager.AdvisorsPageData) if (pg != null && Watched(pg.NameInDatabase))
+        {
+            var names = new List<string>();
+            var ps = pg.AdvisorsPageProperties?.Positions;
+            if (ps != null) foreach (var n in ps) names.Add(Post(n));
+            o.Add($"{pg.NameInDatabase}: " + string.Join(" | ", names));
+        }
+        return o.Count > 0 ? string.Join("\n  ", o) : "connections: no watched page";
+    }
+    static bool Watched(string n) => PlaytestProbe.Watch.Count == 0 || PlaytestProbe.Watch.Any(w => n?.StartsWith(w, StringComparison.Ordinal) == true);
 
     static string ShowArticle(NewsPanel p, string name)
     {
