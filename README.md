@@ -180,6 +180,8 @@ fields left out are filled in) with ids of the mod's own, and may use these plac
 | `replaceText` | `text` and/or `menuText`; or `entry`, `nodes` with a `"$copyOf": "$anchor"` node | changes the line in place, or puts a condition in front choosing between a copy with the new text and the game's line |
 | `redirect` | `to: {"id", "expect"}`, optional `entry`, `nodes` | the anchor goes on to another line of the same dialogue (behind a condition if given) |
 | `addScene` | `entry` (a `FlowFragment`), `nodes` | a container with its own start node after the anchor; it goes on to `$next`, or ends the conversation |
+| `setCode` (0.3.0) | `expression`, `mode` (`set`, `append`, `and`, `or`), optional `only` | the anchor, a game instruction or condition, gets new Lua in place: set (`""` removes an instruction's changes; `"true"` lets a condition always through), added after an instruction's own, or combined with a condition's rule; with `only` (a rule), the runtime writes the game's code and the new one side by side behind it |
+| `relink` (0.3.0) | a jump: `from` (its target now), `to`; any other node: `pin`, `from` and/or `to` | a jump goes to another node of the same conversation; otherwise on that pin the link to `from` goes to `to`, or `to` is added, or `from` is removed (a pin other than a condition's is never left empty) |
 
 Any op may link its new nodes to lines of the game beside the anchor by their ids, listed with their fingerprints in
 `"links": [{"id", "expect"}]` and checked like `to`. The editor writes this for a "Continue at" a game line inside the
@@ -195,6 +197,16 @@ which mod's edit came after which (`alsoEditedBy`). A later edit of the same mod
 the title and text fields of the records above, so the editor can show the game's script and records without
 shipping them. The files are stamped like the game index and written atomically. `tools/dialogue-index.py <game json
 dir> <out dir> [stamp]` and `MergeTest --dialogue-index` build the same files from extracted game data.
+
+Any node of the conversation may be the anchor: a line, an instruction, a condition, a hub, a connector, a jump, or a
+fragment inside it (`replaceText` only a line; nothing can go after a jump). Story Kit 0.3.0 adds `setCode` and
+`relink`, and the prologue below.
+
+**The prologue.** From dialogue index format 10 (Story Kit 0.3.0), each story's prologue
+(`StoryPackConfigurationProperties.PrologueConversation`) is listed like the epilogue, as a conversation named
+`$prologue:<pack>` (kind `prologue`), and `_ConversationEdits` ops may name it. Its slides are `PrologueImage("…")`
+instructions (a game picture such as `Prologue/pe_city`, a mod picture as `mod:<id>/<name>`, or `""` for none) and
+its timeline steps `AdvanceTimeline()` instructions: `setCode` changes them, `addChanges` adds more.
 
 **The epilogue.** A story's epilogue (`StoryPackConfigurationProperties.EpilogueConversation` of its story pack
 details) is not a story fragment, so it has no conversation record of its own. The dialogue index lists it as a
