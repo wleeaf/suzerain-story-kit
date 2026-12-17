@@ -1,7 +1,6 @@
 <script lang="ts">
   // The form of any content type, drawn from its schema (lib/types): the printed head, the title, then each part
   // with its numbered fields, and an Advanced part with the internal name.
-  import DocHead from './DocHead.svelte';
   import FormField from './FormField.svelte';
   import { app } from '../lib/state.svelte.ts';
   import { type Item, uniqueKey } from '../lib/model.ts';
@@ -11,6 +10,8 @@
   import type { Field } from '../lib/types/schema.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
+  /** The paragraph about this kind of form, behind the "?" beside its name. */
+  let about = $state(false);
   const ty = $derived(typeById(item.type)!);
   const visible = (f: Field) => !f.show || f.show(item);
   // Fields are numbered through the whole form; the title is 1, "when and where" takes three numbers.
@@ -43,13 +44,13 @@
 </script>
 
 <article class="itemform">
-  <DocHead label={ty.label[0].toUpperCase() + ty.label.slice(1)} />
+  <p class="kind">{ty.label[0].toUpperCase() + ty.label.slice(1)}<button class="qmark" type="button" aria-expanded={about} aria-label="About this form" title="About this form" onclick={() => (about = !about)}>?</button></p>
+  {#if about}<p class="help">{ty.help}</p>{/if}
   <header class="head boxes">
     <label class="box titlebox"><span>1. {ty.title.label}</span>
       <input class="title" value={item.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} onchange={titleDone} placeholder={ty.title.placeholder} />
       <small>{ty.title.hint}</small></label>
   </header>
-  <p class="help">{ty.help}</p>
 
   {#each main as { p, i }, k}
     <section class="part">
@@ -66,8 +67,8 @@
     </section>
   {/each}
 
-  <details class="adv">
-    <summary><span class="pn" aria-hidden="true">Part {letter(main.length)}</span>Advanced</summary>
+  <details class="more-options adv">
+    <summary>More options</summary>
     <div class="inner">
       {#each adv as { p }}
         <div class="srows">{#each p.fields as f}{#if visible(f)}<FormField field={f} bind:item top />{/if}{/each}</div>
@@ -80,15 +81,11 @@
 
 <style>
   .itemform { max-width: 56rem; margin: 0 auto; }
-  .head { grid-template-columns: 1fr; margin-bottom: .6rem; }
-  .title { font-size: 1.3rem; font-weight: 650; min-height: 2.8rem; }
-  .help { color: var(--muted); font-size: .95rem; margin: 0 0 2rem; max-width: 44rem; }
-  .part { margin: 0 0 2.2rem; }
+  .kind { margin: 0 0 .35rem; color: var(--muted); display: flex; align-items: center; }
+  .head { grid-template-columns: 1fr; margin-bottom: 1.4rem; }
+  .title { font-size: 1.2rem; font-weight: 600; }
+  .help { color: var(--text-2); margin: 0 0 1rem; max-width: 46rem; padding: .5rem .75rem; border-left: 2px solid var(--accent); background: var(--surface-2); }
+  .part { margin: 0 0 1.8rem; }
   .solo > :global(.band) { border-top: 1px solid var(--rule); }
-  .adv { margin-top: 2.6rem; }
-  .adv > summary { display: flex; align-items: center; gap: .6rem; padding: .3rem 0 .45rem; border-bottom: 1px solid var(--line); font-size: 1.2rem; font-weight: 700; color: var(--text); }
-  .adv > summary:hover { color: var(--accent-2); }
-  .adv .inner { padding: 1.1rem 0 .3rem; display: flex; flex-direction: column; gap: 1.1rem; animation: open .25s var(--ease); }
-  @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
-
+  .adv .inner { padding: .4rem 0 .3rem; display: flex; flex-direction: column; gap: 1rem; }
 </style>

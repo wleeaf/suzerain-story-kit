@@ -79,29 +79,33 @@
     if (j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
   }
+  /** The field's help, behind the "?" beside its caption (its title shows it on hover too). */
+  let help = $state(false);
 </script>
+
+{#snippet q()}{#if f.hint}<button class="qmark" type="button" aria-expanded={help} aria-label="Help: {f.label}" title={f.hint} onclick={e => { e.preventDefault(); help = !help; }}>?</button>{/if}{/snippet}
 
 {#if f.kind === 'placement'}
   <WhenWhere bind:placement={item.placement} bind:token={item.token} bind:condition={item.condition} bind:order={item.order} canOrder self={item.key} n={Number(n) || 1}
     word={f.word ?? typeById(item.type)?.label ?? 'item'} openedBy={f.openedBy} />
 {:else if f.kind === 'warboard'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <WarBoard bind:item />
   </div>
 {:else if f.kind === 'warmap'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <WarMapEditor bind:item />
   </div>
 {:else if f.kind === 'mappaint'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <MapPaintPreview bind:item />
   </div>
 {:else if f.kind === 'list'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     {#if item[f.key].length === 0}<p class="none">None yet.</p>{/if}
     <ol class="rows">
       {#each item[f.key] as _, i (i)}
@@ -128,34 +132,34 @@
   <ConvEditView bind:item />
 {:else if f.kind === 'recordedit'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <RecordEdit bind:item />
   </div>
 {:else if f.kind === 'original'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <GameOriginal bind:item paths={f.path(item).split('|')} />
   </div>
 {:else if f.kind === 'recshow'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <RecShow top={self} at={f.at(item, parent)} empty={f.empty} />
   </div>
 {:else if f.kind === 'preview'}
   {@const rows = f.rows(item, app.index, app.mod)}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     {#if rows.length}<ul class="preview">{#each rows as r}<li class:on={r.on}><code>{r.text}</code></li>{/each}</ul>{:else}<p class="none">{f.empty}</p>{/if}
   </div>
 {:else if f.kind === 'reactions'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <Reactions bind:reactions={item[f.key]} />
   </div>
 {:else}
   <div class="srow" class:tall={f.kind === 'rule' || f.kind === 'changes' || f.kind === 'longtext'}>
-    {#if typed}<label class="slab" for="{uid}-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</label>
-    {:else}<span class="slab"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span>{/if}
+    {#if typed}<label class="slab" for="{uid}-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</label>
+    {:else}<span class="slab"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{/if}
     <div class="sctl">
       {#if f.kind === 'text'}
         <input id="{uid}-in" bind:value={item[f.key]} placeholder={f.placeholder} />
@@ -188,7 +192,7 @@
         <div class="grow"><VarPicker bind:value={item[f.key]} type={memType} placeholder="Pick {memType ? MEM_WORD[memType] : 'a memory item'}" /></div>
         <button class="small" onclick={makeMemory} title="Adds a new item to your story memory and picks it">Make a new one</button>
       {/if}
-      <small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : f.hint}{#if oldDx}{' '}The texts of the game’s panels, map and top bar aren’t listed: your dialogue index is from Story Kit 0.1.0. Start the game once with Story Kit 0.2.0, then connect the StoryMods folder again (Set up, step 3).{/if}</small>
+      {#if help || unknownPick || oldDx}<small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : help ? f.hint : ''}{#if oldDx}{' '}The texts of the game’s panels, map and top bar aren’t listed: your dialogue index is from Story Kit 0.1.0. Start the game once with Story Kit 0.2.0, then connect the StoryMods folder again (Set up, step 3).{/if}</small>{/if}
     </div>
   </div>
 {/if}
@@ -200,24 +204,22 @@
   .sctl > .swatch { flex: 0 0 3rem; min-width: 0; padding: .2rem; cursor: pointer; }
   .shint.bad { color: var(--bad); font-weight: 600; }
   /* a clause band: a full-width section of the form with its own sub-rows */
-  .band { border: 1px solid var(--rule); border-top: none; background: color-mix(in srgb, var(--surface) 25%, transparent); padding: .6rem .7rem .8rem; }
+  .band { border: 1px solid var(--rule); border-top: none; padding: .55rem .7rem .7rem; }
   :global(.srows) > .band:first-child { border-top: none; }
   .bandhead { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .55rem; }
-  .slab-in { font: 700 .82rem/1.2 var(--caps); color: var(--form); }
-  .slab-in i { font-style: normal; margin-right: .35rem; }
-  .bandhead small { color: var(--muted); font-size: .84rem; }
-  .none { margin: 0 0 .5rem; color: var(--muted); font: italic 400 .95rem/1.4 var(--type); }
+  .slab-in { font-weight: 500; color: var(--text-2); }
+  .slab-in i { font-style: normal; margin-right: .35rem; color: var(--faint); font-weight: 400; }
+  .bandhead small { color: var(--muted); font-size: .93rem; }
+  .none { margin: 0 0 .5rem; color: var(--muted); }
   .preview { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; max-height: 18rem; overflow: auto; }
   .preview li { padding: .2rem .45rem; border-left: 3px solid transparent; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
-  .preview li.on { border-left-color: var(--k-choice); color: var(--text); background: color-mix(in srgb, var(--surface) 56%, transparent); }
+  .preview li.on { border-left-color: var(--accent); color: var(--text); }
   .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
-  .sub { position: relative; border-left: 4px solid var(--k-choice); padding-left: .55rem; animation: rise .25s var(--ease) backwards; }
-  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  .sub { position: relative; border-left: 2px solid var(--line); padding-left: .6rem; }
   .subhead { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
-  .subno { font: 800 1rem/1 var(--stencil); color: var(--k-choice); }
+  .subno { font-weight: 500; color: var(--text-2); }
   .tools { display: flex; gap: .1rem; }
   .tools button { padding: .2rem .45rem; color: var(--muted); }
   .tools .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
-  .add { margin-top: .7rem; border-style: dashed; }
-  .add:hover:not(:disabled) { border-style: solid; }
+  .add { margin-top: .6rem; }
 </style>
