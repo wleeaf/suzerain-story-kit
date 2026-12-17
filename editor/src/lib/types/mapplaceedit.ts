@@ -68,6 +68,8 @@ export const mapplaceedit: ContentType = {
     ...(['newTitle', 'newSubtitle', 'newDescription'] as const).filter(k => String(it[k] ?? '').trim()).map(k => ({ newTitle: 'name', newSubtitle: 'subtitle', newDescription: 'description' })[k]),
     it.picture ? 'picture' : '', it.statuses.length ? `${it.statuses.length} status${it.statuses.length > 1 ? 'es' : ''}` : '', it.dropGroups.length ? `${it.dropGroups.length} taken off` : ''].filter(Boolean).join(' · '),
 
+  where: it => ({ where: it.record ? `On the map: ${it.record} and its information panel` : 'No place picked' }),
+
   check(it, ctx) {
     if (!it.record) { ctx.err('Pick the place of the game to change.'); return; }
     const words = [it.newTitle, it.newSubtitle, it.picture, it.newDescription, it.appendDescription].some(x => String(x ?? '').trim());

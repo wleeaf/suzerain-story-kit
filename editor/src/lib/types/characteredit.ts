@@ -55,6 +55,8 @@ export const characteredit: ContentType = {
   summary: it => !it.record ? 'no character picked'
     : [it.record, ...(['newName', 'newRole', 'newColour'] as const).filter(k => String(it[k] ?? '').trim()).map(k => ({ newName: 'name', newRole: 'role', newColour: 'colour' })[k]), it.portrait || it.gamePortrait ? 'portrait' : ''].filter(Boolean).join(' · '),
 
+  where: it => ({ where: it.record ? `Wherever ${it.record} appears: conversations, the decree panel’s reactions, the codex` : 'No character picked' }),
+
   check(it, ctx) {
     if (!it.record) { ctx.err('Pick the character of the game to change.'); return; }
     const c = String(it.newColour ?? '').trim();

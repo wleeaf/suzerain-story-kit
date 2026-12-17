@@ -77,6 +77,8 @@ export const rowsedit: ContentType = {
   summary: it => it.target === NEW_SEGMENT ? `a new segment of ${it.rows?.length ?? 0} row${it.rows?.length === 1 ? '' : 's'}${it.segAt !== '' ? `, place ${Number(it.segAt) + 1}` : ', last'}`
     : `${it.rows?.length ?? 0} row${it.rows?.length === 1 ? '' : 's'} ${it.at === 'after' ? `after ${Number(it.after) || 0} of` : 'before'} ${it.target ? nameOf(it.target) : 'nothing picked'}`,
 
+  where: it => ({ where: it.target === NEW_SEGMENT || String(it.target ?? '').startsWith('Summary') ? 'The summary page, after the epilogue' : 'The compass page, after the epilogue', when: 'at the end of the story' }),
+
   check(it, ctx) {
     const file = fileOf(String(it.target ?? ''));
     if (!it.target) { ctx.err('Pick the summary segment or the title your rows go into.'); return; }

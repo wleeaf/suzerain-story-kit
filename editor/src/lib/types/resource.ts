@@ -92,6 +92,8 @@ export const resource: ContentType = {
     : amounts(it) ? `${it.amountLine || 'a game line'}: ${it.amountFrom === 'memory' ? `the value of ${it.amountVar || 'a memory item'}` : `${Number(it.amount) > 0 ? '+' : ''}${Number(it.amount) || 0}`} per turn`
     : `${it.amountFrom === 'memory' ? `${it.amountVar || 'a memory item'} of` : `${Number(it.amount) > 0 ? '+' : ''}${Number(it.amount) || 0}`} ${sources.stats(ix, mod).find(s => s.value === it.stat)?.label ?? 'of a resource'} per turn`,
 
+  where: () => ({ where: 'The top bar: hover the stat to see its lines per turn', when: 'every turn while it holds' }),
+
   check(it, ctx) {
     if (hides(it)) {
       const name = String(it.gameLine ?? '').trim();

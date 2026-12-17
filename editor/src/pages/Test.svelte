@@ -84,7 +84,7 @@
         const what = it.file ? `${fileName(it.file).toLowerCase()} “${it.record}”` : 'no record picked';
         return { where: it.mode === 'new' ? `Wherever the game shows its ${it.file ? fileName(it.file).toLowerCase() : 'record'}s: your ${it.key}, made from ${what}` : it.remove ? `Nowhere: it removes the ${what}` : `Wherever the game shows the ${what}` };
       }
-      default: { const ty = typeById(it.type); return { where: ty ? `Where the game shows ${ty.plural.toLowerCase()}` : '' }; }
+      default: { const ty = typeById(it.type); return ty?.where?.(it) ?? { where: ty ? `Where the game shows ${ty.plural.toLowerCase()}` : '' }; }
     }
   }
   function stepOf(frag: string): string {

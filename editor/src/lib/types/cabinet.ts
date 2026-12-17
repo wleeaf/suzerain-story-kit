@@ -81,6 +81,8 @@ export const cabinet: ContentType = {
   defaults: () => ({ role: '', picture: '', gamePicture: '', party: '', partyPicture: '', startPost: '' }),
   summary: it => [it.startPost ? `holds ${it.startPost}` : 'no post yet', it.picture || it.gamePicture ? 'picture' : 'no picture'].join(' · '),
 
+  where: it => ({ where: it.startPost ? `The government panel (the button on the right of the map), in ${it.startPost}` : 'The government panel, once a change puts them in a post' }),
+
   check(it, ctx) {
     if (!it.title.trim()) ctx.err('They have no name.');
     if (!it.picture && !it.gamePicture) ctx.warn('They have no picture: the panel shows an empty frame.');
@@ -127,6 +129,8 @@ export const govpost: ContentType = {
   ],
   defaults: () => ({ page: '', place: '', holder: '', hideVacant: false }),
   summary: it => `${it.page || 'no page'} · ${it.holder ? `held by ${it.holder}` : 'vacant'}`,
+
+  where: it => ({ where: `The government panel (the button on the right of the map)${it.page ? `, on ${it.page}` : ''}` }),
 
   check(it, ctx) {
     const list = pagesOf(ctx.pack);

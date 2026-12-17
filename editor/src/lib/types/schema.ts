@@ -95,6 +95,8 @@ export interface ContentType {
   compile: (item: Item, ctx: Ctx) => void;
   /** A short line for the overview list. */
   summary?: (item: Item, ix: GameIndex | null, mod: Mod) => string;
+  /** Where the player finds it in the game, and when (the Test page's list). */
+  where?: (item: Item) => { where: string; when?: string };
   /** Can be placed in the turn schedule (other items can be placed next to it). */
   placeable?: boolean;
   /** Internal names this item opens or shows by itself (a war's reports and event scenes), so they don't count as

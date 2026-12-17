@@ -36,6 +36,8 @@ export const helppanel: ContentType = {
     return `${n} page${n === 1 ? '' : 's'}${used ? '' : ' · nothing opens it yet'}`;
   },
 
+  where: () => ({ where: 'Over the map, as a tutorial panel', when: 'when a change of your mod opens it (“Open tutorial panel”)' }),
+
   check(it, ctx) {
     if (!it.title.trim()) ctx.err('It has no title.');
     if (!it.pages?.length) ctx.err('It has no pages. Add one.');

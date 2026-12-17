@@ -47,6 +47,8 @@ export const storyflags: ContentType = {
   migrate: it => { for (const [k] of FLAGS) if (!SWITCH.some(([v]) => v === it[k])) it[k] = 'keep'; },
   summary: it => FLAGS.filter(([k]) => it[k] !== 'keep').map(([k, l]) => `${l} ${it[k]}`).join(' · ') || 'nothing changed',
 
+  where: () => ({ where: 'The panel buttons on the right of the map', when: 'from the start of a new game' }),
+
   check(it, ctx) {
     const changed = FLAGS.filter(([k]) => it[k] === 'on' || it[k] === 'off');
     if (!changed.length) ctx.warn('It changes nothing yet. Turn a panel on or off.');

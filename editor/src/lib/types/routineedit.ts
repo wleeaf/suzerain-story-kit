@@ -82,6 +82,8 @@ export const routineedit: ContentType = {
     return [it.record, out ? `${out} taken out` : '', ch ? `${ch} changed` : '', it.added.length ? `${it.added.length} added` : ''].filter(Boolean).join(' · ');
   },
 
+  where: it => ({ where: it.record ? `Wherever the game’s routine ${it.record} has its effect` : 'No routine picked', when: it.record ? 'when the game checks or calls it' : '' }),
+
   check(it, ctx) {
     if (!it.record) { ctx.err('Pick the routine of the game to change.'); return; }
     const rows = it.rows as RowChange[];
