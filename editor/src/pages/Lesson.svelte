@@ -46,8 +46,17 @@
 <div class="page lesson">
   <div class="top">
     <a class="back" href="#/learn">← All lessons</a>
-    <nav class="dots" aria-label="Lessons">{#each LESSONS as l, k}<a href="#/learn/{l.id}" class:on={k === i} class:read={app.lessonsDone.includes(l.id)} title={l.title} aria-label="Lesson {k + 1}: {l.title}" aria-current={k === i ? 'page' : undefined}>{k + 1}</a>{/each}</nav>
+    <span class="step">{#if prev}<a href="#/learn/{prev.id}" title={prev.title}>← {i}</a>{/if}<b>{i + 1}</b> of {LESSONS.length}{#if next}<a href="#/learn/{next.id}" title={next.title}>{i + 2} →</a>{/if}</span>
   </div>
+  <details class="all">
+    <summary>Every lesson</summary>
+    <ol class="rows" aria-label="Lessons">
+      {#each LESSONS as l, k}
+        <li><a href="#/learn/{l.id}" class:on={k === i} aria-current={k === i ? 'page' : undefined}>
+          <span class="n">{k + 1}</span><span class="t">{l.title}</span><span class="r">{app.lessonsDone.includes(l.id) ? 'Read' : `${l.minutes} min`}</span></a></li>
+      {/each}
+    </ol>
+  </details>
   <p class="meta">Lesson {i + 1} of {LESSONS.length} · {lesson.minutes} min{#if app.lessonsDone.includes(lesson.id)} · <span class="pill good">Read</span>{/if}</p>
   <h1>{lesson.title}</h1>
   <p class="lead">{lesson.summary}</p>
@@ -109,12 +118,21 @@
   .plat button { min-height: 2.1rem; }
   .plat .sel, .plat .sel:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-  .back { font-weight: 600; }
-  .dots { display: flex; flex-wrap: wrap; gap: .25rem; }
-  .dots a { width: 1.9rem; height: 1.9rem; display: grid; place-items: center; font-size: .82rem; font-weight: 600; color: var(--text-2); text-decoration: none; border: 1px solid var(--line); border-radius: 50%; }
-  .dots a.read { border-color: var(--good); color: var(--good); }
-  .dots a.on { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
-  .dots a:hover:not(.on) { background: var(--accent-soft); }
+  .back { font-weight: 500; }
+  .back, .step a { text-decoration: none; }
+  .step { display: flex; align-items: baseline; gap: .6rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .step b { color: var(--text); font-weight: 500; }
+  .all { margin: .6rem 0 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .all summary { padding: .4rem 0; color: var(--muted); }
+  .all summary:hover { color: var(--text); }
+  .rows { list-style: none; margin: 0 0 .5rem; padding: 0; max-height: 22rem; overflow: auto; border-top: 1px solid var(--line-2); }
+  .rows a { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; gap: .6rem; padding: .28rem .4rem; color: var(--text); text-decoration: none; }
+  .rows li + li a { border-top: 1px solid var(--line-2); }
+  .rows a:hover { background: var(--hover); }
+  .rows a.on { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+  .rows .n { text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .rows .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rows .r { color: var(--muted); font-size: .93rem; }
   .meta { font-size: .9rem; color: var(--muted); margin: 1.6rem 0 .3rem; }
   h1 { font-size: clamp(1.8rem, 3vw, 2.3rem); }
   .text { font-size: 1.04rem; max-width: 42rem; }
