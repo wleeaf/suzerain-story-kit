@@ -236,7 +236,8 @@ public static class JsonMerge
                         else
                         {
                             var baseJson = cur ?? Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
-                            var why = it.TryGetProperty("$expect", out _) ? Unexpected(it, key, baseJson, vanilla?.Invoke(fieldKey), prev != null && prev != rec.ModId ? prev : null, rec) : null;
+                            var before = cur == null ? baseJson : Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
+                            var why = it.TryGetProperty("$expect", out _) ? Unexpected(it, key, baseJson, vanilla?.Invoke(fieldKey), prev != null && prev != rec.ModId ? prev : null, rec, before) : null;
                             if (why != null) { rec.NotExpected.Add($"{key}: {why}"); done = false; }
                             else { replace[gi] = Patch(baseJson, it, rec); rec.Patched.Add(key); }
                         }
@@ -493,7 +494,9 @@ public static class JsonMerge
 
     /// <summary>Why a patch's "$expect" fails (null when it holds). Checked against the game's own item when there is
     /// one; when only an earlier mod changed the value, the patch still applies and a problem says so.</summary>
-    static string Unexpected(JsonElement patch, string key, string currentJson, JsonObject vanilla, string earlierMod, MergeRecord rec)
+    /// <param name="beforeJson">The item as it was before this mod file (earlier mods' changes in it, this file's not);
+    /// null: the same as <paramref name="currentJson"/>.</param>
+    static string Unexpected(JsonElement patch, string key, string currentJson, JsonObject vanilla, string earlierMod, MergeRecord rec, string beforeJson = null)
     {
         if (!patch.TryGetProperty("$expect", out var ex)) return null;
         if (ex.ValueKind != JsonValueKind.Object) return "\"$expect\" must be an object {\"Group.Field\": \"fingerprint\"}";
@@ -511,13 +514,19 @@ public static class JsonMerge
             {
                 var (cp, cl) = Locate(current, p.Name, create: false);
                 var now = cp == null ? null : Get(cp, cl);
-                // A path through a list picks an element by its place: an earlier mod that added or took out elements
-                // before it moved another one there, so the change would land on the wrong one.
-                var shifted = Shifted(vanilla, current, p.Name);
-                if (Fingerprint.Value(now) != want && shifted != null)
-                    return $"{(earlierMod != null ? $"mod '{earlierMod}'" : "an earlier mod")} added to or took from the list {shifted}, so {p.Name} may be another element now; left out";
-                if (Fingerprint.Value(now) != want)
-                    rec.Problems.Add($"{key}: {p.Name} was already changed by {(earlierMod != null ? $"mod '{earlierMod}'" : "an earlier mod")}; this mod's change is applied on top");
+                if (Fingerprint.Value(now) == want) continue;
+                // Changed since the game's: by an earlier mod, or by this mod's own earlier changes to the item.
+                var before = beforeJson == null ? current : JsonNode.Parse(beforeJson) as JsonObject ?? current;
+                var (bp, bl) = Locate(before, p.Name, create: false);
+                bool byEarlier = Fingerprint.Value(bp == null ? null : Get(bp, bl)) != want;
+                var who = byEarlier ? (earlierMod != null ? $"mod '{earlierMod}'" : "an earlier mod") : "this mod";
+                // A path through a list picks an element by its place: elements added or taken out before it moved
+                // another one there, so the change would land on the wrong one.
+                var shifted = Shifted(vanilla, current, p.Name) ?? (byEarlier ? null : Shifted(before, current, p.Name));
+                if (shifted != null)
+                    return $"{who} added to or took from the list {shifted}, so {p.Name} may be another element now; left out";
+                if (byEarlier)
+                    rec.Problems.Add($"{key}: {p.Name} was already changed by {who}; this mod's change is applied on top");
             }
         }
         return null;
@@ -525,12 +534,25 @@ public static class JsonMerge
 
     /// <summary>The first list on a dotted path whose length differs between two versions of an item (as a dotted path),
     /// or null.</summary>
+    /// Also when the list kept its length but its elements moved: the element that was at the place is now at another,
+    /// or the one there now was at another place.
     static string Shifted(JsonNode a, JsonNode b, string path)
     {
         var parts = path.Split('.');
         for (int i = 0; i < parts.Length && a != null && b != null; i++)
         {
-            if (a is JsonArray la && b is JsonArray lb && la.Count != lb.Count) return string.Join('.', parts.Take(i));
+            if (a is JsonArray la && b is JsonArray lb)
+            {
+                if (la.Count != lb.Count) return string.Join('.', parts.Take(i));
+                if (int.TryParse(parts[i], out var at) && at >= 0 && at < la.Count && la.Count > 1)
+                {
+                    var fa = la.Select(x => Fingerprint.Value(x)).ToList();
+                    var fb = lb.Select(x => Fingerprint.Value(x)).ToList();
+                    if (fa[at] != fb[at] && (Enumerable.Range(0, fb.Count).Any(j => j != at && fb[j] == fa[at] && fa[j] != fb[j])
+                                          || Enumerable.Range(0, fa.Count).Any(j => j != at && fa[j] == fb[at])))
+                        return string.Join('.', parts.Take(i));
+                }
+            }
             a = Get(a, parts[i]); b = Get(b, parts[i]);
         }
         return null;

@@ -1172,6 +1172,33 @@ static class SelfTest
             Ok(recs[1].NotExpected.Count == 1 && recs[1].NotExpected[0].Contains("mod 'a'"), "reported, naming the other mod: " + recs[1]);
         }
 
+        Case("records: a list that kept its length but whose elements moved; two changes of one mod to one element");
+        {
+            var sm = NewStoryMods("rec-5b");
+            // mod a swaps the two options (same length); mod b's change to option 2 must not land on "One"
+            Mod(sm, "01_a", M("a"), ("DecisionData.json", $$$$"""{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$removeFrom": {"DecisionProperties.Options": {"fingerprints": ["{{{{fTwo}}}}"]}}, "$insert": {"DecisionProperties.Options": {"at": 0, "values": [{"Text": "Two", "Condition": "Set.B > 1", "Instruction": "Set.B += 1;"}]}}}]}"""));
+            Mod(sm, "02_b", M("b"), ("DecisionData.json", $$$"""
+{"items": [
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1": "{{{fTwo}}}"}, "$set": {"DecisionProperties.Options.1.Text": "Moved"}}
+]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var opts = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(opts.All(o => o!["Text"]!.GetValue<string>() != "Moved") && recs[1].NotExpected.Count == 1 && recs[1].NotExpected[0].Contains("mod 'a'"), "a moved element is noticed though the length is the same: " + recs[1] + " " + opts.ToJsonString());
+
+            var sm2 = NewStoryMods("rec-5c");
+            Mod(sm2, "01_m", M("m"), ("DecisionData.json", $$$"""
+{"items": [
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1": "{{{fTwo}}}"}, "$set": {"DecisionProperties.Options.1.Instruction": "Set.B += 5;"}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1": "{{{fTwo}}}"}, "$andRule": {"DecisionProperties.Options.1.Condition": "Set.C == true"}}
+]}
+"""));
+            var (db2, recs2, _) = Load(sm2, Db());
+            var o2 = ItemBy(db2, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]![1]!;
+            Ok(o2["Instruction"]!.GetValue<string>() == "Set.B += 5;" && o2["Condition"]!.GetValue<string>() == "(Set.B > 1) && (Set.C == true)" && recs2[0].Problems.Count == 0 && recs2[0].NotExpected.Count == 0,
+                "two changes of one mod to one element: both, no problem: " + recs2[0]);
+        }
+
         Case("records: also only if, either, and also do on an option of a game decision");
         {
             var sm = NewStoryMods("rec-6");
