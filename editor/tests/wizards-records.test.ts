@@ -111,7 +111,7 @@ function formRecPick(it: Item, key: string, value: string, pack: string) { it[ke
 // ---- Change the economy or the starting numbers ----
 {
   ok(lineStats(ix, RIZIA).map(s => s.label).join() === 'Budget,Authority' && lineStats(ix, SORD).length === 0, 'the numbers a line can change (none in Sordland)');
-  ok(gameLines(RIZIA)[0]?.label === '± from taxes' && gameLines(SORD).length === 0, 'the game’s incomes and costs, as the top bar words them');
+  ok(gameLines(RIZIA)[0]?.label === 'From taxes' && gameLines(SORD).length === 0, 'the game’s incomes and costs, as the top bar words them');
   ok(reasonOf('from bridge tolls') === '{amount} per turn from bridge tolls' && reasonOf(' ') === '', 'the line under the number');
   ok(startOf(ix, 'RiziaDLC.Resources_Budget') === '5', 'a number’s start in the game');
   // starts, in each story

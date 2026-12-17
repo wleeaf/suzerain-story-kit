@@ -21,7 +21,8 @@ const LINE = 'HUDPeriodicStatModifierData';
 export function gameLines(pack: string): Option[] {
   return (rxEntry(rxOf(pack), LINE)?.records ?? []).filter(r => !r.IsWIP).map(r => {
     const n = String(r.NameInDatabase);
-    return { value: n, label: String(r.HUDPeriodicStatModifierProperties?.Description ?? '').replace('{0}', '±').trim() || n, detail: n };
+    const said = String(r.HUDPeriodicStatModifierProperties?.Description ?? '').replace('{0}', '').replace(/\s+/g, ' ').trim();
+    return { value: n, label: said ? said[0].toUpperCase() + said.slice(1) : n, detail: n };
   });
 }
 

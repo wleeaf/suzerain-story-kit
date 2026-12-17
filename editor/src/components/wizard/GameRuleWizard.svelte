@@ -10,7 +10,7 @@
   import Typeahead from '../Typeahead.svelte';
   import { app, dxFor, rxFor } from '../../lib/state.svelte.ts';
   import { storyName } from '../../lib/gameindex.ts';
-  import { friendly } from '../../lib/vars.svelte.ts';
+  import { numberName } from '../../lib/wizards/economy.ts';
   import { closeWizard } from '../../lib/workbench.svelte.ts';
   import { finishWizard } from '../../lib/wizards/run.svelte.ts';
   import { changesOf } from '../../lib/wizards/common.ts';
@@ -39,7 +39,7 @@
   const STEPS = ['Decree, decision or bill', 'Which one', 'What to change', 'Your change', 'Check and change'];
   const SUBS = ['Pick what you want to change.', 'Search by a few words of its name.', 'Pick one thing to change now. The editor can change the rest afterwards.',
     'The game’s own stays as it is; your mod only holds your change.', 'This is what will be added to your mod. Undo takes it back.'];
-  const effect = (r: { v: string; op: string; val: string }) => `${friendly(r.v)} ${r.op === 'add' ? 'goes up by' : r.op === 'sub' ? 'goes down by' : 'becomes'} ${r.val}`;
+  const effect = (r: { v: string; op: string; val: string }) => `${numberName(app.index, app.mod.pack, r.v)} ${r.op === 'add' ? 'goes up by' : r.op === 'sub' ? 'goes down by' : 'becomes'} ${r.val}`;
 </script>
 
 <WizardDialog title="Change a decree, decision or bill" steps={STEPS} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
@@ -77,7 +77,7 @@
       {/if}
     {:else}
       <Summary rows={[
-        [RULE_KINDS.find(k => k.id === a.kind)!.label.replace(/^An? /, ''), name],
+        [{ decree: 'Decree', decision: 'Decision', bill: 'Bill' }[a.kind], name],
         ['Change', change?.label ?? ''],
         ['New title', a.change === 'words' ? a.newTitle.trim() : ''],
         ['Paragraph added', a.change === 'words' ? a.appendDescription.trim() : ''],

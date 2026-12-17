@@ -87,7 +87,7 @@
     {:else if n === 1}
       <div class="field"><span>Which line?</span>
         <Typeahead value={a.gameLine} options={lines} placeholder="Search by what the top bar says" onpick={o => (a.gameLine = o.value)} /></div>
-      {#if amountVar}<p class="hint">Now its amount is {friendly(amountVar)}, which the game starts at {startOf(app.index, amountVar) || '0'} and may change as the story goes.</p>{/if}
+      {#if amountVar}<p class="hint">Now the game decides its amount: it starts at {startOf(app.index, amountVar) || '0'} and may change as the story goes.</p>{/if}
       <label class="field"><span>Its new amount each turn</span><input type="number" step="1" bind:value={a.amount} />
         <small>A negative number takes away. It stays at this amount, whatever the game does.</small></label>
     {:else}
@@ -97,11 +97,11 @@
           ['Number', statName(a.stat)],
           ['Every turn', `${sign === 'cost' ? 'Down' : 'Up'} by ${Math.abs(Number(size) || 0)}`],
           ['Shown as', reasonOf(a.why).replace('{amount}', `${sign === 'cost' ? '−' : '+'}${Math.abs(Number(size) || 0)}`)],
-          ['Only while', onlyWhile && a.whileYes ? `the story remembers “${friendly(a.whileYes)}”` : 'Always'],
+          ['Only while', onlyWhile && a.whileYes ? `The story remembers “${friendly(a.whileYes)}”` : 'Always'],
         ] : [
           ['Line', lines.find(l => l.value === a.gameLine)?.label ?? a.gameLine],
           ['New amount', `${a.amount} each turn`],
-        ]} next={a.kind === 'start' && changedStarts(a).length > 1 ? 'Each number is a change of its own in the editor, under Game edits. The first one opens.' : 'It opens in the editor, where you can fine-tune it.'} />
+        ]} next={a.kind === 'start' && changedStarts(a).length > 1 ? 'Each number becomes a change of its own in the editor. The first one opens.' : 'It opens in the editor, where you can fine-tune it.'} />
     {/if}
   {/snippet}
 </WizardDialog>
@@ -113,7 +113,8 @@
   .pick { min-width: 0; }
   .now { color: var(--muted); font-size: .93rem; }
   .row { display: flex; gap: 8px; align-items: center; }
-  .row input { width: 6rem; }
+  .row select { width: auto; flex: 0 0 auto; }
+  .row input { width: 6rem; flex: 0 0 auto; }
   .chk { display: flex; gap: .5rem; align-items: center; margin: 0 0 .6rem; }
   @media (max-width: 600px) { .starts li { grid-template-columns: minmax(0, 1fr) 5rem; } .now { grid-column: 1; grid-row: 2; } .starts li input { grid-row: 1 / 3; grid-column: 2; } }
 </style>
