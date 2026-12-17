@@ -107,6 +107,34 @@ report notes it. Paths are dotted and may index lists (`Group.List.0.Field`). A 
 starting value from a game field instead of copying it: `{"name": "M.Text_X", "type": "String", "value": "",
 "$valueFrom": {"file": "NewsData", "name": "News_X", "field": "NewsProperties.Description", "expect": "1a2b3c4d"}}`.
 
+**Any record of any database file** (Story Kit 0.3.0; the editor's Game record writes these). Besides the above:
+
+```
+{"NameInDatabase": "Turn01_Decision_X", "$patch": true,
+ "$expect": {"DecisionProperties.Options.0": "5e6f7a8b", "DecisionProperties.Options.0.Instruction": "9c0d1e2f"},
+ "$set": {"DecisionProperties.Options.0.Instruction": "Set.A = true;"}}     a field anywhere, list elements by place
+{"NameInDatabase": "Panel", "$patch": true,
+ "$removeFrom": {"AssignmentPanelProperties.Entries": {"values": ["Desk_B"]},             takes out the first match
+                 "DecisionProperties.Options": {"fingerprints": ["5e6f7a8b"]}}}           an element by its fingerprint
+{"NameInDatabase": "Turn01_Decision_X", "$patch": true,
+ "$append": {"DecisionProperties.Options.1.Tags": ["t"]}}                   $append/$insert take dotted paths too
+{"Id": "0x…", "NameInDatabase": "MyMod_Desk", "StoryPacks": ["StoryPack_Stories_NeutralLens"],
+ "$clone": "CorrespondentAssignmentEntry_Agnolia",                         a new record: the template's fields, then
+ "AssignmentEntryProperties": {"Title": "Nordic Desk"}}                     the item's own fields and operators over them
+```
+
+A path through a list picks an element by its place, so the editor also expects the element's fingerprint. If an
+earlier mod (or this one) added to or took from that list so another element is at the place now, the change is left
+out and reported, even when the list kept its length. `$clone` takes the template as this file has it (earlier mods'
+changes included), drops its key fields, checks `$expect` against the game's template, and runs `$set`, `$append`,
+`$insert`, `$removeFrom`, `$andRule`, `$appendText`/`$prependText` on the copy.
+
+At game start the runtime also writes `StoryMods/records-<story>.json`, private to the player like the dialogue
+index: every record of every database file but the flow files, with every field and its kind (text, rule, changes,
+memory item, reference to a file, list, enum with its values, …), the kinds read from the game's own field attributes
+where it has them. A record shared by several stories (no `StoryPacks`) is in each story's file. Connect them under
+Set up in the editor.
+
 **Rules that wait on the mod's rule** (game scene gates, game instruction gates). `"$andRule": {"Group.Field":
 "rule"}` turns one of the game's rules into `(its rule) && (rule)`, or `(rule)` where the game has none, so the
 game's rule is never copied and several mods' rules add up. A `*` in the path stands for every element of a list, and
