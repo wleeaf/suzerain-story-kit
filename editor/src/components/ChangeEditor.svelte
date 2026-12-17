@@ -92,7 +92,7 @@
           {#if r.act === 'decision' || r.act === 'forcedecision'}
             <select class="actlab" aria-label="What to do with the decision" bind:value={r.act} onchange={commit}>
               <option value="decision">Offer decision ▸</option><option value="forcedecision">Start decision at once ▸</option></select>
-          {:else}<span class="actlab">{ACT_LABEL[r.act]}{bare(r.act) ? '' : ' ▸'}</span>{/if}
+          {:else}<span class="actlab">{ACT_LABEL[r.act]}{bare(r.act) ? '' : '\u00a0▸'}</span>{/if}
           {#if bare(r.act)}<div class="v"></div>
           {:else}<div class="v"><Typeahead bind:value={() => r.v, v => { r.v = v; commit(); }} options={targets(r.act)} placeholder={r.act === 'music' ? 'Pick a track, e.g. R_Crisis' : r.act === 'sound' ? 'Pick a sound' : 'Pick which one'} /></div>{/if}
           <button class="ghost small x" title="Remove this action" onclick={() => { rows.splice(i, 1); commit(); }}>✕</button>
@@ -141,7 +141,7 @@
   .act { grid-template-columns: auto minmax(12rem, 1fr) auto; align-items: center; }
   .actlab { font: 700 .82rem/1.2 var(--caps); color: var(--k-set); white-space: nowrap; }
   select.actlab { width: auto; }
-  .addact { width: auto; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
+  .addact { width: auto; max-width: 100%; font: 600 .9rem/1 var(--body); padding: .38rem 1.8rem .38rem .6rem; }
   .iff { grid-template-columns: 1fr; gap: .3rem; border: 1px solid var(--rule-2); border-left: 3px solid var(--k-set); border-radius: 3px; margin: .1rem 0; padding: .5rem .6rem; }
   .ifhead { display: flex; justify-content: space-between; align-items: center; }
   .nest { padding-left: .9rem; }
@@ -149,8 +149,9 @@
   .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
   @container (max-width: 31rem) {
     .ch { grid-template-columns: auto minmax(0, 1fr) auto; } .v { grid-column: 1 / -1; }
-    /* an action: its name on a line of its own, then what it names beside the remove button (a long name such as
-       “Publish news article” left the picker one letter wide) */
-    .act { grid-template-columns: minmax(0, 1fr) auto; } .act > .actlab { grid-column: 1 / -1; white-space: normal; } .act .v { grid-column: 1; }
+    /* an action: its name and the remove button on a line, then what it names across the whole row (a long name
+       such as “Publish news article” beside it left the picker one letter wide) */
+    .act { grid-template-columns: minmax(0, 1fr) auto; } .act > .actlab { grid-column: 1; white-space: normal; }
+    .act > .x { grid-row: 1; grid-column: 2; } .act .v { grid-row: 2; grid-column: 1 / -1; }
   }
 </style>
