@@ -21,18 +21,35 @@ import { GAME_FILES, gameRecord, madeOfParts, type ContentType, type Ctx, type O
 import { dxOf } from './schema.ts';
 import { partsLua, textLua, type TextParts, type TextVariant } from '../textvariants.ts';
 
-export const TEXT_FILES = ['NewsData', 'ReportData', 'DecisionData', 'SituationData', 'PolicyData', 'JournalEntryData', 'CodexEntryData'];
+/** Texts that can change while a rule holds (the game fills in "{Set.Name}" placeholders in them when it shows them),
+ *  and, all but decisions, be hidden or written the day they are shown. */
+export const RULE_FILES = ['NewsData', 'ReportData', 'DecisionData', 'SituationData', 'PolicyData', 'JournalEntryData', 'CodexEntryData'];
+/** Texts of the game's panels, map and top bar (The Neutral Lens's Send Correspondents desks, Prologue Choices pages,
+ *  TV Ratings graph and Ratings labels among them): rewritten or added to for good ("Always"), as the game reads them
+ *  straight from its records. */
+export const PANEL_FILES = ['AssignmentPanelData', 'AssignmentEntryData', 'PagedDecisionPanelData', 'CarouselChoicePageData', 'CarouselChoiceOptionData',
+  'MultipleChoicePageData', 'MultipleChoiceOptionData', 'GraphPanelData', 'HUDTextStatData', 'HUDStatData', 'HUDPortraitStatData',
+  'HUDPeriodicStatModifierData', 'ConversationData', 'NarrationData', 'MapTokenData', 'TooltipData', 'TimelineElementData'];
+export const TEXT_FILES = [...RULE_FILES, ...PANEL_FILES];
+/** Whether a text can only be changed for good (no rule, no hiding, no versions): a panel's, the map's or the top bar's. */
+export const alwaysOnly = (target: string) => PANEL_FILES.includes(parts(target)[0]);
 
 /** The text fields the editor offers, in plain words. */
+const FIELD_LABELS: Record<string, string> = {
+  Title: 'Title', Description: 'Text', HubTitle: 'Title on the map', HubDescription: 'Text on the map', Subtitle: 'Subtitle',
+  StatText: 'Label of the amount', YAxisTitle: 'Title of the side axis', PanelBarText: 'Label of the bar', PanelCounterText: 'Label of the counter',
+  VeryBadText: 'Word for the lowest level', BadText: 'Word for a low level', NeutralText: 'Word for the middle level',
+  GoodText: 'Word for a high level', VeryGoodText: 'Word for the highest level', Year: 'Year',
+};
 export function fieldLabel(path: string): string {
   const f = path.split('.').at(-1) ?? path;
-  return ({ Title: 'Title', Description: 'Text', HubTitle: 'Title on the map', HubDescription: 'Text on the map' } as Record<string, string>)[f] ?? f;
+  return FIELD_LABELS[f] ?? f;
 }
 export function textFields(fields: Record<string, unknown> | undefined): Option[] {
-  return Object.entries(fields ?? {}).filter(([k, v]) => typeof v === 'string' && /\.(Title|Description|HubTitle|HubDescription)$/.test(k))
+  return Object.entries(fields ?? {}).filter(([k, v]) => typeof v === 'string' && (k.split('.').at(-1) ?? '') in FIELD_LABELS)
     .map(([k]) => ({ value: k, label: fieldLabel(k) }));
 }
-const sepFor = (path: string) => /Title$/.test(path) ? ' ' : '\n\n';
+const sepFor = (path: string) => /Description$/.test(path) ? '\n\n' : ' ';
 const parts = (ref: string) => { const i = ref.indexOf('/'); return i < 0 ? ['', ref] : [ref.slice(0, i), ref.slice(i + 1)]; };
 
 /** The memory items of a text edit that holds while a rule does: what is shown, the new text, the game's text. */
@@ -58,7 +75,7 @@ export function expectOf(it: any, ctx: Pick<Ctx, 'dx'>): string {
 
 export const textedit: ContentType = {
   id: 'textedit', label: 'game text edit', plural: 'Game text edits', icon: 'Ŧ', formNo: '5T', formName: 'Amendment to a published text',
-  help: 'Rewrite or add to the title or text of the game’s own news, reports, decisions, situations, policies, journal entries or codex entries. Your mod holds only your words: if a game update rewrites the text, the game skips your change and the load report says so.',
+  help: 'Rewrite or add to the title or text of the game’s own news, reports, decisions, situations, policies, journal entries or codex entries; or the words of its panels, map and top bar: a conversation’s or narration event’s title on the map, a map place, a tooltip, The Neutral Lens’s Send Correspondents desks, its Prologue Choices pages and options, the TV Ratings graph and the Ratings words (Weak, Stable, Growing…). Your mod holds only your words: if a game update rewrites the text, the game skips your change and the load report says so.',
   title: { label: 'Name of this change', hint: 'For you and the load report only.', placeholder: 'e.g. The Herald mentions the bridge', fresh: 'Changes to a game text' },
   keyWord: 'Text',
   parts: [
@@ -68,9 +85,11 @@ export const textedit: ContentType = {
       { key: 'original', kind: 'original', path: it => it.field, label: 'As the game has it', hint: 'From your game. It is not copied into your mod.', show: it => it.mode !== 'hide' },
     ] },
     { title: 'Your change', fields: [
-      { key: 'mode', kind: 'select', options: [['replace', 'Replace it with my text'], ['append', 'Add my text at the end'], ['hide', 'Hide it']], label: 'Change', hint: 'Adding keeps the game’s text and puts yours after it. Hiding keeps it out of the paper, the reports or the codex while your rule holds (a decision can’t be hidden this way).' },
+      { key: 'mode', kind: 'select', options: [['replace', 'Replace it with my text'], ['append', 'Add my text at the end'], ['hide', 'Hide it']], label: 'Change', hint: 'Adding keeps the game’s text and puts yours after it. Hiding keeps it out of the paper, the reports or the codex while your rule holds (a decision can’t be hidden this way).', show: it => !alwaysOnly(it.target) },
+      { key: 'mode', kind: 'select', options: [['replace', 'Replace it with my text'], ['append', 'Add my text at the end']], label: 'Change', hint: 'Adding keeps the game’s text and puts yours after it.', show: it => alwaysOnly(it.target) },
       { key: 'text', kind: 'longtext', rows: 5, label: 'Your text', hint: 'A blank line starts a new paragraph.', placeholder: 'Write the new text', show: it => it.mode !== 'hide' },
-      { key: 'when', kind: 'select', options: [['always', 'Always'], ['rule', 'Only while a rule holds'], ['shown', 'From the day the game shows it, as it read that day']], label: 'When', hint: 'With a rule, the game shows your text while the rule holds and its own text otherwise. A hidden text comes back when the rule stops holding. “From the day the game shows it”: your text is written once, the day the game first shows the record, and kept as it read then.' },
+      { key: 'when', kind: 'select', options: [['always', 'Always'], ['rule', 'Only while a rule holds'], ['shown', 'From the day the game shows it, as it read that day']], label: 'When', hint: 'With a rule, the game shows your text while the rule holds and its own text otherwise. A hidden text comes back when the rule stops holding. “From the day the game shows it”: your text is written once, the day the game first shows the record, and kept as it read then.', show: it => !alwaysOnly(it.target) },
+      { key: 'when', kind: 'select', options: [['always', 'Always']], label: 'When', hint: 'The game reads this text straight from its records, so your text replaces it for good: it can’t change while a rule holds, and it can’t have versions.', show: it => alwaysOnly(it.target) },
       { key: 'rule', kind: 'rule', label: 'While', hint: 'Checked at the start of every step and after every conversation.', empty: 'Pick a rule', show: it => it.when === 'rule' && it.mode !== 'shown' },
       { key: 'rule', kind: 'rule', label: 'Only if, that day', hint: 'Checked once, the day the game first shows it. If it doesn’t hold then, the game’s text stays for good.', empty: 'Always', show: it => it.when === 'shown' && it.mode !== 'hide' },
     ] },
@@ -78,9 +97,10 @@ export const textedit: ContentType = {
   defaults: () => ({ target: '', field: '', mode: 'replace', text: '', when: 'always', rule: '', expects: {} as Record<string, string> }),
   migrate: it => { if (!it.expects || typeof it.expects !== 'object' || Array.isArray(it.expects)) it.expects = {}; },
   // Written the day it is shown: the edit puts its versions or parts together itself, that day.
-  ownsText: it => it.when === 'shown' && it.mode !== 'hide',
+  ownsText: it => it.when === 'shown' && it.mode !== 'hide' && !alwaysOnly(it.target),
   summary: it => `${GAME_FILES[parts(it.target)[0]] ?? 'nothing picked'} · ${it.mode === 'hide' ? 'hidden' : `${it.mode === 'append' ? 'adds' : 'replaces'} ${fieldLabel(it.field || 'text').toLowerCase()}`}${it.when === 'rule' ? ' while a rule holds' : it.when === 'shown' ? ', from the day it is shown' : ''}`,
   memory: (it, mod) => {
+    if (alwaysOnly(it.target)) return [];
     if (it.mode === 'hide') {
       const [file, name] = parts(it.target);
       if (!HIDE_GROUP[file] || !name) return [];
@@ -117,6 +137,12 @@ export const textedit: ContentType = {
     if (!it.target) { ctx.err('Pick the text of the game to change.'); return; }
     const [file] = parts(it.target);
     if (!TEXT_FILES.includes(file)) ctx.err(`“${it.target}” isn’t a text this kind of change can edit.`);
+    if (alwaysOnly(it.target)) {
+      const what = `This text (${(GAME_FILES[file] ?? file).toLowerCase()})`;
+      if (it.mode === 'hide') { ctx.err(`${what} can’t be hidden. Pick “Replace it with my text” or “Add my text at the end”.`); return; }
+      if (it.when !== 'always') ctx.err(`${what} can only be changed for good: the game reads it straight from its records. Pick “Always” under “When”.`);
+      if ((it.variants?.text ?? []).length || madeOfParts(it, 'text')) ctx.err(`${what} can’t have versions or be made of parts: the game shows it as written. Remove them, or write one text.`);
+    }
     if (it.mode === 'hide') {
       if (!HIDE_GROUP[file]) ctx.err('A decision can’t be hidden this way. Hide its options with a game conversation edit, or change its text.');
       if (it.when === 'rule') {
@@ -168,6 +194,7 @@ export const textedit: ContentType = {
     }
     if (!it.target || !it.field) return;
     const [file, name] = parts(it.target);
+    if (alwaysOnly(it.target) && (it.when !== 'always' || it.mode === 'hide')) return;
     const expect = expectOf(it, ctx);
     if (!expect) { ctx.err('The editor can’t tell which version of the game’s text you wrote this for. Connect the dialogue index and pick the text again.'); return; }
     const [group, field] = it.field.split('.');

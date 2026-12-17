@@ -23,8 +23,9 @@ public static class GameIndex
     const int IndexFormat = 9;
     /// <summary>The dialogue indexes' own format, raised only when they change: a new field of the game index alone then
     /// rewrites only the game index. Building the dialogue indexes holds the whole dialogue database while the game
-    /// loads, its busiest moment for memory, so they are not rebuilt without need.</summary>
-    const int DialogueFormat = 8;
+    /// loads, its busiest moment for memory, so they are not rebuilt without need. 9: the texts of the game's panels, map
+    /// and top bar among the entities (DialogueIndex.EntityFields).</summary>
+    const int DialogueFormat = 9;
     /// <summary>Changes when the game, its database or the runtime changes. The database version catches a data
     /// update that keeps the game's version number.</summary>
     static string StampOf(Il2CppSystem.Collections.Generic.Dictionary<string, string> db)

@@ -189,6 +189,11 @@ export function gameRecord(dx: DxFile | null, ref: string): DxEntity | undefined
 export const GAME_FILES: Record<string, string> = {
   NewsData: 'News article', ReportData: 'Report', DecisionData: 'Decision', SituationData: 'Situation', PolicyData: 'Policy',
   JournalEntryData: 'Journal entry', CodexEntryData: 'Codex entry', DecreeData: 'Decree', DecreeApprovalData: 'Councillor reaction',
+  AssignmentPanelData: 'Assignment panel', AssignmentEntryData: 'Assignment desk', PagedDecisionPanelData: 'Paged choice panel',
+  CarouselChoicePageData: 'Choice page', CarouselChoiceOptionData: 'Choice page option', MultipleChoicePageData: 'Multiple-choice page',
+  MultipleChoiceOptionData: 'Multiple-choice option', GraphPanelData: 'Graph panel', HUDTextStatData: 'Top-bar rating', HUDStatData: 'Top-bar amount',
+  HUDPortraitStatData: 'Portrait meter', HUDPeriodicStatModifierData: 'Top-bar amount line', ConversationData: 'Conversation on the map',
+  NarrationData: 'Narration event on the map', MapTokenData: 'Map place', TooltipData: 'Tooltip', TimelineElementData: 'Timeline entry',
 };
 /** A game record's title for lists: its title or text, shortened. */
 export function recordTitle(e: DxEntity): string {

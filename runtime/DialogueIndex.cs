@@ -32,6 +32,24 @@ public static class DialogueIndex
     /// <summary>Text fields per entity file, in the order they are written.</summary>
     public static readonly (string file, string group, string[] fields)[] EntityFields =
     {
+        // Texts of the game's panels, map and top bar (dialogue format 9): a text edit rewrites them for good.
+        ("AssignmentEntryData", "AssignmentEntryProperties", new[] { "Title", "Description" }),
+        ("AssignmentPanelData", "AssignmentPanelProperties", new[] { "Title", "Description", "StatText" }),
+        ("CarouselChoiceOptionData", "CarouselChoiceOptionProperties", new[] { "Title", "Description" }),
+        ("CarouselChoicePageData", "CarouselChoicePageProperties", new[] { "Title" }),
+        ("ConversationData", "ConversationProperties", new[] { "Title", "Subtitle" }),
+        ("GraphPanelData", "GraphPanelProperties", new[] { "Title", "Subtitle", "YAxisTitle" }),
+        ("HUDPeriodicStatModifierData", "HUDPeriodicStatModifierProperties", new[] { "Description" }),
+        ("HUDPortraitStatData", "HUDPortraitStatProperties", new[] { "Title" }),
+        ("HUDStatData", "HUDStatProperties", new[] { "Title" }),
+        ("HUDTextStatData", "HUDTextStatProperties", new[] { "Title", "VeryBadText", "BadText", "NeutralText", "GoodText", "VeryGoodText" }),
+        ("MapTokenData", "MapTokenProperties", new[] { "Title", "Subtitle" }),
+        ("MultipleChoiceOptionData", "MultipleChoiceOptionProperties", new[] { "Title" }),
+        ("MultipleChoicePageData", "MultipleChoicePageProperties", new[] { "Title", "Subtitle" }),
+        ("NarrationData", "NarrationProperties", new[] { "Title", "Subtitle" }),
+        ("PagedDecisionPanelData", "PagedDecisionPanelProperties", new[] { "Title", "Description", "PanelBarText", "PanelCounterText" }),
+        ("TimelineElementData", "TimelineElementProperties", new[] { "Year", "Description" }),
+        ("TooltipData", "TooltipProperties", new[] { "Title", "Description" }),
         ("CodexEntryData", "CodexEntryProperties", new[] { "Title", "Description" }),
         ("DecisionData", "DecisionProperties", new[] { "Title", "Description", "HubTitle", "HubDescription", "Options" }),
         ("DecreeApprovalData", "DecreeApprovalProperties", new[] { "DecreeApprovalCharacter", "DecreeApprovalConditions" }),
