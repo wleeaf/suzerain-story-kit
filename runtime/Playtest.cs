@@ -241,8 +241,13 @@ public static class Playtest
         _handler = handler;
         _lastLineAt = Time.realtimeSinceStartup;
         if (_chosen != null) { _choices = null; _chosen = null; _retries = 0; }
-        var who = line.IsPlayerLine ? "YOU" : ConversationHandler.ResolveSpeaker(line.Speaker)?.CharacterProperties?.CharacterName ?? line.Speaker;
+        var speaker = line.IsPlayerLine ? null : ConversationHandler.ResolveSpeaker(line.Speaker);
+        var who = line.IsPlayerLine ? "YOU" : speaker?.CharacterProperties?.CharacterName ?? line.Speaker;
         Say($"  {who}: {line.Text}");
+        // In a target, the speaker's title as the game has it now (UpdateCharacterTitle changes it; on screen it shows
+        // only in the portrait's tooltip, which a playtest can't hover).
+        if (_inTarget && speaker?.CharacterProperties != null && !string.IsNullOrEmpty(speaker.CharacterProperties.CharacterTitle))
+            Say($"    (title: {speaker.CharacterProperties.CharacterTitle})");
         if (_inTarget && _audioSaidFor != _current) { _audioSaidFor = _current; Say("    ♪ playing: " + AudioState()); }
         if (_inTarget) Shot("line");
     }
