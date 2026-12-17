@@ -283,6 +283,7 @@ static class SelfTest
             MergeSemantics();
             Steps();
             Turns();
+            StepCodeCases();
             AtomicWrite();
             ConversationEditCases();
             FlowNodeEditCases();
@@ -709,6 +710,95 @@ static class SelfTest
         Ok(rb.NotPlaced.Any(x => x.Contains("already in the schedule")), "the same chapter name twice is refused");
         Ok(rb.NotPlaced.Any(x => x.Contains("did you mean 'Same'")), "chapter name case hint");
         Ok(Sched(db, 2) == "T2_A,T1_B | OK", "turn 2 with a's chapter: " + Sched(db, 2));
+    }
+
+    /// <summary>Game() with code on its turns and steps: turn 1 step 2 starts with "X.S = 1;", turn 2 has a start
+    /// instruction and a condition.</summary>
+    static MemDb CodeGame()
+    {
+        var db = Game();
+        db.T["_GameFlow"] = """
+            {"items": [{"id": "gf1", "StoryPack": "StoryPack_X", "Turns": [
+              {"id": "t1", "Steps": [{"Fragments": ["T1_A"], "OnStepStartInstruction": ""}, {"Fragments": ["T1_B"], "OnStepStartInstruction": "X.S = 1;"}, {"Fragments": ["T1_C"], "OnStepStartInstruction": ""}], "Condition": "", "OnTurnStartInstruction": ""},
+              {"id": "t2", "Steps": [{"Fragments": ["T2_A", "T1_B"], "OnStepStartInstruction": ""}], "Condition": "X.Skip == false", "OnTurnStartInstruction": "X.T = 1;"}
+            ]}]}
+            """;
+        return db;
+    }
+
+    static void StepCodeCases()
+    {
+        JsonNode Flow(MemDb db) => Items(db, "_GameFlow")[0]!;
+        string StepCode(MemDb db, int t, int st) => Flow(db)["Turns"]![t - 1]!["Steps"]![st - 1]!["OnStepStartInstruction"]!.GetValue<string>();
+        string TurnField(MemDb db, int t, string f) => Flow(db)["Turns"]![t - 1]![f]!.GetValue<string>();
+        string fS = Fingerprint.Text("X.S = 1;"), fT = Fingerprint.Text("X.T = 1;"), fC = Fingerprint.Text("X.Skip == false"), fE = Fingerprint.Text("");
+
+        Case("$steps code: the game's step and turn instructions and a turn's condition, set or added to, with expect");
+        {
+            var sm = NewStoryMods("code1");
+            Mod(sm, "1-a", M("a"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"add": ["N1"], "turn": 1, "newStep": 1},
+                  {"code": "stepStart", "turn": 1, "step": 2, "expression": "X.S = 5;", "expect": "{{fS}}"},
+                  {"code": "stepStart", "with": "T1_C", "mode": "append", "expression": "X.C = true;"},
+                  {"code": "turnStart", "turn": 2, "mode": "append", "expression": "X.U = 2;", "expect": "{{fT}}"},
+                  {"code": "turnCondition", "turn": 2, "mode": "or", "expression": "X.Force", "expect": "{{fC}}"},
+                  {"code": "turnStart", "turn": 1, "expression": "X.Begin = 1;", "expect": "{{fE}}"}
+                ]}]}
+                """));
+            var (db, recs, _) = Load(sm, CodeGame());
+            var rec = recs.Single();
+            Ok(rec.NotPlaced.Count == 0 && rec.Placed.Count == 6, "all applied: " + string.Join(" | ", rec.NotPlaced));
+            Ok(StepCode(db, 1, 3) == "X.S = 5;" && StepCode(db, 1, 4) == "X.C = true;", "the step's start set; another's added to (a step put before them shifts nothing): " + StepCode(db, 1, 3));
+            Ok(TurnField(db, 2, "OnTurnStartInstruction") == "X.T = 1;\nX.U = 2;" && TurnField(db, 2, "Condition") == "(X.Skip == false) || (X.Force)" && TurnField(db, 1, "OnTurnStartInstruction") == "X.Begin = 1;",
+                "a turn's start added to and set, its condition combined: " + TurnField(db, 2, "Condition"));
+            Ok(!db.T["_GameFlow"].Contains(GameFlowOps.CodeMarker) && !db.T["_GameFlow"].Contains(GameFlowOps.Marker), "markers removed after merging");
+            Ok(rec.Placed.Any(p => p.Contains("turn 1 step 3 (the game's step 2): start instruction set")), "the report names the game's step: " + string.Join(" | ", rec.Placed));
+        }
+
+        Case("$steps code: a game that changed is noticed; a second mod goes on top and says so; only while a rule holds");
+        {
+            var sm = NewStoryMods("code2");
+            Mod(sm, "1-a", M("a"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"code": "turnStart", "turn": 2, "expression": "X.A = 1;", "expect": "{{fT}}"},
+                  {"code": "stepStart", "turn": 1, "step": 2, "expression": "X.S = 9;", "expect": "{{Fingerprint.Text("X.S = 2;")}}"},
+                  {"code": "turnCondition", "turn": 2, "expression": "", "expect": "{{fC}}", "only": "X.War"}
+                ]}]}
+                """));
+            Mod(sm, "2-b", M("b"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"code": "turnStart", "turn": 2, "mode": "append", "expression": "X.B = 1;", "expect": "{{fT}}"}
+                ]}]}
+                """));
+            var (db, recs, _) = Load(sm, CodeGame());
+            var ra = recs.Single(r => r.ModId == "a"); var rb = recs.Single(r => r.ModId == "b");
+            Ok(ra.NotPlaced.Count == 1 && ra.NotPlaced[0].Contains("the game changed the start instruction of turn 1 step 2") && StepCode(db, 1, 2) == "X.S = 1;", "a changed step instruction is left as it is: " + string.Join(" | ", ra.NotPlaced));
+            Ok(TurnField(db, 2, "OnTurnStartInstruction") == "X.A = 1;\nX.B = 1;" && rb.Notes.Any(n => n.Contains("mod 'a'")), "b's append goes on top of a's change (its expect is of the game's code), and says so: " + string.Join(" | ", rb.Notes));
+            Ok(TurnField(db, 2, "Condition") == "((X.War) && (true)) || (!(X.War) && (X.Skip == false))", "the condition taken out only while a rule holds: " + TurnField(db, 2, "Condition"));
+        }
+
+        Case("$steps code: mistakes are reported");
+        {
+            var sm = NewStoryMods("code3");
+            Mod(sm, "m", M("m"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"code": "stepEnd", "turn": 1, "step": 1, "expression": "x", "expect": "{{fE}}"},
+                  {"code": "stepStart", "turn": 1, "step": 1, "expression": "x"},
+                  {"code": "stepStart", "turn": 1, "step": 9, "expression": "x", "expect": "{{fE}}"},
+                  {"code": "turnCondition", "turn": 1, "mode": "append", "expression": "x", "expect": "{{fE}}"},
+                  {"code": "turnStart", "turn": 1, "mode": "or", "expression": "x", "expect": "{{fE}}"},
+                  {"code": "stepStart", "with": "Nope", "expression": "x", "expect": "{{fE}}"},
+                  {"code": "stepStart", "turn": 1, "step": 1, "add": ["Z"], "expression": "x", "expect": "{{fE}}"},
+                  {"code": "turnStart", "turn": 7, "expression": "x", "expect": "{{fE}}"},
+                  {"code": "turnStart", "turn": 1, "expect": "{{fE}}"},
+                  {"code": "stepStart", "turn": 1, "step": 1, "expression": "X.Ok = 1;", "expect": "{{fE}}"}
+                ]}]}
+                """));
+            var (db, recs, _) = Load(sm, CodeGame());
+            var rec = recs.Single();
+            Ok(rec.Placed.Count == 1 && rec.NotPlaced.Count == 9 && StepCode(db, 1, 1) == "X.Ok = 1;", $"1 applied, 9 not: {rec.Placed.Count}/{rec.NotPlaced.Count}: " + string.Join(" | ", rec.NotPlaced));
+        }
     }
 
     static void AtomicWrite()

@@ -31,6 +31,9 @@ namespace ModKit.Runtime;
 /// every later turn's content run a turn early. A chapter runs inside the game's turn it follows, as that turn's last
 /// steps: the turn number stays the game's, and a save made in a chapter is a save of that turn.
 /// In "$steps", "turn" may name a chapter: "step" and "newStep" then count the chapter's own steps.
+///
+/// "$steps" can also change the code of the game's own steps and turns (Story Kit 0.3.0), each guarded by the fingerprint
+/// of the game's code: {"code": "stepStart" | "turnStart" | "turnCondition", …}, see <see cref="DoCode"/>.
 /// </summary>
 public static class GameFlowOps
 {
@@ -148,7 +151,7 @@ public static class GameFlowOps
         foreach (var op in ops.EnumerateArray())
         {
             string desc = op.GetRawText();
-            try { desc = Do(turns, op) ?? desc; rec.Placed.Add(desc); }
+            try { desc = Do(turns, op, rec) ?? desc; rec.Placed.Add(desc); }
             catch (Exception e) { rec.NotPlaced.Add($"{desc}: {e.Message}"); }
         }
     }
@@ -173,7 +176,7 @@ public static class GameFlowOps
     public static string StripMarkers(string json, List<Chapter> chapters)
     {
         if (!json.Contains("\"" + Marker + "\"", StringComparison.Ordinal) && !json.Contains("\"" + ChapterMarker + "\"", StringComparison.Ordinal)
-            && !json.Contains("\"" + CardByMarker + "\"", StringComparison.Ordinal)) return json;
+            && !json.Contains("\"" + CardByMarker + "\"", StringComparison.Ordinal) && !json.Contains("\"" + CodeMarker + "\"", StringComparison.Ordinal)) return json;
         var root = JsonNode.Parse(json)!.AsObject();
         if (root["items"] is JsonArray items)
             foreach (var flow in items.OfType<JsonObject>())
@@ -183,7 +186,7 @@ public static class GameFlowOps
                     for (int t = 0; t < turns.Count; t++)
                     {
                         if (turns[t] is not JsonObject turn) continue;
-                        turn.Remove(CardByMarker);
+                        turn.Remove(CardByMarker); turn.Remove(CodeMarker);
                         if (turn["Steps"] is not JsonArray steps) continue;
                         // Each chapter begins at its first step: its card is shown there and its start instruction runs there.
                         var firsts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -203,7 +206,7 @@ public static class GameFlowOps
                             chapters?.Add(new Chapter(pack, name, t + 1, at + 1, Text(card, "title"), Text(card, "image"), Text(card, "mod")));
                         }
                         foreach (var s in steps.OfType<JsonObject>())
-                            foreach (var m in new[] { Marker, ChapterMarker, ChapterStepMarker, CardMarker }) s.Remove(m);
+                            foreach (var m in new[] { Marker, ChapterMarker, ChapterStepMarker, CardMarker, CodeMarker }) s.Remove(m);
                     }
                 }
         return root.ToJsonString(Files.Json);
@@ -211,9 +214,10 @@ public static class GameFlowOps
 
     static string Text(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
-    static string Do(JsonArray turns, JsonElement op)
+    static string Do(JsonArray turns, JsonElement op, MergeRecord rec)
     {
         if (op.ValueKind != JsonValueKind.Object) throw new Exception("an operation must be an object");
+        if (op.TryGetProperty("code", out _)) return DoCode(turns, op, rec);
         var add = Names(op, "add");
         var remove = Names(op, "remove");
         if (remove.Count > 0)
@@ -292,6 +296,101 @@ public static class GameFlowOps
         foreach (var a in add) if (!Has(fr2, a)) fr2.Add(a);
         return $"{string.Join(", ", add)} in turn {turnNo} step {stepIdx + 1}" + (OwnNo(target) is int o && o != stepIdx ? $" (the game's step {o + 1})" : "")
             + (ChapterOf(target) is string c ? $" (chapter {c} step {(ChapterNo(target) is int k ? (k + 1).ToString() : "added")})" : "");
+    }
+
+    /// <summary>On a step or turn whose code a mod changed, while mods are merged: the field's value as the game has it
+    /// (before any mod) and the first mod that changed it, {"Field": {"game": "…", "by": "mod"}}.</summary>
+    public const string CodeMarker = "$modkitCode";
+
+    /// <summary>"code": the instructions of the game's own steps and turns, and a turn's condition.
+    ///   {"code": "stepStart", "with": "Anchor" | "turn": 2, "step": 3, "mode": "set" | "append", "expression": "…", "expect": "…"}
+    ///   {"code": "turnStart", "turn": 2 | "with": "Anchor", "mode": "set" | "append", "expression": "…", "expect": "…"}
+    ///   {"code": "turnCondition", "turn": 2 | "with": "Anchor", "mode": "set" | "and" | "or", "expression": "…", "expect": "…"}
+    /// stepStart is the step's OnStepStartInstruction (run when the step begins), turnStart the turn's
+    /// OnTurnStartInstruction, turnCondition the turn's Condition (a turn whose condition fails is skipped; "" always
+    /// plays). "expect" is the fingerprint (Fingerprint.Text) of the game's own value, before any mod: an operation whose
+    /// expect no longer fits is not applied and is reported (the game changed it since the mod was written). It is needed
+    /// for set, and, or; append may leave it out. "only" (a rule) makes the change hold only while the rule does (the
+    /// game's code and the mod's side by side behind it, as a conversation edit's setCode writes). When an earlier mod
+    /// changed the same field, the change goes on top of it and the clash is noted.</summary>
+    static string DoCode(JsonArray turns, JsonElement op, MergeRecord rec)
+    {
+        var what = Str(op, "code") ?? throw new Exception("\"code\" must be stepStart, turnStart or turnCondition");
+        if (what is not ("stepStart" or "turnStart" or "turnCondition")) throw new Exception($"\"code\" is '{what}'; use stepStart, turnStart or turnCondition");
+        if (op.TryGetProperty("add", out _) || op.TryGetProperty("remove", out _)) throw new Exception("a code operation adds and removes no fragments");
+        bool cond = what == "turnCondition";
+        var mode = Str(op, "mode") ?? "set";
+        if (!(cond ? mode is "set" or "and" or "or" : mode is "set" or "append"))
+            throw new Exception(cond ? $"a turn's condition can be set, or combined with \"and\" or \"or\" (not '{mode}')" : $"an instruction can be set, or added to with \"append\" (not '{mode}')");
+        if (!op.TryGetProperty("expression", out var ev) || ev.ValueKind != JsonValueKind.String) throw new Exception("give \"expression\": the new code");
+        var add = ev.GetString();
+        if (cond && mode != "set" && add.Trim().Length == 0) throw new Exception("a rule to combine with the turn's condition is empty");
+        var expect = op.TryGetProperty("expect", out var xv) && xv.ValueKind == JsonValueKind.String ? xv.GetString() : null;
+        if (expect == null && mode != "append") throw new Exception("give \"expect\": the fingerprint of the game's own code, so a game update that changes it is noticed");
+        var only = (Str(op, "only") ?? "").Trim();
+        // An empty condition is one that always holds (the turn always plays): behind a rule, that is "true".
+        if (cond && add.Trim().Length == 0 && only.Length > 0) add = "true";
+
+        // Where: the step holding an anchor ("with"), or a turn and (for a step) one of its own steps.
+        string chapter = op.TryGetProperty("turn", out var tp) && tp.ValueKind == JsonValueKind.String && !int.TryParse(tp.GetString(), out _) ? tp.GetString() : null;
+        int? turnArg = chapter != null ? ChapterTurn(turns, chapter) : Int(op, "turn");
+        int turnNo; int stepIdx = -1;
+        var anchor = Str(op, "with");
+        if (op.TryGetProperty("before", out _) || op.TryGetProperty("after", out _) || op.TryGetProperty("newStep", out _))
+            throw new Exception("a code operation names a step with \"with\", or \"turn\" and \"step\"");
+        if (anchor != null)
+        {
+            if (turnArg != null) CheckTurn(turns, turnArg.Value);
+            (turnNo, stepIdx) = Find(turns, anchor, turnArg, chapter);
+        }
+        else
+        {
+            turnNo = turnArg ?? throw new Exception("give \"with\" (a fragment of the step) or \"turn\"");
+            CheckTurn(turns, turnNo);
+            if (what == "stepStart")
+            {
+                var steps0 = StepsOf(turns, turnNo);
+                Func<JsonObject, int?> ownNo = chapter == null ? OwnNo : s => ChapterOf(s) == chapter ? ChapterNo(s) : null;
+                int own = steps0.OfType<JsonObject>().Count(s => ownNo(s) != null);
+                int st = Int(op, "step") ?? throw new Exception("give \"step\": which of the turn's steps");
+                if (st < 1 || st > own) throw new Exception($"{(chapter != null ? $"chapter {chapter}" : $"turn {turnNo}")} has no step {st} (it has steps 1..{own})");
+                stepIdx = IndexOf(steps0, ownNo, st - 1);
+            }
+        }
+        if (what != "stepStart" && chapter != null) throw new Exception("a chapter of a mod is not a turn of the game: its start is its first step's (code stepStart)");
+        JsonObject target; string field;
+        if (what == "stepStart")
+        {
+            target = StepsOf(turns, turnNo)[stepIdx] as JsonObject ?? throw new Exception($"turn {turnNo} step {stepIdx + 1} is not a step");
+            field = "OnStepStartInstruction";
+        }
+        else
+        {
+            target = turns[turnNo - 1] as JsonObject ?? throw new Exception($"turn {turnNo} is not a turn");
+            field = cond ? "Condition" : "OnTurnStartInstruction";
+        }
+        var where = what == "stepStart"
+            ? $"turn {turnNo} step {stepIdx + 1}" + (OwnNo(target) is int o && o != stepIdx ? $" (the game's step {o + 1})" : "") + (ChapterOf(target) is string c ? $" (chapter {c})" : "")
+            : $"turn {turnNo}";
+        var label = what == "stepStart" ? "start instruction" : cond ? "condition" : "start instruction";
+
+        var now = Text(target, field);
+        var marks = target[CodeMarker] as JsonObject;
+        var mark = marks?[field] as JsonObject;
+        var game = mark != null ? Text(mark, "game") : now;
+        var by = mark != null ? Text(mark, "by") : null;
+        if (expect != null && Fingerprint.Text(game) != expect)
+            throw new Exception($"the game changed the {label} of {where} since the mod was written; not changed");
+        if (by != null && by != rec.ModId)
+            rec.Notes.Add($"{where}: the {label} was changed by mod '{by}' (loaded earlier) too; this change goes on top of it");
+        var next = ConversationEdits.Combine(cond, mode, now, add, only);
+        if (mark == null)
+        {
+            if (marks == null) target[CodeMarker] = marks = new JsonObject();
+            marks[field] = new JsonObject { ["game"] = now, ["by"] = rec.ModId };
+        }
+        target[field] = next;
+        return $"{where}: {label} {(mode == "set" ? (add.Trim().Length == 0 && !cond ? "emptied" : "set") : mode == "append" ? "added to" : $"combined ({mode})")}" + (only.Length > 0 ? $" while {only}" : "");
     }
 
     static int ChapterTurn(JsonArray turns, string chapter) =>
