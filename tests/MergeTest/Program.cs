@@ -284,6 +284,7 @@ static class SelfTest
             Steps();
             AtomicWrite();
             ConversationEditCases();
+            FlowNodeEditCases();
             ExpectCases();
             RecordOpCases();
             RecordsIndexCases();
@@ -919,6 +920,131 @@ static class SelfTest
             var (db, recs, _) = Load(sm, Graph());
             Ok(recs.Any(r => r.File == "_ConversationEdits" && r.Error != null), "error reported");
             Ok(!db.T.ContainsKey("NewsData") || !db.T["NewsData"].Contains("News_M1"), "the mod's other files are rolled back");
+        }
+    }
+
+    // ---- Every flow node (Story Kit 0.3.0): code of instructions and conditions, jumps, links, hubs, prologues ----
+
+    /// <summary>Graph() with plumbing: L3 → I1 (an instruction) → L5; L4 → H1 (a hub) → [L5]; J2, a jump in A to L4; the
+    /// story pack's details naming X/B as its prologue and X/A's sibling as nothing else.</summary>
+    static MemDb FlowGraph()
+    {
+        var db = Graph();
+        db.T["FlowDialogueFragmentData"] = db.T["FlowDialogueFragmentData"]
+            .Replace("\"Id\": \"0xL3\", \"Parent\": \"0xA0\", \"Text\": \"Good\", \"MenuText\": \"\", \"StageDirections\": \"\", \"Speaker\": \"0xC4\", \"Position\": {\"x\": 10, \"y\": 0}, \"OutputPins\": [{\"NextNodeIds\": [\"0xL5\"]}]",
+                     "\"Id\": \"0xL3\", \"Parent\": \"0xA0\", \"Text\": \"Good\", \"MenuText\": \"\", \"StageDirections\": \"\", \"Speaker\": \"0xC4\", \"Position\": {\"x\": 10, \"y\": 0}, \"OutputPins\": [{\"NextNodeIds\": [\"0xI1\"]}]")
+            .Replace("\"Id\": \"0xL4\", \"Parent\": \"0xA0\", \"Text\": \"Bad\", \"MenuText\": \"\", \"StageDirections\": \"\", \"Speaker\": \"0xC4\", \"Position\": {\"x\": 10, \"y\": 0}, \"OutputPins\": [{\"NextNodeIds\": [\"0xL5\"]}]",
+                     "\"Id\": \"0xL4\", \"Parent\": \"0xA0\", \"Text\": \"Bad\", \"MenuText\": \"\", \"StageDirections\": \"\", \"Speaker\": \"0xC4\", \"Position\": {\"x\": 10, \"y\": 0}, \"OutputPins\": [{\"NextNodeIds\": [\"0xH1\"]}]");
+        db.T["FlowInstructionData"] = """{"items": [{"Id": "0xI1", "Parent": "0xA0", "Expression": "Set.B += 1;", "OutputPins": [{"NextNodeIds": ["0xL5"]}]}]}""";
+        db.T["FlowHubData"] = """{"items": [{"Id": "0xH1", "Parent": "0xA0", "DisplayName": "", "OutputPins": [{"NextNodeIds": ["0xL5"]}]}]}""";
+        db.T["FlowJumpData"] = """{"items": [{"Id": "0xJ1", "Parent": "0xB0", "Target": "0xL3", "OutputPins": []}, {"Id": "0xJ2", "Parent": "0xA0", "Target": "0xL4", "OutputPins": []}]}""";
+        db.T["_StoryPacks"] = """{"items": [{"NameInDatabase": "StoryPack_X", "Details": "Details_X", "VariableSets": ["Set"]}]}""";
+        db.T["StoryPackDetails"] = """{"items": [{"NameInDatabase": "Details_X", "StoryPackConfigurationProperties": {"PrologueConversation": "X/B", "EpilogueConversation": ""}}]}""";
+        return db;
+    }
+
+    static void FlowNodeEditCases()
+    {
+        var fI1 = Fingerprint.Node("FlowInstruction", "", "", "", "Set.B += 1;");
+        var fK1 = Fingerprint.Node("FlowCondition", "", "", "", "Set.A");
+        var fH1 = Fingerprint.Node("FlowHub", "", "", "", "");
+        var fJ = Fingerprint.Node("FlowJump", "", "", "", "");
+        var fL3 = FpLine("0xC4", "Good"); var fL4 = FpLine("0xC4", "Bad"); var fL5 = FpLine("0xC4", "Bye"); var fL1 = FpLine("0xC4", "Hello");
+        string Expr(MemDb db, string id) => Node(db, id)?["Expression"]?.GetValue<string>();
+
+        Case("flow edit: change, add to and remove an instruction's changes");
+        {
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "fe-code", ("m1", EditFile(
+                Edit("set", "setCode", "0xI1", fI1, """, "expression": "Set.B += 5;" """),
+                Edit("again", "setCode", "0xI1", fI1, """, "mode": "append", "expression": "Set.C = true;" """))));
+            Ok(rec.Edits.All(x => x.Applied), "applied: " + string.Join(" | ", rec.Edits.Select(x => x.Reason)));
+            Ok(Expr(db, "0xI1") == "Set.B += 5;\nSet.C = true;", "set, then a later edit of the same mod adds to it: " + Expr(db, "0xI1"));
+            Ok(Outs(db, "0xI1") == "0xL5" && Outs(db, "0xL3") == "0xI1", "links unchanged");
+            var rm = RunEditsOn(FlowGraph(), "fe-code-rm", ("m1", EditFile(Edit("rm", "setCode", "0xI1", fI1, """, "expression": "" """))));
+            Ok(rm.rec.Edits[0].Applied && Expr(rm.db, "0xI1") == "" && Outs(rm.db, "0xI1") == "0xL5", "removed: the instruction does nothing, the flow passes through");
+            var two = RunEditsOn(FlowGraph(), "fe-code-2", ("m1", EditFile(Edit("a", "setCode", "0xI1", fI1, """, "expression": "Set.B = 0;" """))),
+                ("m2", EditFile(Edit("b", "setCode", "0xI1", fI1, """, "mode": "append", "expression": "Set.D = 1;" """))));
+            Ok(two.recs[0].Edits[0].Applied && !two.rec.Edits[0].Applied && two.rec.Edits[0].Reason.Contains("mod 'm1'"), "another mod's later edit no longer fits, and says whose change: " + two.rec.Edits[0].Reason);
+            var stale = RunEditsOn(FlowGraph(), "fe-code-stale", ("m1", EditFile(Edit("s", "setCode", "0xI1", Fingerprint.Node("FlowInstruction", "", "", "", "Set.B += 2;"), """, "expression": "" """))));
+            Ok(!stale.rec.Edits[0].Applied && stale.rec.Edits[0].Reason.Contains("the game changed"), "a changed instruction is not touched: " + stale.rec.Edits[0].Reason);
+            var wrong = RunEditsOn(FlowGraph(), "fe-code-wrong", ("m1", EditFile(
+                Edit("line", "setCode", "0xL3", fL3, """, "expression": "x" """),
+                Edit("and", "setCode", "0xI1", fI1, """, "mode": "and", "expression": "x" """),
+                Edit("mode", "setCode", "0xI1", fI1, """, "mode": "replace", "expression": "x" """))));
+            Ok(wrong.rec.Edits.All(x => !x.Applied) && Expr(wrong.db, "0xI1") == "Set.B += 1;" && wrong.rec.Edits[0].Reason.Contains("only an instruction"),
+                "a line, a condition's mode on an instruction, an unknown mode: refused: " + string.Join(" | ", wrong.rec.Edits.Select(x => x.Reason)));
+        }
+
+        Case("flow edit: a condition's rule changed, combined, removed");
+        {
+            var and = RunEditsOn(FlowGraph(), "fe-cond-and", ("m1", EditFile(Edit("and", "setCode", "0xK1", fK1, """, "mode": "and", "expression": "Set.B > 2" """))));
+            Ok(and.rec.Edits[0].Applied && Expr(and.db, "0xK1") == "(Set.A) && (Set.B > 2)", "also only if: " + Expr(and.db, "0xK1"));
+            Ok(and.rec.Edits[0].Conditions.Count == 1 && and.rec.Edits[0].Conditions[0].expr == "(Set.A) && (Set.B > 2)", "the new rule is listed for the game's compile check");
+            var or = RunEditsOn(FlowGraph(), "fe-cond-or", ("m1", EditFile(Edit("or", "setCode", "0xK1", fK1, """, "mode": "or", "expression": "Set.B > 2" """))));
+            Ok(Expr(or.db, "0xK1") == "(Set.A) || (Set.B > 2)", "either: " + Expr(or.db, "0xK1"));
+            var always = RunEditsOn(FlowGraph(), "fe-cond-true", ("m1", EditFile(Edit("t", "setCode", "0xK1", fK1, """, "expression": "true" """))));
+            Ok(Expr(always.db, "0xK1") == "true" && Outs(always.db, "0xK1") == "0xO2", "removed (always holds): " + Expr(always.db, "0xK1"));
+            var empty = RunEditsOn(FlowGraph(), "fe-cond-empty", ("m1", EditFile(Edit("e", "setCode", "0xK1", fK1, """, "expression": " " """),
+                Edit("app", "setCode", "0xK1", fK1, """, "mode": "append", "expression": "x" """))));
+            Ok(empty.rec.Edits.All(x => !x.Applied) && Expr(empty.db, "0xK1") == "Set.A", "an empty rule, or appending to a rule: refused");
+        }
+
+        Case("flow edit: retarget a jump, change and remove links of a hub");
+        {
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "fe-jump", ("m1", EditFile(
+                Edit("j", "relink", "0xJ2", fJ, $$""", "from": "0xL4", "to": {"id": "0xL1", "expect": "{{fL1}}"}"""))));
+            Ok(rec.Edits[0].Applied && Node(db, "0xJ2")?["Target"]?.GetValue<string>() == "0xL1", "the jump goes to L1: " + rec.Edits[0].Reason);
+            var stale = RunEditsOn(FlowGraph(), "fe-jump-stale", ("m1", EditFile(
+                Edit("j", "relink", "0xJ2", fJ, $$""", "from": "0xL3", "to": {"id": "0xL1", "expect": "{{fL1}}"}"""),
+                Edit("j2", "relink", "0xJ2", fJ, $$""", "from": "0xL4", "to": {"id": "0xM1", "expect": "{{FpLine("0xC4", "Elsewhere")}}"}"""),
+                Edit("j3", "relink", "0xJ2", fJ, $$""", "to": {"id": "0xL1", "expect": "{{fL1}}"}"""))));
+            Ok(stale.rec.Edits.All(x => !x.Applied) && Node(stale.db, "0xJ2")?["Target"]?.GetValue<string>() == "0xL4",
+                "a jump that goes elsewhere now, a target outside the conversation, no \"from\": refused: " + string.Join(" | ", stale.rec.Edits.Select(x => x.Reason)));
+            Ok(stale.rec.Edits[1].Reason.Contains("not part of 'Conv_A'"), "outside: " + stale.rec.Edits[1].Reason);
+
+            var hub = RunEditsOn(FlowGraph(), "fe-hub", ("m1", EditFile(
+                Edit("add", "relink", "0xH1", fH1, $$""", "to": {"id": "0xL3", "expect": "{{fL3}}"}"""),
+                Edit("swap", "relink", "0xH1", fH1, $$""", "from": "0xL5", "to": {"id": "0xL1", "expect": "{{fL1}}"}"""))));
+            Ok(hub.rec.Edits.All(x => x.Applied) && Outs(hub.db, "0xH1") == "0xL1,0xL3", "a link added, another changed in place: " + Outs(hub.db, "0xH1"));
+            var rm = RunEditsOn(FlowGraph(), "fe-hub-rm", ("m1", EditFile(
+                Edit("rm-last", "relink", "0xH1", fH1, """, "from": "0xL5" """),
+                Edit("rm-opt", "relink", "0xL2", FpLine("0xC4", "Question?"), """, "from": "0xK1" """),
+                Edit("rm-none", "relink", "0xL2", FpLine("0xC4", "Question?"), """, "from": "0xL5" """))));
+            Ok(!rm.rec.Edits[0].Applied && rm.rec.Edits[0].Reason.Contains("nowhere to go") && Outs(rm.db, "0xH1") == "0xL5", "the last link of a hub can't be removed: " + rm.rec.Edits[0].Reason);
+            Ok(rm.rec.Edits[1].Applied && Outs(rm.db, "0xL2") == "0xO1", "a branch removed from a menu: " + Outs(rm.db, "0xL2"));
+            Ok(!rm.rec.Edits[2].Applied && rm.rec.Edits[2].Reason.Contains("no longer leads to"), "a link that isn't there: refused");
+            Ok(Node(rm.db, "0xL1")?["IsStartNode"]?.GetValue<bool>() == true, "start kept");
+            var far = RunEditsOn(FlowGraph(), "fe-hub-far", ("m1", EditFile(Edit("far", "relink", "0xH1", fH1, $$""", "to": {"id": "0xM1", "expect": "{{FpLine("0xC4", "Elsewhere")}}"}"""))));
+            Ok(!far.rec.Edits[0].Applied && Outs(far.db, "0xH1") == "0xL5", "a hub's new link stays in its container");
+            var cond = RunEditsOn(FlowGraph(), "fe-cond-pin", ("m1", EditFile(Edit("c", "relink", "0xK1", fK1, """, "from": "0xO2" """))));
+            Ok(cond.rec.Edits[0].Applied && Outs(cond.db, "0xK1") == "", "a condition's branch may be left empty (the option is never offered)");
+        }
+
+        Case("flow edit: any node is an anchor (lines before a hub, changes after an instruction, text only on lines)");
+        {
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "fe-anchor", ("m1", EditFile(
+                Edit("before-hub", "gate", "0xH1", fH1, $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "Before the hub", "\"$anchor\"", "0xN1")}}]"""),
+                Edit("after-do", "addChanges", "0xI1", fI1, """, "entry": "0xN2", "nodes": [{"$type": "FlowInstruction", "Id": "0xN2", "Expression": "Set.E = 1;", "OutputPins": [{"NextNodeIds": ["$next"]}]}]"""),
+                Edit("text-hub", "replaceText", "0xH1", fH1, """, "text": "x" """))));
+            Ok(rec.Edits[0].Applied && Outs(db, "0xL4") == "0xN1" && Outs(db, "0xN1") == "0xH1", "lines before a hub: " + Outs(db, "0xL4"));
+            Ok(rec.Edits[1].Applied && Outs(db, "0xI1") == "0xN2" && Outs(db, "0xN2") == "0xL5", "changes after an instruction");
+            Ok(!rec.Edits[2].Applied && rec.Edits[2].Reason.Contains("only a line"), "a hub has no text to replace: " + rec.Edits[2].Reason);
+        }
+
+        Case("flow edit: the prologue is a conversation \"$prologue:<pack>\", in the dialogue index and in edits");
+        {
+            var db = FlowGraph();
+            var files = DialogueIndex.Build(db, "stamp");
+            var doc = JsonNode.Parse(files["StoryPack_X"])!;
+            var pro = doc["conversations"]!.AsArray().FirstOrDefault(c => c!["name"]!.GetValue<string>() == "$prologue:StoryPack_X");
+            Ok(pro?["kind"]?.GetValue<string>() == "prologue" && pro["root"]?.GetValue<string>() == "0xB0" && pro["title"]?.GetValue<string>() == "Prologue", "listed: " + pro?.ToJsonString());
+            Ok(doc["dialogues"]!.AsArray().Any(d => d!["root"]!.GetValue<string>() == "0xB0" && d["nodes"]!.AsArray().Any(n => n!["id"]!.GetValue<string>() == "0xM1")), "its nodes are indexed");
+            var fM1 = FpLine("0xC4", "Elsewhere");
+            var (edb, rec, _) = RunEditsOn(FlowGraph(), "fe-prologue", ("m1", EditFile(
+                $$"""{"id": "p1", "op": "replaceText", "conversation": "$prologue:StoryPack_X", "anchor": "0xM1", "expect": "{{fM1}}", "text": "A new start"}""",
+                $$$"""{"id": "p2", "op": "relink", "conversation": "$prologue:StoryPack_X", "anchor": "0xJ1", "expect": "{{{fJ}}}", "from": "0xL3", "to": {"id": "0xM1", "expect": "{{{fM1}}}"}}""")));
+            Ok(rec.Edits[0].Applied && Node(edb, "0xM1")?["Text"]?.GetValue<string>() == "A new start", "a prologue line rewritten: " + rec.Edits[0].Reason);
+            Ok(rec.Edits[1].Applied && Node(edb, "0xJ1")?["Target"]?.GetValue<string>() == "0xM1", "its jump retargeted to the line the same mod rewrote: " + rec.Edits[1].Reason);
         }
     }
 

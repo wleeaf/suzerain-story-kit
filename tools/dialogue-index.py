@@ -155,18 +155,20 @@ def build(gdir, stamp):
             convs.append({'name': e.get('NameInDatabase') or '', 'kind': kind, 'title': s('Title'), 'subtitle': s('Subtitle'),
                           'token': tok if isinstance(tok, str) else '', 'dialogue': dlg,
                           'root': by_path.get(dlg) or by_name.get(dlg) or '', 'packs': packs_of(e), 'nodes': []})
-    # The story's epilogue, as a conversation of kind "epilogue" named "$epilogue:<pack>".
-    details = {}
-    for d in items(P('StoryPackDetails')):
-        c = d.get('StoryPackConfigurationProperties')
-        if isinstance(d.get('NameInDatabase'), str) and isinstance(c, dict) and isinstance(c.get('EpilogueConversation'), str) and c['EpilogueConversation']:
-            details[d['NameInDatabase']] = c['EpilogueConversation']
-    for sp in items(P('_StoryPacks')):
-        n, d = sp.get('NameInDatabase'), sp.get('Details')
-        if isinstance(n, str) and n and isinstance(d, str) and d in details:
-            dlg = details[d]
-            convs.append({'name': '$epilogue:' + n, 'kind': 'epilogue', 'title': 'Epilogue', 'subtitle': '', 'token': '', 'dialogue': dlg,
-                          'root': by_path.get(dlg) or by_name.get(dlg) or '', 'packs': [n], 'nodes': []})
+    # The story's epilogue, as a conversation of kind "epilogue" named "$epilogue:<pack>", and (dialogue format 10) its
+    # prologue, of kind "prologue" named "$prologue:<pack>".
+    for field, kind, title in (('EpilogueConversation', 'epilogue', 'Epilogue'), ('PrologueConversation', 'prologue', 'Prologue')):
+        details = {}
+        for d in items(P('StoryPackDetails')):
+            c = d.get('StoryPackConfigurationProperties')
+            if isinstance(d.get('NameInDatabase'), str) and isinstance(c, dict) and isinstance(c.get(field), str) and c[field]:
+                details[d['NameInDatabase']] = c[field]
+        for sp in items(P('_StoryPacks')):
+            n, d = sp.get('NameInDatabase'), sp.get('Details')
+            if isinstance(n, str) and n and isinstance(d, str) and d in details:
+                dlg = details[d]
+                convs.append({'name': '$%s:%s' % (kind, n), 'kind': kind, 'title': title, 'subtitle': '', 'token': '', 'dialogue': dlg,
+                              'root': by_path.get(dlg) or by_name.get(dlg) or '', 'packs': [n], 'nodes': []})
     roots_of = {}
     for c in convs:
         if c['root']:

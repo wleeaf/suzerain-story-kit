@@ -13,9 +13,10 @@ namespace ModKit.Runtime;
 ///
 /// A file: {"stamp", "format", "pack", "players": [character ids], "conversations": [...], "dialogues": [...],
 /// "entities": [...]}.
-/// A conversation: {"name", "kind" (conversation | narration | epilogue), "title", "subtitle", "token", "dialogue", "root"
+/// A conversation: {"name", "kind" (conversation | narration | epilogue | prologue), "title", "subtitle", "token", "dialogue", "root"
 /// (the flow dialogue's id, "" when not found)}. The story's epilogue (StoryPackDetails, EpilogueConversation) is listed as
-/// a conversation of kind "epilogue" named "$epilogue:&lt;pack&gt;" (<see cref="EpilogueName"/>), so it can be shown and edited. A dialogue: {"root", "nodes"}: every node inside it, sub-containers
+/// a conversation of kind "epilogue" named "$epilogue:&lt;pack&gt;" (<see cref="EpilogueName"/>), and its prologue
+/// (PrologueConversation, dialogue format 10) as one of kind "prologue" named "$prologue:&lt;pack&gt;", so they can be shown and edited. A dialogue: {"root", "nodes"}: every node inside it, sub-containers
 /// included, once per dialogue however many conversations use it. A node (keys in this order, absent when empty):
 ///   id; k (line | if | do | hub | jump | link | box); p (parent, when not the conversation's own dialogue);
 ///   s (speaker id), r (1: a player response), t (text), m (menu text), sd (stage directions) for lines;
@@ -190,6 +191,10 @@ public static class DialogueIndex
         foreach (var (pack, path) in Epilogues(db))
             convs.Add(new Conv { Name = EpilogueName(pack), Kind = "epilogue", Title = "Epilogue", Subtitle = "", Token = "", Dialogue = path, Packs = new() { pack },
                 Root = byPath.TryGetValue(path, out var er) ? er : byName.TryGetValue(path, out var er2) ? er2 : "" });
+        // Dialogue format 10: each story's prologue too, as a conversation of kind "prologue".
+        foreach (var (pack, path) in Prologues(db))
+            convs.Add(new Conv { Name = PrologueName(pack), Kind = "prologue", Title = "Prologue", Subtitle = "", Token = "", Dialogue = path, Packs = new() { pack },
+                Root = byPath.TryGetValue(path, out var pr) ? pr : byName.TryGetValue(path, out var pr2) ? pr2 : "" });
         // Which conversations each container belongs to (a dialogue nested in another belongs to both).
         var rootsOf = new Dictionary<string, List<Conv>>(StringComparer.Ordinal);
         foreach (var c in convs) if (c.Root.Length > 0) (rootsOf.TryGetValue(c.Root, out var l) ? l : rootsOf[c.Root] = new()).Add(c);
@@ -339,15 +344,23 @@ public static class DialogueIndex
     /// <summary>The name a story's epilogue goes by in the dialogue index and in conversation edits.</summary>
     public static string EpilogueName(string pack) => "$epilogue:" + pack;
 
+    /// <summary>The name a story's prologue goes by in the dialogue index and in conversation edits (dialogue format 10).</summary>
+    public static string PrologueName(string pack) => "$prologue:" + pack;
+
     /// <summary>Each story pack's epilogue dialogue path (StoryPackDetails, StoryPackConfigurationProperties.EpilogueConversation).</summary>
-    public static List<(string pack, string path)> Epilogues(IDatabaseTexts db)
+    public static List<(string pack, string path)> Epilogues(IDatabaseTexts db) => Details(db, "EpilogueConversation");
+
+    /// <summary>Each story pack's prologue dialogue path (StoryPackConfigurationProperties.PrologueConversation).</summary>
+    public static List<(string pack, string path)> Prologues(IDatabaseTexts db) => Details(db, "PrologueConversation");
+
+    static List<(string pack, string path)> Details(IDatabaseTexts db, string field)
     {
         var details = new Dictionary<string, string>(StringComparer.Ordinal);
         Each(db, "StoryPackDetails", d =>
         {
             var n = FlowItems.Str(d, "NameInDatabase");
             if (n != null && d.TryGetProperty("StoryPackConfigurationProperties", out var c) && c.ValueKind == JsonValueKind.Object
-                && FlowItems.Str(c, "EpilogueConversation") is string path && path.Length > 0) details[n] = path;
+                && FlowItems.Str(c, field) is string path && path.Length > 0) details[n] = path;
         });
         var res = new List<(string, string)>();
         Each(db, "_StoryPacks", p =>

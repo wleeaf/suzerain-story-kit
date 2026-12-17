@@ -44,6 +44,14 @@ public class EditResult
 ///   gate, hide, replaceText with a rule: every link to the anchor (and a jump's target, and its start flag) goes to
 ///       "entry" instead; "$anchor" in the new nodes stands for the anchor, "$next" for what followed it.
 ///   replaceText without nodes: the anchor's Text (and "menuText", "speaker" when given) change in place.
+///   setCode (Story Kit 0.3.0): the anchor is an instruction or a condition of the game; its Expression changes in place:
+///       "mode" "set" (the default) replaces it with "expression" ("" for an instruction: it does nothing any more; "true"
+///       for a condition: it always holds), "append" adds "expression" after an instruction's own, "and" / "or" combine a
+///       condition's rule with "expression" (both must hold / either holds).
+///   relink (Story Kit 0.3.0): changes where the anchor leads. A jump: "from" (its target now) and "to" (any node of the
+///       same conversation) give its new target. Any other node: on output pin "pin", the link to "from" goes to "to"
+///       instead; with only "to" a link is added; with only "from" that link is removed (a pin left with no link at all
+///       is refused, except a condition's: the flow then has nowhere to go). "to" is beside the anchor, like a redirect's.
 /// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment);
 /// a missing Parent (or "$parent") is the anchor's container. "$copyOf": "$anchor" starts a node as a copy of the
 /// anchor. Speaker "$player" is the story's player character, "$action" its player character for actions (italic). "$option": true marks the new option of an addOption.
@@ -53,7 +61,7 @@ public class EditResult
 public static class ConversationEdits
 {
     public const string FileName = "_ConversationEdits";
-    static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText" };
+    static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText", "setCode", "relink" };
     static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment" };
 
     /// <summary>Shared by every mod of one load: which mods edited which nodes, for the report.</summary>
@@ -133,10 +141,15 @@ public static class ConversationEdits
         {
             to = Str(toEl, "id");
             if (to == null || store.Get(to) == null) throw new EditFailed($"the line it continues to ({to ?? "none"}) is not in the game any more");
-            if ((Str(store.Get(to), "Parent") ?? "") != parent) throw new EditFailed($"the line it continues to ({to}) is not in the same part of the conversation as {r.Anchor}");
+            bool jump = r.Op == "relink" && store.TypeOf(r.Anchor) == "FlowJump";
+            if (jump ? !store.IsInside(to, conv.root) : (Str(store.Get(to), "Parent") ?? "") != parent)
+                throw new EditFailed(jump ? $"the node it jumps to ({to}) is not part of '{r.Conversation}'" : $"the line it continues to ({to}) is not in the same part of the conversation as {r.Anchor}");
             Expect(store, to, Str(toEl, "expect"), "line it continues to", shared, modId);
         }
         else if (r.Op == "redirect") throw new EditFailed("a redirect needs \"to\": the line to continue at");
+
+        if (r.Op == "relink") { Relink(e, r, store, conv, anchor, parent, pin, to, shared, modId); return; }
+        if (r.Op == "setCode") { SetCode(e, r, store, shared, modId); return; }
 
         // Lines of the game the new nodes link to ("links"), and the other menus an added option joins ("also"):
         // beside the anchor and unchanged, like "to".
@@ -214,6 +227,7 @@ public static class ConversationEdits
             }
             case "replaceText":
             {
+                if (store.TypeOf(r.Anchor) != "FlowDialogueFragment") throw new EditFailed("only a line's text can be replaced");
                 var text = Str(e, "text");
                 if (text == null && Str(e, "menuText") == null) throw new EditFailed("a replaceText needs \"text\" or \"menuText\" (or new nodes and a rule)");
                 var speaker = Str(e, "speaker") is string sp ? world.Speaker(sp, conv, "the replaced line") : null;
@@ -233,6 +247,65 @@ public static class ConversationEdits
             r.Nodes.Add(id);
             if (type == "FlowCondition") r.Conditions.Add((id, Str(node, "Expression") ?? ""));
         }
+    }
+
+    /// <summary>setCode: an instruction's or a condition's Lua changes in place.</summary>
+    static void SetCode(JsonElement e, EditResult r, FlowStore store, Shared shared, string modId)
+    {
+        var type = store.TypeOf(r.Anchor);
+        bool cond = type == "FlowCondition";
+        if (!cond && type != "FlowInstruction") throw new EditFailed("only an instruction's changes or a condition's rule can be changed this way");
+        var mode = Str(e, "mode") ?? "set";
+        var add = Str(e, "expression") ?? throw new EditFailed("a setCode needs \"expression\"");
+        if (mode is not ("set" or "append" or "and" or "or")) throw new EditFailed($"\"{mode}\" is not a way to change code the runtime knows (set, append, and, or)");
+        if (cond ? mode == "append" : mode is "and" or "or") throw new EditFailed(cond ? "a condition's rule can be set, or combined with \"and\" or \"or\"" : "an instruction's changes can be set, or added to with \"append\"");
+        if (cond && add.Trim().Length == 0) throw new EditFailed("a condition needs a rule (\"true\" for one that always holds)");
+        var a = store.Edit(r.Anchor);
+        shared.TextChangedBy.TryAdd(r.Anchor, (modId, Fingerprint.Node(type, a)));
+        var old = Str(a, "Expression") ?? "";
+        a["Expression"] = mode switch
+        {
+            "append" => old.Trim().Length == 0 ? add : old.TrimEnd() + "\n" + add,
+            "and" => old.Trim().Length == 0 ? add : $"({old.Trim()}) && ({add.Trim()})",
+            "or" => old.Trim().Length == 0 ? add : $"({old.Trim()}) || ({add.Trim()})",
+            _ => add,
+        };
+        if (cond) r.Conditions.Add((r.Anchor, Str(a, "Expression")));
+    }
+
+    /// <summary>relink: where the anchor leads changes (a jump's target, or one link of an output pin).</summary>
+    static void Relink(JsonElement e, EditResult r, FlowStore store, World.Conv conv, JsonObject anchor, string parent, int pin, string to, Shared shared, string modId)
+    {
+        var from = Str(e, "from");
+        if (e.TryGetProperty("nodes", out _)) throw new EditFailed("a relink adds no nodes");
+        if (store.TypeOf(r.Anchor) == "FlowJump")
+        {
+            if (to == null) throw new EditFailed("a jump's new target needs \"to\"");
+            if (from == null) throw new EditFailed("a jump's relink needs \"from\", the node it jumps to now");
+            if ((Str(anchor, "Target") ?? "") != from) throw new EditFailed($"the jump no longer goes to {from}, as the edit expects");
+            if (to == r.Anchor) throw new EditFailed("a jump can't jump to itself");
+            store.Edit(r.Anchor)["Target"] = to;
+            return;
+        }
+        if (from == null && to == null) throw new EditFailed("a relink needs \"from\" (the link to change or remove), \"to\" (the new link), or both");
+        if (to == r.Anchor) throw new EditFailed("a node can't lead to itself");
+        var pins = Pins(anchor);
+        if (pin >= pins.Count && from != null) throw new EditFailed($"{r.Anchor} has no output {pin}");
+        var ids = pin < pins.Count ? Ids(pins[pin] as JsonObject) : new List<string>();
+        if (from != null && !ids.Contains(from)) throw new EditFailed($"{r.Anchor} no longer leads to {from}, as the edit expects");
+        List<string> next;
+        if (from != null && to != null) next = ids.Select(x => x == from ? to : x).Distinct(StringComparer.Ordinal).ToList();
+        else if (to != null) next = ids.Contains(to) ? ids : ids.Append(to).ToList();
+        else next = ids.Where(x => x != from).ToList();
+        if (next.Count == 0 && store.TypeOf(r.Anchor) != "FlowCondition")
+            throw new EditFailed("removing that link leaves the node with nowhere to go; end the conversation there, or continue at another line, instead");
+        // A node no link reaches any more could become a start of its container: pin the starts first.
+        if (from != null) store.PinStarts(parent);
+        var a = store.Edit(r.Anchor);
+        pins = Pins(a);
+        while (pins.Count <= pin) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
+        SetIds(pins[pin], next);
+        if (Bool(a, "IsExitNode") && next.Count > 0 && to != null) a["IsExitNode"] = false;
     }
 
     /// <summary>The ids of a list of {"id", "expect"} game lines in an edit: each must be in the game, beside the anchor (in its
@@ -451,6 +524,10 @@ public static class ConversationEdits
             // Each story's epilogue, by its dialogue-index name ("$epilogue:StoryPack_Rizia").
             foreach (var (pack, path) in DialogueIndex.Epilogues(db))
                 _convs.TryAdd(DialogueIndex.EpilogueName(pack), new Conv { name = DialogueIndex.EpilogueName(pack), dialogue = path, packs = { pack },
+                    root = paths.byPath.TryGetValue(path, out var r) ? r : paths.byName.TryGetValue(path, out var r2) ? r2 : null });
+            // And its prologue ("$prologue:StoryPack_Main").
+            foreach (var (pack, path) in DialogueIndex.Prologues(db))
+                _convs.TryAdd(DialogueIndex.PrologueName(pack), new Conv { name = DialogueIndex.PrologueName(pack), dialogue = path, packs = { pack },
                     root = paths.byPath.TryGetValue(path, out var r) ? r : paths.byName.TryGetValue(path, out var r2) ? r2 : null });
             if (db.Has("CharacterData"))
                 FlowItems.Each(MergeDb.Utf8Of(db, "CharacterData"), x =>
