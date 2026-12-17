@@ -2296,6 +2296,12 @@ if (needIndex('New characters: a record of the mod’s, a speaker like the game�
   ok(said?.Speaker === rec?.Id, 'their line names their record’s id as its speaker');
   ok(!o.errors.some(e => e.includes('isn\'t a character')) && !o.errors.some(e => e.includes('already has something called')), 'a mod’s character is a speaker, and their name is not taken by themselves: ' + o.errors.join(' / '));
   ok(o.manifest.requiresKit === '0.3.0' && o.requires?.because.includes('new characters'), 'a mod with a new character needs Story Kit 0.3.0');
+  // The call rows (lib/luafns.ts): joins and leaves (AddConversant, RemoveConversant) pick a mod character as the game's.
+  const pick = kindOptions('character', { ix, mod: m } as any);
+  ok(pick[0]?.value === lena.key, 'the character picker of the call rows lists the mod’s character first, by key: ' + JSON.stringify(pick[0]));
+  const jl = parseChanges(`AddConversant("${lena.key}");\nRemoveConversant("${lena.key}");`);
+  ok(jl?.map(r => `${r.fn}(${r.args?.join()})`).join() === `AddConversant(${lena.key}),RemoveConversant(${lena.key})`, 'joins and leaves of a mod character are call rows: ' + JSON.stringify(jl));
+  ok(!o.errors.some(e => e.includes(lena.key)), 'AddConversant of a mod character is no problem: ' + o.errors.join(' / '));
   const coded = { ...m, items: [...m.items, Object.assign(newItem(m, typeById('codex')!, 'Lena Voss'), { topic: 'CodexTopic_Characters_Assembly', text: 'An organiser.', unlock: 'start' })] };
   ok(compile(coded, ix).files.CharacterData.items[0].CharacterProperties.NoCodexEntry === false, 'a codex entry with their name: their name links to it');
   const bad = structuredClone(m); bad.items[0].colour = 'red';
