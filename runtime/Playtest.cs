@@ -18,7 +18,9 @@ namespace ModKit.Runtime;
 /// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
-/// "menuOnly": true (photograph the main menu and stop), "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
+/// "menuOnly": true (photograph the main menu and stop), "prologue": true (a new campaign plays the story's prologue instead
+/// of skipping it; every prologue line is photographed, as at the end of the story), "stopAfter": "regex" (the run stops a
+/// few seconds after a line matching it is shown, photographed), "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded), "loadFile":
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
@@ -68,6 +70,11 @@ public static class Playtest
     static bool _fast;
     /// <summary>"menuOnly": photograph the main menu and stop.</summary>
     static bool _menuOnly;
+    /// <summary>"prologue": the new campaign plays the prologue (photographed line by line) instead of skipping it.</summary>
+    static bool _prologue;
+    /// <summary>"stopAfter": a line matching it ends the run, a few seconds later (when it is seen).</summary>
+    static string _stopAfter;
+    static float _stopAfterSeen = -1;
     static Dictionary<string, string> _picks = new();
     static List<string> _prefer = new();
     static List<PtAction> _actions = new();
@@ -138,6 +145,8 @@ public static class Playtest
                 _play = StrList(r, "play");
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
                 _menuOnly = r.TryGetProperty("menuOnly", out var mo) && mo.ValueKind == JsonValueKind.True;
+                _prologue = r.TryGetProperty("prologue", out var pr) && pr.ValueKind == JsonValueKind.True;
+                if (r.TryGetProperty("stopAfter", out var sa) && sa.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(sa.GetString())) _stopAfter = sa.GetString();
                 _perf = r.TryGetProperty("perf", out var pf) && pf.ValueKind == JsonValueKind.True;
                 WarMapPrep.Disabled = r.TryGetProperty("noPrep", out var np) && np.ValueKind == JsonValueKind.True;
                 Bare = r.TryGetProperty("bare", out var br) && br.ValueKind == JsonValueKind.True;
@@ -248,6 +257,8 @@ public static class Playtest
         // only in the portrait's tooltip, which a playtest can't hover).
         if (_inTarget && speaker?.CharacterProperties != null && !string.IsNullOrEmpty(speaker.CharacterProperties.CharacterTitle))
             Say($"    (title: {speaker.CharacterProperties.CharacterTitle})");
+        if (_stopAfter != null && _stopAfterSeen < 0 && System.Text.RegularExpressions.Regex.IsMatch(line.Text ?? "", _stopAfter, Rx))
+        { _stopAfterSeen = Time.realtimeSinceStartup; Say($"  (the line \"{_stopAfter}\" was shown: the run stops in a few seconds)"); }
         if (_inTarget && _audioSaidFor != _current) { _audioSaidFor = _current; Say("    ♪ playing: " + AudioState()); }
         if (_inTarget) Shot("line");
     }
@@ -299,6 +310,7 @@ public static class Playtest
         try
         {
             if (now > _deadline + _startTime && _stage >= 10) { Stop("time limit"); return; }
+            if (_stopAfterSeen >= 0 && now - _stopAfterSeen > 7) { Shot("stop_after"); Stop($"the line \"{_stopAfter}\" was shown"); return; }
             if (now < _at) return;
             Step(now);
         }
@@ -364,7 +376,8 @@ public static class Playtest
                     if (StoryPackManager.GetDefinitionOfDetails(d.NameInDatabase)?.NameInDatabase == _pack) details = d;
                 if (sel == null || details == null) { Stop($"story selection {(sel == null ? "did not open" : "has no " + _pack)}"); return; }
                 sel.SelectStoryPack(details);
-                sel.OnSkipPrologueValueChanged(true);
+                sel.OnSkipPrologueValueChanged(!_prologue);
+                if (_prologue) Say("The prologue is played (\"prologue\")");
                 _stage = 3; _at = now + 3; return;
             }
             case 3:
@@ -536,8 +549,9 @@ public static class Playtest
             {
                 // The epilogue loads its scene and types its text in while the first choices are already offered, so
                 // at the end of the story each choice waits until its text is on screen, and is photographed first.
-                if (_ending && now - _lastLineAt < 5) { _at = now + 0.5f; return; }
-                if (_ending) Shot("epilogue");
+                bool slides = _ending || _prologue && _handler.TryCast<PrologueEpilogueConversationHandler>() != null;
+                if (slides && now - _lastLineAt < 5) { _at = now + 0.5f; return; }
+                if (slides) Shot(_ending ? "epilogue" : "prologue");
                 int n = -1;
                 foreach (var pref in _prefer)
                 {
