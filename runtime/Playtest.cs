@@ -24,7 +24,7 @@ namespace ModKit.Runtime;
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded), "loadFile":
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text",
+/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name",
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
@@ -1029,6 +1029,18 @@ public static class Playtest
                 // A graph panel (The Neutral Lens's TV Ratings), as the HUD's toggle opens it.
                 var d = EntityDataManager.GraphPanelData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
                 var p = Find<GraphPanel>(); p.Setup(d); p.Show(); _shown = () => p.OnCloseButtonClick(); break;
+            }
+            case "reminder":
+            {
+                // A reminder panel (Sordland's Current Proposal), as its toggle on the right opens it.
+                var d = EntityDataManager.ReminderPanelData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                var p = Find<ReminderPanel>(); p.Setup(d); p.Show(); _shown = () => p.OnCloseButtonClick(); break;
+            }
+            case "collection":
+            {
+                // The escape menu's collections page, on the keepsake.
+                var p = Find<EscapeMenuPanel>(); p.Show(); p.OnCollectionsClick(name);
+                _shown = () => { try { p.OnHeaderBackClick(); } catch { } p.Hide(); }; break;
             }
             case "place":
             {
