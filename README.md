@@ -65,6 +65,27 @@ Each op names at most one anchor (`with`, `before` or `after`); adding `turn` to
 turn. `turn`, `step` and `newStep` always count the game's own steps (as `game-index.json` shows them), however many
 steps this or earlier mods have inserted. `remove` takes fragments out of their step but never deletes a step.
 
+`"$turns"` (Story Kit 0.3.0) adds a mod's own **chapters** and changes chapter cards:
+
+```
+{"StoryPack": "StoryPack_Rizia", "$patch": true, "$turns": [
+  {"newTurn": "MyMod_Strike", "after": 1, "title": "Three Weeks Later<br>The Strike", "image": "mod:my-mod/strike",
+   "onStart": "RiziaDLC.Resources_Budget += 1;", "steps": 2},
+  {"card": 2, "title": "The Golden Kingdom<br>Changed by a mod"}],
+ "$steps": [{"add": ["MyConversation"], "turn": "MyMod_Strike", "step": 1}]}
+```
+
+The game compares its turn number with fixed numbers about a thousand times (conditions, `TurnNo` fields, the
+per-step updates), so a chapter is not a turn the game counts: its steps come at the end of game turn `after` (after
+that turn's own steps and any chapter added there before it; `"after": "OtherChapter"` puts it right after that one),
+and when the first of them begins the chapter's card is shown (title, `<br>` and a subtitle, and a picture: a game
+image path or a mod image; the game's card picture without one), and `onStart` runs. In `$steps`, `"turn"` may name a
+chapter: `step` and `newStep` then count the chapter's own steps, and anchors (`with`, `before`, `after`) on a
+fragment in a chapter keep the new step in it. `{"card": N | "Chapter", "title"?, "image"?}` changes the card of a
+game turn or of a chapter; when two mods change the same card the later one wins and the load report says so. Two
+chapters with the same name are refused. A save made during a chapter is a save of turn `after`, at a step past the
+game's own: loaded with the mod, it continues in the chapter.
+
 Mods load in a fixed order (folder name, case-insensitive). A mod loads whole or not at all: if one of its files is
 broken, none of its files are merged, and the report says why. A folder nested twice (`StoryMods/x/x/mod.json`) and
 two mods with the same id are reported.
