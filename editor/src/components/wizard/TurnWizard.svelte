@@ -31,6 +31,8 @@
   let withScene = $state(true);
   $effect(() => { if (step === 3 && withScene && !a.scene.lines.length) a.scene.lines = [{ speaker: a.scene.people[0] ?? player, text: '' }]; });
   $effect(() => { if (!withScene) a.scene.title = ''; });
+  // the first line goes to the first person picked, until it is written
+  $effect(() => { const l = a.scene.lines[0], who = a.scene.people[0]; if (l && !l.text.trim() && who && l.speaker === player) l.speaker = who; });
   const KINDS = [
     { value: 'new', label: 'A new turn of my own', hint: 'It comes after one of the game’s turns, opened by its own card. The game’s turn numbers stay as they are.' },
     { value: 'card', label: 'A new card for one of the game’s turns', hint: 'Only the title, the second line or the picture of the game’s card change.' },

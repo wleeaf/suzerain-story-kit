@@ -48,6 +48,8 @@
   const speakers = $derived([...a.conversation.people.map(p => ({ value: p, label: speakerLabel(options, p) })), { value: player, label: 'You (the player)' }]);
   $effect(() => { if (step === 3 && a.reaction === 'conversation' && !a.conversation.lines.length) a.conversation.lines = [{ speaker: a.conversation.people[0] ?? player, text: '' }]; });
   const moment = $derived(a.turn ? momentOf(app.index, app.mod.pack, a.turn, a.part) : null);
+  // the first line goes to the first person picked, until it is written
+  $effect(() => { const l = a.conversation.lines[0], who = a.conversation.people[0]; if (l && !l.text.trim() && who && l.speaker === player) l.speaker = who; });
   const can = $derived([
     a.source === 'game' ? !!a.gameDecision && a.gameOption !== '' : !!a.choice,
     !!a.words.trim(), true,
