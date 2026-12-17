@@ -100,6 +100,48 @@ public static class DialogueIndex
         return (music, sounds);
     }
 
+    /// <summary>The game index's field set (true) when a dialogue index could not be written or read: "dialogueIndexes"
+    /// then lists only the files that are there, and the next start builds them all again (<see cref="Fresh"/>).</summary>
+    public const string IncompleteField = "dialogueIndexesIncomplete";
+
+    /// <summary>Writes each story pack's index (pack → text) into <paramref name="dir"/>. One file that cannot be written
+    /// does not stop the others; <c>complete</c> is false then, and the names are only the files written.</summary>
+    public static (List<string> names, List<string> texts, bool complete) Write(IEnumerable<KeyValuePair<string, string>> files, string dir, Action<string> warn)
+    {
+        var names = new List<string>(); var texts = new List<string>(); bool complete = true;
+        foreach (var (pack, text) in files)
+        {
+            var name = FilePrefix + pack + ".json";
+            try { Files.WriteAtomic(Path.Combine(dir, name), text); }
+            catch (Exception e) { complete = false; warn?.Invoke($"Dialogue index {name} could not be written: {e.Message}"); continue; }
+            names.Add(name); texts.Add(text);
+        }
+        return (names, texts, complete);
+    }
+
+    /// <summary>The dialogue indexes a game index lists are current: the list is complete (not marked
+    /// <see cref="IncompleteField"/>, not empty), and every file is in <paramref name="dir"/> with this stamp (read from
+    /// its start only: the files are tens of megabytes).</summary>
+    public static bool Fresh(JsonElement index, string stamp, string dir)
+    {
+        if (index.ValueKind != JsonValueKind.Object) return false;
+        if (index.TryGetProperty(IncompleteField, out var inc) && inc.ValueKind != JsonValueKind.False) return false;
+        if (!index.TryGetProperty("dialogueIndexes", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0) return false;
+        var sb = new StringBuilder("{\"stamp\":"); JsonText.String(sb, stamp);
+        var want = sb.ToString();
+        foreach (var f in list.EnumerateArray())
+        {
+            if (f.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(f.GetString())) return false;
+            var path = Path.Combine(dir, f.GetString());
+            if (!File.Exists(path)) return false;
+            var head = new char[Math.Min(4096, want.Length + 64)];
+            using var r = new StreamReader(path);
+            var n = r.ReadBlock(head, 0, head.Length);
+            if (!new string(head, 0, n).StartsWith(want, StringComparison.Ordinal)) return false;
+        }
+        return true;
+    }
+
     /// <summary>One file text per story pack that has conversations (pack name → JSON).</summary>
     public static Dictionary<string, string> Build(IDatabaseTexts db, string stamp)
     {

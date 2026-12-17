@@ -51,7 +51,7 @@ public static class GameIndex
             try
             {
                 using var old = JsonDocument.Parse(File.ReadAllText(IndexPath));
-                if (old.RootElement.ValueKind == JsonValueKind.Object && DialogueIndexesFresh(old.RootElement, dxStamp))
+                if (old.RootElement.ValueKind == JsonValueKind.Object && DialogueIndex.Fresh(old.RootElement, dxStamp, Plugin.ModsDir))
                 {
                     if (old.RootElement.TryGetProperty("stamp", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == stamp) return;
                     keptDialogue = JsonNode.Parse(old.RootElement.GetProperty("dialogueIndexes").GetRawText()) as JsonArray;
@@ -62,28 +62,33 @@ public static class GameIndex
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var written = new JsonArray();
         JsonObject audio = null;
+        // False when a dialogue index could not be built, written or (kept) read: the game index then lists only the
+        // files that are there and says it is incomplete, so the next start builds them all again (DialogueIndex.Fresh).
+        bool dialogueComplete = false;
         try
         {
             var texts = new List<string>();
             if (keptDialogue != null)
             {
                 // The game index changed format but the dialogue indexes did not: keep them, and read the audio from them.
-                foreach (var f in keptDialogue) { var name = f.GetValue<string>(); written.Add(name); texts.Add(File.ReadAllText(Path.Combine(Plugin.ModsDir, name))); }
+                foreach (var f in keptDialogue) { var name = f.GetValue<string>(); texts.Add(File.ReadAllText(Path.Combine(Plugin.ModsDir, name))); written.Add(name); }
+                dialogueComplete = true;
                 log.Msg($"Dialogue index kept for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} (still current).");
             }
-            else foreach (var (pack, text) in DialogueIndex.Build(new GameDatabaseTexts(db), dxStamp))
+            else
             {
-                var name = DialogueIndex.FilePrefix + pack + ".json";
-                Files.WriteAtomic(Path.Combine(Plugin.ModsDir, name), text);
-                written.Add(name);
-                texts.Add(text);
+                var (files, built, complete) = DialogueIndex.Write(DialogueIndex.Build(new GameDatabaseTexts(db), dxStamp), Plugin.ModsDir, log.Warning);
+                foreach (var name in files) written.Add(name);
+                texts.AddRange(built);
+                dialogueComplete = complete;
             }
             // The music and sounds the game's scenes play, for the editor's cue pickers (from every story's dialogue).
             var (music, sounds) = DialogueIndex.Audio(texts);
             audio = new JsonObject { ["music"] = new JsonArray(music.Select(x => (JsonNode)x).ToArray()), ["sounds"] = new JsonArray(sounds.Select(x => (JsonNode)x).ToArray()) };
-            if (keptDialogue == null) log.Msg($"Dialogue index written for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} in {sw.ElapsedMilliseconds} ms.");
+            if (keptDialogue == null) log.Msg($"Dialogue index written for {written.Count} stor{(written.Count == 1 ? "y" : "ies")} in {sw.ElapsedMilliseconds} ms" +
+                (dialogueComplete ? "." : "; not all could be written, so they are built again at the next start."));
         }
-        catch (Exception e) { log.Warning("Dialogue index failed: " + e.Message); }
+        catch (Exception e) { dialogueComplete = false; log.Warning("Dialogue index failed: " + e.Message + " (built again at the next start)"); }
         var root = new JsonObject { ["stamp"] = stamp, ["gameVersion"] = UnityEngine.Application.version, ["format"] = IndexFormat };
         var entities = new JsonObject();
         var names = new List<string>();
@@ -134,6 +139,7 @@ public static class GameIndex
         catch (Exception e) { log.Warning("Game index: flow roots unavailable: " + e.Message); }
         root["flowRoots"] = top;
         root["dialogueIndexes"] = written;
+        if (!dialogueComplete) root[DialogueIndex.IncompleteField] = true;
         if (audio != null) root["audio"] = audio;
         root["entities"] = entities;
         _pending = root;
@@ -188,24 +194,6 @@ public static class GameIndex
         _pending = null;
         Files.WriteAtomic(IndexPath, text);
         log.Msg($"Game index written to {IndexPath} ({fns.Count} Lua functions).");
-    }
-
-    /// <summary>Every dialogue index the game index lists is there and carries the same stamp (read from its start only:
-    /// the files are tens of megabytes).</summary>
-    static bool DialogueIndexesFresh(JsonElement index, string stamp)
-    {
-        if (!index.TryGetProperty("dialogueIndexes", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0) return false;
-        foreach (var f in list.EnumerateArray())
-        {
-            var path = Path.Combine(Plugin.ModsDir, f.GetString() ?? "");
-            if (!File.Exists(path)) return false;
-            var head = new char[Math.Min(4096, stamp.Length * 2 + 64)];
-            using var r = new StreamReader(path);
-            var n = r.ReadBlock(head, 0, head.Length);
-            var sb = new System.Text.StringBuilder("{\"stamp\":"); JsonText.String(sb, stamp);
-            if (!new string(head, 0, n).StartsWith(sb.ToString(), StringComparison.Ordinal)) return false;
-        }
-        return true;
     }
 
     static JsonArray Map(JsonElement items, Func<JsonElement, JsonObject> f)

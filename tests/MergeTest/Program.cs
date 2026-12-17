@@ -1184,6 +1184,33 @@ static class SelfTest
             Ok(string.Join(",", sounds) == "GavelBang,Rain", "sounds: " + string.Join(",", sounds));
         }
 
+        Case("game index: a dialogue index that could not be written is built again at the next start");
+        {
+            var dir = Path.Combine(_root, "dx"); Directory.CreateDirectory(dir);
+            const string stamp = "1.0|db 1|runtime 0.2.0|index 9";
+            string Text(string st) { var sb = new StringBuilder("{\"stamp\":"); JsonText.String(sb, st); return sb + ",\"dialogues\":[]}"; }
+            // A folder where pack B's file should be: its write fails, A and C are still written.
+            Directory.CreateDirectory(Path.Combine(dir, DialogueIndex.FilePrefix + "B.json"));
+            var warns = new List<string>();
+            var (names, texts, complete) = DialogueIndex.Write(new Dictionary<string, string> { ["A"] = Text(stamp), ["B"] = Text(stamp), ["C"] = Text(stamp) }, dir, warns.Add);
+            Ok(!complete && string.Join(",", names) == "dialogue-index-A.json,dialogue-index-C.json" && texts.Count == 2 && warns.Count == 1 && warns[0].Contains("dialogue-index-B.json"),
+                "one failed write: the others written, not complete: " + string.Join(",", names) + " | " + string.Join(" | ", warns));
+            JsonElement Ix(string json) => JsonDocument.Parse(json).RootElement;
+            string List(IEnumerable<string> n) => "[" + string.Join(",", n.Select(x => "\"" + x + "\"")) + "]";
+            Ok(!DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(names)}}, "{{DialogueIndex.IncompleteField}}": true}"""), stamp, dir),
+                "the game index after a failed write is not fresh, though every file it lists is");
+            Ok(DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(names)}}}"""), stamp, dir), "the same list, complete: fresh");
+            Ok(DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(names)}}, "{{DialogueIndex.IncompleteField}}": false}"""), stamp, dir), "marked complete: fresh");
+            Ok(!DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(names)}}}"""), stamp.Replace("db 1", "db 2"), dir), "another stamp: not fresh");
+            Ok(!DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(names.Append("dialogue-index-B.json"))}}}"""), stamp, dir), "a listed file missing: not fresh");
+            Ok(!DialogueIndex.Fresh(Ix("""{"dialogueIndexes": []}"""), stamp, dir) && !DialogueIndex.Fresh(Ix("""{"dialogueIndexes": [1]}"""), stamp, dir) && !DialogueIndex.Fresh(Ix("[]"), stamp, dir),
+                "an empty list, a list that isn't names, not an object: not fresh");
+            // Retried: with the folder gone, every file is written.
+            Directory.Delete(Path.Combine(dir, DialogueIndex.FilePrefix + "B.json"));
+            var again = DialogueIndex.Write(new Dictionary<string, string> { ["A"] = Text(stamp), ["B"] = Text(stamp), ["C"] = Text(stamp) }, dir, null);
+            Ok(again.complete && again.names.Count == 3 && DialogueIndex.Fresh(Ix($$"""{"dialogueIndexes": {{List(again.names)}}}"""), stamp, dir), "the retry writes all three");
+        }
+
         Case("every game hook in the runtime is installed by the plugin");
         {
             // A [HarmonyPatch] class that no Patch(...) call names never runs, and nothing says so in the game.
