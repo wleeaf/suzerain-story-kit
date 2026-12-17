@@ -904,6 +904,73 @@ export const MORE_LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'decisionedit',
+    title: 'Change the game’s own decisions',
+    minutes: 4,
+    summary: 'A decision’s words, its options (change, take out, add) and what happens when it opens.',
+    body: [
+      { p: 'A **game decision edit** changes a decision of the game, in any story. Every field left empty keeps the game’s. You can reword it, change one of its options (its text, the rule that shows it, what it does), take an option out, add new options, and add changes for when it opens or after any option.' },
+      { steps: [
+        'Under **Set up**, step 3, connect the StoryMods folder after starting the game once with Story Kit 0.3.0, so the editor has the `records-….json` files.',
+        'In the left sidebar, under **Game edits › Game decision edits**, click **+ New game decision edit** and pick a decision. **As the game has it** shows its words and what it does when it opens.',
+        'Under **The game’s options**, click **+ Change an option**, pick the option by its text, then write what changes, or choose **Take it out of the decision**.',
+        'Under **New options**, add an option of your own with its rule and changes.',
+      ] },
+      { p: 'Your mod holds only your changes, each with a fingerprint of the game’s text or option it changes. If a game update changes that option, the game skips your change and the load report says so.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to the decision’s turn and open it on the map: your options are there.') },
+    ],
+  },
+  {
+    id: 'billedit',
+    title: 'Change the game’s own bills',
+    minutes: 3,
+    summary: 'A bill’s words, what signing and vetoing it do, and when the veto is locked.',
+    body: [
+      { p: 'A **game bill edit** changes a bill of the game (Sordland and Rizia have them). Reword it; add changes when it is signed or vetoed, or replace the game’s; lock the veto while a rule of yours holds, or always allow it.' },
+      { steps: [
+        'In the left sidebar, under **Game edits › Game bill edits**, click **+ New game bill edit** and pick a bill.',
+        'Under **Sign or veto**, write **Also when signed** or **Also when vetoed**, or a rule under **Also no veto while**.',
+      ] },
+      { p: 'Only a bill’s words? A **game text edit** can reword them too: pick the bill under **Text of the game**.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Play to the bill’s turn, sign or veto it, and check what changed.') },
+    ],
+  },
+  {
+    id: 'choicepaneledit',
+    title: 'Change the options of the game’s choice panels',
+    minutes: 4,
+    summary: 'The Term Budget, the constitutions, the negotiations, the Prologue Choices: change, take off or add options.',
+    body: [
+      { p: 'A **game choice panel edit** changes the options of one page of a choice panel of the game. Change an option’s text, rule, changes or how it moves the panel’s bar and counter; take an option off the page; or add new options. A new option is made from one of the page’s own, so it looks like the others.' },
+      { steps: [
+        'In the left sidebar, under **Game edits › Game choice panel edits**, click **+ New game choice panel edit**.',
+        'Pick the **choice panel**, then the **page**.',
+        'Under **The game’s options**, click **+ Change an option**; under **New options**, **+ Add an option**.',
+      ] },
+      { p: 'Some pages are on more than one panel (Rizia’s negotiations share pages); the form says so, as your change shows on each of them.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Open the panel where the game opens it: your options are on the page.') },
+    ],
+  },
+  {
+    id: 'journal',
+    title: 'Write in the player’s journal',
+    minutes: 3,
+    summary: 'A journal entry, in the player’s words, written by a change or once a rule holds.',
+    body: [
+      { p: 'A **journal entry** is a line in the journal’s Decisions page, under a turn: “I signed the finance bill, and the unions marched.” The game’s own entries record the player’s choices this way.' },
+      { steps: [
+        'In the left sidebar, under **Story › Journal entries**, click **+ New journal entry** and write its text.',
+        'Add it from a change elsewhere (an option, a line, a bill): **Add journal entry**, then pick it. Or give it a rule under **Written once this holds**.',
+      ] },
+      { p: 'The editor makes the memory item that shows it. Pick one of yours under **Shown while** to write it simply by setting that item to yes.' },
+      { h: 'Test it in the game' },
+      { steps: PLAY('Make the change that writes it, then open the journal (the book on the right of the map).') },
+    ],
+  },
+  {
     id: 'recordedit',
     title: 'Change, remove or add any record of the game',
     minutes: 5,

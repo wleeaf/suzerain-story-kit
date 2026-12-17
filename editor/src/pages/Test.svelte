@@ -73,6 +73,10 @@
         return { where: `On the decree panel: ${e ? `“${recordTitle(e)}”` : it.decree ? it.decree.slice(it.decree.indexOf('/') + 1) : 'no decree picked'}`, when: it.onEnact?.trim() && !it.newTitle && !it.newDescription ? 'its change runs when the player signs it' : '' };
       }
       case 'decree': return { where: 'On the decree panel' };
+      case 'decisionedit': return { where: it.record ? `On the map, in the game’s decision ${it.record}` : 'No decision picked', when: 'when the game offers it' };
+      case 'billedit': return { where: it.record ? `On the map, in the game’s bill ${it.record}` : 'No bill picked', when: 'when the game sends it' };
+      case 'choicepaneledit': return { where: it.page ? `In the game’s choice panel ${it.panel}, on its page ${it.page}` : 'No page picked', when: 'when the game opens the panel' };
+      case 'journal': return { where: 'The journal’s Decisions page (the book on the right of the map)', when: it.rule?.trim() ? `once ${rule(it.rule)}` : 'once a change of your mod adds it' };
       case 'decision': case 'bill': return { where: 'On the map, at its place, in its step' };
       case 'report': return { where: 'The turn’s reports (on the map, at its place)' };
       case 'codex': return { where: 'The codex, once unlocked' };

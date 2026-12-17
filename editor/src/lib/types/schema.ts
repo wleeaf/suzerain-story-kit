@@ -8,10 +8,12 @@ import type { BlockSeq, FlowGraph, MakeNode } from '../compile.ts';
 import { dxFiles, type DxEntity, type DxFile } from '../dialogue.ts';
 import type { WarIndex } from '../warindex.ts';
 import type { SharedRules } from '../expr.ts';
+import { recordLabel, rxEntry, rxFiles, rxRecord } from '../records.ts';
 
 export interface Option { value: string; label?: string; detail?: string }
-/** Choices for a picker, from the game index and the mod. */
-export type Source = (ix: GameIndex | null, mod: Mod, item?: Item) => Option[];
+/** Choices for a picker, from the game index and the mod. `parent`: for a field of a list row, the item (or row) the
+ *  list belongs to (the decision whose option a row changes). */
+export type Source = (ix: GameIndex | null, mod: Mod, item?: Item, parent?: Item) => Option[];
 
 interface FieldBase {
   key: string;
@@ -49,6 +51,13 @@ export type Field =
   /** One of the game's own records (from the dialogue index), of the files given; picking it notes the fingerprints
    *  of its texts in item.expects. */
   | FieldBase & { kind: 'gamepick'; files: string[]; placeholder?: string }
+  /** One of the game's records from the records index (lib/records.ts), of the files given (or the `source`'s
+   *  choices); stored by its internal name. Picking it calls the type's `picked`, which notes the fingerprints of what
+   *  the item will change. */
+  | FieldBase & { kind: 'recpick'; files: string[]; source?: Source; placeholder?: string }
+  /** Fields of one of the game's records as the game has them, from the records index (shown only, never copied into
+   *  the mod); marked when the game changed one since it was picked (item.expects, keys from types/gamerec.ts). */
+  | FieldBase & { kind: 'recshow'; at: (item: Item, parent?: Item) => { file: string; name: string; paths: string[] } | null; empty?: string }
   /** Any record of the game, from the records index (lib/records.ts): its file, the record, and the changes to it
    *  (types/recordedit.ts, components/RecordEdit.svelte). */
   | FieldBase & { kind: 'recordedit' }
@@ -95,6 +104,9 @@ export interface ContentType {
   /** The item puts its texts' versions and parts together itself (a text written the day the game shows it), so the
    *  editor makes no memory items or instructions for them. */
   ownsText?: (item: Item) => boolean;
+  /** A "recpick" field was picked (or the writer clicked "It still fits"): note in item.expects the fingerprints of
+   *  the game's records the item changes, as they are now. */
+  picked?: (item: Item, key: string, pack: string) => void;
   /** Brings an item saved by an older editor up to date, after the defaults are filled in. */
   migrate?: (item: any) => void;
 }
@@ -189,10 +201,30 @@ const lastPart = (path?: string) => path?.split('/').at(-1) ?? '';
 
 /** The dialogue index the editor has for a story (loaded by the Setup page; empty in tests). */
 export const dxOf = (pack: string): DxFile | null => dxFiles[pack] ?? null;
-/** A game record from the dialogue index, by "File/Name". */
+/** Files whose texts the dialogue index doesn't list, read from the story's records index instead (lib/records.ts). */
+export const RX_TEXT_FILES = ['BillData'];
+const fromRx = new WeakMap<object, DxEntity>();
+/** A record of the records index in the dialogue index's shape: its groups' fields as "Group.Field". */
+function rxAsDx(file: string, rec: Record<string, any>): DxEntity {
+  let e = fromRx.get(rec);
+  if (!e) {
+    const fields: Record<string, unknown> = {};
+    for (const [g, v] of Object.entries(rec)) if (g.endsWith('Properties') && v && typeof v === 'object' && !Array.isArray(v))
+      for (const [k, x] of Object.entries(v)) fields[`${g}.${k}`] = x;
+    e = { file, name: String(rec.NameInDatabase ?? ''), fields };
+    fromRx.set(rec, e);
+  }
+  return e;
+}
+/** A game record from the dialogue index, by "File/Name" (a bill from the story's records index). */
 export function gameRecord(dx: DxFile | null, ref: string): DxEntity | undefined {
   const i = ref.indexOf('/');
-  return i < 0 ? undefined : dx?.entities.find(e => e.file === ref.slice(0, i) && e.name === ref.slice(i + 1));
+  if (i < 0) return undefined;
+  const file = ref.slice(0, i), name = ref.slice(i + 1);
+  const hit = dx?.entities.find(e => e.file === file && e.name === name);
+  if (hit || !dx || !RX_TEXT_FILES.includes(file)) return hit;
+  const rec = rxRecord(rxFiles[dx.pack], file, name);
+  return rec ? rxAsDx(file, rec) : undefined;
 }
 /** What the game's files are called in plain words. */
 export const GAME_FILES: Record<string, string> = {
@@ -203,6 +235,7 @@ export const GAME_FILES: Record<string, string> = {
   MultipleChoiceOptionData: 'Multiple-choice option', GraphPanelData: 'Graph panel', HUDTextStatData: 'Top-bar rating', HUDStatData: 'Top-bar amount',
   HUDPortraitStatData: 'Portrait meter', HUDPeriodicStatModifierData: 'Top-bar amount line', ConversationData: 'Conversation on the map',
   NarrationData: 'Narration event on the map', MapTokenData: 'Map place', TooltipData: 'Tooltip', TimelineElementData: 'Timeline entry',
+  BillData: 'Bill',
 };
 /** A game record's title for lists: its title or text, shortened. */
 export function recordTitle(e: DxEntity): string {
@@ -228,9 +261,13 @@ export const sources = {
   stats: ((ix, mod) => ofStory(ix, 'HUDStatData', mod.pack)
     .map(s => ({ value: s.name, label: s.title ?? s.name, detail: s.statVariable ? `Changes ${s.statVariable}` : s.path }))) as Source,
   /** The game's own records of some files, from the dialogue index: "File/Name". */
-  gameRecords: (files: string[]): Source => (_ix, mod) => (dxOf(mod.pack)?.entities ?? [])
-    .filter(e => files.includes(e.file))
-    .map(e => ({ value: `${e.file}/${e.name}`, label: recordTitle(e), detail: `${GAME_FILES[e.file] ?? e.file} · ${e.name}` })),
+  gameRecords: (files: string[]): Source => (_ix, mod) => [
+    ...(dxOf(mod.pack)?.entities ?? []).filter(e => files.includes(e.file))
+      .map(e => ({ value: `${e.file}/${e.name}`, label: recordTitle(e), detail: `${GAME_FILES[e.file] ?? e.file} · ${e.name}` })),
+    // a bill's texts come from the records index (once the dialogue index is connected, as the rest)
+    ...(dxOf(mod.pack) ? files.filter(f => RX_TEXT_FILES.includes(f)) : []).flatMap(f => (rxEntry(rxFiles[mod.pack], f)?.records ?? []).filter(r => !r.IsWIP)
+      .map(r => ({ value: `${f}/${r.NameInDatabase}`, label: recordLabel(r) || String(r.NameInDatabase), detail: `${GAME_FILES[f] ?? f} · ${r.NameInDatabase}` }))),
+  ],
 };
 
 /** The councillors who react to decrees in a story, with their character's name. */

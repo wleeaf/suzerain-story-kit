@@ -17,7 +17,9 @@
   import NumberInput from './NumberInput.svelte';
   import TextVersions from './TextVersions.svelte';
   import RecordEdit from './RecordEdit.svelte';
-  import { app, dxFor, warNow } from '../lib/state.svelte.ts';
+  import RecShow from './RecShow.svelte';
+  import { app, dxFor, rxFor, warNow } from '../lib/state.svelte.ts';
+  import { recordsOf } from '../lib/types/gamerec.ts';
   import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord, sources } from '../lib/types/schema.ts';
   import { decreeExpects } from '../lib/types/decreeedit.ts';
@@ -27,11 +29,14 @@
   import { PANEL_FILES } from '../lib/types/textedit.ts';
   import { PANEL_TEXTS_FORMAT, stampFormat } from '../lib/gameindex.ts';
 
-  let { field: f, item = $bindable(), n = '', top = false }: { field: Field; item: Item; n?: string | number; /** a field of the item itself (not of a list row) */ top?: boolean } = $props();
+  let { field: f, item = $bindable(), n = '', top = false, parent, root }: { field: Field; item: Item; n?: string | number; /** a field of the item itself (not of a list row) */ top?: boolean;
+    /** for a field of a list row: the item (or row) the list belongs to */ parent?: Item; /** the item itself, for a field of a list row */ root?: Item } = $props();
+  const self = $derived(root ?? item);
   const uid = $props.id();
   const options = $derived.by(() => {
-    if (f.kind === 'pick') { void dxFor(app.mod.pack); void warNow(); return f.source(app.index, app.mod, item); }
-    if (f.kind === 'gamepick') { void dxFor(app.mod.pack); return sources.gameRecords(f.files)(app.index, app.mod, item); }
+    if (f.kind === 'pick') { void dxFor(app.mod.pack); void rxFor(app.mod.pack); void warNow(); return f.source(app.index, app.mod, item, parent); }
+    if (f.kind === 'recpick') { void rxFor(app.mod.pack); return (f.source ?? recordsOf(f.files[0]))(app.index, app.mod, item, parent); }
+    if (f.kind === 'gamepick') { void dxFor(app.mod.pack); void rxFor(app.mod.pack); return sources.gameRecords(f.files)(app.index, app.mod, item); }
     return [];
   });
   /** Picking a game record notes the fingerprints of its fields, so the editor and the runtime can tell when the game changes it. */
@@ -50,7 +55,13 @@
     const d = dxFor(app.mod.pack);
     return !!d && stampFormat(d.stamp) < PANEL_TEXTS_FORMAT;
   });
-  const unknownPick = $derived((f.kind === 'pick' || f.kind === 'gamepick') && !!item[f.key] && options.length > 0 && !options.some(o => o.value === item[f.key]));
+  /** A record of the records index picked: the type notes the fingerprints of what the item changes. */
+  function pickRx(v: string) {
+    if (f.kind !== 'recpick' || v === item[f.key]) return;
+    item[f.key] = v;
+    typeById(self.type)?.picked?.(self, f.key, app.mod.pack);
+  }
+  const unknownPick = $derived((f.kind === 'pick' || f.kind === 'gamepick' || f.kind === 'recpick') && !!item[f.key] && options.length > 0 && !options.some(o => o.value === item[f.key]));
 
   /** The kind of memory item the field takes (some depend on the row: a fact that lists names keeps a text). */
   const memType = $derived(f.kind !== 'memory' ? undefined : typeof f.varType === 'function' ? f.varType(item) : f.varType);
@@ -105,7 +116,7 @@
           </div>
           <div class="srows">
             {#each f.fields as sf}
-              {#if !sf.show || sf.show(item[f.key][i])}<Self field={sf} bind:item={item[f.key][i]} />{/if}
+              {#if !sf.show || sf.show(item[f.key][i])}<Self field={sf} bind:item={item[f.key][i]} parent={item} root={self} />{/if}
             {/each}
           </div>
         </li>
@@ -124,6 +135,11 @@
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
     <GameOriginal bind:item paths={f.path(item).split('|')} />
+  </div>
+{:else if f.kind === 'recshow'}
+  <div class="band">
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}</span><small>{f.hint}</small></div>
+    <RecShow top={self} at={f.at(item, parent)} empty={f.empty} />
   </div>
 {:else if f.kind === 'preview'}
   {@const rows = f.rows(item, app.index, app.mod)}
@@ -161,6 +177,9 @@
       {:else if f.kind === 'gamepick'}
         <div class="grow"><Typeahead value={item[f.key]} {options} placeholder={dxFor(app.mod.pack) ? f.placeholder : 'Connect the dialogue index first (Set up, step 3)'} onpick={o => pickRecord(o.value)}
           empty={dxFor(app.mod.pack) ? '' : 'The game’s texts come from the dialogue index of this story, which isn’t connected yet. Connect it under Set up, step 3, then search here.'} /></div>
+      {:else if f.kind === 'recpick'}
+        <div class="grow"><Typeahead value={item[f.key]} {options} placeholder={rxFor(app.mod.pack) ? f.placeholder : 'Connect the records index first (Set up, step 3)'} onpick={o => pickRx(o.value)}
+          empty={rxFor(app.mod.pack) ? '' : 'The game’s records come from the records index of this story, which isn’t connected yet. Connect it under Set up, step 3, then search here.'} /></div>
       {:else if f.kind === 'rule'}
         <div class="grow"><RuleEditor bind:value={item[f.key]} empty={f.empty} /></div>
       {:else if f.kind === 'changes'}
