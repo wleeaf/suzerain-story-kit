@@ -64,14 +64,14 @@
     <div class="rows">
       {#each list as a (a.name)}
         {@const loopFor = loopOf(app.mod, a.name)}
-        <div class="row">
-          <div class="head">
+        <div class="track">
+          <div class="thead">
             <b class="name">{a.name}</b>
             <span class="meta">{duration(a.secs)} · {a.channels === 1 ? 'mono' : 'stereo'} · {a.rate} Hz · {a.ext.toUpperCase()} · {megabytes(a.bytes)}</span>
           </div>
           {#if a.data}<audio controls preload="none" src={audioUrl(a)}></audio>
           {:else}<p class="bad">This file isn’t kept in this browser. Upload it again.</p>{/if}
-          <div class="foot">
+          <div class="tfoot">
             <button class="ghost small" title="Copy the name the game plays it by" onclick={() => copy(audioKey(app.mod, a.name))}><code>{audioKey(app.mod, a.name)}</code></button>
             {#if loopFor}<span class="note">The loop part of “{loopFor}”.</span>
             {:else if list.some(x => x.name === a.name + LOOP_SUFFIX)}<span class="note">As music: plays once, then its loop part.</span>{/if}
@@ -91,11 +91,11 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin: 1rem 0 .6rem; }
   .sum { margin: 0 0 0 auto; color: var(--muted); font-size: .92rem; }
   .rows { display: flex; flex-direction: column; gap: .55rem; }
-  .row { display: flex; flex-direction: column; gap: .4rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-  .head { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: baseline; }
+  .track { display: flex; flex-direction: column; text-align: left; gap: .4rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .thead { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: .3rem 1rem; align-items: baseline; }
   .name { font-size: 1rem; }
   .meta, .note { color: var(--muted); font-size: .9rem; }
-  .foot { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; }
+  .tfoot { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; }
   .rm { margin-left: auto; }
   audio { width: 100%; height: 2.2rem; }
   .bad { color: var(--bad); font-weight: 600; margin: .2rem 0; }
