@@ -95,7 +95,8 @@ public class MergeRecord
 /// "$removeFrom": {"Group.List": {"values" | "fingerprints": [...]}} takes elements out of a list; "$append" and
 /// "$insert" take dotted paths; and a new item with "$clone": "Name" starts as a copy of that item of the file (the
 /// game's, as a template) with its own keys, its fields and operators applied over it, "$expect" checked against the
-/// template. A "$expect" on a path through a list is not met when an earlier mod changed that list's length.
+/// template. A "$expect" on a path through a list is not met when an earlier mod (or an earlier item of the same mod)
+/// changed that list's length, moved its elements, or took an element out and put another at its place.
 /// </summary>
 public static class JsonMerge
 {
