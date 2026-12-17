@@ -172,8 +172,9 @@ public static class GameFlowOps
     /// <summary>The _GameFlow file without the step markers; returns the text unchanged when it has none.</summary>
     public static string StripMarkers(string json) => StripMarkers(json, null);
 
-    /// <summary>The same, noting the chapters' cards (where each chapter begins) in <paramref name="chapters"/>.</summary>
-    public static string StripMarkers(string json, List<Chapter> chapters)
+    /// <summary>The same, noting the chapters' cards (where each chapter begins) in <paramref name="chapters"/>, and
+    /// the mods' start code of each pack's turn 1 step 1 in <paramref name="firstStarts"/> (see <see cref="FirstStarts"/>).</summary>
+    public static string StripMarkers(string json, List<Chapter> chapters, List<FirstStart> firstStarts = null)
     {
         if (!json.Contains("\"" + Marker + "\"", StringComparison.Ordinal) && !json.Contains("\"" + ChapterMarker + "\"", StringComparison.Ordinal)
             && !json.Contains("\"" + CardByMarker + "\"", StringComparison.Ordinal) && !json.Contains("\"" + CodeMarker + "\"", StringComparison.Ordinal)) return json;
@@ -204,6 +205,15 @@ public static class GameFlowOps
                                 first["OnStepStartInstruction"] = own.Trim().Length == 0 ? start : start.TrimEnd() + "\n" + own;
                             }
                             chapters?.Add(new Chapter(pack, name, t + 1, at + 1, Text(card, "title"), Text(card, "image"), Text(card, "mod")));
+                        }
+                        // (Only in a schedule a mod edited: Mark numbered every one of its game steps.)
+                        if (t == 0 && firstStarts != null && steps.Count > 0 && steps[0] is JsonObject s0 && TurnSteps(turns).Any(x => x.OfType<JsonObject>().Any(y => OwnNo(y) != null)))
+                        {
+                            // A step of the game's: the mods' part of its start; a step a mod put first: all of it.
+                            var (code, by) = OwnNo(s0) != null
+                                ? ((s0[CodeMarker] as JsonObject)?["OnStepStartInstruction"] is JsonObject mk ? (Text(mk, NewGameKey), Text(mk, "by")) : ("", ""))
+                                : (Text(s0, "OnStepStartInstruction"), ChapterOf(s0) is string c0 ? $"chapter {c0}" : "a mod's new step");
+                            if (code.Trim().Length > 0) firstStarts.Add(new FirstStart(pack, code, by));
                         }
                         foreach (var s in steps.OfType<JsonObject>())
                             foreach (var m in new[] { Marker, ChapterMarker, ChapterStepMarker, CardMarker, CodeMarker }) s.Remove(m);
@@ -301,6 +311,13 @@ public static class GameFlowOps
     /// <summary>On a step or turn whose code a mod changed, while mods are merged: the field's value as the game has it
     /// (before any mod) and the first mod that changed it, {"Field": {"game": "…", "by": "mod"}}.</summary>
     public const string CodeMarker = "$modkitCode";
+    const string NewGameKey = "mods";
+
+    /// <summary>Turn 1 step 1's start code that mods added, per story pack: the game begins a new game in that step
+    /// without running its start (GameFlow.AdvanceTurn runs a step's start for turns 2 on only), so NewGameStart runs this
+    /// once when a new game's first turn begins. The game's own code there stays unrun, as in the game.</summary>
+    public sealed record FirstStart(string Pack, string Code, string By);
+    public static readonly List<FirstStart> FirstStarts = new();
 
     /// <summary>"code": the instructions of the game's own steps and turns, and a turn's condition.
     ///   {"code": "stepStart", "with": "Anchor" | "turn": 2, "step": 3, "mode": "set" | "append", "expression": "…", "expect": "…"}
@@ -387,9 +404,12 @@ public static class GameFlowOps
         if (mark == null)
         {
             if (marks == null) target[CodeMarker] = marks = new JsonObject();
-            marks[field] = new JsonObject { ["game"] = now, ["by"] = rec.ModId };
+            marks[field] = mark = new JsonObject { ["game"] = now, ["by"] = rec.ModId };
         }
         target[field] = next;
+        // The mods' part alone (the field as it would be had the game's own code been empty): a new game begins in turn 1
+        // step 1 without running that step's start, so the runtime runs this part there once (NewGameStart).
+        if (what == "stepStart") mark[NewGameKey] = ConversationEdits.Combine(false, mode, Text(mark, NewGameKey), add, only);
         return $"{where}: {label} {(mode == "set" ? (add.Trim().Length == 0 && !cond ? "emptied" : "set") : mode == "append" ? "added to" : $"combined ({mode})")}" + (only.Length > 0 ? $" while {only}" : "");
     }
 

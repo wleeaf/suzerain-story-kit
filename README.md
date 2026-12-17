@@ -85,9 +85,13 @@ chapter has no `turnStart` or `turnCondition` (its `onStart` is its own). `mode`
 or `set` for changes; `set`, `and` (`(game's) && (new)`) or `or` for a rule. `expect` (required except for `append`) is
 `Fingerprint.Text` of the game's own code: when it no longer fits (a game update) the op is left out and the load
 report says so. A second mod changing the same code goes on top of the first, and the report names it. `only` (a rule)
-keeps the game's code while it fails: `(only) && (new) || !(only) && (game's)` for a rule, an `if` for changes. Seen in
-the game: a new game begins in turn 1 step 1 without running that step's `OnStepStartInstruction` (turn 1's
-`OnTurnStartInstruction` does run, and later steps' do), so change turn 1's start for code that must run at once.
+keeps the game's code while it fails: `(only) && (new) || !(only) && (game's)` for a rule, an `if` for changes. A new
+game begins in turn 1 step 1 without running that step's `OnStepStartInstruction` (the game runs a step's start when
+play moves into it, `GameFlow.EndStep`, or into a new turn, `GameFlow.AdvanceTurn`; the end of the prologue runs only
+turn 1's `OnTurnStartInstruction`). So the runtime keeps the mods' part of turn 1 step 1's start (the field as it would
+be had the game's own code been empty, or all of a step a mod put first) and runs it once in a new game, just before
+turn 1's start, the order later turns have; the game's own code there stays unrun, as in the game. A loaded save runs
+nothing.
 
 **Starting values.** A game memory item's starting value is a `_Variables` patch by name, guarded like any patch:
 `{"name": "RiziaDLC.Resources_Energy", "$patch": true, "$expect": {"value": "<Fingerprint.Text of the game's>"}, "value": "15"}`.

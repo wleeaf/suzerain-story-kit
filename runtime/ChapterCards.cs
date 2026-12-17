@@ -32,7 +32,7 @@ static class ChapterCards
         if (ch != null) Show(ch);
     }
 
-    static string Pack()
+    internal static string Pack()
     {
         try { return StoryPackManager.GetDefinitionOfDetails(StoryPackManager.CurrentStoryPackDetails?.NameInDatabase)?.NameInDatabase ?? ""; }
         catch { return ""; }

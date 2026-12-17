@@ -287,6 +287,7 @@ static class SelfTest
             Turns();
             StepCodeCases();
             VariableStartCases();
+            FirstStartCases();
             AtomicWrite();
             ConversationEditCases();
             FlowNodeEditCases();
@@ -802,6 +803,62 @@ static class SelfTest
             var (db, recs, _) = Load(sm, CodeGame());
             var rec = recs.Single();
             Ok(rec.Placed.Count == 1 && rec.NotPlaced.Count == 9 && StepCode(db, 1, 1) == "X.Ok = 1;", $"1 applied, 9 not: {rec.Placed.Count}/{rec.NotPlaced.Count}: " + string.Join(" | ", rec.NotPlaced));
+        }
+    }
+
+    static void FirstStartCases()
+    {
+        // The game's turn 1 step 1 has its own start code here (Sordland's and Rizia's are empty), and a second pack no
+        // mod touches: a new game must run the mods' part alone, and nothing of an untouched pack.
+        MemDb G()
+        {
+            var db = CodeGame();
+            db.T["_GameFlow"] = db.T["_GameFlow"].Replace("""{"Fragments": ["T1_A"], "OnStepStartInstruction": ""}""", """{"Fragments": ["T1_A"], "OnStepStartInstruction": "X.G = 1;"}""")
+                .Replace("]}]}", """]}, {"id": "gf2", "StoryPack": "StoryPack_Y", "Turns": [{"id": "y1", "Steps": [{"Fragments": ["Y1_A"], "OnStepStartInstruction": "Y.G = 1;"}], "Condition": "", "OnTurnStartInstruction": ""}]}]}""");
+            return db;
+        }
+        string fG = Fingerprint.Text("X.G = 1;");
+
+        Case("$steps code: a new game's turn 1 step 1 start: the mods' part alone is kept for the runtime to run");
+        {
+            var sm = NewStoryMods("first1");
+            Mod(sm, "1-a", M("a"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"code": "stepStart", "turn": 1, "step": 1, "mode": "append", "expression": "X.A = 1;", "expect": "{{fG}}"}
+                ]}]}
+                """));
+            Mod(sm, "2-b", M("b"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"code": "stepStart", "turn": 1, "step": 1, "expression": "X.B = 2;", "expect": "{{fG}}", "only": "X.War"}
+                ]}]}
+                """));
+            var (db, recs, _) = Load(sm, G());
+            var first = Items(db, "_GameFlow")[0]!["Turns"]![0]!["Steps"]![0]!["OnStepStartInstruction"]!.GetValue<string>();
+            Ok(recs.All(r => r.NotPlaced.Count == 0) && first == "if X.War then\n  X.B = 2;\nelse\n  X.G = 1;\n  X.A = 1;\nend", "the step's code holds the game's and both mods': " + first);
+            var fs = GameFlowOps.FirstStarts;
+            Ok(fs.Count == 1 && fs[0].Pack == "StoryPack_X" && fs[0].Code == "if X.War then\n  X.B = 2;\nelse\n  X.A = 1;\nend" && fs[0].By == "a",
+                "the new game's part: the mods' code alone, without the game's, and nothing for the pack no mod touched: " + string.Join(" | ", fs.Select(f => $"{f.Pack}/{f.By}: {f.Code}")));
+        }
+
+        Case("$steps code: a new game's first step: nothing when no mod changed it; all of a step a mod put first");
+        {
+            var sm = NewStoryMods("first2");
+            Mod(sm, "1-a", M("a"), ("_GameFlow.json", $$"""
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"code": "stepStart", "turn": 1, "step": 2, "mode": "append", "expression": "X.Two = 1;"}
+                ]}]}
+                """));
+            Load(sm, G());
+            Ok(GameFlowOps.FirstStarts.Count == 0, "another step's change leaves the first alone: " + GameFlowOps.FirstStarts.Count);
+            var sm2 = NewStoryMods("first3");
+            Mod(sm2, "1-a", M("a"), ("_GameFlow.json", """
+                {"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$steps": [
+                  {"add": ["N1"], "turn": 1, "newStep": 1, "onStepStart": "X.N = 1;"}
+                ]}]}
+                """));
+            Load(sm2, G());
+            var fs = GameFlowOps.FirstStarts;
+            Ok(fs.Count == 1 && fs[0].Code == "X.N = 1;" && fs[0].By == "a mod's new step", "a mod's step put first: all its start code: " + string.Join(" | ", fs.Select(f => $"{f.By}: {f.Code}")));
         }
     }
 

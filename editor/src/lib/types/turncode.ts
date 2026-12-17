@@ -66,10 +66,6 @@ export const turncode: ContentType = {
     if (!it.turn) ctx.err('Pick the game’s turn to change.');
     else if (!flow || !Number.isInteger(no) || no < 1 || no > flow.Turns.length) ctx.err(`${ctx.storyName} has no turn ${it.turn}.`);
     if (!TURN_CODE_WHAT.some(([v]) => v === it.what)) ctx.err('Pick what to change.');
-    // Seen in the game (Sordland, Story Kit 0.3.0): a new game begins in the first step of turn 1 without running that
-    // step's start; the turn's own start runs.
-    if (it.what === 'stepStart' && no === 1 && Number(it.step) === 1)
-      ctx.warn('A new game begins in this step without running its changes: put them in “The changes when the turn begins” instead.');
     const cond = it.what === 'condition';
     if (it.what === 'stepStart' && flow?.Turns[no - 1]) {
       const st = Number(it.step);

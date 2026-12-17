@@ -55,7 +55,7 @@ public static class Plugin
         Patch(typeof(PrologueHeadingOnSetup), typeof(PrologueHeadingOnShow), typeof(PrologueHeadingOnText));
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
-        Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate));
+        Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate), typeof(NewGameStartOnCampaign), typeof(NewGameStartOnLoad), typeof(NewGameStartBeforeTurn));
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
         Patch(typeof(KeepsakeCardOnInspect));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));

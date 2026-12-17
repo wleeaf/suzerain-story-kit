@@ -171,10 +171,10 @@ public static class DatabaseMerger
             warn(arec.ToString());
         }
         // The step markers GameFlowOps uses while merging are ours, not the game's; the chapters' cards are noted on the way.
-        GameFlowOps.Chapters.Clear();
+        GameFlowOps.Chapters.Clear(); GameFlowOps.FirstStarts.Clear();
         foreach (var file in touchedFlow)
         {
-            try { db.Set(file, GameFlowOps.StripMarkers(db.Get(file), GameFlowOps.Chapters)); }
+            try { db.Set(file, GameFlowOps.StripMarkers(db.Get(file), GameFlowOps.Chapters, GameFlowOps.FirstStarts)); }
             catch (Exception e) { warn($"{file}: could not tidy the schedule markers: {e.Message}"); }
         }
         // What a player of another language sees: the translations that name a record by name, and the game's texts the
