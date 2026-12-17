@@ -43,6 +43,14 @@ if (args.Length >= 3 && args[0] == "--records-index")
     Console.WriteLine($"built in {rsw.ElapsedMilliseconds} ms");
     return 0;
 }
+if (args.Length == 2 && args[0] == "--records-check")
+{
+    // MergeTest --records-check <game json dir>: for every record file of the game, every operator of the editor's
+    // "Game record" type on a sample record (change a field, through a list too; add to, put into and take from a list;
+    // a rule's "also only if" and "either"; "also do" on changes; remove the record; a new record cloned from it),
+    // merged as the runtime merges, and checked. Prints one line per file; the exit code is the failure count.
+    return RecordsCheck.Run(args[1]);
+}
 if (args.Length == 3 && args[0] == "--war-check")
 {
     // Builds a kit file's war boards as the runtime would, with the war index for the templates and unit types:
@@ -2169,4 +2177,121 @@ static class SelfTest
     }
 
     static void Chmod(string mode, string path) => System.Diagnostics.Process.Start("chmod", new[] { mode, path })!.WaitForExit();
+}
+
+static class RecordsCheck
+{
+    public static int Run(string dir)
+    {
+        var db = new FolderDb(dir);
+        var packs = RecordsIndex.Build(db, "check");
+        // One schema per file (the same in every pack's file); records from every pack.
+        var fields = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var text in packs.Values)
+            foreach (var f in JsonNode.Parse(text)!["files"]!.AsArray())
+                fields.TryAdd(f!["file"]!.GetValue<string>(), f["fields"]!.AsObject());
+        int fails = 0;
+        foreach (var (file, schema) in fields)
+        {
+            var game = db.Get(file);
+            var items = JsonNode.Parse(game)!["items"]!.AsArray().OfType<JsonObject>().ToList();
+            var results = new List<string>();
+            bool Try(string what, string modJson, Func<JsonObject, JsonObject, bool> check, string name)
+            {
+                var rec = new MergeRecord { ModId = "check", File = file };
+                try
+                {
+                    using var doc = JsonDocument.Parse(modJson);
+                    var outText = JsonMerge.Merge(game, doc.RootElement, rec, null, k => items.FirstOrDefault(i => "NameInDatabase\0" + i["NameInDatabase"]?.GetValue<string>() == k)?.Dc().AsObject());
+                    var outItems = JsonNode.Parse(outText)!["items"]!.AsArray().OfType<JsonObject>().ToList();
+                    var before = items.First(i => i["NameInDatabase"]!.GetValue<string>() == name);
+                    var after = outItems.FirstOrDefault(i => i["NameInDatabase"]?.GetValue<string>() == name);
+                    bool ok = rec.Problems.Count == 0 && rec.NotExpected.Count == 0 && check(before, after);
+                    results.Add((ok ? "" : "FAIL ") + what);
+                    if (!ok) { fails++; Console.WriteLine($"  {file} {what}: {rec}"); }
+                    return ok;
+                }
+                catch (Exception e) { fails++; results.Add("FAIL " + what); Console.WriteLine($"  {file} {what}: threw {e.Message}"); return false; }
+            }
+            string Q(string s) => JsonSerializer.Serialize(s);
+            static JsonObject O(string k, JsonNode v) => new() { [k] = v };
+            static string P(string n, params (string op, JsonNode v)[] ops)
+            {
+                var it = new JsonObject { ["NameInDatabase"] = n, ["$patch"] = true };
+                foreach (var (op, v) in ops) it[op] = v;
+                return new JsonObject { ["items"] = new JsonArray(it) }.ToJsonString();
+            }
+            string Fp(JsonNode v) => Fingerprint.Value(v);
+            // The sample: the record with the most filled-in paths of the kinds below.
+            JsonNode At(JsonObject o, string path) => JsonMerge.ValueAt(o, path);
+            var sample = items.OrderByDescending(i => i.ToJsonString().Length).First();
+            var name = sample["NameInDatabase"]!.GetValue<string>();
+            // Concrete paths of the sample (list elements by number), with their kinds.
+            var paths = new List<(string path, string kind, JsonNode value)>();
+            void Walk(JsonNode n, string path, string pattern)
+            {
+                if (path.Length > 0 && schema[pattern] is JsonValue kv) paths.Add((path, kv.GetValue<string>(), n));
+                if (n is JsonObject o) foreach (var (k, v) in o) Walk(v, path.Length == 0 ? k : path + "." + k, pattern.Length == 0 ? k : pattern + "." + k);
+                else if (n is JsonArray a) for (int i = 0; i < a.Count; i++) if (a[i] is JsonObject) Walk(a[i], path + "." + i, pattern + ".*");
+            }
+            Walk(sample, "", "");
+            var scalar = paths.FirstOrDefault(p => p.path.Contains(".") && p.kind is "text" or "string" or "int" or "bool" or "number" && p.value is JsonValue);
+            if (scalar.path != null)
+            {
+                JsonNode nv = JsonNode.Parse(scalar.kind switch { "int" => "4242", "number" => "0.25", "bool" => scalar.value!.ToJsonString() == "true" ? "false" : "true", _ => "\"Changed by the check\"" });
+                Try($"set {scalar.path}", P(name, ("$expect", O(scalar.path, Fp(scalar.value))), ("$set", O(scalar.path, nv))),
+                    (b, a) => Canonical(At(a!, scalar.path)) == Canonical(nv), name);
+            }
+            var deep = paths.FirstOrDefault(p => System.Text.RegularExpressions.Regex.IsMatch(p.path, @"\.\d+\.") && p.value is JsonValue jv && jv.TryGetValue<string>(out _));
+            if (deep.path != null)
+                Try($"set in a list {deep.path}", P(name, ("$expect", O(deep.path, Fp(deep.value))), ("$set", O(deep.path, "X"))),
+                    (b, a) => At(a!, deep.path)?.GetValue<string>() == "X", name);
+            var list = paths.FirstOrDefault(p => p.value is JsonArray arr && arr.Count > 0 && p.kind is "list" or "strings" or "packs" or "variables" || p.kind.StartsWith("refs:"));
+            if (list.path != null && list.value is JsonArray la && la.Count > 0)
+            {
+                var first = la[0]!;
+                bool objs = first is JsonObject;
+                var extra = objs ? first.Dc() : JsonValue.Create("Check_Extra");
+                if (objs) foreach (var (k, v) in extra.AsObject().Select(p => (p.Key, p.Value)).ToList()) if (v is JsonValue sv && sv.TryGetValue<string>(out _)) { extra[k] = "Check_" + k; break; }
+                Try($"append to {list.path}", P(name, ("$append", O(list.path, new JsonArray(extra.Dc())))),
+                    (b, a) => (At(a!, list.path) as JsonArray)?.Count == la.Count + 1, name);
+                Try($"insert into {list.path}", P(name, ("$insert", O(list.path, new JsonObject { ["at"] = 0, ["values"] = new JsonArray(extra.Dc()) }))),
+                    (b, a) => Canonical((At(a!, list.path) as JsonArray)?[0]) == Canonical(extra), name);
+                var take = objs ? new JsonObject { ["fingerprints"] = new JsonArray(Fp(first)) }.ToJsonString() : new JsonObject { ["values"] = new JsonArray(first.Dc()) }.ToJsonString();
+                Try($"take from {list.path}", P(name, ("$removeFrom", O(list.path, JsonNode.Parse(take)))),
+                    (b, a) => (At(a!, list.path) as JsonArray)?.Count == la.Count - 1, name);
+            }
+            var rule = paths.FirstOrDefault(p => p.kind == "rule" && p.value is JsonValue);
+            if (rule.path != null)
+            {
+                var g = rule.value!.GetValue<string>();
+                Try($"also only if {rule.path}", P(name, ("$andRule", O(rule.path, "Check.Rule == true"))),
+                    (b, a) => At(a!, rule.path)!.GetValue<string>() == (g.Trim().Length == 0 ? "(Check.Rule == true)" : $"({g}) && (Check.Rule == true)"), name);
+                if (g.Trim().Length > 0)
+                    Try($"either {rule.path}", P(name, ("$expect", O(rule.path, Fp(rule.value))), ("$prependText", O(rule.path, "(")), ("$appendText", O(rule.path, ") || (Check.Rule == true)"))),
+                        (b, a) => At(a!, rule.path)!.GetValue<string>() == $"({g}) || (Check.Rule == true)", name);
+            }
+            var lua = paths.FirstOrDefault(p => p.kind == "lua" && p.value is JsonValue);
+            if (lua.path != null)
+                Try($"also do {lua.path}", P(name, ("$appendText", O(lua.path, "\nCheck.Done = true;"))),
+                    (b, a) => At(a!, lua.path)!.GetValue<string>().EndsWith("\nCheck.Done = true;"), name);
+            Try("remove", $$"""{"items": [{"NameInDatabase": {{Q(name)}}, "$remove": true}]}""", (b, a) => a == null, name);
+            // A new record from the sample: the check reads the new one through its name.
+            var rec2 = new MergeRecord { ModId = "check", File = file };
+            using (var doc = JsonDocument.Parse($$"""{"items": [{"Id": "0xC4EC4", "NameInDatabase": "Check_New", "StoryPacks": ["StoryPack_Check"], "$clone": {{Q(name)}}}]}"""))
+            {
+                var outItems = JsonNode.Parse(JsonMerge.Merge(game, doc.RootElement, rec2))!["items"]!.AsArray().OfType<JsonObject>().ToList();
+                var made = outItems.FirstOrDefault(i => i["NameInDatabase"]?.GetValue<string>() == "Check_New");
+                var copy = sample.Dc().AsObject(); copy["Id"] = "0xC4EC4"; copy["NameInDatabase"] = "Check_New"; copy["StoryPacks"] = new JsonArray("StoryPack_Check");
+                bool ok = rec2.Problems.Count == 0 && made != null && Canonical(made) == Canonical(copy) && outItems.Count == items.Count + 1;
+                results.Add((ok ? "" : "FAIL ") + "new from it");
+                if (!ok) { fails++; Console.WriteLine($"  {file} new: {rec2}"); }
+            }
+            Console.WriteLine($"{file} ({items.Count}, sample {name}): {string.Join("; ", results)}");
+        }
+        Console.WriteLine($"{fields.Count} record files, {fails} failure(s)");
+        return fails;
+    }
+    static JsonNode Dc(this JsonNode n) => JsonNode.Parse(n.ToJsonString());
+    static string Canonical(JsonNode n) => n == null ? "null" : Fingerprint.Canonical(n);
 }
