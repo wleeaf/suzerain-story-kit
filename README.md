@@ -830,3 +830,6 @@ The kit's code is MIT-licensed (`LICENSE`): the runtime, the editor, the tools a
 zip carries it as `KitLoader/licenses/ModKit-LICENSE.txt`, next to KitLoader's own. Story mods made with the kit are
 their authors' and come with their own terms; The Zille War's story text, art and data are its author's (free to
 play, not licensed for reuse). The runtime includes NVorbis (MIT, Andrew Ward; `runtime/ThirdParty/NVorbis/LICENSE`).
+The editor website bundles two fonts under the SIL Open Font License 1.1: IBM Plex Sans (Copyright 2019 IBM Corp.) and
+Courier Prime (Copyright 2015 The Courier Prime Project Authors). Their licences are served with the site from
+`editor/public/licenses/`.

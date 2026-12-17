@@ -1,8 +1,8 @@
 import { mount } from 'svelte'
-// Fonts are bundled with the app (no network calls): Libre Franklin for everything, and Courier Prime for the game's
-// own words in the previews.
-import '@fontsource-variable/libre-franklin/wght'
-import '@fontsource-variable/libre-franklin/wght-italic'
+// Fonts are bundled with the app (no network calls): IBM Plex Sans for everything, and Courier Prime for the game's
+// own words in the previews. Both are under the SIL Open Font License 1.1 (public/licenses).
+import '@fontsource-variable/ibm-plex-sans/wght'
+import '@fontsource-variable/ibm-plex-sans/wght-italic'
 import '@fontsource/courier-prime/400'
 import '@fontsource/courier-prime/400-italic'
 import '@fontsource/courier-prime/700'
