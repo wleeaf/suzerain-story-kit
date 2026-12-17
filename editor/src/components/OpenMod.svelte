@@ -20,7 +20,7 @@
       const m = await modFromPick(files);
       if ((app.mod.conversations.length || app.mod.items.length) && !confirm(`Open “${m.name}”? It replaces the mod you are editing now (Undo brings that one back).`)) return;
       openProject(m); forgetToggles(); goNow('/write');
-      opened = `Opened “${m.name}”: ${m.conversations.length} conversation${m.conversations.length === 1 ? '' : 's'}, ${m.items.length} other item${m.items.length === 1 ? '' : 's'}${m.images?.length ? `, ${m.images.length} picture${m.images.length === 1 ? '' : 's'}` : ''}.`;
+      opened = `Opened “${m.name}”: ${m.conversations.length} conversation${m.conversations.length === 1 ? '' : 's'}, ${m.items.length} other item${m.items.length === 1 ? '' : 's'}${m.images?.length ? `, ${m.images.length} picture${m.images.length === 1 ? '' : 's'}` : ''}${m.audio?.length ? `, ${m.audio.length} music and sound file${m.audio.length === 1 ? '' : 's'}` : ''}.`;
     } catch (x) {
       error = x instanceof OpenError ? x.message : 'That couldn’t be opened: ' + ((x as Error)?.message ?? x);
     } finally { busy = false; }

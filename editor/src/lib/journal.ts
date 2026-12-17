@@ -28,6 +28,8 @@ export interface Journal {
   variables?: unknown[];
   /** The pictures (without their files), when they changed. */
   images?: unknown[];
+  /** The music and sounds (without their files), when they changed. */
+  audio?: unknown[];
   /** Per list: its length, and the elements that changed, by place; or the whole list (and its elements' ids across
    *  tabs), when its order changed. */
   lists: Partial<Record<ListKey, { len: number; els?: [number, unknown][]; all?: unknown[]; ids?: string[] }>>;
@@ -55,9 +57,10 @@ export function replayJournals(text: string, ids: SavedIds | null, meta: SavedMe
     // check first, so a journal is laid over whole or not at all
     const fits = LIST_KEYS.every(k => { const l = j.lists[k]; return !l || Array.isArray(l.all) || (Array.isArray(project[k]) && project[k].length === l.len && (l.els ?? []).every(([i]) => i >= 0 && i < l.len)); });
     if (!fits) continue;
-    if (j.top) for (const [k, v] of Object.entries(j.top)) if (!LIST_KEYS.includes(k as ListKey) && k !== 'variables' && k !== 'images') project[k] = v;
+    if (j.top) for (const [k, v] of Object.entries(j.top)) if (!LIST_KEYS.includes(k as ListKey) && k !== 'variables' && k !== 'images' && k !== 'audio') project[k] = v;
     if (Array.isArray(j.variables)) project.variables = j.variables;
     if (Array.isArray(j.images)) project.images = j.images;
+    if (Array.isArray(j.audio)) project.audio = j.audio;
     for (const k of LIST_KEYS) {
       const l = j.lists[k];
       if (!l) continue;

@@ -4,6 +4,7 @@ import { type Mod, migrateMod, newMod } from './model.ts';
 import './types/index.ts';   // registers each content type's migration before the saved mod is read
 import { type GameIndex, normalizeIndex } from './gameindex.ts';
 import { keepPicture, kv, picturesSig, pruneNewPictures, readPictures, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
+import { restoreFiles, savedFiles, withoutFiles } from './audio.ts';
 import { loadGid, syncChannel } from './tabsync.ts';
 import { dropJournals, readJournals, replayJournals } from './journal.ts';
 
@@ -80,11 +81,11 @@ export const storeProject = (text: string) => store(MOD_KEY, text);
 export function saveNow() {
   if (!loaded) return;
   const mod = $state.snapshot(app.mod) as Mod;
-  const images = mod.images ?? [];
-  const text = JSON.stringify({ ...mod, images: images.map(({ data, ...rest }) => ({ ...rest, data: '' })) });
+  const text = JSON.stringify(withoutFiles(mod));
   if (local) { store(MOD_KEY, text); return; }
-  const sig = picturesSig(images);
-  const pictures = sig !== savedPictures && images.every(i => i.data) ? Object.fromEntries(images.map(i => [i.name, i.data])) : null;
+  const files = savedFiles(mod);
+  const sig = picturesSig(files);
+  const pictures = sig !== savedPictures && files.every(i => i.data) ? Object.fromEntries(files.map(i => [i.name, i.data])) : null;
   // Not over another tab's newer save, nor over another project another tab opened.
   saveProject(text, tabIds.ids(), { proj: tabIds.proj, clock: tabIds.clock }, false, pictures)
     .then(r => { if (r === 'saved' && pictures) savedPictures = sig; })
@@ -102,12 +103,13 @@ export const tabIds = {
 /** Puts the saved pictures' files back into the mod (those uploaded just before the page went away too: lib/idb.ts). */
 async function loadPictures() {
   const { files, fresh } = await readPictures();
-  for (const i of app.mod.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
+  restoreFiles(app.mod, files);
   // a picture only kept as uploaded: the worker's first save writes the pictures again, with it
-  savedPictures = fresh ? '' : picturesSig(app.mod.images ?? []);
-  pruneNewPictures(new Set((app.mod.images ?? []).map(i => i.name))).catch(() => {});
+  savedPictures = fresh ? '' : picturesSig(savedFiles(app.mod));
+  pruneNewPictures(new Set(savedFiles(app.mod).map(i => i.name))).catch(() => {});
 }
-/** Keeps a picture's file just uploaded at once (the worker's save comes a moment later; a reload may come first). */
+/** Keeps a picture's file just uploaded at once (the worker's save comes a moment later; a reload may come first).
+ *  A music or sound file is kept as "audio/<name>" (lib/audio.ts savedFiles). */
 export function keepUploaded(name: string, data: string) {
   if (local || !loaded) return Promise.resolve();
   return keepPicture(name, data).catch(e => { console.error('A picture could not be kept at once: ' + (e?.message ?? e)); });
@@ -182,8 +184,8 @@ export async function reloadProject() {
   if (!m || !meta || (meta.proj || 'p0') === tabIds.proj) return;
   // the pictures' files first, so the project is given whole
   const { files, fresh } = await readPictures();
-  for (const i of m.images ?? []) if (!i.data && typeof files[i.name] === 'string') i.data = files[i.name];
-  savedPictures = fresh ? '' : picturesSig(m.images ?? []);
+  restoreFiles(m, files);
+  savedPictures = fresh ? '' : picturesSig(savedFiles(m));
   app.givenSaved = { proj: meta.proj || 'p0', ids: ids ?? null, clock: meta.clock };
   app.mod = m;
   app.status = 'Another tab opened a different mod, so this tab shows it too.';

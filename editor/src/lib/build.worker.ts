@@ -3,6 +3,7 @@
 // the changes and the indexes, and asks for graphs and files.
 import { Builder, LISTS, type ListKey, type ModMessage } from './builder.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
+import { savedFiles } from './audio.ts';
 import { TabSync, diff, elRoot, getAt, LIST_ROOT, loadGid, newTabId, syncChannel, type Op, type ListChange } from './tabsync.ts';
 import { warStore } from './warindex.ts';
 import { rxFiles } from './records.ts';
@@ -92,9 +93,9 @@ function save() {
   if (saving.local) { post({ t: 'saveText', n: at, text }); savedN = at; return; }
   const ids: SavedIds = { conversations: b.orderOf('conversations').map(u => gids.conversations.get(u) ?? ''), items: b.orderOf('items').map(u => gids.items.get(u) ?? '') };
   const meta: SavedMeta = { proj: proj || 'p0', clock: sync.clock };
-  const images = mod.images ?? [];
-  const sig = picturesSig(images);
-  const pictures = sig !== savedPictures && images.every(i => i.data) ? Object.fromEntries(images.map(i => [i.name, i.data])) : null;
+  const files = savedFiles(mod);
+  const sig = picturesSig(files);
+  const pictures = sig !== savedPictures && files.every(i => i.data) ? Object.fromEntries(files.map(i => [i.name, i.data])) : null;
   if (pictures) savedPictures = sig;
   const force = forceSave;
   forceSave = false;
@@ -167,7 +168,7 @@ function track(m: ModMessage) {
       gids[key].clear();
       (m.uids[key] ?? []).forEach((u, i) => { const g = m.gids?.[key]?.[i] || loadGid(proj, key, i); gids[key].set(u, g); uids.set(g, u); });
     }
-    initial = new Set(['top', 'whole:variables', 'whole:images', 'list:conversations', 'list:items']);
+    initial = new Set(['top', 'whole:variables', 'whole:images', 'whole:audio', 'list:conversations', 'list:items']);
     if (m.fresh) forceSave = true; else hello();
     postClock();
     return;

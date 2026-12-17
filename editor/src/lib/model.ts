@@ -122,9 +122,16 @@ export interface Mod {
   images: ModImage[];
   /** Translations into the game's other languages (lib/translations.ts): language → English text → translation. */
   lang?: Record<string, Record<string, string>>;
+  /** Uploaded music and sounds (lib/audio.ts), played as "mod:<id>/<name>". A project without any has none. */
+  audio?: ModAudio[];
 }
 
 export interface ModImage { name: string; w: number; h: number; /** the PNG file, base64 */ data: string }
+export interface ModAudio {
+  name: string; ext: 'ogg' | 'wav'; channels: number; rate: number; secs: number; bytes: number;
+  /** the file, base64 */
+  data: string;
+}
 
 /** The variable set a mod's own variables live in, from its id: "hugo-visits" -> "HugoVisits". */
 export function modSet(mod: { id: string }): string {
@@ -141,8 +148,9 @@ export function folderFor(name: string): string {
 export const folderIsAuto = (mod: { id: string; name: string }) => mod.id === 'my-mod' || mod.id === folderFor(mod.name);
 
 /** What is named after the folder, so that renaming the folder would cut it off: memory items (declared, or used by a
- *  rule, a change or any other text of the mod, under the mod's set, e.g. "MyMod.MetHugo") and pictures ("mod:my-mod/x"). */
-export function folderTies(mod: Mod): { memory: string[]; pictures: number } {
+ *  rule, a change or any other text of the mod, under the mod's set, e.g. "MyMod.MetHugo"), pictures ("mod:my-mod/x") and
+ *  music and sounds (the same). */
+export function folderTies(mod: Mod): { memory: string[]; pictures: number; audio: number } {
   const set = modSet(mod), memory = new Set<string>();
   const re = new RegExp(`(?<![A-Za-z0-9_.])${set}\\.[A-Za-z_][A-Za-z0-9_]*`, 'g');
   const walk = (v: unknown) => {
@@ -151,7 +159,7 @@ export function folderTies(mod: Mod): { memory: string[]; pictures: number } {
     else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
   walk([mod.variables, mod.conversations, mod.items]);
-  return { memory: [...memory].sort(), pictures: mod.images?.length ?? 0 };
+  return { memory: [...memory].sort(), pictures: mod.images?.length ?? 0, audio: mod.audio?.length ?? 0 };
 }
 
 /** A new name for the mod. Its folder name follows while it is the editor's own and nothing is named after it yet;
@@ -162,7 +170,7 @@ export function renameMod(mod: Mod, name: string): boolean {
   if (follow) mod.id = folderFor(name) || 'my-mod';
   return follow;
 }
-const hasTies = (mod: Mod) => { const t = folderTies(mod); return t.memory.length > 0 || t.pictures > 0; };
+const hasTies = (mod: Mod) => { const t = folderTies(mod); return t.memory.length > 0 || t.pictures > 0 || t.audio > 0; };
 
 let counter = 0;
 export function uid(): string {
@@ -280,6 +288,12 @@ export function migrateMod(m: any): Mod {
   if (typeof m.idSeed !== 'string' || !/^[0-9A-Fa-f]{4}$/.test(m.idSeed)) m.idSeed = base.idSeed;
   m.images = list(m, 'images').filter((i: any) => i && typeof i.name === 'string' && /^[A-Za-z0-9_-]+$/.test(i.name))
     .map((i: any) => ({ name: i.name, w: Number(i.w) || 0, h: Number(i.h) || 0, data: typeof i.data === 'string' ? i.data : '' }));
+  if (m.audio != null) {
+    const seen = new Set<string>();
+    m.audio = list(m, 'audio').filter((a: any) => a && typeof a.name === 'string' && /^[A-Za-z0-9_-]+$/.test(a.name) && !seen.has(a.name) && seen.add(a.name))
+      .map((a: any) => ({ name: a.name, ext: a.ext === 'wav' ? 'wav' : 'ogg', channels: Number(a.channels) || 0, rate: Number(a.rate) || 0, secs: Number(a.secs) || 0,
+        bytes: Number(a.bytes) || 0, data: typeof a.data === 'string' ? a.data : '' }));
+  }
   // Entries that aren't objects (a null a hand edit left, say) are dropped: everything after reads their fields.
   const objects = (o: any, k: string) => (o[k] = list(o, k).filter((x: any) => x && typeof x === 'object' && !Array.isArray(x)));
   for (const v of objects(m, 'variables')) {

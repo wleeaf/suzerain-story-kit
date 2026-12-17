@@ -38,7 +38,7 @@ const send = (m: ModMessage) => { post({ ...m, n: ++sent } as ToWorker); return 
 // What was sent since the worker last saved, for the journal a closing page writes (lib/journal.ts): each element's
 // last change, the project's own fields, the memory list, a list whose order changed, and a project just given.
 const changed = new Map<object, number>();
-let topAt = 0, varsAt = 0, imagesAt = 0, givenAt = 0;
+let topAt = 0, varsAt = 0, imagesAt = 0, audioAt = 0, givenAt = 0;
 const orderAt: Record<ListKey, number> = { conversations: 0, items: 0 };
 const lastOrder: Record<ListKey, string> = { conversations: '', items: '' };
 /** This page's journal (each tab writes its own), and the change it covers up to (0: none written). */
@@ -75,7 +75,7 @@ function sameAs(a: any, b: any): boolean {
 }
 
 /** The fields of the project sent whole (each by its own effect), and the lists sent element by element. */
-const WHOLE = ['variables', 'images'] as const;
+const WHOLE = ['variables', 'images', 'audio'] as const;
 
 export function startSync() {
   if (worker) return;
@@ -160,7 +160,7 @@ export function startSync() {
         $effect(() => {
           const value = $state.snapshot(mod[k]);
           const at = send({ t: 'whole', key: k, value });
-          if (k === 'variables') varsAt = at; else imagesAt = at;
+          if (k === 'variables') varsAt = at; else if (k === 'audio') audioAt = at; else imagesAt = at;
           untrack(() => { if (seen) histNote(k, value); else { seen = true; histSeen(k, value); } });
         });
       }
@@ -301,6 +301,8 @@ function writeJournal(): boolean {
   if (varsAt > saved) j.variables = $state.snapshot(mod.variables) as unknown[];
   // the pictures' names and sizes; their files are kept as they are uploaded (keepUploaded)
   if (imagesAt > saved) j.images = (mod.images ?? []).map((i: Record<string, unknown>) => ({ ...$state.snapshot(i) as object, data: '' }));
+  // the music and sounds the same way
+  if (audioAt > saved && mod.audio) j.audio = mod.audio.map((a: Record<string, unknown>) => ({ ...$state.snapshot(a) as object, data: '' }));
   for (const key of LISTS) {
     const list: object[] = mod[key] ?? [];
     if (orderAt[key] > saved) { j.lists[key] = { len: list.length, all: list.map(el => $state.snapshot(el)), ids: list.map(el => tabIds.of.get(el) ?? '') }; continue; }

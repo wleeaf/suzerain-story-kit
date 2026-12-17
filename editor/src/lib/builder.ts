@@ -13,6 +13,7 @@ import type { GameIndex } from './gameindex.ts';
 import type { DxFile } from './dialogue.ts';
 import type { WarIndex } from './warindex.ts';
 import { modFiles } from './exporter.ts';
+import { withoutFiles } from './audio.ts';
 
 /** The lists sent one element at a time. */
 export const LISTS = ['conversations', 'items'] as const;
@@ -136,8 +137,7 @@ export class Builder {
    *  Equal to JSON.stringify of the same object. */
   textWithoutPictures(mod: Mod): string {
     if (this.textOf?.mod === mod) return this.textOf.text;
-    const images = (mod.images ?? []).map(({ data: _data, ...rest }) => ({ ...rest, data: '' }));
-    const text = this.json({ ...mod, images });
+    const text = this.json(withoutFiles(mod));
     this.textOf = { mod, text };
     return text;
   }

@@ -16,7 +16,7 @@ import { applyOp, diff, equal, withExtras } from './tabsync.ts';
 export type ListKey = 'conversations' | 'items';
 /** A part: an element of a list (the conversation or item itself), or the project's own fields, its memory list or its
  *  pictures, by name. */
-export type Part = object | 'top' | 'variables' | 'images';
+export type Part = object | 'top' | 'variables' | 'images' | 'audio';
 export type Edit = ReturnType<typeof diff>[number];
 
 interface Content { part: Part; fwd: Edit[]; back: Edit[] }

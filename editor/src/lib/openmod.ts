@@ -1,6 +1,6 @@
 // Opening a mod again from what the writer has of it: its zip as downloaded, its folder (in StoryMods, say), or the
 // project file inside them (project.modkit.json). The project file holds the whole project, pictures included; a
-// picture it lacks is taken from the mod's images folder.
+// picture it lacks is taken from the mod's images folder, and its music and sounds from its audio folder.
 import { migrateMod, newMod, type Mod } from './model.ts';
 import { toBase64 } from './images.ts';
 
@@ -77,6 +77,12 @@ export async function modFromFiles(files: Picked[], what: 'zip' | 'folder'): Pro
     if (img.data) continue;
     const f = files.find(x => x.path === `${dir}images/${img.name}.png`);
     if (f) img.data = toBase64(await f.read());
+  }
+  // music and sounds: from the mod's audio folder (the project file carries only their names)
+  for (const a of mod.audio ?? []) {
+    if (a.data) continue;
+    const f = files.find(x => x.path === `${dir}audio/${a.name}.${a.ext}`);
+    if (f) a.data = toBase64(await f.read());
   }
   return mod;
 }
