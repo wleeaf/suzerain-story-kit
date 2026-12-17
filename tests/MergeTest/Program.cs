@@ -292,6 +292,7 @@ static class SelfTest
             WarCases();
             MenuMarkerCases();
             PanelTitleCases();
+            HudSlotCases();
             UnitTypeAttemptCases();
             CameraBoundsCases();
         }
@@ -2380,6 +2381,32 @@ static class SelfTest
             Mod(sm, "b", M("b"), ("ConversationData.json", """{"items": [{"NameInDatabase": "Conv_A", "$patch": true, "ConversationProperties": {"Title": "A2"}}]}"""));
             Load(sm);
             Ok(PanelTitles.Paged.Count == 0, "cleared: " + PanelTitles.Paged.Count);
+        }
+    }
+
+    static void HudSlotCases()
+    {
+        Case("top bar: a stat's own item says whether its slot is kept in saves");
+        {
+            Ok(HudSlotsKit.VariableOf("Mod.Stat_Mood") == "Mod.Stat_Mood_OnTopBar" && HudSlotsKit.VariableOf(" Mod.Stat_Mood ") == "Mod.Stat_Mood_OnTopBar",
+               "the item is the value's name and _OnTopBar");
+            Ok(HudSlotsKit.VariableOf(null) == null && HudSlotsKit.VariableOf("") == null && HudSlotsKit.VariableOf("  ") == null, "no value, no item");
+        }
+        Case("top bar: a save's items put slots back and take them off; stats without one are left alone");
+        {
+            var slots = new[] { "Budget", "Mod_Kept", "Mod_Hidden" };
+            var (add, remove) = HudSlotsKit.Plan(slots, new (string, bool?)[] {
+                ("Budget", null), ("Energy", null),          // the game's: no item, never touched
+                ("Mod_Shown", true), ("Mod_Kept", true),     // shown by a change: back on the bar; already there: kept
+                ("Mod_Hidden", false), ("Mod_Off", false),   // hidden by a change: taken off; not there: nothing
+                ("Mod_Shown", false),                        // a second record of the same name: the first counts
+            });
+            Ok(string.Join(",", add) == "Mod_Shown", "added: " + string.Join(",", add));
+            Ok(string.Join(",", remove) == "Mod_Hidden", "removed: " + string.Join(",", remove));
+            var (a2, r2) = HudSlotsKit.Plan(new[] { "Budget", "Mod_Shown" }, new (string, bool?)[] { ("Mod_Shown", true), ("Mod_Hidden", false), ("Budget", null) });
+            Ok(a2.Count == 0 && r2.Count == 0, "a bar that already matches is left as it is");
+            var (a3, r3) = HudSlotsKit.Plan(null, null);
+            Ok(a3.Count == 0 && r3.Count == 0, "nothing to go by: nothing changes");
         }
     }
 

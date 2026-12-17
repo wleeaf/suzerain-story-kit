@@ -56,6 +56,7 @@ public static class Plugin
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
         Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate));
+        Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
     }
 
     static void PtPatches()
@@ -99,6 +100,7 @@ public static class Plugin
         MapPaintBridge.Update();
         WarMapPrep.Update();
         WarIndexStart.Update();
+        HudSlots.Update();
         if (Playtest.Armed) { PtCardShot.Update(); Playtest.Update(); }
     }
 }
