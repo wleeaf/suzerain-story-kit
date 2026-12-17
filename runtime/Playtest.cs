@@ -32,7 +32,8 @@ namespace ModKit.Runtime;
 /// check, centre the camera as the runtime does, or as 2.0.0 did, which left it fixed, or as 0.1.0 did, which centred
 /// it again after every unit deployed),
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
-/// there)}], run in order
+/// there), "loadSave": "TurnSave_….json" (back to the main menu as the escape menu's Main Menu button goes, then that save
+/// loaded as "loadFile" does, in the same session; the actions after it run in that game)}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
 /// A "war P T" action of a phase the General Staff fights without the map (WarSettleBridge) is passed over, with a note,
 /// so the actions after it still run.
@@ -74,6 +75,8 @@ public static class Playtest
     sealed class PtAction
     {
         public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click, Map;
+        /// <summary>"loadSave": back to the main menu, then this save loaded (another game in the same session).</summary>
+        public string LoadSave;
         /// <summary>The camera check (PlaytestCamera): "front" or a tile name; at "deploy P" it also deploys a unit
         /// onto that tile.</summary>
         public string Pan;
@@ -149,7 +152,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -415,6 +418,7 @@ public static class Playtest
             file = pm?.AllSaveFiles.ToArray().FirstOrDefault(f => f?.saveData != null && string.Equals(Bare(f.fileName), Bare(_loadFile), StringComparison.OrdinalIgnoreCase));
             if (file == null) { Stop($"no save file {_loadFile}"); return; }
             _loadTurn = file.saveData.turnNo;
+            _pack = file.saveData.currentStoryPack ?? _pack;
         }
         else file = pm?.AllSaveFiles.ToArray()
             .Where(f => f?.saveData != null && f.saveData.campaignName == _campaign && f.saveData.currentStoryPack == _pack && f.saveData.turnNo == _loadTurn
@@ -884,6 +888,19 @@ public static class Playtest
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
         if (a.Stop) { Stop($"action at \"{a.At}\""); return true; }
+        if (!string.IsNullOrEmpty(a.LoadSave))
+        {
+            var gm = Find<GameManager>();
+            if (gm == null) { Say("  loadSave: no game manager"); }
+            else
+            {
+                // What the escape menu's Main Menu button ends in; the menu steps then load the save as "loadFile".
+                Say($"== back to the main menu, then load {a.LoadSave}");
+                _loadFile = a.LoadSave; _loadTurn = 0; _current = null; _inTarget = false;
+                gm.LoadMainMenu(null);
+                _stage = 0; _at = now + 5; _idle = 0; return true;
+            }
+        }
         _at = now + (a.Capture.Count + a.Lose.Count + a.Order.Count + a.Fight.Count > 0 || moved ? 4 : 1.5f); _idle = 0;
         return true;
     }
