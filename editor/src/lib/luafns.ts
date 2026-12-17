@@ -10,6 +10,7 @@
 //
 // The kind of each parameter is read off the game's own calls (every call in the three stories' data, with the
 // records its values name), and off the game's code where the stories never call a function.
+import { imageKey } from './images.ts';
 import type { GameIndex, IndexEntity } from './gameindex.ts';
 import type { Mod } from './model.ts';
 
@@ -453,7 +454,9 @@ export function kindOptions(kind: ParamKind, c: PickCtx): Opt[] {
     case 'allegiance': return [{ value: 'Player', label: 'The player' }, { value: 'Enemy', label: 'The enemy' }];
     case 'objective': return [...mine(mod, ['objective'], 'objective'), ...(c.war?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: o.tile ? `Tile ${o.tile}` : '' }))];
     case 'mapMusic': return words2(MAP_MUSIC, 'Map music the game plays');
-    case 'prologueImage': return [{ value: '', label: '(no picture)' }, ...words2(c.prologueImages ?? [], 'A prologue picture')];
+    case 'prologueImage': return [{ value: '', label: '(no picture)' },
+      ...(c.mod.images ?? []).map(i => ({ value: imageKey(c.mod, i.name), label: i.name, detail: 'Your picture' })),
+      ...words2(c.prologueImages ?? [], 'A prologue picture')];
     case 'story': return (ix?.storypacks ?? []).map(p => ({ value: p.NameInDatabase, label: p.DisplayName }));
     default: return [];
   }
@@ -474,6 +477,8 @@ export interface CallLookups {
   scenes: Map<string, 'ConversationData' | 'NarrationData'>;
   pack: string;
   war?: PickCtx['war'];
+  /** The mod's id and its uploaded pictures' names (a picture value "mod:<id>/<name>"). */
+  pictures?: { mod: string; names: Set<string> };
 }
 export interface CallProblem { level: 'err' | 'warn'; text: string }
 
@@ -522,6 +527,12 @@ export function checkCall(fn: string, args: ({ n: string; v?: unknown; op?: stri
       if (g && (p.kind === 'city' || p.kind === 'country') && g.kind && (p.kind === 'country') !== (g.kind === 'Country'))
         out.push({ level: 'warn', text: `${fn}(): “${g.title ?? v}” is ${g.kind === 'Country' ? 'a country' : `an ${g.kind.toLowerCase()} place`}, not ${k.noun}.` });
     }
+    // A mod picture is "mod:<mod id>/<name>" (lib/images.ts); the runtime serves the mod's uploaded PNG.
+    if (p.kind === 'prologueImage' && look.pictures && v.startsWith('mod:')) {
+      const [id, ...rest] = v.slice(4).split('/');
+      if (id !== look.pictures.mod) out.push({ level: 'warn', text: `${fn}(): “${v}” is a picture of another mod, which shows only while that mod is on.` });
+      else if (!look.pictures.names.has(rest.join('/'))) out.push({ level: 'err', text: `${fn}(): the picture “${rest.join('/')}” isn’t uploaded in your mod. Upload it, or pick another.` });
+    }
     if (p.kind === 'relationship' && !RELATIONSHIPS.some(([r]) => r === v)) out.push({ level: 'err', text: `${fn}(): “${v}” is not a relationship the game knows (${RELATIONSHIPS.map(r => r[0]).join(', ')}).` });
     if (p.kind === 'tile' && look.war && !look.war.map.tiles.some(t => t.name === v)) out.push({ level: 'warn', text: `${fn}(): the war map has no tile “${v}”.` });
     if (p.kind === 'unitType' && look.war && !look.war.unitTypes.some(t => t.name === v)) out.push({ level: 'warn', text: `${fn}(): the war has no unit type “${v}”.` });
@@ -541,7 +552,8 @@ export const OPENS: Record<string, number> = {
 export function describeCall(fn: string, args: string[], ix?: GameIndex | null, label: (kind: ParamKind, v: string) => string = (_k, v) => v): string {
   const s = specOf(fn, ix);
   if (!s) return `${fn}(${args.join(', ')})`;
-  const a = args.map((v, i) => { const k = s.params[i]?.kind ?? 'text'; return KINDS[k].lua === 's' ? (v === '' && k === 'connection' ? 'nobody' : `“${label(k, v)}”`) : v === 'true' ? 'yes' : v === 'false' ? 'no' : v; });
+  const a = args.map((v, i) => { const k = s.params[i]?.kind ?? 'text'; return KINDS[k].lua === 's' ? (v === '' && k === 'connection' ? 'nobody' : v === '' && k === 'prologueImage' ? 'none'
+    : k === 'prologueImage' && v.startsWith('mod:') ? `your “${v.slice(v.indexOf('/') + 1)}”` : `“${label(k, v)}”`) : v === 'true' ? 'yes' : v === 'false' ? 'no' : v; });
   if (fn === 'AddConversant') return `${a[0]} joins the conversation`;
   if (fn === 'RemoveConversant') return `${a[0]} leaves the conversation`;
   return a.length ? `${s.label || words(fn)}: ${a.join(', ')}` : s.label || words(fn);

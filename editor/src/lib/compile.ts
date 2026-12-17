@@ -321,7 +321,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const callLook: CallLookups = {
     gameHas: (files, name) => { for (const f of files) { const e = entityNamed(f, name); if (e) return e; } return undefined; },
     modItem: key => { const i = itemByKey.get(key); return i && { type: i.type, title: i.title }; },
-    scenes: sceneFiles, pack: mod.pack, war,
+    scenes: sceneFiles, pack: mod.pack, war, pictures: { mod: mod.id, names: new Set((mod.images ?? []).map(i => i.name)) },
   };
   // Music and sounds: the tracks the game's own scenes play, known from an index of format 7 (with the story's
   // dialogue index); a track outside them may not exist in the game's files, so it is a warning, never an error.

@@ -176,6 +176,15 @@ if (needIndex('names checked against the game index')) {
   ok(has('narration', 'Turn01_Event_AWalkOutside', tnl) && has('assignmentPanel', 'CorrespondenceAssignmentPanel', tnl) && has('customization', 'Customization_Ilias_Base', tnl), 'The Neutral Lens: narration events, the desks panel, Ilias\'s portrait');
   const sord = newMod('StoryPack_Main');
   ok(has('decreePanel', 'Panel_PresidentialDecrees', sord) && has('compPage', 'Page_Judiciary', sord), 'Sordland: the decree panel, the court');
+  // a prologue picture: the mod's uploaded pictures as "mod:<id>/<name>", first
+  const pm = newMod('StoryPack_Main'); pm.id = 'pics'; pm.images = [{ name: 'Harbour', data: '' } as any];
+  const pics = kindOptions('prologueImage', { ix, mod: pm, prologueImages: ['Prologue_01'] });
+  ok(pics[1]?.value === 'mod:pics/Harbour' && pics.some(o => o.value === 'Prologue_01'), 'prologue pictures: the mod\'s uploads first, then the game\'s');
+  const plook = { ...look, pack: 'StoryPack_Main', pictures: { mod: 'pics', names: new Set(['Harbour']) } };
+  const pp = (v: string) => { const c = parse(`PrologueImage("${v}")`)[0] as any; return checkCall(c.fn, c.args, 'instruction', ix, plook); };
+  ok(pp('mod:pics/Harbour').length === 0 && pp('Prologue_01').length === 0, 'an uploaded picture and a game picture are fine');
+  ok(describeCall('PrologueImage', ['mod:pics/Harbour']) === 'Prologue picture: your “Harbour”' && describeCall('PrologueImage', ['']) === 'Prologue picture: none', 'a picture in a summary');
+  ok(pp('mod:pics/Gone')[0]?.level === 'err' && pp('mod:other/Harbour')[0]?.level === 'warn', 'a picture not uploaded is an error; another mod\'s a warning');
 
   // compile: the problems reach the problem list, and a conversation a change opens is not "never placed"
   const m = newMod('StoryPack_Rizia');

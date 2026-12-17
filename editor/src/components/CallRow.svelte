@@ -43,7 +43,7 @@
     return {
       gameHas: (files, name) => { for (const f of files) { const e = ix?.entities[f]?.find(x => x.name === name); if (e) return e; } return undefined; },
       modItem: key => { const i = mod.items.find(x => x.key === key); return i && { type: i.type, title: (i as any).title }; },
-      scenes, pack: mod.pack, war: warNow() as any,
+      scenes, pack: mod.pack, war: warNow() as any, pictures: { mod: mod.id, names: new Set((mod.images ?? []).map(i => i.name)) },
     };
   });
   const problems = $derived.by(() => {
