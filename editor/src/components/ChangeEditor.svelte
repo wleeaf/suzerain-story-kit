@@ -15,6 +15,7 @@
   import { sources } from '../lib/types/schema.ts';
   import { decreeFlag } from '../lib/model.ts';
   import { ofStory } from '../lib/types/schema.ts';
+  import { typeById } from '../lib/types/index.ts';
 
   let { value = $bindable(''), empty = 'No changes', depth = 0 }: { value?: string; empty?: string; depth?: number } = $props();
   let rows = $state<Change[]>(parseChanges(value) ?? []);
@@ -58,7 +59,7 @@
       value: decreeFlag(app.mod, i.key), label: i.title || i.key, detail: i.unlock === 'change' ? 'Your decree' : 'Your decree · set “Available” to “once a change makes it available”' }));
     const a = ACTIONS.find(x => x.id === act)!;
     return [
-      ...app.mod.items.filter(i => i.type === a.type).map(i => ({ value: i.key, label: i.title || i.key, detail: `Your ${a.type === 'news' ? 'news article' : a.type}` })),
+      ...app.mod.items.filter(i => i.type === a.type).map(i => ({ value: i.key, label: i.title || i.key, detail: `Your ${typeById(a.type)?.label ?? a.type}` })),
       ...ofStory(app.index, a.file, app.mod.pack).map(e => ({ value: e.name, label: e.title ?? e.name, detail: `Game · ${e.path ?? ''}` })),
       ...(act === 'objective' ? (warNow()?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: `Game objective · tile ${o.tile}` })) : []),
     ];

@@ -95,7 +95,7 @@ export const MORE_LESSONS: Lesson[] = [
         'Choose **An amount**, a starting value of 5, a lowest of 0 and a highest of 10, and an icon.',
         'In a change, raise it: its memory item is listed with your story memory.',
       ] },
-      { tip: 'Choose **Once a change shows it** to keep it off the top bar until the story needs it: a change with the game’s **AddHUDSlot** shows it, **RemoveHUDSlot** takes it away.' },
+      { tip: 'Choose **Once a change shows it** to keep it off the top bar until the story needs it: the change **Show top-bar stat** shows it, **Hide top-bar stat** takes it away.' },
       { h: 'Test it in the game' },
       { steps: PLAY('Look at the top bar: your stat is at its end.') },
     ],
@@ -154,12 +154,12 @@ export const MORE_LESSONS: Lesson[] = [
     minutes: 5,
     summary: 'Send people or money to a few places, each choice paid from a budget.',
     body: [
-      { p: 'An **assignment panel** is a list of entries the player chooses a few of, like The Neutral Lens’s Send Correspondents. Each entry costs some of a number memory item (a budget), gives part back when dropped, and runs changes when chosen or dropped. A change opens it with the game’s **ShowAssignmentPanel**.' },
+      { p: 'An **assignment panel** is a list of entries the player chooses a few of, like The Neutral Lens’s Send Correspondents. Each entry costs some of a number memory item (a budget), gives part back when dropped, and runs changes when chosen or dropped. A change opens it with **Open assignment panel**.' },
       { steps: [
         'Under **Story › Assignment panels**, click **+ New assignment panel**. Title it “Send Organisers”.',
         'Pick what it is paid from (a budget, or a memory item of your own), and how many entries the player may choose.',
         'Add entries: a name, a text, a picture, what each costs and gives back, and the changes when chosen and dropped.',
-        'In a conversation’s change, open it with **ShowAssignmentPanel**.',
+        'In a conversation’s change, add the action **Open assignment panel** and pick it.',
       ] },
       { h: 'Test it in the game' },
       { steps: PLAY('Play the conversation that opens it, choose entries and finish.') },
@@ -171,11 +171,11 @@ export const MORE_LESSONS: Lesson[] = [
     minutes: 3,
     summary: 'An object for the collection panel, with its picture and the date it was found.',
     body: [
-      { p: 'A **keepsake** is an object the player collects, like Sordland’s FC Anrica trophy. It has a picture, a group it is listed under and a text, and the collection panel shows the date it was given. A change gives it with the game’s **EnableCollectionItem**.' },
+      { p: 'A **keepsake** is an object the player collects, like Sordland’s FC Anrica trophy. It has a picture, a group it is listed under and a text, and the collection panel shows the date it was given. A change gives it with **Give keepsake**.' },
       { steps: [
         'Under **Story › Keepsakes**, click **+ New keepsake** and name it.',
         'Upload its picture (about square, on a clear background), and write its group and text.',
-        'In a change, give it with **EnableCollectionItem**.',
+        'In a change, add the action **Give keepsake** and pick it.',
       ] },
       { h: 'Test it in the game' },
       { steps: PLAY('After the change runs, open the collection panel.') },
