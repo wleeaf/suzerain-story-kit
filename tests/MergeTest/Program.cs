@@ -1420,6 +1420,47 @@ static class SelfTest
                 "two changes of one mod to one element: both, no problem: " + recs2[0]);
         }
 
+        Case("records: an element taken out and another added, the list's length kept: a change through that place is left out");
+        {
+            var fOne = Fingerprint.Value(JsonNode.Parse("""{"Text": "One", "Condition": "", "Instruction": "Set.A = true;"}"""));
+            // mod a takes "Two" out and adds "Three" at the end: two options still, "Three" where "Two" was
+            var sm = NewStoryMods("rec-5d");
+            Mod(sm, "01_a", M("a"), ("DecisionData.json", $$$$"""{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$removeFrom": {"DecisionProperties.Options": {"fingerprints": ["{{{{fTwo}}}}"]}}, "$append": {"DecisionProperties.Options": [{"Text": "Three", "Condition": "", "Instruction": ""}]}}]}"""));
+            Mod(sm, "02_b", M("b"), ("DecisionData.json", $$$"""
+{"items": [
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1": "{{{fTwo}}}"}, "$set": {"DecisionProperties.Options.1.Text": "Lands on Three"}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.0": "{{{fOne}}}"}, "$set": {"DecisionProperties.Options.0.Instruction": "Set.A = false;"}}
+]}
+"""));
+            var (db, recs, _) = Load(sm, Db());
+            var opts = ItemBy(db, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(opts.Count == 2 && opts[1]!["Text"]!.GetValue<string>() == "Three" && recs[1].NotExpected.Count == 1 && recs[1].NotExpected[0].Contains("mod 'a'") && recs[1].NotExpected[0].Contains("Options.1"),
+                "a change to the replaced place is left out, naming the mod: " + recs[1] + " " + opts.ToJsonString());
+            Ok(opts[0]!["Instruction"]!.GetValue<string>() == "Set.A = false;", "a place the game's element still holds is changed: " + opts.ToJsonString());
+
+            // the same within one mod: an earlier item replaces the element, a later one changes that place
+            var sm2 = NewStoryMods("rec-5e");
+            Mod(sm2, "01_m", M("m"), ("DecisionData.json", $$$$"""
+{"items": [
+  {"NameInDatabase": "Dec_A", "$patch": true, "$removeFrom": {"DecisionProperties.Options": {"fingerprints": ["{{{{fTwo}}}}"]}}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "DecisionProperties": {"$append": {"Options": [{"Text": "Three", "Condition": "", "Instruction": ""}]}}},
+  {"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1": "{{{{fTwo}}}}"}, "$andRule": {"DecisionProperties.Options.1.Condition": "Set.C == true"}}
+]}
+"""));
+            var (db2, recs2, _) = Load(sm2, Db());
+            var o2 = ItemBy(db2, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]!.AsArray();
+            Ok(o2[1]!["Condition"]!.GetValue<string>() == "" && recs2[0].NotExpected.Count == 1 && recs2[0].NotExpected[0].Contains("this mod"), "this mod's own replacement is noticed too: " + recs2[0] + " " + o2.ToJsonString());
+
+            // an element changed in place by an earlier mod (no list taken from or added to): still applied on top
+            var sm3 = NewStoryMods("rec-5f");
+            Mod(sm3, "01_a", M("a"), ("DecisionData.json", """{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$set": {"DecisionProperties.Options.1.Text": "Two (a)"}}]}"""));
+            Mod(sm3, "02_b", M("b"), ("DecisionData.json", $$$"""{"items": [{"NameInDatabase": "Dec_A", "$patch": true, "$expect": {"DecisionProperties.Options.1": "{{{fTwo}}}"}, "$set": {"DecisionProperties.Options.1.Instruction": "Set.B += 7;"}}]}"""));
+            var (db3, recs3, _) = Load(sm3, Db());
+            var o3 = ItemBy(db3, "DecisionData", "NameInDatabase", "Dec_A")!["DecisionProperties"]!["Options"]![1]!;
+            Ok(o3["Text"]!.GetValue<string>() == "Two (a)" && o3["Instruction"]!.GetValue<string>() == "Set.B += 7;" && recs3[1].NotExpected.Count == 0 && recs3[1].Problems.Any(x => x.Contains("mod 'a'")),
+                "an element only changed in place: applied on top, reported: " + recs3[1]);
+        }
+
         Case("records: also only if, either, and also do on an option of a game decision");
         {
             var sm = NewStoryMods("rec-6");

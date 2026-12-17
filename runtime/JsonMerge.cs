@@ -146,6 +146,12 @@ public static class JsonMerge
         string Owner(string fieldKey) => owners != null && owners.TryGetValue(rec.File + "\0" + fieldKey, out var o) ? o : null;
         string Who(string fieldKey) { var o = Owner(fieldKey); return o == null ? "a game item" : o == rec.ModId ? "an item this mod added earlier" : $"an item of mod '{o}'"; }
         void Own(List<string> keys) { if (owners != null) foreach (var k in keys) owners[rec.File + "\0" + k] = rec.ModId; }
+        // Lists of the game's items that a mod took elements out of or put elements into (not only at the end): "file \0
+        // ~list \0 item key \0 list path" → the mod. A list that kept its length can still hold other elements at a
+        // place then (one taken out, another added), which a "$expect" through that place must not miss.
+        var listOwners = owners ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        string ListKey(string fieldKey, string path) => rec.File + "\0~list\0" + fieldKey + "\0" + path;
+        Func<string, string> MovedBy(string fieldKey) => path => listOwners.TryGetValue(ListKey(fieldKey, path), out var m) ? m : null;
 
         var replace = new Dictionary<int, string>();   // element index → new raw json, null = removed
         var appended = new List<string>();             // null = added, then removed again
@@ -237,9 +243,14 @@ public static class JsonMerge
                         {
                             var baseJson = cur ?? Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
                             var before = cur == null ? baseJson : Encoding.UTF8.GetString(bytes, elems[gi].start, elems[gi].end - elems[gi].start);
-                            var why = it.TryGetProperty("$expect", out _) ? Unexpected(it, key, baseJson, vanilla?.Invoke(fieldKey), prev != null && prev != rec.ModId ? prev : null, rec, before) : null;
+                            var why = it.TryGetProperty("$expect", out _) ? Unexpected(it, key, baseJson, vanilla?.Invoke(fieldKey), prev != null && prev != rec.ModId ? prev : null, rec, before, MovedBy(fieldKey)) : null;
                             if (why != null) { rec.NotExpected.Add($"{key}: {why}"); done = false; }
-                            else { replace[gi] = Patch(baseJson, it, rec); rec.Patched.Add(key); }
+                            else
+                            {
+                                var moved = new List<string>();
+                                replace[gi] = Patch(baseJson, it, rec, moved); rec.Patched.Add(key);
+                                foreach (var l in moved) listOwners[ListKey(fieldKey, l)] = rec.ModId;
+                            }
                         }
                     }
                     else { replace[gi] = Made(); rec.Replaced.Add(key); }
@@ -362,16 +373,18 @@ public static class JsonMerge
         return node.ToJsonString(Files.Json);
     }
 
-    static string Patch(string baseJson, JsonElement patch, MergeRecord rec)
+    /// <param name="moved">Optional: gets the dotted paths of the lists the patch took elements out of, put elements
+    /// into, or replaced whole.</param>
+    static string Patch(string baseJson, JsonElement patch, MergeRecord rec, List<string> moved = null)
     {
         var target = JsonNode.Parse(baseJson) as JsonObject ?? throw new FormatException("the item to patch is not an object");
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
-        DeepMerge(target, p, rec);
+        DeepMerge(target, p, rec, "", moved);
         // New chapters first, so the same item's "$steps" can place scenes in them.
         if (patch.TryGetProperty("$turns", out var turnOps)) GameFlowOps.ApplyTurns(target, turnOps, rec);
         if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
-        if (p["$set"] is JsonNode set) SetPaths(target, set, rec);
-        if (p["$removeFrom"] is JsonNode rem) RemoveFrom(target, rem, rec);
+        if (p["$set"] is JsonNode set) SetPaths(target, set, rec, moved);
+        if (p["$removeFrom"] is JsonNode rem) RemoveFrom(target, rem, rec, moved);
         foreach (var (ctl, atEnd) in new[] { ("$appendText", true), ("$prependText", false) })
         {
             if (p[ctl] is null) continue;
@@ -394,13 +407,14 @@ public static class JsonMerge
     /// <summary>"$set": {"Group.List.2.Field": value} sets a value at a dotted path, through lists too (a number picks
     /// an element), which a nested patch can't reach: a patch replaces a list whole. Objects on the way are made when
     /// missing; an element that isn't there is reported, and nothing is set for it.</summary>
-    static void SetPaths(JsonObject target, JsonNode spec, MergeRecord rec)
+    static void SetPaths(JsonObject target, JsonNode spec, MergeRecord rec, List<string> moved = null)
     {
         if (spec is not JsonObject fields) { rec.Problems.Add("\"$set\" must be an object {\"Group.Field\": value}; ignored"); return; }
         foreach (var (path, v) in fields)
         {
             var (parent, last) = Locate(target, path, create: true);
             var value = v == null ? null : JsonNode.Parse(v.ToJsonString());
+            if (value is JsonArray && parent != null) moved?.Add(path);
             if (parent is JsonObject o) o[last] = value;
             else if (parent is JsonArray a && int.TryParse(last, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) && i < a.Count) a[i] = value;
             else rec.Problems.Add($"\"$set\": {path} is not a place in this item; nothing set");
@@ -411,7 +425,7 @@ public static class JsonMerge
     /// (compared as JSON), or {"fingerprints": [...]}: those whose <see cref="Fingerprint.Value"/> is one of them (an
     /// object element, so a mod never copies the game's). A plain list is short for "values". One that isn't in the list
     /// (any more) is reported; the others are still taken out.</summary>
-    static void RemoveFrom(JsonObject target, JsonNode spec, MergeRecord rec)
+    static void RemoveFrom(JsonObject target, JsonNode spec, MergeRecord rec, List<string> moved = null)
     {
         if (spec is not JsonObject fields) { rec.Problems.Add("\"$removeFrom\" must be an object {\"Group.List\": {\"values\": [...]}}; ignored"); return; }
         foreach (var (path, v) in fields)
@@ -424,7 +438,7 @@ public static class JsonMerge
             void Take(string want, Func<JsonNode, string> of, string what)
             {
                 for (int i = 0; i < arr.Count; i++)
-                    if (of(arr[i]) == want) { arr.RemoveAt(i); return; }
+                    if (of(arr[i]) == want) { arr.RemoveAt(i); moved?.Add(path); return; }
                 rec.Problems.Add($"\"$removeFrom\": {path} has no {what} (any more); nothing removed for it");
             }
             foreach (var x in values ?? new JsonArray()) Take(Canon(x), Canon, Canon(x).Length > 60 ? Canon(x)[..57] + "…" : Canon(x));
@@ -498,7 +512,9 @@ public static class JsonMerge
     /// one; when only an earlier mod changed the value, the patch still applies and a problem says so.</summary>
     /// <param name="beforeJson">The item as it was before this mod file (earlier mods' changes in it, this file's not);
     /// null: the same as <paramref name="currentJson"/>.</param>
-    static string Unexpected(JsonElement patch, string key, string currentJson, JsonObject vanilla, string earlierMod, MergeRecord rec, string beforeJson = null)
+    /// <param name="movedBy">The mod that took elements out of or put elements into a list of the item (by its dotted
+    /// path) earlier in this load, or null.</param>
+    static string Unexpected(JsonElement patch, string key, string currentJson, JsonObject vanilla, string earlierMod, MergeRecord rec, string beforeJson = null, Func<string, string> movedBy = null)
     {
         if (!patch.TryGetProperty("$expect", out var ex)) return null;
         if (ex.ValueKind != JsonValueKind.Object) return "\"$expect\" must be an object {\"Group.Field\": \"fingerprint\"}";
@@ -527,6 +543,11 @@ public static class JsonMerge
                 var shifted = Shifted(vanilla, current, p.Name) ?? (byEarlier ? null : Shifted(before, current, p.Name));
                 if (shifted != null)
                     return $"{who} added to or took from the list {shifted}, so {p.Name} may be another element now; left out";
+                // The same length, and nothing of the game's moved to another place, but an element taken out and another
+                // put in: the place holds an element the change wasn't written for.
+                var (list, by) = Replaced(vanilla, current, p.Name, movedBy);
+                if (list != null)
+                    return $"{(by == rec.ModId ? "this mod" : $"mod '{by}'")} took from and added to the list {list}, so {p.Name} may be another element now; left out";
                 if (byEarlier)
                     rec.Problems.Add($"{key}: {p.Name} was already changed by {who}; this mod's change is applied on top");
             }
@@ -558,6 +579,26 @@ public static class JsonMerge
             a = Get(a, parts[i]); b = Get(b, parts[i]);
         }
         return null;
+    }
+
+    /// <summary>The first list on a dotted path that a mod took elements out of or put elements into (<paramref
+    /// name="movedBy"/>) and whose element at the path's place is not the game's any more, with that mod; (null, null)
+    /// when none.</summary>
+    static (string list, string by) Replaced(JsonNode a, JsonNode b, string path, Func<string, string> movedBy)
+    {
+        if (movedBy == null) return (null, null);
+        var parts = path.Split('.');
+        for (int i = 0; i < parts.Length && a != null && b != null; i++)
+        {
+            if (a is JsonArray la && b is JsonArray lb && int.TryParse(parts[i], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var at) && at < la.Count)
+            {
+                var list = string.Join('.', parts.Take(i));
+                var by = movedBy(list);
+                if (by != null && (at >= lb.Count || Fingerprint.Value(la[at]) != Fingerprint.Value(lb[at]))) return (list, by);
+            }
+            a = Get(a, parts[i]); b = Get(b, parts[i]);
+        }
+        return (null, null);
     }
 
     /// <summary>The object or list holding the last part of a dotted path, and that part.</summary>
@@ -601,7 +642,7 @@ public static class JsonMerge
     /// several mods can extend the same list (a story pack's VariableSets, say). Values compare as JSON, so spacing and
     /// escapes do not matter. It works at any depth: inside a property group it extends that group's lists
     /// ({"HUDStatProperties": {"$append": {"Modifiers": [...]}}}).</summary>
-    static void Append(JsonObject target, JsonNode app, MergeRecord rec)
+    static void Append(JsonObject target, JsonNode app, MergeRecord rec, string prefix = "", List<string> moved = null)
     {
         if (app is not JsonObject fields) { rec.Problems.Add("\"$append\" must be an object {\"Field\": [values]}; ignored"); return; }
         foreach (var (name, value) in fields)
@@ -614,7 +655,7 @@ public static class JsonMerge
             foreach (var v in add)
             {
                 var node = v == null ? null : JsonNode.Parse(v.ToJsonString());
-                if (have.Add(Canon(node))) arr.Add(node);
+                if (have.Add(Canon(node))) { arr.Add(node); moved?.Add(prefix + name); }
             }
         }
     }
@@ -623,7 +664,7 @@ public static class JsonMerge
     /// past the end: last), skipping ones already there, in their order: a mod's rows among the game's own where the
     /// game takes the first that holds (a summary segment's lines, a compass title's titles). Like "$append", at any
     /// depth.</summary>
-    static void Insert(JsonObject target, JsonNode ins, MergeRecord rec)
+    static void Insert(JsonObject target, JsonNode ins, MergeRecord rec, string prefix = "", List<string> moved = null)
     {
         if (ins is not JsonObject fields) { rec.Problems.Add("\"$insert\" must be an object {\"Field\": {\"at\": n, \"values\": [...]}}; ignored"); return; }
         foreach (var (name, value) in fields)
@@ -639,7 +680,7 @@ public static class JsonMerge
             foreach (var v in add)
             {
                 var node = v == null ? null : JsonNode.Parse(v.ToJsonString());
-                if (have.Add(Canon(node))) arr.Insert(pos++, node);
+                if (have.Add(Canon(node))) { arr.Insert(pos++, node); moved?.Add(prefix + name); }
             }
         }
     }
@@ -667,7 +708,7 @@ public static class JsonMerge
 
     /// <summary>Objects merge field by field, everything else replaces; "$" control fields are never copied, and an
     /// object's "$append" extends its lists.</summary>
-    static void DeepMerge(JsonObject target, JsonObject patch, MergeRecord rec)
+    static void DeepMerge(JsonObject target, JsonObject patch, MergeRecord rec, string prefix = "", List<string> moved = null)
     {
         foreach (var (k, v) in patch.ToList())
         {
@@ -675,12 +716,16 @@ public static class JsonMerge
             if (v is JsonObject po)
             {
                 if (target[k] is not JsonObject to) { to = new JsonObject(); target[k] = to; }
-                DeepMerge(to, po, rec);
+                DeepMerge(to, po, rec, prefix + k + ".", moved);
             }
-            else target[k] = v == null ? null : JsonNode.Parse(v.ToJsonString());
+            else
+            {
+                if (v is JsonArray && target[k] is JsonArray) moved?.Add(prefix + k);
+                target[k] = v == null ? null : JsonNode.Parse(v.ToJsonString());
+            }
         }
-        if (patch["$append"] is JsonNode app) Append(target, app, rec);
-        if (patch["$insert"] is JsonNode ins) Insert(target, ins, rec);
+        if (patch["$append"] is JsonNode app) Append(target, app, rec, prefix, moved);
+        if (patch["$insert"] is JsonNode ins) Insert(target, ins, rec, prefix, moved);
     }
 
     /// <summary>Finds the "items" array of the root object: where its contents start and end, and each element's
