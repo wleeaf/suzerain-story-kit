@@ -1,7 +1,17 @@
 // A decree: a card on the decree panel the player can enact, with a cost, conditions and the councillors' reactions
 // (the game's DecreeData, and one DecreeApprovalData per councillor, the way the game's own decrees have them).
+// Counsel: while a rule holds, signing it shows a message and plays a conversation instead (Rizia's Grand Vizier asks
+// to speak with the king first: DecreeCounselCondition, DecreeCounselConfirmationText, DecreeCounselConversation). The
+// game then leaves the decree to the conversation, which enacts it ("Enact decree") or not; while it plays, the game's
+// memory item RiziaDLC.DecreeCounsel_DecreeNameInDatabase holds the decree's internal name (the game's one counsel
+// conversation serves seven decrees that way).
 import { decreeFlag } from '../model.ts';
-import { APPROVALS, DECREE_CATEGORIES, allOf, councillors, sources, type ContentType } from './schema.ts';
+import { kindOptions } from '../luafns.ts';
+import { APPROVALS, DECREE_CATEGORIES, allOf, councillors, sources, type ContentType, type Source } from './schema.ts';
+
+/** The conversations counsel can play: the mod's and the story's. */
+const counselConversations: Source = (ix, mod) => kindOptions('conversation', { ix, mod });
+const counsels = (it: any) => !!String(it.counselIf ?? '').trim() || !!String(it.counselConversation ?? '').trim();
 
 /** The game lists a decree once the turn is past HiddenUntilTurnNo, or is that turn and its step is past
  *  HiddenUntilStepNo; either one at 0 or below lists it always (DecreeData.IsEnabledInFlow). So "hidden until turn T,
@@ -47,11 +57,19 @@ export const decree: ContentType = {
     { title: 'Councillors’ reactions', fields: [
       { key: 'reactions', kind: 'reactions', label: 'How each councillor reacts', hint: 'Shown on the card before the player enacts it. A rule makes the reaction depend on the story.' },
     ] },
+    { title: 'Counsel before it is enacted', advanced: true, fields: [
+      { key: 'counselIf', kind: 'rule', label: 'Asks for counsel while', hint: 'While this holds, enacting the decree first shows the message below and plays the conversation, as Rizia’s Grand Vizier asks to speak with the king before some decrees.', empty: 'Never' },
+      { key: 'counselText', kind: 'text', label: 'Message', hint: 'Shown when the player enacts it, before the conversation.', placeholder: 'e.g. The Grand Vizier wants to speak with you before you sign this decree.' },
+      { key: 'counselConversation', kind: 'pick', source: counselConversations, label: 'Conversation', hint: 'One of yours or one of the game’s. It plays instead of the decree being enacted: the conversation enacts it (“Enact decree”) if the player goes ahead, or not.', placeholder: 'Pick a conversation' },
+    ] },
   ],
-  defaults: () => ({ description: '', category: 'Economy', panel: '', cost: '', unlock: 'start', availableIf: '', fromTurn: null, fromStep: null, blocked: [], onEnact: '', reactions: [] as Reaction[] }),
+  defaults: () => ({ description: '', category: 'Economy', panel: '', cost: '', unlock: 'start', availableIf: '', fromTurn: null, fromStep: null, blocked: [], onEnact: '', reactions: [] as Reaction[], counselIf: '', counselText: '', counselConversation: '' }),
+  migrate: it => { for (const k of ['counselIf', 'counselText', 'counselConversation']) if (typeof it[k] !== 'string') it[k] = ''; },
+  /** The counsel conversation is opened by the decree (it needs no place in the story). */
+  opens: it => counsels(it) && String(it.counselConversation ?? '').trim() ? [String(it.counselConversation).trim()] : [],
   memory: (it, mod) => it.unlock === 'change'
     ? [{ name: decreeFlag(mod, it.key), type: 'Boolean', value: 'False', description: `Made by the editor: the decree “${it.title}” is available.` }] : [],
-  summary: it => `${it.category}${it.unlock === 'change' ? ' · made available by a change' : ''}`,
+  summary: it => `${it.category}${it.unlock === 'change' ? ' · made available by a change' : ''}${counsels(it) ? ' · counsel first' : ''}`,
 
   check(it, ctx) {
     const panels = sources.decreePanels(ctx.ix, ctx.mod);
@@ -73,6 +91,17 @@ export const decree: ContentType = {
     if (it.fromTurn != null && turns && it.fromTurn > turns.length) ctx.warn(`It stays hidden until turn ${it.fromTurn}, but ${ctx.storyName} has ${turns.length} turns, so it never shows.`);
     if (it.unlock !== 'change' && ctx.opened.has(it.key)) ctx.warn('A change makes it available, but it is available from the start. Set “Available” to “Once a change elsewhere makes it available”.');
     if (it.unlock === 'change' && !ctx.opened.has(it.key)) ctx.warn('It waits for a change to make it available, but no change in your mod does. Use “Make decree available” in a change.');
+    if (counsels(it)) {
+      const conv = String(it.counselConversation ?? '').trim();
+      if (!conv) ctx.err('It asks for counsel, but names no conversation. Pick one under “Counsel before it is enacted”, or clear the rule.');
+      else if (!counselConversations(ctx.ix, ctx.mod).some(o => o.value === conv)) ctx.err(`The counsel conversation “${conv}” is neither one of your conversations nor one of ${ctx.storyName}’s.`);
+      if (!String(it.counselIf ?? '').trim()) ctx.warn('It names a counsel conversation but no rule, so counsel is never asked for. Add the rule (“true”: always).');
+      if (!String(it.counselText ?? '').trim()) ctx.warn('Counsel has no message, so the player gets an empty box before the conversation.');
+      const own = ctx.mod.conversations.find(c => c.key === conv);
+      if (own && !JSON.stringify(own).includes(`EnactDecree(\\"${it.key}\\")`))
+        ctx.warn(`Your conversation “${own.title || own.key}” never enacts the decree (“Enact decree” ${it.title}), so signing it while counsel is asked for never enacts it. Add that change where the player goes ahead.`);
+      ctx.checkExpr('The “asks for counsel while” rule', it.counselIf, 'condition');
+    }
     const known = councillors(ctx.ix, ctx.pack);
     for (const r of it.reactions as Reaction[]) {
       const who = known.find(c => c.name === r.councillor);
@@ -107,7 +136,8 @@ export const decree: ContentType = {
         ...hiddenUntil(it.fromTurn, it.fromStep),
         AssignedDecreePanel: panel, DecreeCategoryString: it.category,
         ErrorValidationDatas: it.blocked.filter((b: any) => b.rule.trim()).map((b: any) => ({ ErrorMessage: b.message, ErrorCondition: b.rule.trim() })),
-        IsNotificationActive: false, DecreeCounselCondition: '', DecreeCounselConversation: '', DecreeCounselConfirmationText: '',
+        IsNotificationActive: false, DecreeCounselCondition: String(it.counselIf ?? '').trim(), DecreeCounselConversation: String(it.counselConversation ?? '').trim(),
+        DecreeCounselConfirmationText: String(it.counselText ?? '').trim(),
       },
     }, `${panelPath}/${ctx.mod.name}`));
   },
