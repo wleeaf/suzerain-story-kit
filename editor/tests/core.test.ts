@@ -2086,6 +2086,24 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
   ok(read === 'They took Zille, at last.\n\nThen peace.', 'a text of parts read with each part’s first choice: ' + JSON.stringify(read));
 }
 
+// ===================== Preview: a narration heading is not a response =====================
+{
+  // A narration event's Narrator lines carry its heading as MenuText (compile.ts); only the player's lines are choices.
+  const node = (Id: string, type: string, extra: any, next: string[]) => ({ Id, type, Parent: 'd', IsStartNode: false, IsExitNode: false, OutputPins: [{ NextNodeIds: next }], Position: { x: 0, y: 0 }, ...extra });
+  const g: any = { dialogueId: 'd', start: 's', nodes: {
+    s: node('s', 'FlowHub', {}, ['n1']),
+    n1: node('n1', 'FlowDialogueFragment', { Speaker: 'NARR', Text: 'The studio lights hummed.', MenuText: 'Geopolitico|Studio B' }, ['o1', 'o2']),
+    o1: node('o1', 'FlowDialogueFragment', { Speaker: 'YOU', Text: 'Go on air.', MenuText: 'Go on air.' }, []),
+    o2: node('o2', 'FlowDialogueFragment', { Speaker: 'YOU', Text: 'Wait.', MenuText: 'Wait.' }, []),
+  } };
+  const pv = new Preview(structuredClone(g), [], id => id, {}, () => false, id => id === 'YOU');
+  const steps = pv.advance();
+  ok(steps[0]?.k === 'line' && (steps[0] as any).text === 'The studio lights hummed.' && steps[1]?.k === 'choices' && (steps[1] as any).options.length === 2,
+    'preview: a Narrator line with a heading is read as a line, the player’s lines after it are the choices: ' + JSON.stringify(steps.map(x => x.k)));
+  const old = new Preview(structuredClone(g), [], id => id).advance();
+  ok(old[0]?.k === 'choices', 'preview without the player characters known: any line with MenuText is a choice, as before');
+}
+
 // ===================== The Neutral Lens: narration events, its kinds, panel texts; the Story Kit a mod needs =====================
 {
   ok(conversationKinds(TNL).map(k => k[0]).join() === 'Work,Personal,Broadcast,Narration' && defaultKind(TNL) === 'Work', 'The Neutral Lens offers its own kinds: Work, Personal, Broadcast and narration events');

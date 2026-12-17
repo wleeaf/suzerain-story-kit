@@ -1,5 +1,5 @@
 // Plays a compiled conversation in the browser, following the game's flow rules:
-// a dialogue fragment is a line (or a response when it has MenuText); a condition takes pin 0 when true and pin 1
+// a dialogue fragment is a line (or a response when a player character says it and it has MenuText); a condition takes pin 0 when true and pin 1
 // otherwise; an instruction runs and goes on; a hub passes through; when everything reachable next is a response,
 // the player gets a menu. Variables start at their defaults and can be changed before a run.
 import type { FlowGraph, FlowNode } from './compile.ts';
@@ -24,19 +24,27 @@ export class Preview {
   private speakerName: (id: string) => string;
   /** An action player character (its options are shown in italics). */
   private isAction: (id: string) => boolean;
+  /** A player character of the story: only their lines are responses (a narration event's Narrator lines carry their
+   *  heading as MenuText). Without it, any line with MenuText counts, as before the index was known. */
+  private isPlayer: ((id: string) => boolean) | undefined;
 
   constructor(g: FlowGraph, defaults: { name: string; type: string; value: string }[],
-              speakerName: (id: string) => string, overrides: Record<string, Value> = {}, isAction: (id: string) => boolean = () => false) {
+              speakerName: (id: string) => string, overrides: Record<string, Value> = {}, isAction: (id: string) => boolean = () => false,
+              isPlayer?: (id: string) => boolean) {
     this.g = g;
     this.speakerName = speakerName;
     this.isAction = isAction;
+    this.isPlayer = isPlayer;
     for (const v of defaults) this.vars.set(v.name, parseDefault(v.type, v.value));
     for (const [k, v] of Object.entries(overrides)) this.vars.set(k, v);
     this.next = [g.start];
   }
 
   private n(id: string): FlowNode | undefined { return this.g.nodes[id]; }
-  private isResponse(id: string) { const n = this.n(id); return !!n && n.type === 'FlowDialogueFragment' && !!n.MenuText; }
+  private isResponse(id: string) {
+    const n = this.n(id);
+    return !!n && n.type === 'FlowDialogueFragment' && !!n.MenuText && (!this.isPlayer || this.isPlayer(n.Speaker ?? ''));
+  }
 
   private env(out: Step[], changes: string[]): Env {
     return {

@@ -20,6 +20,8 @@
   const names = $derived(new Map((app.index?.entities.CharacterData ?? []).map(c => [c.id, c.player ? 'YOU' : (c.title || c.name)])));
   // the italic player characters: what they "say" is an action
   const actors = $derived(new Set((app.index?.entities.CharacterData ?? []).filter(c => c.player && /italic/i.test(c.name)).map(c => c.id)));
+  // the player characters: only their lines are the player's choices (a narration event's lines carry its heading)
+  const players = $derived(new Set((app.index?.entities.CharacterData ?? []).filter(c => c.player).map(c => c.id)));
   const graph = $derived(graphOf(convKey));
   // A game conversation after a mod's edits always plays (an edit that doesn't fit is left out, as in the game).
   const blocked = $derived(!convKey.startsWith('edit:') && (build.out?.problems ?? []).some(p => p.level === 'error' && p.conv === app.mod.conversations.findIndex(c => c.key === convKey)));
@@ -43,7 +45,7 @@
     for (const [k, v] of Object.entries(overrides)) if (v !== '' && v !== null && !(numeric(typeOf(k)) && isNaN(Number(v)))) ov[k] = parseDefault(typeOf(k), String(v));
     const g = structuredClone($state.snapshot(graph)) as any;
     const isAction = (id: string) => actors.has(id);
-    p = g.players ? new GamePreview(g, defaults, id => names.get(id) ?? '?', ov, isAction) : new Preview(g, defaults, id => names.get(id) ?? '?', ov, isAction);
+    p = g.players ? new GamePreview(g, defaults, id => names.get(id) ?? '?', ov, isAction) : new Preview(g, defaults, id => names.get(id) ?? '?', ov, isAction, players.size ? id => players.has(id) : undefined);
     log = []; delays = []; run++;
     push(p.advance());
   }
