@@ -154,7 +154,8 @@ export const undoKeys = mac ? '⌘Z' : 'Ctrl+Z';
 export const redoKeys = mac ? '⇧⌘Z' : 'Ctrl+Y';
 addEventListener('keydown', e => {
   if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.isComposing) return;
-  const k = e.key.toLowerCase();
+  // the letter as typed (Z and Y swap places on some keyboards); on a keyboard without Latin letters, its key's place
+  const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : '';
   const back = k === 'z' && !e.shiftKey, fwd = (k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey && !mac);
   if (!back && !fwd) return;
   if (!route.path.startsWith('/write')) return;
