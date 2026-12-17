@@ -128,8 +128,8 @@ public static class Kit
     }
 
     /// <summary>Checks what a mod's kit file holds against the database after its data files are merged, and keeps it.
-    /// <paramref name="isGameOperation"/> says whether the game itself has an OperationData of that name (its board
-    /// can't be replaced), <paramref name="hasRecord"/> whether the merged database has a record of a file and name
+    /// <paramref name="isGameOperation"/> says whether the game itself has an OperationData of that name (the mod then
+    /// rebalances the game's operation over its own board: <see cref="WarOpSpec.OverGame"/>), <paramref name="hasRecord"/> whether the merged database has a record of a file and name
     /// ("OperationData", "Mod_Op").</summary>
     public static void Commit(KitBatch b, MergeRecord rec, Func<string, bool> isGameOperation, Func<string, string, bool> hasRecord)
     {
@@ -143,8 +143,17 @@ public static class Kit
         }
         foreach (var op in b.Ops)
         {
-            if (isGameOperation(op.Operation)) { rec.Problems.Add($"operation '{op.Operation}' is one of the game's; a mod can't rebuild its board. Skipped"); continue; }
-            if (Operations.TryGetValue(op.Operation, out var other)) { rec.Problems.Add($"operation '{op.Operation}' is already built by {other.Mod}; skipped"); continue; }
+            if (isGameOperation(op.Operation))
+            {
+                // A game operation, rebalanced: on its own board (it is the template), fought on the game's map, and
+                // never settled without it (the game's story follows the fight).
+                if (op.Map != null) { rec.Problems.Add($"operation '{op.Operation}' is one of the game's; it is fought on the game's war map, not on '{op.Map}'. Skipped"); continue; }
+                if (op.Template != op.Operation && op.Template != WarKit.DefaultTemplate) rec.Problems.Add($"operation '{op.Operation}' is one of the game's: its board is its own, not '{op.Template}'s");
+                if (op.Settle != null) { rec.Problems.Add($"operation '{op.Operation}' is one of the game's: its phases are fought on the map (\"settle\" left out)"); op.Settle = null; }
+                op.Template = op.Operation;
+                op.OverGame = true;
+            }
+            if (Operations.TryGetValue(op.Operation, out var other)) { rec.Problems.Add($"operation '{op.Operation}' is already {(op.OverGame ? "rebalanced" : "built")} by {other.Mod}; skipped"); continue; }
             if (op.Map != null && !WarMaps.ContainsKey(op.Map)) { rec.Problems.Add($"operation '{op.Operation}' is fought on the war map '{op.Map}', which no loaded mod defines (kit/WarMap.json); skipped"); continue; }
             if (!hasRecord("OperationData", op.Operation)) rec.Problems.Add($"operation '{op.Operation}' has no OperationData in the database, so the game never starts it (add it under data/OperationData.json)");
             Operations[op.Operation] = op;

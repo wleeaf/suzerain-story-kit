@@ -68,6 +68,11 @@ public sealed class WarSettings
 public sealed class WarOpSpec
 {
     public string Operation, Template = WarKit.DefaultTemplate, Mod;
+    /// <summary>The operation is one of the game's own (Operation_1, Operation_2, Operation_Tutorial): the mod rebalances
+    /// it rather than building it. Its template is the game's operation itself; the parts of the board the mod gives
+    /// replace the game's (<see cref="WarKit.OverParts"/>), the rest stays the game's as it is, and the mod's events are
+    /// added to the game's. Set when the kit file is committed (Kit.Commit).</summary>
+    public bool OverGame;
     /// <summary>The mod war map (kit/WarMap.json) the operation is fought on, or null for the game's Pales map.</summary>
     public string Map;
     public List<string> Tiles;
@@ -361,6 +366,24 @@ public static class WarKit
             list.Add(grp);
         }
         return list;
+    }
+
+    /// <summary>The parts of a game operation's board a rebalance (<see cref="WarOpSpec.OverGame"/>) replaces: the lists
+    /// it gives, and with its own "tiles" the whole board (the game's lists name tiles it may have left out). The other
+    /// parts stay the game's own, with their rules; the mod's events are always added to the game's.</summary>
+    public static List<string> OverParts(WarOpSpec mod)
+    {
+        var all = new[] { "tiles", "supplyLines", "tileSetups", "tileOverrides", "enemyUnits", "enemyUnitOverrides", "playerCities", "enemyCities" };
+        if (mod.Tiles != null) return all.ToList();
+        var r = new List<string>();
+        if (mod.SupplyLines != null) r.Add("supplyLines");
+        if (mod.TileSetups != null) r.Add("tileSetups");
+        if (mod.TileOverrides != null) r.Add("tileOverrides");
+        if (mod.EnemyUnits != null) r.Add("enemyUnits");
+        if (mod.EnemyUnitOverrides != null) r.Add("enemyUnitOverrides");
+        if (mod.PlayerCities != null) r.Add("playerCities");
+        if (mod.EnemyCities != null) r.Add("enemyCities");
+        return r;
     }
 
     /// <summary>

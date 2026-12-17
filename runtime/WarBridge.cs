@@ -19,6 +19,11 @@ namespace ModKit.Runtime;
 /// board (<c>WarTokenManager.SetupFromSaveData</c> and friends), so a loaded save finds the operation in place. Saves
 /// hold names only (fragment, unit types, tiles, objectives), and the board is rebuilt from the same kit data each
 /// time, so nothing of the mod has to be saved by the runtime.
+///
+/// A mod can also rebalance one of the game's own operations (<see cref="WarOpSpec.OverGame"/>): its board is then a
+/// copy of the game's own data, with the parts the mod gives replaced and the mod's events added, put in
+/// <c>Managers.operations</c> in place of the game's. The game's own is kept aside (<see cref="GameOp"/>), so each phase
+/// starts again from it, and other mods' operations built on it as their template still get the game's board.
 /// </summary>
 static class WarBridge
 {
@@ -45,7 +50,8 @@ static class WarBridge
         var ops = mgr?.operations;
         if (ops == null) { Warn($"{opName}: the war managers are not there; the operation can't be built."); return; }
 
-        WarOperation template = null;
+        WarOperationData template = null;
+        Vector3 templateAt = default;
         WarMapSpec map = null;
         if (spec.Map != null)
         {
@@ -53,7 +59,8 @@ static class WarBridge
         }
         else
         {
-            foreach (var o in ops) if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == spec.Template) { template = o; break; }
+            template = GameOp(ops, spec.Template, out templateAt);
+            if (template == null && spec.OverGame) { Warn($"{opName}: the game's own operation is not there; the game plays it as it is."); WarMapBridge.Prepare(null); return; }
             if (template == null) Warn($"{opName}: the template operation {spec.Template} is not in the game; building from the mod's data alone.");
         }
         WarMapBridge.Prepare(map);
@@ -63,28 +70,33 @@ static class WarBridge
         unitsScope.Dispose();
         var problems = new List<string>();
         var resolveScope = Perf.Time("War.phaseSetup/resolve");
-        var plan = WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template.warOperationData) : null,
+        var plan = WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template) : null,
             cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
             name => Kit.Objectives.TryGetValue(name, out var o) ? o : null, UnitBridge.ClassOf);
         foreach (var p in problems) Warn($"{spec.Mod}: {opName}: {p}");
 
         resolveScope.Dispose();
         WarOperationData data;
-        using (Perf.Time("War.phaseSetup/data")) data = Build(plan, template?.warOperationData, units);
+        List<string> replaced = null;
+        using (Perf.Time("War.phaseSetup/data"))
+        {
+            data = Build(plan, template, units);
+            if (spec.OverGame) data = Over(template, data, replaced = WarKit.OverParts(spec));
+        }
         for (int i = ops.Count - 1; i >= 0; i--)
         {
             var o = ops[i];
             if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == opName)
             {
                 ops.RemoveAt(i);
-                if (o.gameObject != null && o.gameObject.transform.parent == Holder().transform) UnityEngine.Object.Destroy(o.gameObject);
+                if (Ours(o)) UnityEngine.Object.Destroy(o.gameObject);
             }
         }
         var go = new GameObject("ModKit " + opName);
         go.transform.SetParent(Holder().transform, false);
         // The camera opens the phase over the operation's own object: the template's place on the table (a mod map
         // moves it over its tiles when it is built).
-        if (template != null) go.transform.position = template.transform.position;
+        if (template != null) go.transform.position = templateAt;
         // The game's naval blockades name Pales sea tiles: on a mod map there are none unless the operation sets some.
         if (map != null && plan.Settings?.Blockades == null) { plan.Settings ??= new WarSettings(); plan.Settings.Blockades = new(); }
         var wop = go.AddComponent<WarOperation>();
@@ -95,9 +107,14 @@ static class WarBridge
         if (spec.Settle?.Settled != null) try { VeinsLuaHelper.RunInstant($"{spec.Settle.Settled} = false;"); } catch { }
         WarMapBridge.Operation = wop;
         ApplySettings(plan.Settings, mgr);
-        Log($"{spec.Mod}: built {opName} on {(map != null ? "the mod war map " + map.Name : spec.Template)}: {plan.Tiles.Count} tiles, {plan.SupplyLines.Count} supply lines, " +
-            $"{plan.EnemyUnits.Sum(g => g.Units.Count)} enemy units in {plan.EnemyUnits.Count} layout(s), {plan.Events.Count} event(s), " +
-            $"{plan.Objectives.Count} objective(s){(plan.Settings?.Any == true ? ", own settings" : "")}.");
+        if (spec.OverGame)
+            Log($"{spec.Mod}: rebalanced the game's {opName}: {(replaced.Count > 0 ? "its own " + string.Join(", ", replaced) : "the game's board")}" +
+                $"{(replaced.Contains("enemyUnits") ? $" ({plan.EnemyUnits.Sum(g => g.Units.Count)} enemy units in {plan.EnemyUnits.Count} layout(s))" : "")}, " +
+                $"{plan.Events.Count} event(s) added to the game's, {plan.Objectives.Count} objective(s){(plan.Settings?.Any == true ? ", own settings" : "")}.");
+        else
+            Log($"{spec.Mod}: built {opName} on {(map != null ? "the mod war map " + map.Name : spec.Template)}: {plan.Tiles.Count} tiles, {plan.SupplyLines.Count} supply lines, " +
+                $"{plan.EnemyUnits.Sum(g => g.Units.Count)} enemy units in {plan.EnemyUnits.Count} layout(s), {plan.Events.Count} event(s), " +
+                $"{plan.Objectives.Count} objective(s){(plan.Settings?.Any == true ? ", own settings" : "")}.");
     }
 
     /// <summary>An operation's board as it would be set up now (its rules checked), for a phase settled without the map.
@@ -105,11 +122,10 @@ static class WarBridge
     internal static WarOpSpec PlanNow(WarOpSpec spec, Managers mgr, Dictionary<string, WarUnitTypeData> units, List<string> problems, out WarMapSpec map)
     {
         map = null;
-        WarOperation template = null;
+        WarOperationData template = null;
         if (spec.Map != null) { if (!Kit.WarMaps.TryGetValue(spec.Map, out map)) { problems.Add($"the war map {spec.Map} is not loaded"); return null; } }
-        else if (mgr?.operations != null)
-            foreach (var o in mgr.operations) if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == spec.Template) { template = o; break; }
-        return WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template.warOperationData) : null,
+        else template = GameOp(mgr?.operations, spec.Template, out _);
+        return WarKit.Resolve(spec, map != null ? WarMapKit.AsTemplate(map) : template != null ? FromGame(template) : null,
             cond => VeinsLuaHelper.IsTrue(cond), new HashSet<string>(units.Keys, StringComparer.Ordinal), problems,
             name => Kit.Objectives.TryGetValue(name, out var o) ? o : null, UnitBridge.ClassOf);
     }
@@ -120,6 +136,67 @@ static class WarBridge
     {
         RestoreSettings();
         _current = null; _plan = null;
+    }
+
+    /// <summary>The game's own operations by name, as the game made them (their data and their place on the table):
+    /// kept when a mod's rebalance takes one's place in <c>Managers.operations</c>.</summary>
+    static readonly Dictionary<string, (WarOperationData data, Vector3 at)> _gameOps = new(StringComparer.Ordinal);
+
+    /// <summary>An operation built by the runtime (a mod's, or a game operation rebalanced), not the game's own.</summary>
+    static bool Ours(WarOperation o) => _holder != null && o != null && o.gameObject != null && o.gameObject.transform.parent == _holder.transform;
+
+    /// <summary>Whether an operation name is built by a mod from scratch (not the game's, nor one a mod rebalances).</summary>
+    internal static bool ModBuilt(string name) => Kit.Operations.TryGetValue(name ?? "", out var s) && !s.OverGame;
+
+    /// <summary>The game's own operation of a name, as the game made it, and its place on the table: the one in
+    /// <paramref name="ops"/> the runtime did not build (kept for later), else the one kept when a rebalance replaced it.</summary>
+    internal static WarOperationData GameOp(IlList.List<WarOperation> ops, string name, out Vector3 at)
+    {
+        at = default;
+        if (ops != null)
+            foreach (var o in ops)
+                if (o?.warOperationData != null && o.warOperationData.operationNameInDatabase == name && !Ours(o))
+                {
+                    // The data is an asset of the war prefab: kept loaded while the runtime holds it.
+                    o.warOperationData.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+                    _gameOps[name] = (o.warOperationData, o.transform.position);
+                    break;
+                }
+        if (_gameOps.TryGetValue(name ?? "", out var g) && g.data != null) { at = g.at; return g.data; }
+        return null;
+    }
+
+    /// <summary>A game operation rebalanced: a copy of the game's data (its rules, events and tile changes as they
+    /// are), with the parts the mod gives taken from the board built from the mod (<paramref name="built"/>) and the
+    /// mod's events added to the game's.</summary>
+    static WarOperationData Over(WarOperationData game, WarOperationData built, List<string> parts)
+    {
+        var d = UnityEngine.Object.Instantiate(game);
+        d.name = game.operationNameInDatabase;
+        d.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        foreach (var p in parts)
+            switch (p)
+            {
+                case "tiles": d.includedTileNames = built.includedTileNames; break;
+                case "supplyLines": d.supplyLines = built.supplyLines; break;
+                case "tileSetups": d.tileData = built.tileData; break;
+                case "tileOverrides": d.tileDataOverrides = built.tileDataOverrides; break;
+                case "enemyUnits": d.enemyTokens = built.enemyTokens; break;
+                case "enemyUnitOverrides": d.enemyTokenOverrides = built.enemyTokenOverrides; break;
+                // A city list replaced: the game's changes to it by rule (which name the game's cities) go with it.
+                case "playerCities": d.playerCityTokens = built.playerCityTokens; d.playerCityTokenOverrides = built.playerCityTokenOverrides; break;
+                case "enemyCities": d.enemyCityTokens = built.enemyCityTokens; d.enemyCityTokenOverrides = built.enemyCityTokenOverrides; break;
+            }
+        static void Add<T>(ref IlList.List<T> to, IlList.List<T> from)
+        {
+            to ??= new IlList.List<T>();
+            if (from != null) foreach (var x in from) to.Add(x);
+        }
+        var wf = d.warFlowEvents; Add(ref wf, built.warFlowEvents); d.warFlowEvents = wf;
+        var tc = d.tileAllegianceChangeEvents; Add(ref tc, built.tileAllegianceChangeEvents); d.tileAllegianceChangeEvents = tc;
+        var sb = d.onStartBattleEvents; Add(ref sb, built.onStartBattleEvents); d.onStartBattleEvents = sb;
+        var ua = d.tileUnitActionEvents; Add(ref ua, built.tileUnitActionEvents); d.tileUnitActionEvents = ua;
+        return d;
     }
 
     static GameObject Holder()
@@ -147,7 +224,7 @@ static class WarBridge
         }
         foreach (var w in operations)
         {
-            if (w == null || Kit.Operations.ContainsKey(w.operationNameInDatabase ?? "")) continue;
+            if (w == null || ModBuilt(w.operationNameInDatabase)) continue;
             AddTokens(w.enemyTokens); AddTokens(w.enemyTokenOverrides); AddTokens(w.playerCityTokens); AddTokens(w.enemyCityTokens);
             AddTokens(w.playerCityTokenOverrides); AddTokens(w.enemyCityTokenOverrides);
         }
@@ -158,6 +235,8 @@ static class WarBridge
     {
         var ops = new List<WarOperationData>();
         if (mgr?.operations != null) foreach (var o in mgr.operations) if (o?.warOperationData != null) ops.Add(o.warOperationData);
+        // The game's own operations a rebalance has taken the place of.
+        foreach (var g in _gameOps.Values) if (g.data != null) ops.Add(g.data);
         var d = UnitTypesOf(Config(mgr), ops);
         void Add(WarUnitTypeData u) { if (u != null && !string.IsNullOrEmpty(u.name)) d.TryAdd(u.name, u); }
         // The mods' own unit types (kit/UnitType.json).
@@ -685,7 +764,9 @@ static class WarBridge
         var om = mgr?.WarObjectiveManager;
         if (om?.allObjectives != null) foreach (var o in om.allObjectives) if (o != null && !mine.Contains(o.name)) objectives.Add(o);
         var ops = new List<WarOperationData>();
-        if (mgr?.operations != null) foreach (var o in mgr.operations) if (o?.warOperationData is WarOperationData w) ops.Add(w);
+        // A game operation a mod rebalanced: the game's own, as the game made it.
+        if (mgr?.operations != null) foreach (var o in mgr.operations) if (o?.warOperationData is WarOperationData w)
+            ops.Add(Ours(o) && Kit.Operations.TryGetValue(w.operationNameInDatabase ?? "", out var ks) && ks.OverGame ? GameOp(null, w.operationNameInDatabase, out _) ?? w : w);
         return Compose(stamp, "game", tiles, t => TileTexture(t), old, units, objectives, ops, Config(mgr), _saved);
     }
 
@@ -768,7 +849,7 @@ static class WarBridge
         objectives.Sort((a, b) => string.CompareOrdinal((string)a["name"], (string)b["name"]));
         var ops = new List<JsonObject>();
         foreach (var w in operations)
-            if (w != null && !Kit.Operations.ContainsKey(w.operationNameInDatabase ?? "") && !ops.Any(x => (string)x["operation"] == w.operationNameInDatabase))
+            if (w != null && !ModBuilt(w.operationNameInDatabase) && !ops.Any(x => (string)x["operation"] == w.operationNameInDatabase))
                 ops.Add(WarIndex.OpToJson(FromGame(w)));
         ops.Sort((a, b) => string.CompareOrdinal((string)a["operation"], (string)b["operation"]));
         var settings = new JsonObject();

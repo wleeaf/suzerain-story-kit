@@ -86,11 +86,13 @@ if (args.Length == 3 && args[0] == "--war-check")
         WarOpSpec tpl = null;
         var map = op.Map != null ? modMaps.GetValueOrDefault(op.Map) : null;
         if (op.Map != null && map == null) p.Add($"the war map {op.Map} is not in WarMap.json");
+        // A game operation is rebalanced over its own board (Kit.Commit).
+        if (op.Map == null && templates.ContainsKey(op.Operation)) { op.Template = op.Operation; op.OverGame = true; }
         if (map != null) tpl = WarMapKit.AsTemplate(map); else templates.TryGetValue(op.Template ?? "", out tpl);
         var tiles = map != null ? map.Tiles.Select(t => t.Name).ToHashSet(StringComparer.Ordinal) : onMap;
         var r = WarKit.Resolve(op, tpl, _ => true, unitNames, p, n => objs.GetValueOrDefault(n), n => modUnits.TryGetValue(n, out var mu) ? mu.Class ?? gameClass.GetValueOrDefault(mu.Base) : null);
         p.AddRange(r.Tiles.Where(t => !tiles.Contains(t)).Select(t => $"tile {t} is not on the map"));
-        Console.WriteLine($"{op.Operation} on {(map != null ? "the mod's war map " + map.Name : op.Template)}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
+        Console.WriteLine($"{op.Operation} {(op.OverGame ? "(the game's, rebalanced: " + (WarKit.OverParts(op) is var parts && parts.Count > 0 ? string.Join(", ", parts) : "its board") + ")" : "on " + (map != null ? "the mod's war map " + map.Name : op.Template))}{(tpl == null ? " (MISSING)" : "")}: {r.Tiles.Count} tiles, {r.SupplyLines.Count} supply lines, " +
             $"{r.TileSetups.Count} tile setup group(s) of {r.TileSetups.FirstOrDefault()?.Tiles.Count ?? 0}, {r.EnemyUnits.Count} enemy layout(s) ({r.EnemyUnits.Sum(g => g.Units.Count)} units), " +
             $"{r.PlayerCities.Sum(g => g.Units.Count)}+{r.EnemyCities.Sum(g => g.Units.Count)} cities, {r.Events.Count} event(s), {r.Objectives.Count} objective(s), settings: {(r.Settings?.Any == true ? "own" : "game's")}");
         foreach (var x in p) Console.WriteLine("  PROBLEM " + x);
@@ -1807,15 +1809,62 @@ static class SelfTest
             Ok(Kit.Operations.Count == 0 && recs.First(r => r.File == "kit/WarOperation").ModLeftOut, "kit not kept");
         }
 
-        Case("kit files: a game operation's board can't be rebuilt; the first mod to name an operation keeps it");
+        Case("kit files: a game operation is rebalanced over its own board; the first mod to name an operation keeps it");
         {
             var sm = NewStoryMods("kit-5");
-            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", """{"items": [{"operation": "Operation_1"}, {"operation": "Mod_Op"}]}""") }, ("OperationData.json", OpData));
-            KitMod(sm, "02_m2", M("m2"), new[] { ("WarOperation.json", """{"items": [{"operation": "Mod_Op", "tiles": ["9"]}]}""") });
+            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", """{"items": [{"operation": "Operation_1", "settings": {"turnLimit": 14}}, {"operation": "Mod_Op"}]}""") }, ("OperationData.json", OpData));
+            KitMod(sm, "02_m2", M("m2"), new[] { ("WarOperation.json", """{"items": [{"operation": "Mod_Op", "tiles": ["9"]}, {"operation": "Operation_1", "settings": {"turnLimit": 3}}]}""") });
             var (_, recs, _) = Load(sm, WarGame());
             var r1 = recs.First(r => r.ModId == "m1" && r.File == "kit/WarOperation"); var r2 = recs.First(r => r.ModId == "m2");
-            Ok(r1.Problems.Any(x => x.Contains("one of the game's")) && r1.Added.SequenceEqual(new[] { "Mod_Op" }), "game operation refused: " + r1);
-            Ok(r2.Problems.Any(x => x.Contains("already built by m1")) && Kit.Operations["Mod_Op"].Mod == "m1", "second mod refused: " + r2);
+            var o1 = Kit.Operations["Operation_1"];
+            Ok(r1.Problems.Count == 0 && r1.Added.SequenceEqual(new[] { "Operation_1", "Mod_Op" }) && o1.OverGame && o1.Template == "Operation_1" && o1.Mod == "m1" && o1.Settings.TurnLimit == 14,
+                "a game operation is kept as a rebalance on its own board: " + r1);
+            Ok(!Kit.Operations["Mod_Op"].OverGame && Kit.Operations["Mod_Op"].Template == "Operation_1", "a mod's own operation is built as before");
+            Ok(r2.Problems.Any(x => x.Contains("already built by m1")) && r2.Problems.Any(x => x.Contains("'Operation_1' is already rebalanced by m1")) && Kit.Operations["Mod_Op"].Mod == "m1",
+                "a second mod is refused: " + r2);
+        }
+
+        Case("kit files: a game operation rebalanced stays on the game's map and on the map; another template is noted");
+        {
+            var sm = NewStoryMods("kit-6");
+            KitMod(sm, "01_m1", M("m1"), new[] { ("WarOperation.json", """
+                {"items": [{"operation": "Operation_1", "map": "Mod_Map"},
+                           {"operation": "Operation_1", "template": "Operation_2",
+                            "settle": {"when": "true", "enemy": "10", "forces": [{"unit": "Infantry", "weight": 1}], "outcomes": [{"name": "Win", "atLeast": 1}]}}]}
+                """) });
+            var (_, recs, _) = Load(sm, WarGame());
+            var r = recs.Single(x => x.File == "kit/WarOperation");
+            Ok(r.Problems.Any(x => x.Contains("appears twice")), "one item per operation: " + r);
+            var sm2 = NewStoryMods("kit-6b");
+            KitMod(sm2, "01_m1", M("m1"), new[] { ("WarOperation.json", """{"items": [{"operation": "Operation_1", "map": "Mod_Map"}]}""") });
+            var r2 = Load(sm2, WarGame()).recs.Single(x => x.File == "kit/WarOperation");
+            Ok(r2.Problems.Any(x => x.Contains("fought on the game's war map, not on 'Mod_Map'")) && !Kit.Operations.ContainsKey("Operation_1"), "not on a mod map: " + r2);
+            var sm3 = NewStoryMods("kit-6c");
+            KitMod(sm3, "01_m1", M("m1"), new[] { ("WarOperation.json", """
+                {"items": [{"operation": "Operation_1", "template": "Operation_2",
+                            "settle": {"when": "true", "enemy": "10", "forces": [{"unit": "Infantry", "weight": 1}], "outcomes": [{"name": "Win", "atLeast": 1}]}}]}
+                """) });
+            var r3 = Load(sm3, WarGame()).recs.Single(x => x.File == "kit/WarOperation");
+            var o = Kit.Operations["Operation_1"];
+            Ok(r3.Problems.Any(x => x.Contains("its board is its own, not 'Operation_2's")) && r3.Problems.Any(x => x.Contains("\"settle\" left out")) && o.Template == "Operation_1" && o.Settle == null && o.OverGame,
+                "its own board, fought on the map: " + r3);
+        }
+
+        Case("war board: a rebalance replaces only the parts it gives; its own tiles replace the whole board");
+        {
+            Ok(WarKit.OverParts(One("""{"items": [{"operation": "Operation_1", "settings": {"turnLimit": 4}, "events": []}]}""")).Count == 0, "settings and events only: the game's board");
+            Ok(WarKit.OverParts(One("""{"items": [{"operation": "Operation_1", "enemyUnits": [], "tileSetups": [{"tiles": [{"tile": "2", "fort": 2}]}]}]}""")).SequenceEqual(new[] { "tileSetups", "enemyUnits" }), "the lists it gives");
+            Ok(WarKit.OverParts(One("""{"items": [{"operation": "Operation_1", "tiles": ["1", "2"]}]}""")).Count == 8, "its own tiles: the whole board");
+            // A rebalance's fort change over the game's board: the tile keeps the rest of the game's setup.
+            var tpl = Template();
+            var mod = One("""{"items": [{"operation": "Operation_1", "tileSetups": [{"tiles": [{"tile": "2", "fort": 2}]}], "events": [{"on": "turn", "phase": 1, "turn": 2, "fragment": "Mod_Call"}]}]}""");
+            mod.Template = "Operation_1"; mod.OverGame = true;
+            var probs = new List<string>();
+            var r = WarKit.Resolve(mod, tpl, _ => true, Units, probs);
+            var t2 = r.TileSetups[0].Tiles.Single(t => t.Tile == "2");
+            Ok(probs.Count == 0 && r.Tiles.SequenceEqual(tpl.Tiles) && t2.Fort == 2 && t2.Owner == "Player" && t2.Ground == "Mountain" && t2.Defence == "DefencePoint" && r.TileSetups[0].Tiles.Count == tpl.Tiles.Count,
+                "the game's tiles, one fort changed: " + string.Join(" | ", probs));
+            Ok(r.Events.Count == 1 && r.Events[0].Fragment == "Mod_Call", "the mod's events (the bridge adds them to the game's)");
         }
 
         Case("war board: the template fills what the mod leaves out; tile setups are completed per tile");
