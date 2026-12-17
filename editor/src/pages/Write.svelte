@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, build, dxFor } from '../lib/state.svelte.ts';
+  import { app, build } from '../lib/state.svelte.ts';
   import { route } from '../lib/router.svelte.ts';
   import { renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
   import { TYPES, typeById, type ContentType } from '../lib/types/index.ts';
@@ -10,8 +10,8 @@
   import { FIRST_KIT, compareVersions } from '../lib/kitversion.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import ItemForm from '../components/ItemForm.svelte';
+  import GameEditor from '../components/conv/GameEditor.svelte';
   import ItemPreview from '../components/ItemPreview.svelte';
-  import PreviewPanel from '../components/PreviewPanel.svelte';
   import Problems from '../components/Problems.svelte';
   import OpenMod from '../components/OpenMod.svelte';
   import Memory from '../components/Memory.svelte';
@@ -32,6 +32,8 @@
   const conv = $derived(index >= 0 ? app.mod.conversations[index] : undefined);
   const itemIndex = $derived(itemId ? app.mod.items.findIndex(i => i.id === itemId) : -1);
   const item = $derived(itemIndex >= 0 ? app.mod.items[itemIndex] : undefined);
+  /** A game conversation edit fills the page like a conversation: the game's script, the inspector at the right. */
+  const gameEdit = $derived(item?.type === 'convedit');
   const ofType = (ty: ContentType) => app.mod.items.filter(i => i.type === ty.id);
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
@@ -87,7 +89,7 @@
     </select><small>Your conversations happen in this story. The lessons use Rizia.{#if !packs.length} Connect the game to choose another.{/if}</small></label>
 {/snippet}
 
-<div class="ws" class:with-side={!!item && panel.open} class:bleed={!!conv}>
+<div class="ws" class:with-side={!!item && !gameEdit && panel.open} class:bleed={!!conv || gameEdit}>
   <div class="sheet" id="write-main" tabindex="-1">
     <LessonGuide />
     {#key sub + itemId}
@@ -104,6 +106,8 @@
       <NarrativeWarWizard />
     {:else if conv}
       <ConversationEditor bind:conv={app.mod.conversations[index]} {index} />
+    {:else if item && gameEdit}
+      <GameEditor bind:item={app.mod.items[itemIndex]} />
     {:else if item}
       <ItemForm bind:item={app.mod.items[itemIndex]} />
     {:else if simple}
@@ -208,19 +212,13 @@
     {/key}
   </div>
 
-  {#if item && !panel.open}
+  {#if item && !gameEdit && !panel.open}
     <button class="reopen" onclick={() => setPanel(true)} aria-label="Show the preview and problems">Preview & problems</button>
   {/if}
-  {#if item && panel.open}
+  {#if item && !gameEdit && panel.open}
     <aside class="side" aria-label="Preview and problems">
-      <div class="sidehead"><b>{item && item.type !== 'convedit' ? 'Preview' : 'Try it'}</b><button class="ghost small" onclick={() => setPanel(false)} title="Hide this panel for a wider form">Hide</button></div>
-      {#if item && item.type === 'convedit'}
-        <p class="sub">The game’s conversation with your edits.</p>
-        {#if build.out?.graphs[`edit:${item.key}`]}<PreviewPanel convKey={`edit:${item.key}`} />
-        {:else}<p class="side-none">{dxFor(app.mod.pack) ? 'Pick a conversation to play it here, with your edits.' : 'Connect the dialogue index (Set up, step 3), then pick a conversation to play it here.'}</p>{/if}
-        <h4>Problems in these edits</h4>
-        <Problems item={item.id} compact />
-      {:else if item}
+      <div class="sidehead"><b>Preview</b><button class="ghost small" onclick={() => setPanel(false)} title="Hide this panel for a wider form">Hide</button></div>
+      {#if item}
         <p class="sub">Roughly as the game shows it.</p>
         <ItemPreview {item} />
         <h4>Problems in this {typeById(item.type)?.label ?? 'item'}</h4>
@@ -277,7 +275,6 @@
   .sidehead b { font-size: 1.04rem; font-weight: 600; }
   .sub { margin: -.4rem 0 .2rem; color: var(--muted); }
   h4 { margin: 1rem 0 0; font-size: 1rem; font-weight: 600; }
-  .side-none { margin: .3rem 0; color: var(--muted); }
   .reopen { position: fixed; right: 0; top: 50%; z-index: 20; writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg); border-radius: 0 var(--radius) var(--radius) 0;
             padding: .8rem .3rem; min-height: 0; font-size: .93rem; background: var(--surface); }
 

@@ -6,11 +6,11 @@
   // inside an answer or a branch, that row shows while it (or something in it) is selected.
   import Self from './LineTable.svelte';
   import type { Snippet } from 'svelte';
-  import { type Block, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto } from '../../lib/model.ts';
+  import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto } from '../../lib/model.ts';
   import { LETTER, changeText, flat, holds, ruleText, speakerBefore, speakerLabel, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
   import { splitHeading } from '../../lib/kinds.ts';
 
-  let { blocks = $bindable(), depth = 0, prefix = '', inherit = '', active = true, sel, speakers, sections, headings = undefined, inline = undefined, empty = '' }: {
+  let { blocks = $bindable(), depth = 0, prefix = '', inherit = '', active = true, sel, speakers, sections, headings = undefined, inline = undefined, empty = '', game = undefined }: {
     blocks: Block[]; depth?: number; prefix?: string; inherit?: string;
     /** whether this list's add row shows (a nested list: while its answer or branch is selected) */
     active?: boolean;
@@ -21,6 +21,8 @@
     inline?: Snippet;
     /** what an empty top-level list says */
     empty?: string;
+    /** the steps an edit adds to one of the game's conversations: "Continue at" can name a line of the game */
+    game?: GameLines;
   } = $props();
 
   function pick(id: string, opt = '') { sel.id = id; sel.opt = opt; }
@@ -66,7 +68,7 @@
       {:else if b.t === 'set'}
         <span class="kind">Change</span><span class="tx">{changeText(b.code) || 'Nothing changes yet'}</span>
       {:else if b.t === 'goto'}
-        <span class="kind">Continue at</span><span class="tx">{sectionName(b.to)}</span>
+        <span class="kind">Continue at</span><span class="tx">{b.expect !== undefined ? `${game?.label(b.to) ?? 'A line of the game'}${(b.more ?? []).length ? `, and ${b.more!.length} more` : ''}` : sectionName(b.to)}</span>
       {:else}
         <span class="kind end">End</span><span class="tx soft">The conversation ends here</span>
       {/if}
@@ -83,16 +85,16 @@
         </button>
         {#if inline && sel.id === b.id && sel.opt === o.id}<div class="inl">{@render inline()}</div>{/if}
         {#if o.body.length || on}
-          <Self bind:blocks={o.body} depth={depth + 1} prefix="{num}{LETTER(k)}." inherit={speakerBefore(blocks, i, inherit)} active={on} {sel} {speakers} {sections} {headings} {inline} />
+          <Self bind:blocks={o.body} depth={depth + 1} prefix="{num}{LETTER(k)}." inherit={speakerBefore(blocks, i, inherit)} active={on} {sel} {speakers} {sections} {headings} {inline} {game} />
         {/if}
       {/each}
     {:else if b.t === 'if'}
       {@const on = ifActive(b)}
       <div class="lab" style="--d: {depth}">Then</div>
-      <Self bind:blocks={b.then} depth={depth + 1} prefix="{num}a." inherit={speakerBefore(blocks, i, inherit)} active={on} {sel} {speakers} {sections} {headings} {inline} />
+      <Self bind:blocks={b.then} depth={depth + 1} prefix="{num}a." inherit={speakerBefore(blocks, i, inherit)} active={on} {sel} {speakers} {sections} {headings} {inline} {game} />
       {#if b.else.length || on}
         <div class="lab" style="--d: {depth}">Otherwise</div>
-        <Self bind:blocks={b.else} depth={depth + 1} prefix="{num}b." inherit={speakerBefore(blocks, i, inherit)} active={on} {sel} {speakers} {sections} {headings} {inline} />
+        <Self bind:blocks={b.else} depth={depth + 1} prefix="{num}b." inherit={speakerBefore(blocks, i, inherit)} active={on} {sel} {speakers} {sections} {headings} {inline} {game} />
       {/if}
     {/if}
   {/each}
@@ -102,7 +104,7 @@
       <button onclick={() => add('choice')}>+ Choice</button>
       <button onclick={() => add('if')}>+ Only if</button>
       <button onclick={() => add('set')}>+ Change memory</button>
-      {#if sections.length || depth === 0}<button onclick={() => add('goto')}>+ Continue at</button>{/if}
+      {#if sections.length || depth === 0 || game}<button onclick={() => add('goto')}>+ Continue at</button>{/if}
       {#if depth > 0}<button onclick={() => add('end')}>+ End here</button>{/if}
     </div>
   {/if}

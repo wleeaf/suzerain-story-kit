@@ -8,7 +8,6 @@
   import VarPicker from './VarPicker.svelte';
   import WhenWhere from './WhenWhere.svelte';
   import Reactions from './Reactions.svelte';
-  import ConvEditView from './ConvEditView.svelte';
   import GameOriginal from './GameOriginal.svelte';
   import WarBoard from './WarBoard.svelte';
   import WarMapEditor from './WarMapEditor.svelte';
@@ -129,7 +128,7 @@
     <button class="small add" onclick={() => item[f.key].push(f.make())}>{f.addLabel}</button>
   </div>
 {:else if f.kind === 'convedits'}
-  <ConvEditView bind:item />
+  <!-- the edits are made in the game conversation editor (components/conv/GameEditor), which Write opens instead of this form -->
 {:else if f.kind === 'recordedit'}
   <div class="band">
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>

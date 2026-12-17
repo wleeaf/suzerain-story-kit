@@ -11,12 +11,14 @@
   import Typeahead from '../Typeahead.svelte';
   import RuleEditor from '../RuleEditor.svelte';
   import ChangeEditor from '../ChangeEditor.svelte';
-  import { type Block, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../../lib/model.ts';
+  import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../../lib/model.ts';
   import { KIND_NAMES, LETTER, changeText, speakerBefore, type Found, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
   import { joinHeading, splitHeading } from '../../lib/kinds.ts';
 
-  let { f, sel, sections, speakers, headings = undefined, inline = false }: {
+  let { f, sel, sections, speakers, headings = undefined, inline = false, game = undefined }: {
     f: Found; sel: Sel; sections: Section[]; speakers: SpeakerOption[]; headings?: string; inline?: boolean;
+    /** in an edit of one of the game's conversations: its lines, to continue at and to join a menu */
+    game?: GameLines;
   } = $props();
 
   const b = $derived(f.b);
@@ -65,6 +67,11 @@
     g.to = s.id;
   }
   const here = $derived(speakerBefore(f.list, f.i + 1, f.inherit));
+  /** "Continue at" a line of the game (picked in its script), and more of its lines beside it. */
+  function pickGame(g: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { g.to = id; g.expect = expect; }); }
+  function pickMore(g: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { if (id !== g.to && !(g.more ?? []).some(m => m.id === id)) g.more = [...(g.more ?? []), { id, expect }]; }); }
+  /** An option of the game's that joins this menu. */
+  function pickGameOption(c: Extract<Block, { t: 'choice' }>) { game?.pick((id, expect) => { if (!(c.game ?? []).some(m => m.id === id)) c.game = [...(c.game ?? []), { id, expect }]; }); }
 </script>
 
 {#snippet adds(list: Block[], label: string)}
@@ -129,6 +136,11 @@
         </div>
       {/each}
       <button class="small addopt" onclick={() => b.options.push(newOption())}>+ Add an option</button>
+      {#if game}
+        {#each b.game ?? [] as g, gi (g.id)}<p class="gref">The game’s option: {game.label(g.id)} <button class="tb x" aria-label="Remove" title="Remove" onclick={() => b.game!.splice(gi, 1)}>×</button></p>{/each}
+        <button class="small addopt" onclick={() => pickGameOption(b)}>+ An option of the game’s</button>
+        {#if (b.game ?? []).length}<p class="note">The game’s options are offered after yours, with their own rules, and go on as the game has them.</p>{/if}
+      {/if}
       <p class="note">{b.repeat ? 'After each answer, the player comes back to this menu. An option that leaves goes on to the steps below.' : 'After any option, the conversation goes on with the steps below this choice.'} Click an option, or <b>More</b>, for its changes and rules.</p>
 
     {:else if b.t === 'if'}
@@ -142,12 +154,18 @@
 
     {:else if b.t === 'goto'}
       <label class="f"><span>Goes on at</span>
-        <select value={b.to} onchange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '$new') newSectionFor(b); else b.to = v; }}>
-          <option value="" disabled>Pick a section…</option>
+        <select value={b.to} onchange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '$new') { newSectionFor(b); delete b.expect; } else if (v === '$game') pickGame(b); else { b.to = v; delete b.expect; } }}>
+          <option value="" disabled>{game ? 'Pick a section or a line of the game…' : 'Pick a section…'}</option>
           {#each sections as s (s.id)}<option value={s.id}>{s.name || 'Unnamed section'}</option>{/each}
+          {#if b.expect !== undefined}<option value={b.to}>{game?.label(b.to) ?? 'A line of the game'}</option>{/if}
           <option value="$new">+ A new section</option>
+          {#if game}<option value="$game">A line of the game’s script…</option>{/if}
         </select></label>
-      <p class="note">The conversation goes on in that section (written once, under the script) and doesn’t come back here.</p>
+      {#if b.expect !== undefined && game}
+        {#each b.more ?? [] as m, mi (m.id)}<p class="gref">and {game.label(m.id)} <button class="tb x" aria-label="Remove" title="Remove" onclick={() => b.more!.splice(mi, 1)}>×</button></p>{/each}
+        <button class="small addopt" onclick={() => pickMore(b)}>+ Another line of the game beside it</button>
+      {/if}
+      <p class="note">{b.expect !== undefined ? ((b.more ?? []).length ? 'The conversation goes on at these lines of the game, as the game itself would: a menu when they are options. It doesn’t come back here.' : 'The conversation goes on at that line of the game and doesn’t come back here.') : 'The conversation goes on in that section (written once, under the script) and doesn’t come back here.'}</p>
 
     {:else}
       <p class="note">The conversation ends here, even if more steps follow below.</p>
@@ -176,6 +194,7 @@
   .fxl { margin: 0; font-size: .93rem; color: var(--text-2); }
   .note { margin: 0; color: var(--muted); font-size: .93rem; }
   .addopt { align-self: flex-start; }
+  .gref { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--text-2); }
   .adds { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
   .adds span { color: var(--muted); font-size: .9rem; margin-right: 4px; flex-basis: 100%; }
   .adds button { min-height: 0; height: 26px; padding: 0 8px; border: none; background: transparent; color: var(--text-2); font-weight: 400; border-radius: 5px; }

@@ -30,7 +30,7 @@
     <section id="help-change-a-line-of-one-of-the-games-conver"><h3>Change a line of one of the game’s conversations?</h3>
       <p>In the left sidebar, click <b>+ New game conversation edit</b> (under <b>Add something else › Game edits</b>), or start it from the start screen. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
     <section id="help-add-an-answer-to-one-of-the-games-menus"><h3>Add an answer to one of the game’s menus?</h3>
-      <p>In a game conversation edit, click one of the menu’s answers (▸ You), or the line just before the menu, then <b>Add an option</b>. Write its button text and what follows. <a href="#/learn/convedit">Lesson</a></p></section>
+      <p>In a game conversation edit, click one of the menu’s answers (a row that says <b>You</b>), or the line just before the menu, then <b>Add an option to this menu</b> in the inspector. Write its button text; what follows it goes in the table, under the edit. <a href="#/learn/convedit">Lesson</a></p></section>
     <section id="help-find-a-character-place-or-game-value"><h3>Find a character, place or game value?</h3>
       <p>Every box that asks for one is a list: click it and type part of a name. You never need to type the game’s internal names; the list shows them in small print if you want them.</p></section>
     <section id="help-use-my-own-music-or-sounds"><h3>Use my own music or sounds?</h3>
