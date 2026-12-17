@@ -28,7 +28,7 @@
     <section id="help-read-or-change-authority-budget-or-energ"><h3>Read or change Authority, Budget or Energy?</h3>
       <p>Pick them by name in any rule or change; the story’s key numbers come first in the list. A change of 1 to 3 is what the game’s own choices usually give or take.</p></section>
     <section id="help-change-a-line-of-one-of-the-games-conver"><h3>Change a line of one of the game’s conversations?</h3>
-      <p>In the left sidebar, under <b>Game edits › Game conversation edits</b>, click <b>+ New game conversation edit</b>. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
+      <p>In the left sidebar, click <b>+ New game conversation edit</b> (under <b>Add something else › Game edits</b>), or start it from the start screen. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
     <section id="help-add-an-answer-to-one-of-the-games-menus"><h3>Add an answer to one of the game’s menus?</h3>
       <p>In a game conversation edit, click one of the menu’s answers (▸ You), or the line just before the menu, then <b>Add an option</b>. Write its button text and what follows. <a href="#/learn/convedit">Lesson</a></p></section>
     <section id="help-find-a-character-place-or-game-value"><h3>Find a character, place or game value?</h3>
@@ -36,7 +36,7 @@
     <section id="help-use-my-own-music-or-sounds"><h3>Use my own music or sounds?</h3>
       <p>Upload Ogg Vorbis (.ogg) or WAV files under <a href="#/write/audio">Music and sounds</a>. They are then listed first wherever you pick music or a sound: “Play music” and “Play sound” in a change, a conversation’s music, a war’s map music. Music plays once, then loops; for a separate loop, upload a second file named like the first with <code>_Loop</code> at the end. MP3 doesn’t work in the game: save it as Ogg.</p></section>
     <section id="help-put-my-mod-in-the-game-and-test-it"><h3>Put my mod in the game and test it?</h3>
-      <p>Download the zip (Write, at the bottom of the overview, or <a href="#/test">Test in game</a>, step 2). Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/&lt;your mod&gt;/mod.json</code> exists. Start a new campaign; <a href="#/test">Test in game</a> lists where to find each part of your mod.</p></section>
+      <p>Download the zip (<b>Download</b> in the top bar, or <a href="#/test">Test in game</a>, step 2). Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/&lt;your mod&gt;/mod.json</code> exists. Start a new campaign; <a href="#/test">Test in game</a> lists where to find each part of your mod.</p></section>
   </div>
 
   <h2>Words</h2>
@@ -71,7 +71,7 @@
       <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2): the zip is your backup, pictures, music and sounds included.</p>
       <OpenMod /></section>
     <section id="help-can-i-work-on-two-mods"><h3>Can I work on two mods?</h3>
-      <p>One at a time. Download the current one, then click <b>Start a new mod</b> at the bottom of your mod’s overview in Write. Open the old one again from its zip or its folder in <code>StoryMods</code>.</p></section>
+      <p>One at a time. Download the current one, then click your mod’s name in the top bar and <b>Start a new mod</b>. Open the old one again from its zip or its folder in <code>StoryMods</code>.</p></section>
     <section id="help-the-game-updated-and-my-lists-look-wrong"><h3>The game updated and my lists look wrong.</h3>
       <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 3.</p></section>
     <section id="help-my-conversation-doesnt-appear"><h3>My conversation doesn’t appear.</h3>

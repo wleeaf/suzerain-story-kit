@@ -38,7 +38,6 @@
     if (sub === 'war') toggled.war = true;
     if (sub === 'narrativewar') toggled.story = true;
   });
-  const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 </script>
 
 <div class="tree">
@@ -89,9 +88,9 @@
         <button class="fam" aria-expanded={open} onclick={() => (toggled[f.id] = !open)}><span class="chev" aria-hidden="true"></span>{f.name}</button>
         {#if open}
           <div class="kinds">
-            {#each kinds as ty (ty.id)}<button class="add" onclick={() => addItem(ty)}>+ {cap(ty.label)}</button>{/each}
-            {#if f.id === 'war' && !counts.get('warop')}<a class="add" class:on={sub === 'war'} href="#/write/war">+ War (wizard)</a>{/if}
-            {#if f.id === 'story' && !counts.get('decision')}<a class="add" class:on={sub === 'narrativewar'} href="#/write/narrativewar">+ War told in decisions</a>{/if}
+            {#each kinds as ty (ty.id)}<button class="add" onclick={() => addItem(ty)}>+ New {ty.label}</button>{/each}
+            {#if f.id === 'war' && !counts.get('warop')}<a class="add" class:on={sub === 'war'} href="#/write/war">+ New war (wizard)</a>{/if}
+            {#if f.id === 'story' && !counts.get('decision')}<a class="add" class:on={sub === 'narrativewar'} href="#/write/narrativewar">+ New war told in decisions</a>{/if}
           </div>
         {/if}
       {/if}
