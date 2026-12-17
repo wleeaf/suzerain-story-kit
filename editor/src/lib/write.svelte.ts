@@ -5,6 +5,16 @@ import { route, go } from './router.svelte.ts';
 import { newConversation, keyFor, usedKeys } from './model.ts';
 import { familyOf, newItem, type ContentType } from './types/index.ts';
 import { NARRATION, defaultKind } from './kinds.ts';
+import { usersOfElement } from './refs.ts';
+
+/** The question before deleting a conversation or item: what still names it, if anything does. */
+function deleteQuestion(el: { key: string; title: string }): string {
+  const users = usersOfElement(app.mod, el);
+  const title = el.title || 'Untitled';
+  if (!users.length) return `Delete “${title}”? This can’t be undone.`;
+  const where = users.slice(0, 3).map(u => `“${u.title || u.key}”`).join(', ') + (users.length > 3 ? ` and ${users.length - 3} more` : '');
+  return `“${title}” is used in ${where}. Delete it anyway? Those places will show as problems. This can’t be undone.`;
+}
 
 /** Which families of the list the writer opened or closed, kept while the page is open (until another mod opens). */
 export const toggled: Record<string, boolean> = $state({});
@@ -61,13 +71,13 @@ export function addConversation(narration = false) {
 
 export function removeItem(id: string) {
   const it = app.mod.items.find(i => i.id === id);
-  if (!it || !confirm(`Delete “${it.title || 'Untitled'}”? This can’t be undone.`)) return;
+  if (!it || !confirm(deleteQuestion(it))) return;
   app.mod.items.splice(app.mod.items.indexOf(it), 1);
   if (writeParts().itemId === id) goNow('/write');
 }
 
 export function removeConversation(i: number) {
-  if (!confirm(`Delete “${app.mod.conversations[i].title || 'Untitled'}”? This can’t be undone.`)) return;
+  if (!confirm(deleteQuestion(app.mod.conversations[i]))) return;
   const open = writeParts().index;
   app.mod.conversations.splice(i, 1);
   // the open conversation stays open, one number up if it came after the deleted one

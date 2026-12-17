@@ -1,31 +1,38 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte.ts';
   import { modSet } from '../lib/model.ts';
+  import { renameVariable, usersOfVariable, varProblem } from '../lib/refs.ts';
   import { friendly, storyVariables } from '../lib/vars.svelte.ts';
   import DocHead from './DocHead.svelte';
   const prefix = $derived(modSet(app.mod));
   const short = (name: string) => name.slice(name.indexOf('.') + 1);
-  function setShort(i: number, s: string) {
-    const v = app.mod.variables[i];
-    v.name = `${v.name.split('.')[0] || prefix}.${s.replace(/[^A-Za-z0-9_]/g, '')}`;
+  /** The names being typed, by item (a name changes once the writer is done with it, and only to one that can be
+   *  used; every rule, change and text that uses it follows then: lib/refs.ts). */
+  let drafts: Record<number, string> = $state({});
+  const fullName = (i: number, s: string) => `${app.mod.variables[i].name.split('.')[0] || prefix}.${s.replace(/[^A-Za-z0-9_]/g, '')}`;
+  function nameDone(i: number) {
+    const d = drafts[i];
+    if (d === undefined) return;
+    if (renameVariable(app.mod, app.mod.variables[i], fullName(i, d))) delete drafts[i];
   }
   function add(type: 'Boolean' | 'Integer') {
     let n = app.mod.variables.length + 1, name = `${prefix}.${type === 'Boolean' ? 'SomethingHappened' : 'Count'}${n}`;
     while (app.mod.variables.some(v => v.name === name)) name = `${prefix}.${type === 'Boolean' ? 'SomethingHappened' : 'Count'}${++n}`;
     app.mod.variables.push({ name, type, value: type === 'Boolean' ? 'False' : '0', description: '' });
   }
-  /** Why a memory item's name can't be used, if it can't. */
+  /** Why a memory item's name (or the one being typed) can't be used, if it can't. */
   function nameProblem(i: number): string {
-    const name = app.mod.variables[i].name;
-    if (!/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(name)) return 'Give it a name that starts with a letter.';
-    if (app.mod.variables.some((o, k) => k !== i && o.name === name)) return 'Another memory item already has this name.';
-    return '';
+    const v = app.mod.variables[i];
+    const p = varProblem(app.mod, v, drafts[i] === undefined ? v.name : fullName(i, drafts[i]));
+    return p && drafts[i] !== undefined ? `${p} It stays “${short(v.name)}” until then.` : p;
   }
   function removeItem(i: number) {
     const name = app.mod.variables[i].name;
-    const used = JSON.stringify([app.mod.conversations, app.mod.items]).includes(name);
-    if (!confirm(used ? `“${friendly(name)}” is used in your mod. Delete it anyway? Those rules and changes will show as problems.` : `Delete “${friendly(name)}”?`)) return;
+    const users = usersOfVariable(app.mod, name);
+    const where = users.slice(0, 3).map(u => `“${u.title || u.key}”`).join(', ') + (users.length > 3 ? ` and ${users.length - 3} more` : '');
+    if (!confirm(users.length ? `“${friendly(name)}” is used in ${where}. Delete it anyway? Those rules and changes will show as problems.` : `Delete “${friendly(name)}”?`)) return;
     app.mod.variables.splice(i, 1);
+    drafts = {};
   }
   let search = $state('');
   const found = $derived(search.trim().length < 2 ? [] :
@@ -48,7 +55,8 @@
           <span class="kind" aria-hidden="true"><small>Item</small>{String(i + 1).padStart(2, '0')}<em>{v.type === 'Boolean' ? 'Y/N' : v.type === 'Integer' ? 'No.' : 'Text'}</em></span>
           <div class="boxes grid">
             <label class="box name"><span>Name</span>
-              <input value={short(v.name)} oninput={e => { const t = e.target as HTMLInputElement; setShort(i, t.value); if (t.value !== short(v.name)) t.value = short(v.name); }} spellcheck="false" />
+              <input value={drafts[i] ?? short(v.name)} oninput={e => { const t = e.target as HTMLInputElement; const c = t.value.replace(/[^A-Za-z0-9_]/g, ''); if (c !== t.value) t.value = c; drafts[i] = c; }}
+                onchange={() => nameDone(i)} spellcheck="false" />
               {#if nameProblem(i)}<small class="bad">{nameProblem(i)}</small>
               {:else}<small>Shown as “{friendly(v.name)}”. Letters and digits, no spaces.</small>{/if}</label>
             <label class="box"><span>Kind</span>

@@ -4,6 +4,8 @@
   import ChangeEditor from './ChangeEditor.svelte';
   import WhenWhere from './WhenWhere.svelte';
   import { type Conversation, newRepeat, uniqueKey } from '../lib/model.ts';
+  import { renameElement } from '../lib/refs.ts';
+  import KeyField from './KeyField.svelte';
   import { app } from '../lib/state.svelte.ts';
   import DocHead from './DocHead.svelte';
   import { gameAudio } from '../lib/rules.ts';
@@ -20,11 +22,11 @@
   });
   const narration = $derived(isNarration(conv));
   const head = $derived(splitHeading(conv.heading));
-  function setTitle(t: string) {
-    conv.title = t;
+  // The internal name follows the title, kept unique (two conversations, or a conversation and a decision, may share a
+  // title), once the writer is done typing it; everything that names the conversation follows too (lib/refs.ts).
+  function titleDone() {
     if (conv.autoKey === false) return;
-    // the internal name follows the title, kept unique (two conversations, or a conversation and a decision, may share a title)
-    conv.key = uniqueKey(app.mod, t, 'Conversation', conv);
+    renameElement(app.mod, conv, uniqueKey(app.mod, conv.title, 'Conversation', conv));
   }
   let advanced = $state(false);
   /** Another time it comes up: its own internal name, numbered after the conversation's. */
@@ -49,7 +51,7 @@
   <DocHead label={narration ? 'Narration event' : 'Conversation'} />
   <header class="head boxes">
     <label class="box titlebox"><span>1. Title of the {narration ? 'narration event' : 'conversation'}</span>
-      <input class="title" value={conv.title} oninput={e => setTitle((e.target as HTMLInputElement).value)} placeholder="Title of the {narration ? 'narration event' : 'conversation'}" aria-label="Title" /></label>
+      <input class="title" value={conv.title} oninput={e => (conv.title = (e.target as HTMLInputElement).value)} onchange={titleDone} placeholder="Title of the {narration ? 'narration event' : 'conversation'}" aria-label="Title" /></label>
     <label class="box"><span>2. Subtitle · shown under the title</span>
       <input class="subtitle" bind:value={conv.subtitle} placeholder="A short line under the title, e.g. a place: {narration ? 'Streets of Konstantium' : 'Palas Rezna'}" aria-label="Subtitle" /></label>
   </header>
@@ -93,7 +95,7 @@
         <label class="box"><span>Title</span><input bind:value={r.title} placeholder="Title shown that time" /></label>
         <label class="box"><span>Subtitle</span><input bind:value={r.subtitle} placeholder="A short line under the title" /></label>
         <WhenWhere bind:placement={r.placement} bind:token={r.token} bind:condition={r.condition} self={r.key} n={1} />
-        <label class="box"><span>Internal name</span><input bind:value={r.key} spellcheck="false" /></label>
+        <KeyField el={r} hint="The game uses this name for this time. It must be unique." />
       </div>
     {/each}
     <button class="small add" onclick={addRepeat}>+ It comes up another time</button>
@@ -128,9 +130,8 @@
     <div class="inner">
       <div class="field"><span>When it starts, change memory</span><ChangeEditor bind:value={conv.onBegin} /></div>
       <div class="field"><span>When it ends, change memory</span><ChangeEditor bind:value={conv.onEnd} /></div>
-      <label class="box"><span>Internal name</span>
-        <input value={conv.key} spellcheck="false" oninput={e => { conv.key = (e.target as HTMLInputElement).value; conv.autoKey = false; }} />
-        <small>The game uses this name to find the conversation. It follows the title until you change it here, and it must be unique.</small></label>
+      <KeyField el={conv} renamed={() => (conv.autoKey = false)}
+        hint="The game uses this name to find the {narration ? 'narration event' : 'conversation'}. It follows the title until you change it here, and it must be unique. Everything in your mod that names it follows when it changes." />
     </div>
   </details>
 </article>
