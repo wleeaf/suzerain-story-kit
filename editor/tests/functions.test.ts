@@ -227,6 +227,10 @@ if (needIndex('names checked against the game index')) {
   ok(out[2].t === 'set' && out[4].t === 'set', 'a step with other changes, or with no line after it, stays a step');
   const same = [L('a'), L('b')];
   ok(portraitsOnLines(same) === same, 'a list with nothing to move is the same list');
+  const cues = portraitsOnLines([L('a'), S('m', 'PlayMusic("R_Crisis", "R_Crisis_Loop");\nLookAt("Palas Rezna");'), L('b'), S('k', 'StopMusic();\nLookAtModeOff();\nAddConversant("X");'), L('c'), S('n', 'PlayMusic("R_Crisis", "R_Crisis_Loop");\nMyMod.Met = true;'), L('d')]);
+  ok(cues.length === 5 && (cues[1] as any).stage === 'PlayMusic("R_Crisis", "R_Crisis_Loop");\nLookAt("Palas Rezna");'
+    && (cues[2] as any).stage === 'StopMusic();\nLookAtModeOff();\nAddConversant("X");', 'a step of music and camera cues (with portrait rows or not) before a line runs when that line shows');
+  ok(cues[3].t === 'set', 'a cue in a step that also changes memory stays a step');
 }
 
 // --- the round trip through a download: rows are kept as the game's Lua in the project ---

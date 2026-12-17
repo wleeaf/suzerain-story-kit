@@ -6,7 +6,7 @@ import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, re
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
-import { ACTIONS, gameAudio, parseChanges } from './rules.ts';
+import { ACTIONS, gameAudio, isCue, parseChanges } from './rules.ts';
 import { OLD_ROWS, OPENS, checkCall, type CallLookups } from './luafns.ts';
 import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { isNarration, joinHeading, splitHeading } from './kinds.ts';
@@ -136,9 +136,11 @@ const ACTION_FNS = new Set(ACTIONS.map(a => a.fn));
  * The game runs the instruction nodes that follow a line while that line is shown (Veins FlowRunner: a line's
  * ProcessDialogueFragment runs its stage directions, then RunForcedInstructions runs the instructions after it, to find
  * the choices that follow). So a “Joins the conversation” step between two lines would show the character one line
- * early. A “change memory” step made only of rows that change the portraits (who is present, a title, a name, a
- * portrait part) is run by the next line instead, in its stage directions, as Sordland's own lines do: the portraits
- * change when that line shows. Anything else in the step (a memory change, music) keeps it where it is.
+ * early, and music, a sound or the camera would start one line early. A “change memory” step made only of rows that
+ * change the portraits (who is present, a title, a name, a portrait part) or of cues (music, a sound, the camera) is
+ * run by the next line instead, in its stage directions, as Sordland's own lines do (PlayMusic, PlaySoundEffect and
+ * AddConversant are in the game's stage directions): they happen when that line shows. Anything else in the step (a
+ * memory change) keeps it where it is.
  */
 export const PORTRAIT_FNS = new Set(['AddConversant', 'RemoveConversant', 'UpdateCharacterTitle', 'UpdateCharacterName', 'SetCustomization']);
 export function portraitsOnLines(list: Block[]): Block[] {
@@ -148,7 +150,7 @@ export function portraitsOnLines(list: Block[]): Block[] {
     const b = list[i], n = list[i + 1];
     if (b.t === 'set' && n?.t === 'line' && b.code.trim()) {
       const rows = parseChanges(b.code);
-      if (rows && rows.length && rows.every(r => r.act === 'call' && PORTRAIT_FNS.has(r.fn ?? ''))) {
+      if (rows && rows.length && rows.every(r => r.act === 'call' && PORTRAIT_FNS.has(r.fn ?? '') || isCue(r.act))) {
         out.push({ ...n, stage: [b.code.trim(), n.stage?.trim()].filter(Boolean).join('\n'), moved: { code: b.code, stage: n.stage ?? '' } } as Block);
         i++;
         continue;

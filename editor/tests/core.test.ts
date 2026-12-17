@@ -1929,7 +1929,8 @@ if (needIndex('Story types, scene order and endings (milestone 5)')) {
     const cx = compile({ ...m }, { ...ix, audio: { music: ['R_Crisis', 'R_Crisis_Loop'], sounds: [] } }, edx);
     const g = Object.values(cx.graphs)[0] as any;
     const exprs = (cx.files.FlowInstructionData?.items ?? []).map((n: any) => n.Expression);
-    ok(exprs.some((e: string) => e.startsWith('PlayMusic("R_Crisis", "R_Crisis_Loop");')) && !!g, 'cues: compiled to an instruction node, as vanilla Rizia plays music');
+    const stages = (cx.files.FlowDialogueFragmentData?.items ?? []).map((n: any) => n.StageDirections ?? '');
+    ok([...exprs, ...stages].some((e: string) => e.startsWith('PlayMusic("R_Crisis", "R_Crisis_Loop");')) && !!g, 'cues: compiled to the game\'s Lua, as vanilla Rizia plays music (before a line: in its stage directions)');
     ok(!cx.problems.some(p => p.text.includes('R_Crisis')) && cx.problems.some(p => p.text.includes('“Nowhere”, which is not a place')), 'cues: a known track passes, an unknown place is a warning: ' + cx.problems.map(p => p.text).join(' / '));
     const cy = compile({ ...m, conversations: [{ ...m.conversations[0], body: [{ t: 'set', id: 'cue2', code: 'PlayMusic("R_Nope", "R_Nope_Loop");' } as any, ...m.conversations[0].body] }, ...m.conversations.slice(1)] }, { ...ix, audio: { music: ['R_Crisis'], sounds: [] } }, edx);
     ok(cy.problems.some(p => p.level === 'warning' && p.text.includes('“R_Nope”')), 'cues: a track no scene of the game plays is a warning');
