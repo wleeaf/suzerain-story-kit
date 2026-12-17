@@ -6,6 +6,7 @@ import { Preview } from '../src/lib/preview.ts';
 import { refs, parse, isTrue, run, tokenize, toLua, exprLua, sharedRules, canHold, neverTaken, repeatedChoices, fallbackRepeats, type Env, type Value } from '../src/lib/expr.ts';
 import { type Mod, keyFor, migrateMod, renameMod, folderFor, folderTies, folderIsAuto } from '../src/lib/model.ts';
 import { parseCondition, formatCondition, parseChanges, formatChanges } from '../src/lib/rules.ts';
+import { kindOptions } from '../src/lib/luafns.ts';
 import { zip } from '../src/lib/zip.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex, storyName, storyPacks } from '../src/lib/gameindex.ts';
@@ -2389,8 +2390,11 @@ if (needIndex('New panels: top-bar stats, a graph, a reminder panel, an assignme
     'a codex topic, and an entry under it in its category');
   ok(rec('TooltipData', tt.key)?.TooltipProperties.Title === 'Havas', 'a tooltip');
   ok(o.manifest.requiresKit === '0.3.0', 'the panels need Story Kit 0.3.0');
-  const acts = parseChanges(`AddHUDSlot("${words.key}");\nShowAssignmentPanel("${a.key}");\nEnableCollectionItem("${k.key}");\nRemoveHUDSlot("${words.key}");`);
-  ok(acts?.map(r => r.act).join() === 'showstat,assign,keepsake,hidestat' && formatChanges(acts!) .includes(`ShowAssignmentPanel("${a.key}")`), 'the change rows Show/Hide top-bar stat, Open assignment panel and Give keepsake: ' + JSON.stringify(acts));
+  const acts = parseChanges(`AddHUDSlot("${words.key}");\nShowAssignmentPanel("${a.key}");\nEnableCollectionItem("${k.key}");`);
+  ok(acts?.map(r => r.fn).join() === 'AddHUDSlot,ShowAssignmentPanel,EnableCollectionItem' && formatChanges(acts!).includes(`ShowAssignmentPanel("${a.key}")`), 'the calls that show a stat, open the panel and give the keepsake are change rows: ' + JSON.stringify(acts));
+  const lk = { ix, mod: m } as any;
+  ok(kindOptions('hudSlot', lk)[0]?.value === amount.key && !kindOptions('hudSlot', lk).some(o => o.value === meter.key) && kindOptions('assignmentPanel', lk)[0]?.value === a.key && kindOptions('collection', lk)[0]?.value === k.key,
+    'the pickers of those calls list the mod’s stats (not its meter), panels and keepsakes first');
   const bad = structuredClone(m); bad.items.find(i => i.key === words.key)!.good = ''; bad.items.find(i => i.key === meter.key)!.tiers[1].from = -1;
   const be = compile(bad, ix).errors.join(' / ');
   ok(be.includes('Level 1 has no word') && be.includes('Tier 2 must begin above tier 1'), 'a missing word and tiers out of order are errors: ' + be);

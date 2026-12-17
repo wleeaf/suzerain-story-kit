@@ -53,17 +53,17 @@ export const KINDS: Record<ParamKind, KindDef> = {
   decree: { lua: 's', noun: 'a decree', files: ['DecreeData'], mod: ['decree'], strict: true },
   routine: { lua: 's', noun: 'a routine (conditional instruction)', files: ['ConditionalInstructionData'], mod: ['routine', 'facts', 'lasting'], strict: false },
   codex: { lua: 's', noun: 'a codex entry', files: ['CodexEntryData'], mod: ['codex'], strict: true },
-  collection: { lua: 's', noun: 'a keepsake (collection item)', files: ['CollectionItemData'], strict: true },
+  collection: { lua: 's', noun: 'a keepsake (collection item)', files: ['CollectionItemData'], mod: ['collection'], strict: true },
   journal: { lua: 's', noun: 'a journal entry', files: ['JournalEntryData'], mod: ['journal'], strict: true },
   conversation: { lua: 's', noun: 'a conversation', files: ['ConversationData'], strict: true },
   narration: { lua: 's', noun: 'a narration event', files: ['NarrationData'], strict: true },
   bill: { lua: 's', noun: 'a bill', files: ['BillData'], mod: ['bill'], strict: true },
   warFragment: { lua: 's', noun: 'a war phase', files: ['WarFragmentData'], strict: false },
-  assignmentPanel: { lua: 's', noun: 'an assignment panel', files: ['AssignmentPanelData'], strict: true },
+  assignmentPanel: { lua: 's', noun: 'an assignment panel', files: ['AssignmentPanelData'], mod: ['assignment'], strict: true },
   tutorialPanel: { lua: 's', noun: 'a tutorial panel', files: ['TutorialPanelData'], strict: true },
   decreePanel: { lua: 's', noun: 'a one-time decree panel', files: ['OneTimeDecreesPanelData'], strict: true },
   mapSegment: { lua: 's', noun: 'a map segment', files: ['MapSegmentData'], strict: true },
-  hudSlot: { lua: 's', noun: 'a top-bar stat', files: ['HUDStatData', 'HUDTextStatData', 'HUDPortraitStatData'], strict: false },
+  hudSlot: { lua: 's', noun: 'a top-bar stat', files: ['HUDStatData', 'HUDTextStatData', 'HUDPortraitStatData'], mod: ['hudstat'], strict: false },
   customization: { lua: 's', noun: 'a portrait part', files: ['CharacterCustomizationTypeData'], strict: true },
   demographic: { lua: 's', noun: 'a demographics table', files: ['CountryDetailsDemographicData'], strict: true },
   relationship: { lua: 's', noun: 'a relationship', strict: false },
@@ -432,17 +432,17 @@ export function kindOptions(kind: ParamKind, c: PickCtx): Opt[] {
     case 'decree': return [...mine(mod, ['decree'], 'decree'), ...game(ix, ['DecreeData'], pack)];
     case 'routine': return [...mine(mod, ['routine', 'facts', 'lasting'], 'routine'), ...game(ix, ['ConditionalInstructionData'], pack)];
     case 'codex': return [...mine(mod, ['codex'], 'codex entry'), ...game(ix, ['CodexEntryData'], pack)];
-    case 'collection': return game(ix, ['CollectionItemData'], pack);
+    case 'collection': return [...mine(mod, ['collection'], 'keepsake'), ...game(ix, ['CollectionItemData'], pack)];
     case 'journal': return [...mine(mod, ['journal'], 'journal entry'), ...game(ix, ['JournalEntryData'], pack)];
     case 'conversation': return scenes('ConversationData');
     case 'narration': return scenes('NarrationData');
     case 'bill': return [...mine(mod, ['bill'], 'bill'), ...game(ix, ['BillData'], pack)];
     case 'warFragment': return game(ix, ['WarFragmentData'], pack);
-    case 'assignmentPanel': return game(ix, ['AssignmentPanelData'], pack);
+    case 'assignmentPanel': return [...mine(mod, ['assignment'], 'assignment panel'), ...game(ix, ['AssignmentPanelData'], pack)];
     case 'tutorialPanel': return game(ix, ['TutorialPanelData'], pack);
     case 'decreePanel': return game(ix, ['OneTimeDecreesPanelData'], pack);
     case 'mapSegment': return game(ix, ['MapSegmentData'], pack);
-    case 'hudSlot': return game(ix, ['HUDStatData', 'HUDTextStatData', 'HUDPortraitStatData'], pack);
+    case 'hudSlot': return [...mine(mod, ['hudstat'], 'top-bar stat').filter(o => mod.items.find(i => i.key === o.value)?.kind !== 'meter'), ...game(ix, ['HUDStatData', 'HUDTextStatData'], pack)];
     case 'customization': return game(ix, ['CharacterCustomizationTypeData'], pack);
     case 'demographic': return game(ix, ['CountryDetailsDemographicData'], pack);
     case 'relationship': return RELATIONSHIPS.map(([v, l]) => ({ value: v, label: l }));

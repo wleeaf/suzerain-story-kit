@@ -9,7 +9,7 @@ import { keyBody, modSet } from '../model.ts';
 import { flagName, ofStory, type ContentType, type Ctx } from './schema.ts';
 
 export const STAT_KINDS: [string, string][] = [['amount', 'An amount (like Budget)'], ['words', 'A word for a level (like Ratings)'], ['meter', 'A meter by the player’s portrait, with tiers (like Stress)']];
-export const STAT_SHOWN: [string, string][] = [['start', 'From the start of the story'], ['change', 'Once a change shows it (“Show top-bar stat”)']];
+export const STAT_SHOWN: [string, string][] = [['start', 'From the start of the story'], ['change', 'Once a change shows it (“Show a top-bar stat”)']];
 /** The icons the game's own top-bar stats use. */
 export const STAT_ICONS: [string, string][] = [
   ['Icons/ui_icon_category_economy', 'Money'], ['Icons/ui_icon_wallet', 'Wallet'], ['Icons/ui_icon_crown', 'Crown'], ['Icons/ui_icon_category_energy', 'Energy'],
@@ -61,7 +61,7 @@ export const hudstat: ContentType = {
         ] },
     ] },
     { title: 'On the top bar', fields: [
-      { key: 'shown', kind: 'select', options: STAT_SHOWN, label: 'Shown', hint: 'From the start, or once a change shows it (“Show top-bar stat”); “Hide top-bar stat” takes it away again.', show: it => it.kind !== 'meter' },
+      { key: 'shown', kind: 'select', options: STAT_SHOWN, label: 'Shown', hint: 'From the start, or once a change shows it (“Show a top-bar stat”); “Hide a top-bar stat” takes it away again.', show: it => it.kind !== 'meter' },
     ] },
   ],
   defaults: () => ({ kind: 'amount', start: 0, min: 0, max: 100, icon: STAT_ICONS[0][0], picture: '', coloured: false,
@@ -106,7 +106,7 @@ export const hudstat: ContentType = {
         ctx.err('Your story already has a meter: the game shows one meter by the portrait.');
       const game = ofStory(ctx.ix, 'HUDPortraitStatData', ctx.pack)[0];
       if (game) ctx.warn(`${ctx.storyName} has its own meter by the portrait (${game.title ?? game.name}); the game shows only one.`);
-    } else if (it.shown === 'change' && !ctx.opened.has(it.key)) ctx.warn('It is shown once a change shows it, but no change does. Use “Show top-bar stat” in a change, or show it from the start.');
+    } else if (it.shown === 'change' && !ctx.opened.has(it.key)) ctx.warn('It is shown once a change shows it, but no change does. Use “Show a top-bar stat” in a change, or show it from the start.');
   },
 
   compile(it, ctx) {

@@ -28,7 +28,7 @@ export interface Change { v: string; op: ChangeOp; val: string; act?: ActionId |
 export interface IfRow { then: string; else: string }
 
 /** Actions a change row can take, and the game's Lua function each one calls (the 4.0 names, from the game index). */
-export type ActionId = 'news' | 'report' | 'decision' | 'forcedecision' | 'bill' | 'panel' | 'codex' | 'objective' | 'showplace' | 'hideplace' | 'decree' | 'showstat' | 'hidestat' | 'assign' | 'keepsake';
+export type ActionId = 'news' | 'report' | 'decision' | 'forcedecision' | 'bill' | 'panel' | 'codex' | 'objective' | 'showplace' | 'hideplace' | 'decree';
 export const ACTIONS: { id: ActionId; fn: string; type: string; file: string; label: string; hint: string }[] = [
   { id: 'news', fn: 'EnableNews', type: 'news', file: 'NewsData', label: 'Publish news article', hint: 'It appears in this turn’s news.' },
   { id: 'report', fn: 'EnableReport', type: 'report', file: 'ReportData', label: 'Show report', hint: 'It is added to this turn’s reports.' },
@@ -39,10 +39,6 @@ export const ACTIONS: { id: ActionId; fn: string; type: string; file: string; la
   { id: 'codex', fn: 'EnableCodexEntry', type: 'codex', file: 'CodexEntryData', label: 'Unlock codex entry', hint: 'It can be read in the codex from now on.' },
   { id: 'showplace', fn: 'EnableToken', type: 'mapplace', file: 'MapTokenData', label: 'Show map place', hint: 'It appears on the map from now on.' },
   { id: 'hideplace', fn: 'DisableToken', type: 'mapplace', file: 'MapTokenData', label: 'Hide map place', hint: 'It is taken off the map.' },
-  { id: 'showstat', fn: 'AddHUDSlot', type: 'hudstat', file: 'HUDStatData', label: 'Show top-bar stat', hint: 'It is added to the top bar.' },
-  { id: 'hidestat', fn: 'RemoveHUDSlot', type: 'hudstat', file: 'HUDStatData', label: 'Hide top-bar stat', hint: 'It is taken off the top bar.' },
-  { id: 'assign', fn: 'ShowAssignmentPanel', type: 'assignment', file: 'AssignmentPanelData', label: 'Open assignment panel', hint: 'It opens at once, over whatever the player is doing.' },
-  { id: 'keepsake', fn: 'EnableCollectionItem', type: 'collection', file: 'CollectionItemData', label: 'Give keepsake', hint: 'It is added to the player’s collection, with today’s date.' },
   { id: 'objective', fn: 'StartObjective', type: 'objective', file: 'WarObjectiveData', label: 'Start war objective', hint: 'It shows in the list of objectives on the war map (only during a war).' },
 ];
 /**

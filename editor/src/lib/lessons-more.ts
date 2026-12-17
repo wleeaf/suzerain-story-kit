@@ -95,7 +95,7 @@ export const MORE_LESSONS: Lesson[] = [
         'Choose **An amount**, a starting value of 5, a lowest of 0 and a highest of 10, and an icon.',
         'In a change, raise it: its memory item is listed with your story memory.',
       ] },
-      { tip: 'Choose **Once a change shows it** to keep it off the top bar until the story needs it: the change **Show top-bar stat** shows it, **Hide top-bar stat** takes it away.' },
+      { tip: 'Choose **Once a change shows it** to keep it off the top bar until the story needs it: the change **Show a top-bar stat** shows it, **Hide a top-bar stat** takes it away.' },
       { h: 'Test it in the game' },
       { steps: PLAY('Look at the top bar: your stat is at its end.') },
     ],
@@ -171,11 +171,11 @@ export const MORE_LESSONS: Lesson[] = [
     minutes: 3,
     summary: 'An object for the collection panel, with its picture and the date it was found.',
     body: [
-      { p: 'A **keepsake** is an object the player collects, like Sordland’s FC Anrica trophy. It has a picture, a group it is listed under and a text, and the collection panel shows the date it was given. A change gives it with **Give keepsake**.' },
+      { p: 'A **keepsake** is an object the player collects, like Sordland’s FC Anrica trophy. It has a picture, a group it is listed under and a text, and the collection panel shows the date it was given. A change gives it with **Give a keepsake**.' },
       { steps: [
         'Under **Story › Keepsakes**, click **+ New keepsake** and name it.',
         'Upload its picture (about square, on a clear background), and write its group and text.',
-        'In a change, add the action **Give keepsake** and pick it.',
+        'In a change, add the action **Give a keepsake** and pick it.',
       ] },
       { h: 'Test it in the game' },
       { steps: PLAY('After the change runs, open the collection panel.') },

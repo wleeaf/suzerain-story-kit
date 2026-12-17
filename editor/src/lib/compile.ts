@@ -122,7 +122,8 @@ function textsOpening(part: object): { opens: string[]; setTrue: string[] } {
   if (Object.isFrozen(part)) opening.set(part, r);
   return r;
 }
-const ACTION_FNS = new Set([...ACTIONS.map(a => a.fn), 'AddHUDSlotImmediately']);
+// …and the calls (lib/luafns.ts) that show a top-bar stat, open an assignment panel or give a keepsake.
+const ACTION_FNS = new Set([...ACTIONS.map(a => a.fn), 'AddHUDSlot', 'AddHUDSlotImmediately', 'ShowAssignmentPanel', 'EnableCollectionItem']);
 
 /**
  * The game runs the instruction nodes that follow a line while that line is shown (Veins FlowRunner: a line's
