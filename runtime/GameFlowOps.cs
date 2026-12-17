@@ -18,12 +18,127 @@ namespace ModKit.Runtime;
 /// Step numbers always mean the game's own steps, as the game index lists them: steps that this or an earlier mod
 /// inserted are not counted, so several mods (or several operations of one mod) numbering steps in the same turn all
 /// mean the same step. "remove" takes fragments out but never deletes a step, so it shifts nothing.
+///
+/// "$turns" (applied before "$steps" of the same item) adds chapters and changes chapter cards:
+///   {"newTurn": "Name", "after": 4, "title": "Three Weeks Later", "image": "mod:x/card", "onStart": "…", "steps": 2}
+///       a new turn of the mod (a chapter) after the game's turn 4: its steps (empty, 1 when "steps" is left out) come
+///       after every step of turn 4, opened by its own chapter card; "after" may name an earlier chapter instead, to
+///       come right after it. "onStart" runs when the chapter begins.
+///   {"card": 4, "title": "…", "image": "…"}     change turn 4's chapter card (a field left out stays); "card" may name
+///                                                 a chapter too.
+/// A chapter is not a turn of the game's own: the game's data compares the turn number with fixed numbers about a
+/// thousand times (scenes, instructions, resource lines, save entries), so a real turn put in the middle would make
+/// every later turn's content run a turn early. A chapter runs inside the game's turn it follows, as that turn's last
+/// steps: the turn number stays the game's, and a save made in a chapter is a save of that turn.
+/// In "$steps", "turn" may name a chapter: "step" and "newStep" then count the chapter's own steps.
 /// </summary>
 public static class GameFlowOps
 {
     /// <summary>On each step, while mods are merged: its position among the game's own steps (0-based). Steps without
     /// it were inserted by a mod. Removed from the file once every mod is merged (<see cref="StripMarkers"/>).</summary>
     public const string Marker = "$modkitStep";
+    /// <summary>On each step of a mod's chapter, while mods are merged: the chapter's name.</summary>
+    public const string ChapterMarker = "$modkitChapter";
+    /// <summary>On a chapter's own steps: its position among them (0-based); steps put into a chapter later lack it.</summary>
+    public const string ChapterStepMarker = "$modkitChapterStep";
+    /// <summary>On a chapter's first step: its card ({"title", "image", "mod"}).</summary>
+    public const string CardMarker = "$modkitCard";
+    /// <summary>On a turn whose card a mod changed: the mod.</summary>
+    public const string CardByMarker = "$modkitCardBy";
+
+    /// <summary>A chapter's card, where the game shows it: the story, the turn and the step (1-based) it begins at.</summary>
+    public sealed record Chapter(string Pack, string Name, int Turn, int Step, string Title, string Image, string Mod);
+    /// <summary>The chapters of the loaded mods, found when the schedule's markers are removed (after every mod merged).</summary>
+    public static readonly List<Chapter> Chapters = new();
+
+    /// <summary>"$turns": new chapters and changed cards.</summary>
+    public static void ApplyTurns(JsonObject flow, JsonElement ops, MergeRecord rec)
+    {
+        if (ops.ValueKind != JsonValueKind.Array) { rec.NotPlaced.Add("$turns is not a list"); return; }
+        if (flow["Turns"] is not JsonArray turns) { rec.NotPlaced.Add("this item has no Turns (is it a _GameFlow item?)"); return; }
+        Mark(turns);
+        foreach (var op in ops.EnumerateArray())
+        {
+            string desc = op.GetRawText();
+            try { desc = DoTurn(turns, op, rec) ?? desc; rec.Placed.Add(desc); }
+            catch (Exception e) { rec.NotPlaced.Add($"{desc}: {e.Message}"); }
+        }
+    }
+
+    static string DoTurn(JsonArray turns, JsonElement op, MergeRecord rec)
+    {
+        if (op.ValueKind != JsonValueKind.Object) throw new Exception("an operation must be an object");
+        bool isNew = op.TryGetProperty("newTurn", out _), isCard = op.TryGetProperty("card", out var cardRef);
+        if (isNew == isCard) throw new Exception("give newTurn or card");
+        string title = op.TryGetProperty("title", out var tv) ? tv.ValueKind == JsonValueKind.String ? tv.GetString() : throw new Exception("\"title\" must be a text") : null;
+        string image = op.TryGetProperty("image", out var iv) ? iv.ValueKind == JsonValueKind.String ? iv.GetString() : throw new Exception("\"image\" must be a text") : null;
+        if (isCard)
+        {
+            if (title == null && image == null) throw new Exception("give title or image (or both)");
+            if (cardRef.ValueKind == JsonValueKind.String && !int.TryParse(cardRef.GetString(), out _))
+            {
+                var name = cardRef.GetString();
+                var all = ChapterSteps(turns, name).Select(x => x.step).ToList();
+                if (all.Count == 0) throw new Exception($"no chapter is called '{name}'" + ChapterHint(turns, name));
+                var first = all.FirstOrDefault(x => x[CardMarker] is JsonObject) ?? all[0];
+                var card = first[CardMarker] as JsonObject ?? new JsonObject();
+                if (title != null) card["title"] = title;
+                if (image != null) card["image"] = image;
+                first[CardMarker] = card;
+                return $"chapter {name}: card changed";
+            }
+            int t = Int(op, "card") ?? throw new Exception("\"card\" must be a turn number or a chapter's name");
+            CheckTurn(turns, t);
+            var turn = (JsonObject)turns[t - 1]!;
+            if (turn[CardByMarker] is JsonValue by && by.TryGetValue<string>(out var prev) && prev != rec.ModId)
+                rec.Notes.Add($"turn {t}'s card was changed by mod '{prev}' (loaded earlier) too; this one's change is shown");
+            if (title != null) turn["TransitionTitle"] = title;
+            if (image != null) turn["TransitionImage"] = image;
+            turn[CardByMarker] = rec.ModId;
+            return $"turn {t}: card changed" + (title != null ? $" (title \"{title.Replace("<br>", " / ")}\")" : "") + (image != null ? $" (picture {(image.Length > 0 ? image : "none")})" : "");
+        }
+        var chapter = Str(op, "newTurn") ?? throw new Exception("\"newTurn\" must be the chapter's name");
+        if (int.TryParse(chapter, out _)) throw new Exception("a chapter's name can't be a number");
+        if (ChapterSteps(turns, chapter).Any()) throw new Exception($"a chapter called '{chapter}' is already in the schedule (added by an earlier mod?)");
+        int count = Int(op, "steps") ?? 1;
+        if (count < 1 || count > 50) throw new Exception("\"steps\" must be 1..50");
+        int turnNo, at;
+        if (op.TryGetProperty("after", out var after) && after.ValueKind == JsonValueKind.String && !int.TryParse(after.GetString(), out _))
+        {
+            var other = after.GetString();
+            var steps0 = ChapterSteps(turns, other).ToList();
+            if (steps0.Count == 0) throw new Exception($"no chapter is called '{other}'");
+            turnNo = steps0[^1].turn;
+            at = StepsOf(turns, turnNo).IndexOf(steps0[^1].step) + 1;
+        }
+        else
+        {
+            turnNo = Int(op, "after") ?? throw new Exception("give \"after\": the game's turn (or a chapter) it comes after");
+            CheckTurn(turns, turnNo);
+            at = StepsOf(turns, turnNo).Count;   // after every step of the turn, the chapters other mods put there included
+        }
+        var steps = StepsOf(turns, turnNo);
+        for (int i = 0; i < count; i++)
+        {
+            var s = new JsonObject { ["Fragments"] = new JsonArray(), ["OnStepStartInstruction"] = "", [ChapterMarker] = chapter, [ChapterStepMarker] = i };
+            // The card and the chapter's start instruction go to whichever step is the chapter's first once every mod
+            // is merged (a mod may put a step before this one): see StripMarkers.
+            if (i == 0) s[CardMarker] = new JsonObject { ["title"] = title ?? "", ["image"] = image ?? "", ["mod"] = rec.ModId, ["onStart"] = Str(op, "onStart") ?? "" };
+            steps.Insert(at + i, s);
+        }
+        return $"chapter {chapter} after turn {turnNo}, {count} step{(count == 1 ? "" : "s")} (steps {at + 1}..{at + count} of {steps.Count})";
+    }
+
+    /// <summary>A chapter's steps in order, with the turn they are in.</summary>
+    static IEnumerable<(int turn, JsonObject step)> ChapterSteps(JsonArray turns, string name)
+    {
+        for (int t = 0; t < turns.Count; t++)
+            if ((turns[t] as JsonObject)?["Steps"] is JsonArray steps)
+                foreach (var s in steps.OfType<JsonObject>())
+                    if (ChapterOf(s) == name) yield return (t + 1, s);
+    }
+
+    static string ChapterOf(JsonObject step) => step[ChapterMarker] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     public static void Apply(JsonObject flow, JsonElement ops, MergeRecord rec)
     {
@@ -52,17 +167,49 @@ public static class GameFlowOps
     }
 
     /// <summary>The _GameFlow file without the step markers; returns the text unchanged when it has none.</summary>
-    public static string StripMarkers(string json)
+    public static string StripMarkers(string json) => StripMarkers(json, null);
+
+    /// <summary>The same, noting the chapters' cards (where each chapter begins) in <paramref name="chapters"/>.</summary>
+    public static string StripMarkers(string json, List<Chapter> chapters)
     {
-        if (!json.Contains("\"" + Marker + "\"", StringComparison.Ordinal)) return json;
+        if (!json.Contains("\"" + Marker + "\"", StringComparison.Ordinal) && !json.Contains("\"" + ChapterMarker + "\"", StringComparison.Ordinal)
+            && !json.Contains("\"" + CardByMarker + "\"", StringComparison.Ordinal)) return json;
         var root = JsonNode.Parse(json)!.AsObject();
         if (root["items"] is JsonArray items)
             foreach (var flow in items.OfType<JsonObject>())
                 if (flow["Turns"] is JsonArray turns)
-                    foreach (var steps in TurnSteps(turns))
-                        foreach (var s in steps.OfType<JsonObject>()) s.Remove(Marker);
+                {
+                    var pack = flow["StoryPack"] is JsonValue pv && pv.TryGetValue<string>(out var ps) ? ps : "";
+                    for (int t = 0; t < turns.Count; t++)
+                    {
+                        if (turns[t] is not JsonObject turn) continue;
+                        turn.Remove(CardByMarker);
+                        if (turn["Steps"] is not JsonArray steps) continue;
+                        // Each chapter begins at its first step: its card is shown there and its start instruction runs there.
+                        var firsts = new Dictionary<string, int>(StringComparer.Ordinal);
+                        for (int i = 0; i < steps.Count; i++)
+                            if (steps[i] is JsonObject s && ChapterOf(s) is string c) firsts.TryAdd(c, i);
+                        for (int i = 0; i < steps.Count; i++)
+                        {
+                            if (steps[i] is not JsonObject s || s[CardMarker] is not JsonObject card) continue;
+                            var name = ChapterOf(s) ?? "";
+                            var at = firsts.TryGetValue(name, out var f) ? f : i;
+                            var start = Text(card, "onStart");
+                            if (start.Trim().Length > 0 && steps[at] is JsonObject first)
+                            {
+                                var own = Text(first, "OnStepStartInstruction");
+                                first["OnStepStartInstruction"] = own.Trim().Length == 0 ? start : start.TrimEnd() + "\n" + own;
+                            }
+                            chapters?.Add(new Chapter(pack, name, t + 1, at + 1, Text(card, "title"), Text(card, "image"), Text(card, "mod")));
+                        }
+                        foreach (var s in steps.OfType<JsonObject>())
+                            foreach (var m in new[] { Marker, ChapterMarker, ChapterStepMarker, CardMarker }) s.Remove(m);
+                    }
+                }
         return root.ToJsonString(Files.Json);
     }
+
+    static string Text(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
     static string Do(JsonArray turns, JsonElement op)
     {
@@ -85,36 +232,48 @@ public static class GameFlowOps
 
         var anchors = new[] { "with", "before", "after" }.Where(a => op.TryGetProperty(a, out _)).ToList();
         if (anchors.Count > 1) throw new Exception($"give only one of with/before/after, not {string.Join(" and ", anchors)}");
-        int? turnArg = Int(op, "turn");
+        // "turn" is a game turn's number or a chapter's name.
+        string chapter = op.TryGetProperty("turn", out var tp) && tp.ValueKind == JsonValueKind.String && !int.TryParse(tp.GetString(), out _) ? tp.GetString() : null;
+        int? turnArg = chapter != null ? ChapterTurn(turns, chapter) : Int(op, "turn");
+        string where = chapter != null ? $"chapter {chapter}" : null;
         int turnNo, stepIdx; bool newStep;
         if (anchors.Count == 1)
         {
             var anchor = Str(op, anchors[0]) ?? throw new Exception($"\"{anchors[0]}\" must be a fragment name");
             if (turnArg != null) CheckTurn(turns, turnArg.Value);
-            (turnNo, stepIdx) = Find(turns, anchor, turnArg);
+            (turnNo, stepIdx) = Find(turns, anchor, turnArg, chapter);
             newStep = anchors[0] != "with";
             if (anchors[0] == "after") stepIdx++;
+            // a new step next to a chapter's step belongs to that chapter
+            if (newStep) chapter = ChapterOf(StepsOf(turns, turnNo)[anchors[0] == "after" ? stepIdx - 1 : stepIdx] as JsonObject);
         }
         else
         {
             turnNo = turnArg ?? throw new Exception("give with/before/after, or turn with step or newStep");
             CheckTurn(turns, turnNo);
+            where ??= $"turn {turnNo}";
             var steps0 = StepsOf(turns, turnNo);
-            int own = steps0.OfType<JsonObject>().Count(s => s.ContainsKey(Marker));
+            // the game's own steps of the turn, or the chapter's own steps
+            Func<JsonObject, int?> ownNo = chapter == null ? OwnNo : s => ChapterOf(s) == chapter ? ChapterNo(s) : null;
+            int own = steps0.OfType<JsonObject>().Count(s => ownNo(s) != null);
             int? ns = Int(op, "newStep"), st = Int(op, "step");
             if (ns != null && st != null) throw new Exception("give step or newStep, not both");
             if (ns != null)
             {
                 newStep = true;
-                if (ns < 1 || ns > own + 1) throw new Exception($"newStep {ns} is outside 1..{own + 1} (turn {turnNo} has {own} steps of its own)");
-                stepIdx = ns == own + 1 ? steps0.Count : IndexOfOwn(steps0, ns.Value - 1);
+                if (ns < 1 || ns > own + 1) throw new Exception($"newStep {ns} is outside 1..{own + 1} ({where} has {own} steps of its own)");
+                // A new last step of a game turn goes before the chapters that follow the turn; of a chapter, after its
+                // last step.
+                stepIdx = ns <= own ? IndexOf(steps0, ownNo, ns.Value - 1)
+                    : chapter == null ? FirstChapterIndex(steps0)
+                    : steps0.IndexOf(steps0.OfType<JsonObject>().Last(s => ChapterOf(s) == chapter)) + 1;
             }
             else
             {
                 newStep = false;
                 if (st == null) throw new Exception("give step or newStep");
-                if (st < 1 || st > own) throw new Exception($"turn {turnNo} has no step {st} (it has steps 1..{own})");
-                stepIdx = IndexOfOwn(steps0, st.Value - 1);
+                if (st < 1 || st > own) throw new Exception($"{where} has no step {st} (it has steps 1..{own})");
+                stepIdx = IndexOf(steps0, ownNo, st.Value - 1);
             }
         }
         var steps = StepsOf(turns, turnNo);
@@ -122,14 +281,43 @@ public static class GameFlowOps
         {
             if (stepIdx < 0 || stepIdx > steps.Count) throw new Exception($"step position {stepIdx + 1} is outside 1..{steps.Count + 1}");
             var frs = new JsonArray(); foreach (var a in add.Distinct()) frs.Add(a);
-            steps.Insert(stepIdx, new JsonObject { ["Fragments"] = frs, ["OnStepStartInstruction"] = Str(op, "onStepStart") ?? "" });
-            return $"{string.Join(", ", add)} as a new step in turn {turnNo} (now step {stepIdx + 1} of {steps.Count})";
+            var ns2 = new JsonObject { ["Fragments"] = frs, ["OnStepStartInstruction"] = Str(op, "onStepStart") ?? "" };
+            if (chapter != null) ns2[ChapterMarker] = chapter;
+            steps.Insert(stepIdx, ns2);
+            return $"{string.Join(", ", add)} as a new step in turn {turnNo}{(chapter != null ? $" (chapter {chapter})" : "")} (now step {stepIdx + 1} of {steps.Count})";
         }
         if (stepIdx < 0 || stepIdx >= steps.Count) throw new Exception($"turn {turnNo} has no step {stepIdx + 1}");
         if (steps[stepIdx] is not JsonObject target) throw new Exception($"turn {turnNo} step {stepIdx + 1} is not a step");
         if (target["Fragments"] is not JsonArray fr2) target["Fragments"] = fr2 = new JsonArray();
         foreach (var a in add) if (!Has(fr2, a)) fr2.Add(a);
-        return $"{string.Join(", ", add)} in turn {turnNo} step {stepIdx + 1}" + (OwnNo(target) is int o && o != stepIdx ? $" (the game's step {o + 1})" : "");
+        return $"{string.Join(", ", add)} in turn {turnNo} step {stepIdx + 1}" + (OwnNo(target) is int o && o != stepIdx ? $" (the game's step {o + 1})" : "")
+            + (ChapterOf(target) is string c ? $" (chapter {c} step {(ChapterNo(target) is int k ? (k + 1).ToString() : "added")})" : "");
+    }
+
+    static int ChapterTurn(JsonArray turns, string chapter) =>
+        ChapterSteps(turns, chapter).Select(x => (int?)x.turn).FirstOrDefault() ?? throw new Exception($"no chapter is called '{chapter}'" + ChapterHint(turns, chapter));
+
+    static string ChapterHint(JsonArray turns, string name)
+    {
+        var all = AllSteps(turns).Select(ChapterOf).Where(c => c != null).Distinct().ToList();
+        var near = all.FirstOrDefault(c => string.Equals(c, name, StringComparison.OrdinalIgnoreCase));
+        return near != null ? $" (did you mean '{near}'? names are case-sensitive)" : all.Count > 0 ? $" (chapters: {string.Join(", ", all)})" : " (no mod loaded before it adds one)";
+    }
+
+    static int? ChapterNo(JsonObject step) => step.TryGetPropertyValue(ChapterStepMarker, out var v) && v is JsonValue jv && jv.TryGetValue<int>(out var i) ? i : null;
+
+    /// <summary>Where the step numbered <paramref name="own"/> (0-based, by <paramref name="no"/>) is now.</summary>
+    static int IndexOf(JsonArray steps, Func<JsonObject, int?> no, int own)
+    {
+        for (int i = 0; i < steps.Count; i++) if (steps[i] is JsonObject s && no(s) == own) return i;
+        throw new Exception($"step {own + 1} is gone");
+    }
+
+    /// <summary>The position of the first chapter step in a turn (the turn's own end), or the end of the list.</summary>
+    static int FirstChapterIndex(JsonArray steps)
+    {
+        for (int i = 0; i < steps.Count; i++) if (steps[i] is JsonObject s && ChapterOf(s) != null) return i;
+        return steps.Count;
     }
 
     static void CheckTurn(JsonArray turns, int turnNo)
@@ -142,23 +330,16 @@ public static class GameFlowOps
 
     static int? OwnNo(JsonObject step) => step.TryGetPropertyValue(Marker, out var v) && v is JsonValue jv && jv.TryGetValue<int>(out var i) ? i : null;
 
-    /// <summary>Where the game's own step number <paramref name="own"/> (0-based) is now.</summary>
-    static int IndexOfOwn(JsonArray steps, int own)
-    {
-        for (int i = 0; i < steps.Count; i++) if (steps[i] is JsonObject s && OwnNo(s) == own) return i;
-        throw new Exception($"step {own + 1} is gone");
-    }
-
-    static (int turnNo, int stepIdx) Find(JsonArray turns, string fragment, int? onlyTurn)
+    static (int turnNo, int stepIdx) Find(JsonArray turns, string fragment, int? onlyTurn, string onlyChapter = null)
     {
         for (int t = 0; t < turns.Count; t++)
         {
             if (onlyTurn != null && t + 1 != onlyTurn) continue;
             if ((turns[t] as JsonObject)?["Steps"] is not JsonArray steps) continue;
             for (int s = 0; s < steps.Count; s++)
-                if ((steps[s] as JsonObject)?["Fragments"] is JsonArray fr && Has(fr, fragment)) return (t + 1, s);
+                if (steps[s] is JsonObject so && (onlyChapter == null || ChapterOf(so) == onlyChapter) && so["Fragments"] is JsonArray fr && Has(fr, fragment)) return (t + 1, s);
         }
-        throw new Exception($"anchor '{fragment}' is not in the schedule{(onlyTurn != null ? $" of turn {onlyTurn}" : "")}" + Hint(turns, fragment));
+        throw new Exception($"anchor '{fragment}' is not in the schedule{(onlyChapter != null ? $" of chapter {onlyChapter}" : onlyTurn != null ? $" of turn {onlyTurn}" : "")}" + Hint(turns, fragment));
     }
 
     /// <summary>" (did you mean X?)" when the schedule has the name in another case.</summary>

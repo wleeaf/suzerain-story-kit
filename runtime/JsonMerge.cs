@@ -30,7 +30,7 @@ public class MergeRecord
     /// of parts compiles to tens or hundreds of KB of Lua, and copies of whole items kept the mod's data in memory a
     /// second time for the whole session (170 MB more .NET heap with the Zille port's news).</summary>
     static readonly HashSet<string> KeptFields = new(StringComparer.Ordinal)
-        { "Id", "id", "NameInDatabase", "name", "StoryPacks", "Expression", "MenuText", "Speaker", "$remove", "$steps", "$andRule" };
+        { "Id", "id", "NameInDatabase", "name", "StoryPacks", "Expression", "MenuText", "Speaker", "$remove", "$steps", "$turns", "$andRule" };
 
     public static JsonElement Kept(JsonElement item)
     {
@@ -112,7 +112,7 @@ public static class JsonMerge
     sealed class NotExpected : Exception { public NotExpected(string m) : base(m) { } }
 
     /// <summary>The operators that change an item the game has (with "$patch": true), or the template of "$clone".</summary>
-    static readonly string[] PatchOnly = { "$steps", "$append", "$insert", "$expect", "$appendText", "$prependText", "$andRule", "$set", "$removeFrom" };
+    static readonly string[] PatchOnly = { "$steps", "$turns", "$append", "$insert", "$expect", "$appendText", "$prependText", "$andRule", "$set", "$removeFrom" };
 
     /// <param name="owners">Optional, shared across every mod file of one load: "file\0field\0key" → the mod that
     /// added or changed that item, so clashes between mods can name the other mod.</param>
@@ -367,6 +367,8 @@ public static class JsonMerge
         var target = JsonNode.Parse(baseJson) as JsonObject ?? throw new FormatException("the item to patch is not an object");
         var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
         DeepMerge(target, p, rec);
+        // New chapters first, so the same item's "$steps" can place scenes in them.
+        if (patch.TryGetProperty("$turns", out var turnOps)) GameFlowOps.ApplyTurns(target, turnOps, rec);
         if (patch.TryGetProperty("$steps", out var steps)) GameFlowOps.Apply(target, steps, rec);
         if (p["$set"] is JsonNode set) SetPaths(target, set, rec);
         if (p["$removeFrom"] is JsonNode rem) RemoveFrom(target, rem, rec);

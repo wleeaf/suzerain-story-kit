@@ -139,10 +139,11 @@ public static class DatabaseMerger
                 }
             }
         }
-        // The step markers GameFlowOps uses while merging are ours, not the game's.
+        // The step markers GameFlowOps uses while merging are ours, not the game's; the chapters' cards are noted on the way.
+        GameFlowOps.Chapters.Clear();
         foreach (var file in touchedFlow)
         {
-            try { db.Set(file, GameFlowOps.StripMarkers(db.Get(file))); }
+            try { db.Set(file, GameFlowOps.StripMarkers(db.Get(file), GameFlowOps.Chapters)); }
             catch (Exception e) { warn($"{file}: could not tidy the schedule markers: {e.Message}"); }
         }
         // Panel titles the game shows from a text of its own (the Prologue Choices heading): what the mods made them.

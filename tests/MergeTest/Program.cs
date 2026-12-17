@@ -282,6 +282,7 @@ static class SelfTest
             Robustness();
             MergeSemantics();
             Steps();
+            Turns();
             AtomicWrite();
             ConversationEditCases();
             FlowNodeEditCases();
@@ -623,6 +624,87 @@ static class SelfTest
         Ok(rec.NotPlaced.Any(x => x.Contains("only one of")), "before + after refused");
         Ok(rec.Missing.Contains("StoryPack_Missing"), "unknown story pack reported");
         Ok(Sched(db, 1) == "T1_A | T1_B | T1_C,OK", "schedule: " + Sched(db, 1));
+    }
+
+
+    static void Turns()
+    {
+        Case("$turns: new chapters after a turn, cards, scenes placed in a chapter");
+        var sm = NewStoryMods("turns1");
+        Mod(sm, "1-a", M("a"), ("_GameFlow.json", """
+            {"items": [{"StoryPack": "StoryPack_X", "$patch": true,
+              "$turns": [
+                {"newTurn": "A_Chapter", "after": 1, "title": "Weeks Later<br>The Strike", "image": "mod:a/card", "onStart": "Set.A = true;", "steps": 2},
+                {"card": 2, "title": "Turn Two"}
+              ],
+              "$steps": [
+                {"add": ["CA1"], "turn": "A_Chapter", "step": 1},
+                {"add": ["CA2"], "turn": "A_Chapter", "step": 2},
+                {"add": ["END1"], "turn": 1, "newStep": 4},
+                {"add": ["CA0"], "turn": "A_Chapter", "newStep": 1},
+                {"add": ["CA3"], "turn": "A_Chapter", "newStep": 3}
+              ]}]}
+            """));
+        Mod(sm, "2-b", M("b"), ("_GameFlow.json", """
+            {"items": [{"StoryPack": "StoryPack_X", "$patch": true,
+              "$turns": [
+                {"newTurn": "B_Chapter", "after": 1},
+                {"newTurn": "B_Between", "after": "A_Chapter"},
+                {"card": 2, "image": "mod:b/two"},
+                {"card": "A_Chapter", "title": "Renamed by b"}
+              ],
+              "$steps": [
+                {"add": ["CB"], "turn": "B_Chapter", "step": 1},
+                {"add": ["CBB"], "turn": "B_Between", "step": 1},
+                {"add": ["CA2b"], "turn": "A_Chapter", "step": 2},
+                {"add": ["END2"], "turn": 1, "newStep": 4},
+                {"add": ["W"], "with": "CA1"},
+                {"add": ["AF"], "after": "CA3"}
+              ]}]}
+            """));
+        var (db, recs, _) = Load(sm);
+        var s1 = Sched(db, 1);
+        Ok(s1 == "T1_A | T1_B | T1_C | END1 | END2 | CA0 | CA1,W | CA2,CA2b | CA3 | AF | CBB | CB", "turn 1: " + s1);
+        Ok(recs.All(r => r.NotPlaced.Count == 0), "all placed: " + string.Join(" | ", recs.SelectMany(r => r.NotPlaced)));
+        var flow = Items(db, "_GameFlow")[0]!;
+        Ok(flow["Turns"]![1]!["TransitionTitle"]!.GetValue<string>() == "Turn Two" && flow["Turns"]![1]!["TransitionImage"]!.GetValue<string>() == "mod:b/two", "turn 2's card: title from a, picture from b");
+        Ok(recs.Any(r => r.ModId == "b" && r.Notes.Any(n => n.Contains("changed by mod 'a'"))), "a second mod changing the same card is noted");
+        Ok(!db.T["_GameFlow"].Contains("$modkit"), "no markers left: " + (db.T["_GameFlow"].Contains("$modkit") ? db.T["_GameFlow"] : ""));
+        var ch = GameFlowOps.Chapters.OrderBy(c => c.Step).ToList();
+        Ok(ch.Count == 3, "three chapters noted: " + ch.Count);
+        var a = ch.FirstOrDefault(c => c.Name == "A_Chapter");
+        Ok(a != null && a.Pack == "StoryPack_X" && a.Turn == 1 && a.Step == 6 && a.Title == "Renamed by b" && a.Image == "mod:a/card" && a.Mod == "a",
+            $"A_Chapter begins at turn 1 step 6 (the step b put before its own first) with its card: {a}");
+        Ok(flow["Turns"]![0]!["Steps"]![5]!["OnStepStartInstruction"]!.GetValue<string>() == "Set.A = true;" && flow["Turns"]![0]!["Steps"]![6]!["OnStepStartInstruction"]!.GetValue<string>() == "",
+            "the chapter's start instruction runs at its first step");
+        Ok(ch.Any(c => c.Name == "B_Between" && c.Step == 11) && ch.Any(c => c.Name == "B_Chapter" && c.Step == 12), "B_Between right after A_Chapter, B_Chapter after the turn's end: " + string.Join("; ", ch));
+        Ok(Sched(db, 2) == "T2_A,T1_B", "turn 2 untouched: " + Sched(db, 2));
+
+        Case("$turns: errors are reported");
+        sm = NewStoryMods("turns2");
+        Mod(sm, "1-a", M("a"), ("_GameFlow.json", """{"items": [{"StoryPack": "StoryPack_X", "$patch": true, "$turns": [{"newTurn": "Same", "after": 2}]}]}"""));
+        Mod(sm, "2-b", M("b"), ("_GameFlow.json", """
+            {"items": [{"StoryPack": "StoryPack_X", "$patch": true,
+              "$turns": [
+                {"newTurn": "Same", "after": 1},
+                {"newTurn": "X", "after": 9},
+                {"newTurn": "Y"},
+                {"newTurn": "5", "after": 1},
+                {"newTurn": "Z", "after": "Ghost"},
+                {"card": 3, "title": "x"},
+                {"card": 1},
+                {"card": "Nope", "title": "x"},
+                {"newTurn": "Q", "card": 1},
+                {"newTurn": "S", "after": 1, "steps": 0}
+              ],
+              "$steps": [{"add": ["A"], "turn": "same", "step": 1}, {"add": ["A"], "turn": "Same", "step": 2}, {"add": ["OK"], "turn": "Same", "step": 1}]}]}
+            """));
+        (db, recs, _) = Load(sm);
+        var rb = recs.Single(r => r.ModId == "b");
+        Ok(rb.Placed.Count == 1 && rb.NotPlaced.Count == 12, $"1 placed, 12 not: {rb.Placed.Count}/{rb.NotPlaced.Count}: " + string.Join(" | ", rb.NotPlaced));
+        Ok(rb.NotPlaced.Any(x => x.Contains("already in the schedule")), "the same chapter name twice is refused");
+        Ok(rb.NotPlaced.Any(x => x.Contains("did you mean 'Same'")), "chapter name case hint");
+        Ok(Sched(db, 2) == "T2_A,T1_B | OK", "turn 2 with a's chapter: " + Sched(db, 2));
     }
 
     static void AtomicWrite()
