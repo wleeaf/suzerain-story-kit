@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The search over everything (Ctrl K): the mod's items, the pages, "New …", the lessons and the help topics
+  // The search over everything (Ctrl K): the mod's items, the pages, the wizards, "New …", the lessons and the help topics
   // (lib/search.ts). Arrow keys move, Enter opens, Escape closes.
   import { tick } from 'svelte';
   import { app } from '../../lib/state.svelte.ts';
@@ -7,7 +7,7 @@
   import { search, type Hit } from '../../lib/search.ts';
   import { addConversation, addItem } from '../../lib/write.svelte.ts';
   import { typeById } from '../../lib/types/index.ts';
-  import { ui } from '../../lib/workbench.svelte.ts';
+  import { ui, openWizard } from '../../lib/workbench.svelte.ts';
 
   let query = $state('');
   let active = $state(0);
@@ -21,6 +21,7 @@
   function open(h: Hit) {
     close();
     if (h.href) { go(h.href.slice(1)); return; }
+    if (h.run?.startsWith('wizard:')) { openWizard(h.run.slice(7)); return; }
     const what = h.run?.replace(/^new:/, '') ?? '';
     if (what === 'conversation') addConversation();
     else if (what === 'narration') addConversation(true);

@@ -66,6 +66,15 @@ export function histSeenList(key: ListKey, els: object[]) { history.seenList(key
 /** A part changed. */
 export function histNote(part: Part, value: unknown) { history.note(part, value, ctx()); refresh(); }
 export function histNoteList(key: ListKey, els: object[]) { history.noteList(key, els, ctx()); refresh(); }
+/** Runs `f`, and makes everything it changes in the project one step of its own (a wizard's run, which may add a
+ *  conversation, items and memory and change others): what was still open before is closed first, the changes are
+ *  noted at once, and the step is closed, so nothing that follows joins it. */
+export function histOneStep<T>(f: () => T): T {
+  flushSync();
+  history.commit();
+  try { return f(); }
+  finally { flushSync(); history.commit(); refresh(); }
+}
 /** Runs `f` with what changes noted as not the writer's own (another tab's edits). */
 export function histQuiet<T>(f: () => T): T {
   history.quiet++;

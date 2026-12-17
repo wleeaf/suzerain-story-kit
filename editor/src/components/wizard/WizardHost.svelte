@@ -1,7 +1,11 @@
 <script lang="ts">
-  // Shows the wizard that is open (lib/workbench.svelte.ts ui.wizard), by its id. A new wizard is added here.
+  // Shows the wizard that is open (lib/workbench.svelte.ts ui.wizard), by its id (lib/wizards/index.ts). A new wizard
+  // is added here.
   import { ui } from '../../lib/workbench.svelte.ts';
-  import ExampleWizard from './ExampleWizard.svelte';
+  import ConversationWizard from './ConversationWizard.svelte';
+  import CharacterWizard from './CharacterWizard.svelte';
 </script>
 
-{#if ui.wizard === 'example'}<ExampleWizard />{/if}
+{#if ui.wizard === 'conversation'}<ConversationWizard />
+{:else if ui.wizard === 'character'}<CharacterWizard />
+{/if}

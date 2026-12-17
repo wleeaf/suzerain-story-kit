@@ -4,8 +4,9 @@ import type { Mod } from './model.ts';
 import { TYPES, searchText } from './types/index.ts';
 import { LESSONS } from './lessons.ts';
 import { hasNarration, isNarration } from './kinds.ts';
+import { WIZARDS } from './wizards/index.ts';
 
-export type Group = 'In your mod' | 'Pages' | 'New' | 'Lessons' | 'Help';
+export type Group = 'In your mod' | 'Pages' | 'Step by step' | 'New' | 'Lessons' | 'Help';
 export interface Hit {
   group: Group;
   title: string;
@@ -80,6 +81,7 @@ export function search(mod: Mod, query: string, limit = 60): Hit[] {
     add({ group: 'In your mod', title: it.title || 'Untitled', detail: ty ? ty.label[0].toUpperCase() + ty.label.slice(1) : it.type, href: `#/write/item/${it.id}` }, q ? norm(searchText(it)) : '');
   }
   for (const [title, href, detail] of PAGES) add({ group: 'Pages', title, detail, href });
+  for (const w of WIZARDS) add({ group: 'Step by step', title: w.what, detail: w.how, run: `wizard:${w.id}` });
   if (q) {
     add({ group: 'New', title: 'New conversation', detail: 'People talk, the player answers', run: 'new:conversation' });
     if (hasNarration(mod.pack)) add({ group: 'New', title: 'New narration event', detail: 'A scene told as prose', run: 'new:narration' });
@@ -87,7 +89,7 @@ export function search(mod: Mod, query: string, limit = 60): Hit[] {
     for (const l of LESSONS) add({ group: 'Lessons', title: l.title, detail: `${l.minutes} min`, href: `#/learn/${l.id}` }, norm(l.summary));
     for (const [id, title] of HELP_TOPICS) add({ group: 'Help', title, detail: 'Help', href: `#/help/${id}` });
   }
-  const order: Group[] = ['In your mod', 'Pages', 'New', 'Lessons', 'Help'];
+  const order: Group[] = ['In your mod', 'Pages', 'Step by step', 'New', 'Lessons', 'Help'];
   return out
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || b.s - a.s)
     .slice(0, limit)

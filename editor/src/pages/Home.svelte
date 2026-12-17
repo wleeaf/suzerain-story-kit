@@ -1,41 +1,31 @@
 <script lang="ts">
-  // The start screen: what do you want to do? A numbered list (press 1–6), with what was opened lately and the mod at
-  // a glance beside it. A first-time visitor sees where to begin (Set up) and a few answers under it.
+  // The start screen: what do you want to do? A numbered list of wizards (press 1–9; 0 opens the full editor), with
+  // what was opened lately and the mod at a glance beside it. A first-time visitor sees where to begin (Set up) and a few answers under it.
   import { app } from '../lib/state.svelte.ts';
   import { go } from '../lib/router.svelte.ts';
   import { LESSONS } from '../lib/lessons.ts';
   import { storyName } from '../lib/gameindex.ts';
-  import { ofStory } from '../lib/types/schema.ts';
-  import { typeById } from '../lib/types/index.ts';
-  import { addConversation, addItem } from '../lib/write.svelte.ts';
-  import { recentEntries, whenText, problemCounts, wizardsOn, openWizard } from '../lib/workbench.svelte.ts';
+  import { recentEntries, whenText, problemCounts, openWizard, ui } from '../lib/workbench.svelte.ts';
+  import { WIZARDS, wizardById, type WizardDef } from '../lib/wizards/index.ts';
 
-  interface Start { what: string; how: string; icon: string; run: () => void }
-  const item = (id: string) => () => { const ty = typeById(id); if (ty) addItem(ty); };
-  /** The story has newspapers (The Neutral Lens has none); without the game index everything is offered. */
-  const has = (file: string) => !app.index || ofStory(app.index, file, app.mod.pack).length > 0;
-  /** The first of these kinds the editor has (the friendlier decision and bill forms come with layer 2). */
-  const firstOf = (...ids: string[]) => ids.find(id => typeById(id)) ?? ids[ids.length - 1];
-  const wizards = wizardsOn();
-  const STARTS: Start[] = $derived([
-    { what: 'Rewrite something in the game', how: 'The text of a news article, report, decision or codex entry the game already has', icon: 'M3 13l.5-2.5L10.5 3.5l2 2-7 7z M9 5l2 2', run: item('textedit') },
-    { what: 'Add a new conversation', how: 'People talk, the player answers, the story remembers', icon: 'M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z', run: () => (wizards ? openWizard('example') : addConversation()) },
-    has('NewsCategoryData')
-      ? { what: 'Publish a news article', how: 'In one of the story’s newspapers, on a turn or after something happened', icon: 'M2.5 3.5h9v9h-9z M11.5 5.5h2v6a1 1 0 0 1-2 0 M4.5 6h5 M4.5 8.5h5 M4.5 11h3', run: item('news') }
-      : { what: 'Add a decision on the map', how: 'A card with a few options, each with its own rule and changes', icon: 'M2.5 4h11v9.5h-11z M2.5 7h11 M5.5 2.5v3 M10.5 2.5v3', run: item('decision') },
-    { what: 'Change a game conversation', how: 'Replace a line, or add an answer to one of the game’s menus', icon: 'M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z M5.5 6h5 M5.5 8h3', run: item('convedit') },
-    { what: 'Change how a decree, decision or bill works', how: 'Its wording, cost, rules and what it does', icon: 'M4 2.5h8v11H4z M6 5.5h4 M6 8h4 M6 10.5h2', run: item(firstOf('decisionedit', 'billedit', 'decreeedit')) },
-  ]);
+  interface Start { what: string; how: string; icon: string; run: () => void; off?: string | null }
+  const wiz = (w: WizardDef): Start => ({ what: w.what, how: w.how, icon: w.icon, run: () => openWizard(w.id), off: w.missing?.(app.index, app.mod.pack) });
+  const byId = (id: string) => wiz(wizardById(id)!);
+  /** The story's start tasks: The Neutral Lens has no newspapers, so a decision on the map takes the news row's place. */
+  const STARTS: Start[] = $derived(WIZARDS.filter(w => w.group === 'start').map(w => (w.id === 'news' && w.missing?.(app.index, app.mod.pack) ? byId('decision') : wiz(w))));
+  const MORE: Start[] = $derived(WIZARDS.filter(w => w.group === 'more' && !STARTS.some(s => s.what === w.what)).map(wiz));
   const FULL: Start = { what: 'Open the full editor', how: 'Every kind of content, no guide. For when you know the kit.', icon: 'M2.5 2.5h4.5v4.5H2.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5H2.5z M9 9h4.5v4.5H9z', run: () => go('/write') };
-  const ALL = $derived([...STARTS, FULL]);
+  /** Keys 1 to 9 start the first nine; 0 opens the full editor. */
+  const ALL = $derived([...STARTS, ...MORE]);
   let hl = $state(-1);
 
   function keys(e: KeyboardEvent) {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || ui.wizard) return;
     const t = e.target as HTMLElement;
     if (t && (t.closest('input, textarea, select, [contenteditable], [role=dialog]'))) return;
+    if (e.key === '0') { e.preventDefault(); FULL.run(); return; }
     const n = Number(e.key);
-    if (n >= 1 && n <= ALL.length) { e.preventDefault(); ALL[n - 1].run(); }
+    if (n >= 1 && n <= Math.min(9, ALL.length) && !ALL[n - 1].off) { e.preventDefault(); ALL[n - 1].run(); }
   }
 
   const recents = $derived(recentEntries(6));
@@ -50,23 +40,29 @@
 
 <svelte:window onkeydown={keys} />
 
+{#snippet row(s: Start, i: number)}
+  <button class="srow" class:hl={hl === i} disabled={!!s.off} onmouseenter={() => (hl = i)} onmouseleave={() => (hl = -1)} onclick={s.run}>
+    <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d={s.icon} /></svg><b>{s.what}</b><span>{s.off ?? s.how}</span>{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}
+  </button>
+{/snippet}
+
 <div class="start">
   <div class="main">
     <h1>What do you want to do?</h1>
-    <p class="sub">Each one opens its form in the editor. Press its number to start.</p>
+    <p class="sub">Each one asks a few questions, then opens what it made in the editor. Press its number to start.</p>
     {#if !app.index}
       <div class="callout warn"><b>First, set up.</b> The editor needs your game connected to know its characters, places and turns. <a href="#/setup">Set up</a> takes about ten minutes, once.</div>
     {/if}
     <div class="rows">
-      {#each STARTS as s, i}
-        <button class="srow" class:hl={hl === i} onmouseenter={() => (hl = i)} onmouseleave={() => (hl = -1)} onclick={s.run}>
-          <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d={s.icon} /></svg><b>{s.what}</b><span>{s.how}</span><kbd aria-hidden="true">{i + 1}</kbd>
-        </button>
-      {/each}
+      {#each STARTS as s, i}{@render row(s, i)}{/each}
+    </div>
+    <h2 class="more">Bigger jobs, step by step</h2>
+    <div class="rows">
+      {#each MORE as s, i}{@render row(s, STARTS.length + i)}{/each}
     </div>
     <div class="rows full">
       <button class="srow" onclick={FULL.run}>
-        <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d={FULL.icon} /></svg><b>{FULL.what}</b><span>{FULL.how}</span><kbd aria-hidden="true">{ALL.length}</kbd>
+        <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d={FULL.icon} /></svg><b>{FULL.what}</b><span>{FULL.how}</span><kbd aria-hidden="true">0</kbd>
       </button>
     </div>
 
@@ -124,6 +120,9 @@
   .srow kbd { grid-row: 1 / 3; grid-column: 3; font-size: .9rem; color: var(--faint); }
   h2 { font-size: .9rem; font-weight: 500; color: var(--muted); margin: 6px 0 8px; }
   .main h2 { margin-top: 40px; }
+  .main h2.more { margin-top: 26px; }
+  .srow:disabled { cursor: not-allowed; opacity: .6; }
+  .srow:disabled:hover { background: none; }
   .faq { display: grid; grid-template-columns: 11rem 1fr; gap: 0; margin: 0; border-top: 1px solid var(--line); }
   .faq dt, .faq dd { padding: 8px 0; border-bottom: 1px solid var(--line-2); }
   .faq dt { font-weight: 500; padding-right: 12px; }

@@ -88,13 +88,7 @@ export function whenText(at: number): string {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
-// --- wizards (layer 3, later): the dialog frame is in place; the example wizard is behind a flag ---
+// --- wizards (lib/wizards): the one open is shown over the page by components/wizard/WizardHost ---
 
-/** Whether the wizards are switched on in this browser: localStorage "storykit.wizards" = "1", or ?wizards in the
- *  address. Until the real wizards are built, only the example wizard is behind it. */
-export function wizardsOn(): boolean {
-  try { return localStorage.getItem('storykit.wizards') === '1' || new URLSearchParams(location.search).has('wizards'); }
-  catch { return false; }
-}
-export const openWizard = (id: string) => { ui.wizard = id; };
+export const openWizard = (id: string) => { ui.wizard = id; ui.search = false; ui.drawer = false; };
 export const closeWizard = () => { ui.wizard = ''; };
