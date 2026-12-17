@@ -57,6 +57,7 @@ public static class Plugin
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
         Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate));
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
+        Patch(typeof(KeepsakeCardOnInspect));
     }
 
     static void PtPatches()

@@ -299,6 +299,7 @@ static class SelfTest
             MenuMarkerCases();
             PanelTitleCases();
             HudSlotCases();
+            KeepsakeShapeCases();
             UnitTypeAttemptCases();
             CameraBoundsCases();
             LocalisationCases();
@@ -2806,6 +2807,43 @@ static class SelfTest
         {
             Ok(Localisation.IdOfKey("0x0100006900001431.DecreeProperties.Title") == "0x0100006900001431" && Localisation.IdOfKey("Conversation.You") == "Conversation"
                && Localisation.IdOfKey("x") == null && Localisation.IdOfKey(null) == null, "up to the first dot");
+        }
+    }
+
+    static void KeepsakeShapeCases()
+    {
+        // An RGBA picture, rows from the bottom, opaque where the test says.
+        static byte[] Pic(int w, int h, Func<int, int, bool> opaque)
+        {
+            var d = new byte[w * h * 4];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int o = (y * w + x) * 4; d[o] = 200; d[o + 3] = opaque(x, y) ? (byte)255 : (byte)0; }
+            return d;
+        }
+        static float Area(List<KeepsakeShape.Part> ps) => ps.Sum(p => (p.U1 - p.U0) * (p.V1 - p.V0));
+        Case("keepsakes: a picture with nothing clear, or without alpha, is one whole card");
+        {
+            Ok(KeepsakeShape.Parts(64, 64, 4, Pic(64, 64, (_, _) => true)) == null, "all opaque: the whole card");
+            Ok(KeepsakeShape.Parts(64, 64, 3, new byte[64 * 64 * 3]) == null, "RGB: the whole card");
+            Ok(KeepsakeShape.Parts(64, 64, 4, Pic(64, 64, (_, _) => false)) == null, "nothing opaque: the whole card, not nothing");
+            Ok(KeepsakeShape.Parts(64, 64, 4, new byte[10]) == null, "too few pixels: the whole card");
+        }
+        Case("keepsakes: a picture on a clear background is cut to its shape");
+        {
+            // A square in the middle of a clear picture: one part, exactly it.
+            var sq = KeepsakeShape.Parts(64, 64, 4, Pic(64, 64, (x, y) => x >= 16 && x < 48 && y >= 16 && y < 48), cells: 16);
+            Ok(sq?.Count == 1 && Math.Abs(sq[0].U0 - 0.25f) < 1e-4 && Math.Abs(sq[0].V1 - 0.75f) < 1e-4, "a square: one part: " + string.Join(" ", sq ?? new()));
+            // A disc: parts inside it only, covering about its area (pi/4 of the picture's width squared, a quarter).
+            var disc = KeepsakeShape.Parts(256, 256, 4, Pic(256, 256, (x, y) => (x - 128) * (x - 128) + (y - 128) * (y - 128) < 64 * 64));
+            float a = disc == null ? 0 : Area(disc), want = (float)(Math.PI * 64 * 64 / (256.0 * 256));
+            Ok(disc != null && a < want && a > want * 0.9f, $"a disc: {disc?.Count} part(s) covering {a:0.###} of {want:0.###} (never more: no clear pixel shows)");
+            Ok(disc != null && disc.All(p => { float cu = (p.U0 + p.U1) / 2 - 0.5f, cv = (p.V0 + p.V1) / 2 - 0.5f; return cu * cu + cv * cv < 0.25f * 0.25f; }), "every part is inside the disc");
+            Ok(disc != null && disc.Count < 128, "rows that repeat are joined: " + disc?.Count);
+            // Rows from the bottom: an opaque bottom half gives a part at the bottom.
+            var low = KeepsakeShape.Parts(32, 32, 4, Pic(32, 32, (_, y) => y < 16), cells: 8);
+            Ok(low?.Count == 1 && low[0].V0 == 0 && Math.Abs(low[0].V1 - 0.5f) < 1e-4 && low[0].U0 == 0 && low[0].U1 == 1, "the bottom half: one part at the bottom");
+            // A wide picture: cells are square, so parts keep the picture's proportions.
+            var wide = KeepsakeShape.Parts(200, 100, 4, Pic(200, 100, (x, _) => x < 100), cells: 20);
+            Ok(wide?.Count == 1 && Math.Abs(wide[0].U1 - 0.5f) < 1e-4 && wide[0].V1 == 1, "a wide picture's left half: " + string.Join(" ", wide ?? new()));
         }
     }
 
