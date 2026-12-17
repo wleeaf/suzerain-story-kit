@@ -306,6 +306,28 @@ static class SelfTest
         var noid = mods.FirstOrDefault(m => m.Id == "noid");
         Ok(noid != null && noid.Version == "0" && noid.DataFiles.Count == 1, "blank id falls back to the folder; non-string version; .txt ignored");
         Ok(mods.Any(m => m.Id == "bom" && m.Name == "Bom"), "mod.json with a BOM, a comment and a trailing comma reads");
+
+        Case("discovery: a mod that needs a newer Story Kit is skipped and says so; no field needs nothing");
+        {
+            var k = NewStoryMods("kitver");
+            Mod(k, "old", M("old"), ("_Variables.json", """{"items": []}"""));
+            Mod(k, "same", """{"id": "same", "requiresKit": "0.2.0"}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "older", """{"id": "older", "requiresKit": "0.1.0"}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "newer", """{"id": "newer", "name": "The Future Mod", "requiresKit": "0.10.0"}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "patchnewer", """{"id": "patchnewer", "requiresKit": "0.2.1"}""", ("_Variables.json", """{"items": []}"""));
+            Mod(k, "junk", """{"id": "junk", "requiresKit": "soon"}""", ("_Variables.json", """{"items": []}"""));
+            var kp = new List<ModProblem>(); var info = new List<string>();
+            var km = StoryMod.Discover(k, kp, info.Add, "0.2.0");
+            var kids = string.Join(",", km.Select(m => m.Id));
+            Ok(kids == "junk,old,older,same", "loaded: no field, same, older, unreadable: " + kids);
+            var nw = kp.FirstOrDefault(p => p.Mod == "newer");
+            Ok(nw != null && nw.NeedsKit == "0.10.0" && nw.ModName == "The Future Mod" && nw.Message.Contains("needs Story Kit 0.10.0") && nw.Message.Contains("Story Kit 0.2.0") && nw.Message.Contains("Update the Story Kit"),
+                "0.10.0 is newer than 0.2.0 (numbers, not text): " + nw?.Message);
+            Ok(kp.Any(p => p.Mod == "patchnewer" && p.NeedsKit == "0.2.1"), "a newer patch version is newer");
+            Ok(info.Any(x => x.Contains("junk") && x.Contains("not a version")), "an unreadable version is logged, the mod loads");
+            Ok(StoryMod.Discover(k, new List<ModProblem>()).Count == 6, "without a kit version (offline tools) nothing is checked");
+            Ok(KitVersion.Compare("1.0", "0.9.9") > 0 && KitVersion.Compare("0.2.0-beta", "0.2.0") == 0 && KitVersion.Compare("v0.3", "0.2.9") > 0, "version compare");
+        }
     }
 
     static void Robustness()
@@ -1754,6 +1776,16 @@ static class SelfTest
             Ok(!tag.Contains("</noparse><size") , "a name's tags are shown as written: " + tag);
             var longName = MenuMarkerText.Make("0.1.0", S(new MenuMarkerText.Mod(new string('x', 90), "1", true)));
             Ok(longName.Length < 120 && longName.Contains("..."), "a long name is shortened");
+
+            // A mod that needs a newer kit: its own line, telling the player to update; not "failed to load".
+            var nk = S(zw, new MenuMarkerText.Mod("future", "", false)); nk.ProblemFiles = 1; nk.NeedNewerKit.Add(("The Future Mod", "0.3.0"));
+            var nkt = MenuMarkerText.Make("0.2.0", nk);
+            Ok(nkt.Contains("<noparse>The Future Mod</noparse> needs Story Kit <noparse>0.3.0</noparse> · update the Story Kit to play it") && !nkt.Contains("failed to load") && !nkt.Contains("loaded with problems"),
+                "a mod needing a newer kit: " + nkt);
+            var nk2 = S(zw, new MenuMarkerText.Mod("a", "", false), new MenuMarkerText.Mod("b", "", false), new MenuMarkerText.Mod("broken", "", false));
+            nk2.ProblemFiles = 3; nk2.NeedNewerKit.Add(("A", "0.10.0")); nk2.NeedNewerKit.Add(("B", "0.3.0"));
+            var nk2t = MenuMarkerText.Make("0.2.0", nk2);
+            Ok(nk2t.Contains("2 story mods need a newer Story Kit (up to <noparse>0.10.0</noparse>)") && nk2t.Contains("1 story mod failed to load"), "two too new, one broken: " + nk2t);
         }
     }
 

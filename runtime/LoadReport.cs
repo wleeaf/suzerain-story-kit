@@ -100,6 +100,7 @@ public static class LoadReport
                     .Select(p => p.Mod).Distinct(StringComparer.OrdinalIgnoreCase).Select(id => new MenuMarkerText.Mod(id, "", false)))
                 .ToList(),
             ProblemFiles = report.Count(r => Problems(r)),
+            NeedNewerKit = problems.Where(p => p.NeedsKit != null).Select(p => (p.ModName ?? p.Mod, p.NeedsKit)).ToList(),
         };
         Files.WriteAtomic(path, JsonSerializer.Serialize(doc, Files.JsonIndented));
         summary.State = MenuMarkerText.ReportState.Written;

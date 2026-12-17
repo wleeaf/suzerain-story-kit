@@ -8,6 +8,8 @@ namespace ModKit.Runtime;
 public sealed class ModProblem
 {
     public readonly string Mod, File, Message;
+    /// <summary>A mod skipped because it needs a newer Story Kit: the version it asks for, and its name for people.</summary>
+    public string NeedsKit, ModName;
     public ModProblem(string mod, string file, string message) { Mod = mod; File = file; Message = message; }
 }
 
@@ -16,6 +18,8 @@ public sealed class ModProblem
 public class StoryMod
 {
     public string Id, Name, Version, Dir;
+    /// <summary>mod.json's "requiresKit": the lowest Story Kit the mod needs (the editor works it out); null: none.</summary>
+    public string RequiresKit;
     public int Format;
     public bool Enabled = true;
     /// <summary>Game file name (without .json) → path of the mod's file for it.</summary>
@@ -36,7 +40,9 @@ public class StoryMod
     /// <summary>Every mod folder in <paramref name="modsDir"/>, in a fixed order (folder name, case-insensitive, then
     /// ordinal, so Windows, Proton and Linux agree). Folders that cannot load are left out and described in
     /// <paramref name="problems"/>; one bad folder never stops the others.</summary>
-    public static List<StoryMod> Discover(string modsDir, List<ModProblem> problems, Action<string> info = null)
+    /// <param name="kitVersion">The Story Kit's version (Plugin.Version): a mod whose "requiresKit" is newer is left out,
+    /// with a problem that names the version it needs (<see cref="ModProblem.NeedsKit"/>). Null: not checked.</param>
+    public static List<StoryMod> Discover(string modsDir, List<ModProblem> problems, Action<string> info = null, string kitVersion = null)
     {
         var mods = new List<StoryMod>();
         string[] dirs;
@@ -77,8 +83,20 @@ public class StoryMod
                     Version = Str(r, "version") ?? "0",
                     Format = r.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out var fi) ? fi : 1,
                     Enabled = !r.TryGetProperty("enabled", out var en) || en.ValueKind != JsonValueKind.False,
+                    RequiresKit = Str(r, "requiresKit"),
                 };
                 if (!m.Enabled) { info?.Invoke($"{m.Id}: disabled in mod.json, skipped."); continue; }
+                if (kitVersion != null && m.RequiresKit != null)
+                {
+                    if (KitVersion.Parse(m.RequiresKit) == null)
+                        info?.Invoke($"{m.Id}: mod.json's requiresKit \"{m.RequiresKit}\" is not a version; not checked.");
+                    else if (KitVersion.Compare(m.RequiresKit, kitVersion) > 0)
+                    {
+                        problems.Add(new(m.Id, "mod.json", $"{m.Name} needs Story Kit {m.RequiresKit} or newer, and this game has Story Kit {kitVersion}. " +
+                            "Update the Story Kit (storykit.wleeaf.dev) to play it. Not loaded.") { NeedsKit = m.RequiresKit, ModName = m.Name });
+                        continue;
+                    }
+                }
                 if (m.Format > SupportedFormat) { problems.Add(new(m.Id, "mod.json", $"format {m.Format} is newer than this runtime ({SupportedFormat}); update the mod kit runtime. Not loaded.")); continue; }
                 var same = mods.FirstOrDefault(x => string.Equals(x.Id, m.Id, StringComparison.OrdinalIgnoreCase));
                 if (same != null)
@@ -139,6 +157,26 @@ public class StoryMod
 }
 
 /// <summary>File helpers shared by the runtime and the tests.</summary>
+/// <summary>Story Kit versions ("0.2.0"): the numbers compared one by one; a suffix ("-beta") is ignored.</summary>
+public static class KitVersion
+{
+    public static int[] Parse(string v)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(v ?? "", @"^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?\s*$");
+        if (!m.Success) return null;
+        int N(int g) => m.Groups[g].Success && int.TryParse(m.Groups[g].Value, out var n) ? n : 0;
+        return new[] { N(1), N(2), N(3) };
+    }
+
+    /// <summary>Negative when a is older than b; a version that isn't one counts as the oldest.</summary>
+    public static int Compare(string a, string b)
+    {
+        var x = Parse(a) ?? new[] { -1, 0, 0 }; var y = Parse(b) ?? new[] { -1, 0, 0 };
+        for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i].CompareTo(y[i]);
+        return 0;
+    }
+}
+
 public static class Files
 {
     /// <summary>JSON text the way the game writes its own files: UTF-8 kept as is, not \u-escaped.</summary>

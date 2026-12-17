@@ -11,7 +11,7 @@ namespace ModKit.Runtime;
 /// </summary>
 public static class Plugin
 {
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
     internal static IKitLog Log;
     /// <summary>The loader the kit runs on (KitLoader).</summary>
     internal static IKitHost Host;
@@ -30,7 +30,7 @@ public static class Plugin
         try
         {
             Directory.CreateDirectory(ModsDir);
-            Mods = StoryMod.Discover(ModsDir, Problems, s => Log.Msg(s));
+            Mods = StoryMod.Discover(ModsDir, Problems, s => Log.Msg(s), Version);
             foreach (var p in Problems) Log.Warning($"{p.Mod}: {p.Message}");
             Log.Msg($"{Mods.Count} story mod(s) in {ModsDir}: {string.Join(", ", Mods.Select(m => $"{m.Id} {m.Version}"))}");
         }

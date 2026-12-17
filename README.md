@@ -36,7 +36,7 @@ against the game's index, `tools/war-index.py`, `tools/run-headless.sh` and `rel
 
 ```
 StoryMods/<mod>/
-  mod.json                 {"id": "...", "name": "...", "version": "...", "format": 1}
+  mod.json                 {"id": "...", "name": "...", "version": "...", "format": 1, "requiresKit": "0.2.0"}
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
@@ -68,6 +68,11 @@ steps this or earlier mods have inserted. `remove` takes fragments out of their 
 Mods load in a fixed order (folder name, case-insensitive). A mod loads whole or not at all: if one of its files is
 broken, none of its files are merged, and the report says why. A folder nested twice (`StoryMods/x/x/mod.json`) and
 two mods with the same id are reported.
+
+`requiresKit` (optional) is the lowest Story Kit the mod needs; the editor works it out from what the mod uses
+(`editor/src/lib/kitversion.ts`). A Story Kit older than that (0.2.0 on; 0.1.0 doesn't read the field) leaves the mod
+out, says so in the load report, and the main menu's line tells the player to update the Story Kit. A mod without the
+field needs nothing.
 
 See `examples/hello` and `docs/veins-notes.md`.
 

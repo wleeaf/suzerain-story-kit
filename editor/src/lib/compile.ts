@@ -9,6 +9,7 @@ import type { WarIndex } from './warindex.ts';
 import { ACTIONS, gameAudio } from './rules.ts';
 import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { isNarration, joinHeading, splitHeading } from './kinds.ts';
+import { requiredKit } from './kitversion.ts';
 import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
@@ -29,6 +30,8 @@ export interface Compiled {
   graphs: Record<string, FlowGraph>;
   /** The mod's pictures (images/<name>.png): name → the PNG file, base64. */
   images: Record<string, string>;
+  /** The lowest Story Kit the mod needs (also mod.json's "requiresKit"), and what of the mod needs it. */
+  requires?: { version: string; because: string[] };
 }
 export interface FlowNode {
   Id: string; type: string; Parent: string; DisplayName?: string; Text?: string; MenuText?: string; Speaker?: string;
@@ -215,8 +218,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const finish = (manifest: any): Compiled => {
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
-    return { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
+    const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
       warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images };
+    // The lowest Story Kit the mod needs (lib/kitversion.ts): an older kit skips it and tells the player to update.
+    const need = requiredKit(mod, out);
+    out.manifest = { ...manifest, requiresKit: need.version };
+    out.requires = { version: need.version, because: need.because.map(f => f.what) };
+    return out;
   };
   const files: Record<string, { items: any[] }> = {};
   const add = (file: string, item: any) => (files[file] ??= { items: [] }).items.push(item);

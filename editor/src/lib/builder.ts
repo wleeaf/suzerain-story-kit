@@ -39,6 +39,8 @@ export interface BuildView {
   warnings: string[];
   graphs: Record<string, number>;
   variables: any[];
+  /** The lowest Story Kit the mod needs, and what of the mod needs it. */
+  requires?: { version: string; because: string[] };
 }
 
 export function deepFreeze<T>(x: T): T {
@@ -160,7 +162,7 @@ export class Builder {
       if (n === undefined) { n = this.nextGraph++; this.graphIds.set(g, n); }
       graphs[k] = n;
     }
-    return { problems: out.problems, errors: out.errors, warnings: out.warnings, graphs, variables: out.files._Variables?.items ?? [] };
+    return { problems: out.problems, errors: out.errors, warnings: out.warnings, graphs, variables: out.files._Variables?.items ?? [], requires: out.requires };
   }
 
   /** The files of the mod folder. */

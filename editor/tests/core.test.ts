@@ -43,6 +43,10 @@ import { usualMusic, trackName, conversationTrack } from '../src/lib/music.ts';
 import { recountOf } from '../src/lib/types/lasting.ts';
 import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 import { paintPreview } from '../src/lib/mappaint.ts';
+import { NARRATION, TNL, conversationKinds, defaultKind, hasNarration, isNarration, joinHeading, kindLabel, splitHeading } from '../src/lib/kinds.ts';
+import { FIRST_KIT, KIT_FEATURES, compareVersions, parseVersion } from '../src/lib/kitversion.ts';
+import { alwaysOnly, textFields } from '../src/lib/types/textedit.ts';
+import { gameRecord } from '../src/lib/types/schema.ts';
 
 // The game's index (the runtime writes StoryMods/game-index.json from the player's game). Without it, the tests
 // that compile against it are skipped, with a note; the rest run.
@@ -2080,6 +2084,71 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
   ok(formatValue('1850', 'N0') === '1,850' && formatValue('-1234567', 'N0') === '-1,234,567' && formatValue('14', 'R') === 'XIV' && formatValue('x', '') === 'x', 'values in the editor’s formats');
   const read = firstReading([{ para: false, choices: [{ text: 'They took Zille' }] }, { para: false, choices: [{ text: ', at last.' }, { text: 'no' }] }, { para: true, choices: [{ text: '' }] }, { para: true, choices: [{ text: 'Then peace.' }] }]);
   ok(read === 'They took Zille, at last.\n\nThen peace.', 'a text of parts read with each part’s first choice: ' + JSON.stringify(read));
+}
+
+// ===================== The Neutral Lens: narration events, its kinds, panel texts; the Story Kit a mod needs =====================
+{
+  ok(conversationKinds(TNL).map(k => k[0]).join() === 'Work,Personal,Broadcast,Narration' && defaultKind(TNL) === 'Work', 'The Neutral Lens offers its own kinds: Work, Personal, Broadcast and narration events');
+  ok(conversationKinds('StoryPack_Rizia').some(k => k[0] === 'Administration') && !hasNarration('StoryPack_Rizia') && defaultKind('StoryPack_Rizia') === 'Administration', 'other stories keep the base game’s kinds and have no narration events');
+  ok(kindLabel('StoryPack_Rizia', 'Broadcast') === 'Broadcast' && kindLabel(TNL, 'Administration') === 'Government business', 'a kind of another story is still named');
+  const nc = newConversation('X_Walk', NARRATION);
+  ok(isNarration(nc) && nc.title === 'New narration event' && (nc.body[0] as any).speaker === 'Narrator' && nc.heading === '', 'a new narration event is told by the Narrator and has a heading');
+  ok(joinHeading(' Geopolitico ', 'Coverage Room') === 'Geopolitico|Coverage Room' && joinHeading('', '') === '' && splitHeading('A|B\r').join('/') === 'A/B' && splitHeading(undefined).join('/') === '/', 'headings join and split as the game writes them');
+  const old = migrateMod(JSON.parse(JSON.stringify({ ...newMod(TNL), conversations: [{ key: 'A', title: 'A', type: 'Work', body: [] }, { key: 'B', title: 'B', type: NARRATION, heading: 'P|S', body: [] }] })));
+  ok(old.conversations[0].heading === undefined && old.conversations[1].heading === 'P|S' && old.conversations[1].type === NARRATION, 'migrateMod keeps a narration event and adds no heading to a conversation');
+  ok(compareVersions('0.10.0', '0.2.0') > 0 && compareVersions('0.2', '0.2.0') === 0 && compareVersions('0.2.0-rc', '0.2.1') < 0 && compareVersions('x', '0.0.1') < 0 && parseVersion('soon') === null, 'kit versions compare by their numbers');
+  const unk = migrateMod(JSON.parse(JSON.stringify({ ...newMod(TNL), items: [{ id: 'i', type: 'from-a-newer-editor', key: 'K', title: 'T', mystery: { a: 1 } }] })));
+  ok(unk.items[0].type === 'from-a-newer-editor' && unk.items[0].mystery.a === 1, 'an item of an unknown type is kept as it is');
+}
+if (needIndex('The Neutral Lens: narration events, kinds and panel texts') && ix.storypacks.some((p: any) => p.NameInDatabase === TNL)) {
+  const tdx: any = process.env.MODKIT_TNL_DX ? JSON.parse(readFileSync(process.env.MODKIT_TNL_DX, 'utf8')) : null;
+  const m: any = newMod(TNL); m.id = 'tnl-test'; m.name = 'TNL test';
+  const n = newConversation('TnlTest_Walk', NARRATION);
+  Object.assign(n, { title: 'A Walk', heading: 'Old Town|Night', token: 'NeutralLens_Location_OldTown', placement: { mode: 'with', fragment: 'Turn01_DrinksWithTuomas' } });
+  n.body = [{ t: 'line', id: 'l1', speaker: 'Narrator', text: 'Lamps.' }, { t: 'line', id: 'l2', speaker: 'Narrator', text: 'Quay.', menu: 'Quay|Later' },
+    { t: 'choice', id: 'c1', options: [{ id: 'o1', menu: 'Go home.', text: '', cond: '', effects: '', body: [] }, { id: 'o2', menu: 'Stay.', text: '', cond: '', effects: '', body: [] }] }];
+  const w = newConversation('TnlTest_Desk', defaultKind(TNL));
+  Object.assign(w, { title: 'A Desk', token: 'NeutralLens_Location_Office', placement: { mode: 'with', fragment: 'Turn01_DrinksWithTuomas' } });
+  w.body = [{ t: 'line', id: 'l3', speaker: 'Narrator', text: 'Work.' }];
+  m.conversations.push(n, w);
+  const o = compile(m, ix, tdx);
+  const nar = o.files.NarrationData?.items ?? [], conv = o.files.ConversationData?.items ?? [];
+  ok(nar.length === 1 && nar[0].NameInDatabase === 'TnlTest_Walk' && nar[0].NarrationProperties.Title === 'A Walk' && !('TypeString' in nar[0].NarrationProperties) && !nar[0].ConversationProperties,
+    'a narration event compiles to the game’s NarrationData, with no kind');
+  ok(conv.length === 1 && conv[0].NameInDatabase === 'TnlTest_Desk' && conv[0].ConversationProperties.TypeString === 'Work', 'a Work conversation compiles with its kind (the map icon and colour)');
+  const frags = o.files.FlowDialogueFragmentData.items, byText = (t: string) => frags.find((f: any) => f.Text === t);
+  ok(byText('Lamps.').MenuText === 'Old Town|Night' && byText('Quay.').MenuText === 'Quay|Later' && byText('Go home.').MenuText === 'Go home.' && byText('Work.').MenuText === '',
+    'narration lines get the event’s heading unless they have their own; the player’s options and conversations keep theirs');
+  ok(o.manifest.requiresKit === '0.2.0' && o.requires?.because.includes('narration events'), 'a mod with a narration event needs Story Kit 0.2.0: ' + o.manifest.requiresKit);
+  n.heading = '';
+  n.body = n.body.slice(0, 1);
+  ok(compile(m, ix, tdx).warnings.some(t => t.includes('heading')), 'a narration event without a heading is warned about');
+  const plain: any = newMod(TNL); plain.id = 'plain'; plain.name = 'Plain';
+  ok(compile(plain, ix).manifest.requiresKit === FIRST_KIT, 'a mod using nothing new needs the first Story Kit');
+  KIT_FEATURES.push({ version: '9.0.0', what: 'test', uses: mm => mm.id === 'plain' });
+  ok(compile(plain, ix).manifest.requiresKit === '9.0.0', 'the newest feature a mod uses sets the kit it needs');
+  KIT_FEATURES.pop();
+  if (tdx) {
+    const t: any = newMod(TNL); t.id = 'tnl-texts'; t.name = 'TNL texts';
+    const te = typeById('textedit')!;
+    const add = (target: string, field: string, extra: any = {}) => { const it: any = newItem(t, te, field); Object.assign(it, { target, field, text: 'New', mode: 'replace', when: 'always' }, extra); t.items.push(it); return it; };
+    add('AssignmentEntryData/CorrespondentAssignmentEntry_Agnolia', 'AssignmentEntryProperties.Description');
+    add('CarouselChoiceOptionData/Option_Origin_ImmigrantFamily', 'CarouselChoiceOptionProperties.Title', { mode: 'append' });
+    add('HUDTextStatData/NeutralLens_HUDTextStat_Ratings', 'HUDTextStatProperties.BadText');
+    const ot = compile(t, ix, tdx);
+    const desk = ot.files.AssignmentEntryData?.items[0], opt = ot.files.CarouselChoiceOptionData?.items[0], hud = ot.files.HUDTextStatData?.items[0];
+    ok(ot.errors.length === 0 && desk?.$patch && desk.AssignmentEntryProperties.Description === 'New' && /^[0-9a-f]{8}$/.test(desk.$expect['AssignmentEntryProperties.Description']),
+      'a desk’s text is rewritten by a patch that expects the game’s text: ' + ot.errors.join(' / '));
+    ok(opt?.$appendText?.['CarouselChoiceOptionProperties.Title'] === ' New' && hud?.HUDTextStatProperties.BadText === 'New', 'a Prologue Choices option is added to (after a space) and a Ratings word replaced');
+    ok(textFields(gameRecord(tdx, 'HUDTextStatData/NeutralLens_HUDTextStat_Ratings')?.fields).map(f => f.label).includes('Word for a low level'), 'the Ratings words are offered in plain words');
+    ok(alwaysOnly('GraphPanelData/Graph_TVRatings') && !alwaysOnly('NewsData/X'), 'panel texts are changed for good only');
+    add('GraphPanelData/Graph_TVRatings', 'GraphPanelProperties.Subtitle', { when: 'rule', rule: 'true' });
+    add('AssignmentPanelData/CorrespondenceAssignmentPanel', 'AssignmentPanelProperties.Title', { mode: 'hide' });
+    const bad = compile(t, ix, tdx);
+    ok(bad.errors.some(e => e.includes('for good')) && bad.errors.some(e => e.includes('can’t be hidden')) && !bad.errors.some(e => e.includes('decision')) && !bad.files.GraphPanelData && !(bad.files._Variables?.items ?? []).length,
+      'a panel text can’t wait on a rule or be hidden, and nothing is made for it: ' + bad.errors.join(' / '));
+    ok(compile(t, ix, tdx).manifest.requiresKit === '0.2.0', 'rewritten panel texts need Story Kit 0.2.0 (its dialogue index lists them)');
+  } else skipped.push('The Neutral Lens panel texts (MODKIT_TNL_DX=<a format-9 dialogue-index-StoryPack_Stories_NeutralLens.json>)');
 }
 
 if (skipped.length) console.log(`note: ${skipped.length} groups of tests need the game's index and were skipped (npm test -- <game folder>/StoryMods/game-index.json runs them):\n${skipped.map(x => '  skipped: ' + x).join('\n')}`);

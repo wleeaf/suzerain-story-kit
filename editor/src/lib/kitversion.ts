@@ -1,0 +1,52 @@
+// The lowest Story Kit a mod needs. A built mod records it in mod.json ("requiresKit"), worked out from the features it
+// uses; a Story Kit older than that skips the mod and tells the player to update (runtime StoryMod.Discover and the main
+// menu's line, MenuMarkerText). A mod without the field needs nothing, so mods built before it existed load as before.
+// Kits before 0.2.0 don't read the field at all: they load every mod.
+//
+// When a runtime release adds something the editor can write (a new kind of record the runtime has to build, a new op
+// or kit file), add the feature here with the version that first has it, so mods that use it say so.
+import type { Mod } from './model.ts';
+import type { Compiled } from './compile.ts';
+import { isNarration } from './kinds.ts';
+import { PANEL_FILES } from './types/textedit.ts';
+
+/** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
+export const KIT_VERSION = '0.2.0';
+/** The first Story Kit; a mod using nothing newer needs this one. */
+export const FIRST_KIT = '0.1.0';
+
+export interface KitFeature {
+  /** The first Story Kit with it. */
+  version: string;
+  /** What it is, in plain words, for the editor's note on the mod's page. */
+  what: string;
+  uses: (mod: Mod, out: Compiled) => boolean;
+}
+
+/** Features newer than the first Story Kit. Tests may add to it. */
+export const KIT_FEATURES: KitFeature[] = [
+  // Proven in the game with 0.2.0 (and its playtest opens them); never tried on 0.1.0.
+  { version: '0.2.0', what: 'narration events', uses: mod => mod.conversations.some(isNarration) },
+  // The dialogue index of 0.2.0 lists these texts, so writers can pick them; the merge itself is the first kit's.
+  { version: '0.2.0', what: 'rewritten texts of the game’s panels, map and top bar',
+    uses: mod => mod.items.some(i => i.type === 'textedit' && PANEL_FILES.includes(String(i.target ?? '').split('/')[0])) },
+];
+
+/** A version's numbers ("0.2.0" → [0, 2, 0]); null when it isn't one. A suffix ("-beta") is ignored. */
+export function parseVersion(v: string): number[] | null {
+  const m = /^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?\s*$/.exec(v ?? '');
+  return m ? [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)] : null;
+}
+/** Compares two versions: negative when a is older than b. Versions that aren't versions count as the oldest. */
+export function compareVersions(a: string, b: string): number {
+  const x = parseVersion(a) ?? [-1, 0, 0], y = parseVersion(b) ?? [-1, 0, 0];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
+
+/** The lowest Story Kit a mod needs, and the features that need more than the first. */
+export function requiredKit(mod: Mod, out: Compiled): { version: string; because: KitFeature[] } {
+  const because = KIT_FEATURES.filter(f => { try { return f.uses(mod, out); } catch { return false; } });
+  const version = because.reduce((v, f) => compareVersions(f.version, v) > 0 ? f.version : v, FIRST_KIT);
+  return { version, because: because.filter(f => f.version === version) };
+}

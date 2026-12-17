@@ -189,7 +189,10 @@
           <button class="primary" onclick={downloadNow} disabled={!build.out || zipping}>Download {app.mod.id}-{app.mod.version}.zip</button>
           <a class="btn" href="#/test">How to install and test it</a>
         </div>
-        {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>{/if}
+        {#if !build.out}<p class="hint">{app.index ? 'Preparing your mod…' : 'Connect your game first (Set up, step 3): the editor needs it to build the mod.'}</p>
+        {:else if build.out.requires}
+          <p class="hint">Players need the Story Kit {build.out.requires.version} or newer{build.out.requires.because.length ? ` (for its ${build.out.requires.because.join(' and ')})` : ''}. An older kit skips the mod and tells them to update.</p>
+        {/if}
         <p class="hint">Your work is kept only in this browser, so the zip you download is your backup: download it now and then. It holds the whole project, pictures too, and you can open it here again on any computer.</p>
         <OpenMod />
         <div class="row">
