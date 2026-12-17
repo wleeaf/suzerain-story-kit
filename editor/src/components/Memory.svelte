@@ -52,7 +52,7 @@
     <div class="items">
       {#each app.mod.variables as v, i}
         <div class="item" class:bool={v.type === 'Boolean'}>
-          <span class="kind" aria-hidden="true"><small>Item</small>{String(i + 1).padStart(2, '0')}<em>{v.type === 'Boolean' ? 'Y/N' : v.type === 'Integer' ? 'No.' : 'Text'}</em></span>
+          <span class="kind" aria-hidden="true">{i + 1}</span>
           <div class="boxes grid">
             <label class="box name"><span>Name</span>
               <input value={drafts[i] ?? short(v.name)} oninput={e => { const t = e.target as HTMLInputElement; const c = t.value.replace(/[^A-Za-z0-9_]/g, ''); if (c !== t.value) t.value = c; drafts[i] = c; }}
@@ -95,24 +95,16 @@
 
 <style>
   .mem { max-width: 56rem; margin: 0 auto; }
-  .items { display: flex; flex-direction: column; gap: 1rem; margin: 1.4rem 0 1.1rem; }
-  .item { position: relative; display: grid; grid-template-columns: 4.2rem 1fr; animation: rise .3s var(--ease) backwards; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-  .kind { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; border: 1px solid var(--rule); border-right: none; background: var(--k-set);
-          color: var(--on-fill); font: 800 1.6rem/1 var(--stencil); }
-  .bool .kind { background: var(--k-choice); }
-  .kind small { font: 700 .82rem/1 var(--caps); opacity: .85; }
-  .kind em { font: 700 .82rem/1 var(--caps); font-style: normal; opacity: .9; }
-  .grid { grid-template-columns: 1.4fr .9fr .8fr; background: color-mix(in srgb, var(--surface) 35%, transparent); }
+  .items { display: flex; flex-direction: column; gap: .7rem; margin: 1.4rem 0 1.1rem; }
+  .item { position: relative; display: grid; grid-template-columns: 2.4rem 1fr; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: .55rem .7rem .7rem 0; }
+  .kind { padding-top: .2rem; text-align: center; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .grid { grid-template-columns: 1.4fr .9fr .8fr; border: none; padding: 0; background: none; }
   .note { grid-column: 1 / -1; }
   .box small.bad { color: var(--bad); }
-  .del { position: absolute; right: .2rem; top: -1.7rem; }
+  .del { position: absolute; right: .4rem; top: .3rem; }
   .del:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
-  .item + .item { margin-top: 1rem; }
   .search { margin-top: .6rem; }
-  .search input { font-size: 1.05rem; }
   table { margin-top: .9rem; font-size: .92rem; }
-  td b { font-family: var(--type); }
   td code { font-size: .78rem; }
-  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .item { grid-template-columns: 1fr; } .kind { flex-direction: row; gap: .5rem; padding: .3rem; border-right: 1px solid var(--rule); border-bottom: none; font-size: 1.1rem; } }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .item { grid-template-columns: 1.8rem 1fr; } }
 </style>

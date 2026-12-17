@@ -143,7 +143,8 @@
   .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
   .steps li { counter-increment: s; display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .steps li::before { content: counter(s); color: var(--faint); width: 1.2em; flex: none; }
-  .steps a { flex: 1; color: var(--text); }
+  .steps a { flex: 1; color: var(--text); text-decoration: none; }
+  .steps a:hover { color: var(--accent-2); text-decoration: underline; }
   .steps small.ok { color: var(--good); }
   @media (max-width: 1100px) { .start { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 28px 28px 48px; } .aside { max-width: 620px; } }
   @media (max-width: 600px) {
