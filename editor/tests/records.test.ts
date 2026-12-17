@@ -307,6 +307,12 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   talk.items.push(...structuredClone(m.items.filter(i => i.key === 'RecTest_Char')));
   ok(modCharacters(talk).some(c => c.name === 'RecTest_Char'), 'listed among the speakers of a project');
   ok(o.manifest.requiresKit === '0.3.0', 'needs Story Kit 0.3.0');
+  // A picture field naming a picture of the mod that isn't uploaded.
+  const pic = project();
+  record(pic, 'Face', { key: 'RecTest_Face', autoKey: false, mode: 'new', file: 'CharacterData', record: 'Lucian Galade', changes: [ch('CharacterData', 'Lucian Galade', { op: 'set', path: 'CharacterProperties.PortraitImagePath', value: 'mod:rec-test/face' })] });
+  ok(compile(pic, ix2).errors.some(e => e.includes('“face” isn’t uploaded')), 'a picture of the mod that isn’t uploaded is an error');
+  pic.images = [{ name: 'face', w: 278, h: 278, data: '' } as any];
+  ok(!compile(pic, ix2).errors.some(e => e.includes('isn’t uploaded')), 'an uploaded one is fine: ' + compile(pic, ix2).errors.join(' / '));
 }
 
 // ---- Places in a list after the item's own removals (COVERAGE 3.3) ----

@@ -247,6 +247,9 @@ export const recordedit: ContentType = {
         const why = kind ? typedProblem(kind, c.value, enums) : null;
         if (why) ctx.err(`${where} ${why}.`);
         if (kind === 'rule') ctx.checkExpr(`The new rule of ${where}`, String(c.value ?? ''), 'condition');
+        // A picture of the mod is "mod:<mod id>/<name>" (lib/images.ts): one that isn't uploaded shows nothing.
+        const pic = kind === 'image' && typeof c.value === 'string' && c.value.startsWith(`mod:${ctx.mod.id}/`) ? c.value.slice(ctx.mod.id.length + 5) : null;
+        if (pic !== null && !(ctx.mod.images ?? []).some(i => i.name === pic)) ctx.err(`${where}: the picture “${pic}” isn’t uploaded in your mod. Upload it under Pictures, or pick another.`);
         if (kind === 'lua') ctx.checkExpr(`The new changes of ${where}`, String(c.value ?? ''), 'instruction');
         if (kind.startsWith('ref:') && typeof c.value === 'string' && c.value && !hasRecord(rx, refFiles(kind), c.value) && !ctx.mod.items.some(i => i.key === c.value) && !ctx.mod.conversations.some(x => x.key === c.value))
           ctx.warn(`${where} names “${c.value}”, which is neither ${refWords(kind)} of ${ctx.storyName} nor part of your mod.`);

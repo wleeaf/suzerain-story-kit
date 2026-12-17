@@ -7,7 +7,10 @@
   import ChangeEditor from './ChangeEditor.svelte';
   import VarPicker from './VarPicker.svelte';
   import NumberInput from './NumberInput.svelte';
-  import { app, rxFor, rxAll } from '../lib/state.svelte.ts';
+  import ImageField from './ImageField.svelte';
+  import { app, rxFor, rxAll, dxFor } from '../lib/state.svelte.ts';
+  import { gamePictures } from '../lib/dialogue.ts';
+  import { imageKey } from '../lib/images.ts';
   import { blankLike, refFiles, fieldLabel, fieldsOf, fileName, isList, isScalar, recordLabel, referencesTo, rxEntry, rxRecord, valueAt, type FieldKind, type RxFile } from '../lib/records.ts';
   import { describeChange, makeChange, refreshChanges, staleChanges, typedProblem, type RecChange, type RecOp } from '../lib/types/recordedit.ts';
   import { storyName } from '../lib/gameindex.ts';
@@ -108,6 +111,25 @@
     return out;
   };
   const problem = (kind: FieldKind, v: unknown) => kind ? typedProblem(kind, v, enums) : null;
+  /** The game's pictures a picture field can name: every one the game's records of these stories name in a picture
+   *  field, and the prologue pictures (made only when a picture field is changed). The mod's own: ImageField. */
+  const pictures = $derived.by(() => {
+    const out: { value: string; label: string; detail: string }[] = [];
+    const seen = new Set<string>();
+    const add = (v: unknown, detail: string) => { if (typeof v === 'string' && v.trim() && !seen.has(v)) { seen.add(v); out.push({ value: v, label: v, detail }); } };
+    const walk = (v: unknown, parts: string[], detail: string): void => {
+      if (!parts.length) { add(v, detail); return; }
+      const [p, ...rest] = parts;
+      if (p === '*') { if (Array.isArray(v)) for (const x of v) walk(x, rest, detail); }
+      else if (v && typeof v === 'object') walk((v as any)[p], rest, detail);
+    };
+    for (const r of sources) for (const e of r.files) {
+      const paths = Object.entries(e.fields).filter(([, k]) => k === 'image').map(([p]) => p.split('.'));
+      if (paths.length) for (const x of e.records) for (const p of paths) walk(x, p, `The game’s · ${fileName(e.file).toLowerCase()}`);
+    }
+    for (const v of gamePictures([dxFor(app.mod.pack)])) add(v, 'The game’s · a prologue picture');
+    return out;
+  });
   /** The rows shown, each marked when it starts a list element (a heading with "Take it out" goes before it). */
   const visibleRows = $derived.by(() => {
     const q = filter.trim().toLowerCase();
@@ -127,6 +149,13 @@
   {:else if kind === 'bool'}<select bind:value={() => get() ? 'yes' : 'no', v => set(v === 'yes')}><option value="yes">yes</option><option value="no">no</option></select>
   {:else if kind.startsWith('enum:')}<select bind:value={get, set}>{#each enums[kind.slice(5)] ?? [] as v}<option value={v}>{v}</option>{/each}</select>
   {:else if kind.startsWith('ref:') || kind.startsWith('refs:')}<Typeahead bind:value={get, set} options={refOptions(refFiles(kind))} placeholder="Pick one" />
+  {:else if kind === 'image'}
+    {@const mine = `mod:${app.mod.id}/`}
+    <div class="pic">
+      <ImageField id="{uid}-pic" empty="Not one of yours" bind:value={() => String(get() ?? '').startsWith(mine) ? String(get()).slice(mine.length) : '', v => set(v ? imageKey(app.mod, v) : '')} />
+      <Typeahead value={String(get() ?? '').startsWith(mine) ? '' : get()} options={pictures} placeholder="Or a picture of the game" onpick={o => set(o.value)} empty="No record of the game names a picture here." />
+      <input bind:value={get, set} aria-label="The picture’s name" placeholder="Or type its name" />
+    </div>
   {:else if kind === 'text' || (typeof get() === 'string' && get().length > 60)}<textarea rows="4" bind:value={get, set}></textarea>
   {:else}<input bind:value={get, set} />{/if}
 {/snippet}
@@ -278,4 +307,5 @@
   .at { display: inline-flex; gap: .3rem; align-items: center; }
   .badtext { color: var(--bad); margin: .2rem 0 0; }
   textarea { width: 100%; }
+  .pic { display: flex; flex-direction: column; gap: .3rem; }
 </style>
