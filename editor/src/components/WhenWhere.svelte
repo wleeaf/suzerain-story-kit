@@ -9,6 +9,9 @@
   import { hasOrder, newOrder, type Anchor, type Order } from '../lib/model.ts';
   import { typeById } from '../lib/types/index.ts';
   import { sources } from '../lib/types/schema.ts';
+  import { TNL } from '../lib/kinds.ts';
+  /** A place of each story's map, for the picker's example. */
+  const EXAMPLE_PLACE: Record<string, string> = { StoryPack_Rizia: 'Porte Drazon', StoryPack_Main: 'Lachaven', [TNL]: 'Old Town' };
 
   let { placement = $bindable(), token = $bindable(), condition = $bindable(), order = $bindable(), canOrder = false, self, n = 1, word = 'conversation', openedBy = '', extra }: {
     placement: Anchor | null; token: string; condition: string;
@@ -86,8 +89,8 @@
   </div>
   <div class="srow">
     <span class="slab"><i aria-hidden="true">{n + 1}.</i>On the map at</span>
-    <div class="sctl"><div class="grow"><Typeahead bind:value={token} options={places} placeholder="Pick a place, e.g. Porte Drazon" /></div>
-      <small>A city, country or event of the map. Buildings are in their city{app.mod.pack === 'StoryPack_Rizia' ? ': the palace, Palas Rezna, is in Porte Drazon' : ''}.</small></div>
+    <div class="sctl"><div class="grow"><Typeahead bind:value={token} options={places} placeholder="Pick a place, e.g. {EXAMPLE_PLACE[app.mod.pack] ?? places[0]?.label ?? 'a city'}" /></div>
+      <small>{app.mod.pack === TNL ? 'A place, a country or an event of the map.' : 'A city, country or event of the map. Buildings are in their city'}{app.mod.pack === 'StoryPack_Rizia' ? ': the palace, Palas Rezna, is in Porte Drazon.' : app.mod.pack === TNL ? '' : '.'}</small></div>
   </div>
   {@render extra?.(n + 2)}
   <details class="cond">

@@ -117,7 +117,7 @@
         {#if ownTracks.length}<optgroup label="This story’s tracks">{#each ownTracks as t}<option value={t}>{trackName(t)} ({t})</option>{/each}</optgroup>{/if}
         {#if otherTracks.length}<optgroup label={ownTracks.length ? 'Other stories’ tracks' : 'The game’s tracks'}>{#each otherTracks as t}<option value={t}>{trackName(t)} ({t})</option>{/each}</optgroup>{/if}
       </select>
-      <small>{playing === 'stop' ? 'The music fades out when the conversation opens.'
+      <small>{playing === 'stop' ? `The music fades out when the ${narration ? 'narration event' : 'conversation'} opens.`
         : playing ? `Plays “${trackName(playing)}” (${playing}) from the first line, looping, until other music plays. The game’s own conversations each start with a track like this.`
         : 'It plays no music of its own: the map’s music goes on, as before it opened.'}</small>
     </label>

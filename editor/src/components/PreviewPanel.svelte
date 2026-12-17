@@ -7,6 +7,7 @@
   import { friendly } from '../lib/vars.svelte.ts';
   import { ms } from '../lib/motion.ts';
   import Typed from './Typed.svelte';
+  import { NARRATION } from '../lib/kinds.ts';
 
   let { convKey }: { convKey: string } = $props();
   let log = $state<Step[]>([]);
@@ -23,6 +24,8 @@
   // the player characters: only their lines are the player's choices (a narration event's lines carry its heading)
   const players = $derived(new Set((app.index?.entities.CharacterData ?? []).filter(c => c.player).map(c => c.id)));
   const graph = $derived(graphOf(convKey));
+  /** What it is, in the messages: a narration event of the mod, or a conversation. */
+  const what = $derived(app.mod.conversations.find(c => c.key === convKey)?.type === NARRATION ? 'narration event' : 'conversation');
   // A game conversation after a mod's edits always plays (an edit that doesn't fit is left out, as in the game).
   const blocked = $derived(!convKey.startsWith('edit:') && (build.out?.problems ?? []).some(p => p.level === 'error' && p.conv === app.mod.conversations.findIndex(c => c.key === convKey)));
   const reads = $derived.by(() => {
@@ -87,11 +90,11 @@
   <div class="feed" bind:this={box}>
     <div class="telex strip" class:idle={waiting === 'idle' || !graph || blocked}>
       {#if !app.index}
-        <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Connect your game (in Set up) to play this conversation.</p>
+        <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Connect your game (in Set up) to play this {what}.</p>
       {:else if !graph || blocked}
-        <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Fix the red problems below to play this conversation.</p>
+        <p class="sys warn"><span class="glyph" aria-hidden="true">!</span>Fix the red problems below to play this {what}.</p>
       {:else if waiting === 'idle'}
-        <p class="sys"><span class="glyph" aria-hidden="true">▶</span>Press Play to read the conversation as the player will.</p>
+        <p class="sys"><span class="glyph" aria-hidden="true">▶</span>Press Play to read the {what} as the player will.</p>
       {/if}
       {#key run}
       {#each log as s, i}
@@ -112,7 +115,7 @@
         {:else if s.k === 'call'}
           <p class="mem" style="--d: {delays[i] ?? 0}ms">+++ {s.text}</p>
         {:else if s.k === 'end'}
-          <p class="end" style="--d: {delays[i] ?? 0}ms">— The conversation ends —</p>
+          <p class="end" style="--d: {delays[i] ?? 0}ms">— The {what} ends —</p>
         {:else}
           <p class="err" style="--d: {delays[i] ?? 0}ms">{s.message}</p>
         {/if}

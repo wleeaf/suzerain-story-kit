@@ -51,7 +51,7 @@
   <dl class="faq">
     <div><dt>Is it safe for my game?</dt><dd>Yes. Mods live in their own folder and none of the game’s files are changed. Delete the kit’s files and the game is exactly as before. Saves are never touched.</dd></div>
     <div><dt>Does it share my work?</dt><dd>No. Everything stays in this browser and on your computer until you decide to share your mod.</dd></div>
-    <div><dt>What do I need?</dt><dd>Suzerain 4.0 on Steam, on Windows 10 or 11, Linux or Steam Deck. macOS isn’t supported. Mods can add to Sordland or Rizia.</dd></div>
+    <div><dt>What do I need?</dt><dd>Suzerain 4.0 on Steam, on Windows 10 or 11, Linux or Steam Deck. macOS isn’t supported. Mods can add to Sordland, Rizia or The Neutral Lens.</dd></div>
     <div><dt>Is it official?</dt><dd>No. It’s a fan project, not made or endorsed by Torpor Games.</dd></div>
   </dl>
 </div>
