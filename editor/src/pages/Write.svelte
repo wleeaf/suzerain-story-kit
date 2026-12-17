@@ -5,7 +5,7 @@
   import { TYPES, typeById, type ContentType } from '../lib/types/index.ts';
   import { forgetToggles, goNow, addItem, addConversation, panel, setPanel } from '../lib/write.svelte.ts';
   import { hasNarration } from '../lib/kinds.ts';
-  import { storyPacks } from '../lib/gameindex.ts';
+  import { storyName, storyPacks } from '../lib/gameindex.ts';
   import { FIRST_KIT, compareVersions } from '../lib/kitversion.ts';
   import ConversationEditor from '../components/ConversationEditor.svelte';
   import ItemForm from '../components/ItemForm.svelte';
@@ -90,7 +90,7 @@
   <label class="box"><span>Story</span>
     <select bind:value={app.mod.pack} disabled={!packs.length}>
       {#each packs as p}<option value={p.NameInDatabase}>{p.DisplayName}</option>{/each}
-      {#if !packs.length}<option value={app.mod.pack}>{app.mod.pack.replace('StoryPack_', '')}</option>{/if}
+      {#if !packs.length}<option value={app.mod.pack}>{storyName(app.index, app.mod.pack)}</option>{/if}
     </select><small>Your conversations happen in this story. The lessons use Rizia.{#if !packs.length} Connect the game to choose another.{/if}</small></label>
 {/snippet}
 

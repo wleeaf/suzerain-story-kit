@@ -66,6 +66,13 @@ export function storyPacks(ix: GameIndex | null | undefined, keep?: string): Gam
     || ix.gameflow.some(g => g.StoryPack === p.NameInDatabase && g.Turns.length > 0));
 }
 
+/** The stories of the game in 4.0, for their names before the game index is connected. */
+const KNOWN_STORIES: Record<string, string> = { StoryPack_Main: 'Sordland', StoryPack_Rizia: 'Rizia', StoryPack_Stories_NeutralLens: 'The Neutral Lens' };
+/** A story's name as the game shows it: the index's, or a known story's, or the pack's name in words. */
+export function storyName(ix: GameIndex | null | undefined, pack: string): string {
+  return ix?.storypacks.find(p => p.NameInDatabase === pack)?.DisplayName ?? KNOWN_STORIES[pack] ?? pack.replace(/^StoryPack_/, '').replace(/_/g, ' ');
+}
+
 export function packDef(ix: GameIndex, pack: string) {
   return ix.storypacks.find(p => p.NameInDatabase === pack);
 }

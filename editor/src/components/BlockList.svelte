@@ -10,6 +10,7 @@
   import { untrack } from 'svelte';
   import { ms } from '../lib/motion.ts';
   import { joinHeading, splitHeading } from '../lib/kinds.ts';
+  import { storyName } from '../lib/gameindex.ts';
 
   let { blocks = $bindable(), depth = 0, inherit = '', prefix = '', sections = undefined, game = undefined, headings = undefined }:
     { blocks: Block[]; depth?: number; inherit?: string; prefix?: string; sections?: Section[]; game?: GameLines;
@@ -37,7 +38,7 @@
     const rank = (c: any) => (c.packs?.includes(pack) ? 0 : c.name === 'Narrator' ? 1 : 2);
     const all = ix.entities.CharacterData ?? [];
     const story = 'This story';
-    const storyOf = (c: any) => rank(c) === 2 ? (c.packs ?? []).map((p: string) => ix.storypacks.find(s => s.NameInDatabase === p)?.DisplayName ?? p.replace('StoryPack_', '')) : [story];
+    const storyOf = (c: any) => rank(c) === 2 ? (c.packs ?? []).map((p: string) => storyName(ix, p)) : [story];
     const me = all.filter(c => c.player && c.packs?.includes(pack) && !/italic/i.test(c.name))
       .map(c => ({ value: c.name, label: 'You (the player character)', detail: 'The person the player plays', common: true, groups: { Story: [story] } }));
     return [...me, ...[...all].filter(c => !c.player)

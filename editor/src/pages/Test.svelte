@@ -2,7 +2,7 @@
   import { app, build, loadHandle, dxFor } from '../lib/state.svelte.ts';
   import { download as save, writeFiles } from '../lib/exporter.ts';
   import { modFilesNow, modZipNow } from '../lib/sync.svelte.ts';
-  import { scheduleOf } from '../lib/gameindex.ts';
+  import { scheduleOf, storyName } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
   import { osPath } from '../lib/paths.ts';
   import type { Anchor, Item, Mod } from '../lib/model.ts';
@@ -14,7 +14,7 @@
 
   const out = $derived(build.out);
   const errors = $derived((out?.problems ?? []).filter(p => p.level === 'error').length);
-  const story = $derived(app.index?.storypacks.find(p => p.NameInDatabase === app.mod.pack)?.DisplayName ?? app.mod.pack.replace('StoryPack_', ''));
+  const story = $derived(storyName(app.index, app.mod.pack));
   const hasFS = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
   let saved = $state(''), saveErr = $state('');
 
