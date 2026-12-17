@@ -40,6 +40,7 @@ StoryMods/<mod>/
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
+  lang/<Language>.json     the mod's texts in one of the game's other languages (see Translations)
 ```
 
 `<File>` is a game database file name: `FlowDialogueFragmentData`, `ConversationData`, `_Variables`, ... Each item is
@@ -99,6 +100,43 @@ out, says so in the load report, and the main menu's line tells the player to up
 field needs nothing.
 
 See `examples/hello` and `docs/veins-notes.md`.
+
+### Translations
+
+The game lets a player pick Chinese, Japanese, Czech or Brazilian Portuguese (Options → Language). Every text it shows
+goes through its translation table, keyed by the text's record or flow node `Id` and where the text is in it
+(`0x0100006900001431.DecisionProperties.DecisionName`, `0x01000052000029B7.Text`); when the table has the key, the
+translation is shown, otherwise the English in the database. (In 4.0 the PC game loads no translation table at all, so
+for now every player reads English; the language setting changes nothing on its own.)
+
+Two things the Story Kit does about it (Story Kit 0.3.0):
+
+- **No stale translations.** A game text a mod changes is never shown in the game's old translation of it: when the
+  game starts in another language, the runtime notes which records and lines the mods changed (their texts compared
+  with the game's own), and for those it shows the mod's English unless a mod translates the new text. Texts the mods
+  left as they were keep the game's translation. A mod's own records and lines have ids of their own, which no game
+  translation has, so they show the mod's English.
+- **A mod's own translations.** `lang/<Language>.json` (`Chinese`, `Japanese`, `Czech`, `BrazilianPortuguese`):
+
+```
+{"texts": [
+  {"id": "0xB6B6...", "field": "Text", "expect": "<fingerprint of the English>", "text": "晚上好，陛下。"},
+  {"file": "DecisionData", "name": "Turn01_Decision_CoronationCelebrations", "field": "DecisionProperties.Title",
+   "source": "MOD DECISION: Coronation Party", "text": "模组决定：加冕派对"}]}
+```
+
+Each text names its record or line by `id` (or by `file` and `name` for a game record), the `field` it translates (as
+the editor writes it; only its `Id` is compared, so any field name works), and the English it translates: `source`, or
+`expect`, its fingerprint (`editor/src/lib/fingerprint.ts`, `fpText`). The translation is shown only while the English
+the game would show is that text, so a mod that rewrites the text later (or another mod that changes it again) never
+shows a translation of words that are no longer there. When two mods translate the same text the later one wins. A
+broken entry is reported and skipped; a lang file that is not JSON is a warning, and the mod still loads.
+
+The editor's Translations page (under Story memory) lists the texts of the mod a player reads, with a box for each
+language; the compile writes `lang/` from it, and warns about translations of English the mod no longer has.
+
+Not covered yet: texts made of parts or versions (they are built while the story runs), texts that change only while
+a rule holds, `$appendText` additions to a game text, and texts in kit files (war operations, map places, ...).
 
 ### Changing the game's own content
 
@@ -651,7 +689,14 @@ folder before and after and says whether it is unchanged:
 ```
 SEED_SAVES=TurnSave_14-12-2026_00-55-11.json tools/run-headless.sh 'Playtest finished' 1500   # with "load": 4
 SEED_SAVES=TurnSave_01-12-2026_18-16-48.json tools/run-headless.sh 'Playtest finished' 1500   # a 3.1 save, carried over
-``` A war action `"lose": ["46"]` makes the
+```
+
+`GAME_LANG=Chinese` (or `Japanese`, `Czech`, `BrazilianPortuguese`) runs the game in that language: the run sets it in
+the test prefix's `playersettings.dat` (`tools/test-language.py`, which refuses the player's own prefix) and sets it
+back to English afterwards. For research, a file `StoryMods/.localisation-keys` (made in the last hour) makes the
+runtime write every text the game localizes to `StoryMods/localisation-keys.txt`; its lines `Language<TAB>key<TAB>text`
+put texts into the game's own translation table (which the PC game doesn't ship), and a line `nofix` shows the game's
+choice as it would be without the Story Kit's stale-translation fix. A war action `"lose": ["46"]` makes the
 enemy take a tile, as `"capture"` makes the player take one. `"pan": "front"` checks the war map camera with real keyboard and mouse input (zoom, screen edge, drag, keys, the view on
 the map); at a deployment it then deploys `"deploys"` units one after another (default 3), moving the camera with
 the keys between them, and fails if the view moves after a deployment. `"show": "overview:Military/0/Brenas"` opens an Overview page, writes the entries it lists to the transcript, and selects and scrolls to the one whose title holds the text. An action `{"end": true}` ends the story as after the last turn: the epilogue (every line
