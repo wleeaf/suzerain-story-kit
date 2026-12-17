@@ -33,7 +33,12 @@ const graphs = new Graphs();
 const asked = new Map<string, number>();
 
 const post = (m: ToWorker) => worker?.postMessage(m);
-const send = (m: ModMessage) => { post({ ...m, n: ++sent } as ToWorker); return sent; };
+// (sends run inside the sync's effects: the save state is read untracked, or every save would run them again)
+const send = (m: ModMessage) => { post({ ...m, n: ++sent } as ToWorker); untrack(() => { if (savingOn && !saveState.pending) saveState.pending = true; }); return sent; };
+/** What the status bar says about saving: changes not saved yet, and when the last save finished (ms since 1970).
+ *  Only changes made after the project was loaded count (the first copy is saved only if something needs it). */
+export const saveState = $state({ pending: false, at: 0 });
+let savingOn = false;
 
 // What was sent since the worker last saved, for the journal a closing page writes (lib/journal.ts): each element's
 // last change, the project's own fields, the memory list, a list whose order changed, and a project just given.
@@ -46,6 +51,7 @@ const journalKey = JOURNAL_PREFIX + Math.random().toString(36).slice(2, 10);
 let journaled = 0;
 function savedUpTo(n: number) {
   saved = Math.max(saved, n);
+  if (saved >= sent) untrack(() => { saveState.pending = false; saveState.at = Date.now(); });
   for (const [el, at] of changed) if (at <= saved) changed.delete(el);
   if (journaled && journaled <= saved) { try { localStorage.removeItem(journalKey); } catch { /* none */ } journaled = 0; }
 }
@@ -199,7 +205,7 @@ export function startSync() {
     });
   });
   // Saving starts once the first copy is on its way (the effects above run first).
-  queueMicrotask(() => setTimeout(() => post({ t: 'save', ...saveMode() }), 0));
+  queueMicrotask(() => setTimeout(() => { post({ t: 'save', ...saveMode() }); savingOn = true; }, 0));
 }
 
 /** A graph of the last build ("edit:<key>" for a game conversation after the mod's edits): fetched from the worker

@@ -1,5 +1,17 @@
 <script lang="ts">
+  // Help: how to do the common things, the words, questions. #/help/<topic> opens it at a topic (the search in the top
+  // bar lists them: lib/search.ts HELP_TOPICS).
   import OpenMod from '../components/OpenMod.svelte';
+  import { route } from '../lib/router.svelte.ts';
+  const topic = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
+  $effect(() => {
+    if (!topic) return;
+    const el = document.getElementById(`help-${topic}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'start' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1600);
+  });
 </script>
 
 
@@ -9,21 +21,21 @@
 
   <h2>How do I…</h2>
   <div class="qa how">
-    <section><h3>Make something happen on a certain turn?</h3>
+    <section id="help-make-something-happen-on-a-certain-turn"><h3>Make something happen on a certain turn?</h3>
       <p>In a rule (“Only available if”, “Publish when”, …), click <b>+ Add a test</b>, pick <b>Turn number</b> and choose <b>is</b> or <b>is at least</b> and the turn. To place a conversation or a decision in a turn, use <b>When and where</b>: type “turn 3” to see that turn’s events.</p></section>
-    <section><h3>React to a decree the player signed?</h3>
+    <section id="help-react-to-a-decree-the-player-signed"><h3>React to a decree the player signed?</h3>
       <p>In a rule, click <b>+ Add a test</b> and type the decree’s name, then pick <b>Decree signed: …</b>. The editor adds a yes/no memory item and a small game decree edit that sets it when the player signs the decree.</p></section>
-    <section><h3>Read or change Authority, Budget or Energy?</h3>
+    <section id="help-read-or-change-authority-budget-or-energ"><h3>Read or change Authority, Budget or Energy?</h3>
       <p>Pick them by name in any rule or change; the story’s key numbers come first in the list. A change of 1 to 3 is what the game’s own choices usually give or take.</p></section>
-    <section><h3>Change a line of one of the game’s conversations?</h3>
+    <section id="help-change-a-line-of-one-of-the-games-conver"><h3>Change a line of one of the game’s conversations?</h3>
       <p>In the left sidebar, under <b>Game edits › Game conversation edits</b>, click <b>+ New game conversation edit</b>. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
-    <section><h3>Add an answer to one of the game’s menus?</h3>
+    <section id="help-add-an-answer-to-one-of-the-games-menus"><h3>Add an answer to one of the game’s menus?</h3>
       <p>In a game conversation edit, click one of the menu’s answers (▸ You), or the line just before the menu, then <b>Add an option</b>. Write its button text and what follows. <a href="#/learn/convedit">Lesson</a></p></section>
-    <section><h3>Find a character, place or game value?</h3>
+    <section id="help-find-a-character-place-or-game-value"><h3>Find a character, place or game value?</h3>
       <p>Every box that asks for one is a list: click it and type part of a name. You never need to type the game’s internal names; the list shows them in small print if you want them.</p></section>
-    <section><h3>Use my own music or sounds?</h3>
+    <section id="help-use-my-own-music-or-sounds"><h3>Use my own music or sounds?</h3>
       <p>Upload Ogg Vorbis (.ogg) or WAV files under <a href="#/write/audio">Music and sounds</a>. They are then listed first wherever you pick music or a sound: “Play music” and “Play sound” in a change, a conversation’s music, a war’s map music. Music plays once, then loops; for a separate loop, upload a second file named like the first with <code>_Loop</code> at the end. MP3 doesn’t work in the game: save it as Ogg.</p></section>
-    <section><h3>Put my mod in the game and test it?</h3>
+    <section id="help-put-my-mod-in-the-game-and-test-it"><h3>Put my mod in the game and test it?</h3>
       <p>Download the zip (Write, at the bottom of the overview, or <a href="#/test">Test in game</a>, step 2). Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/&lt;your mod&gt;/mod.json</code> exists. Start a new campaign; <a href="#/test">Test in game</a> lists where to find each part of your mod.</p></section>
   </div>
 
@@ -49,37 +61,36 @@
 
   <h2>Questions</h2>
   <div class="qa">
-    <section><h3>Where is the game folder?</h3>
+    <section id="help-where-is-the-game-folder"><h3>Where is the game folder?</h3>
       <p>In Steam, right-click Suzerain → Manage → Browse local files. It is usually <code>C:\Program Files (x86)\Steam\steamapps\common\Suzerain</code> on Windows and <code>~/.local/share/Steam/steamapps/common/Suzerain</code> on Linux and Steam Deck. <a href="#/setup">Set up</a> has every step.</p></section>
-    <section><h3>Does it work on a Mac?</h3>
+    <section id="help-does-it-work-on-a-mac"><h3>Does it work on a Mac?</h3>
       <p>No. The Story Kit’s loader is a Windows program; it runs on Windows 10 and 11, and on Linux and Steam Deck through Proton.</p></section>
-    <section><h3>How do I turn mods off?</h3>
+    <section id="help-how-do-i-turn-mods-off"><h3>How do I turn mods off?</h3>
       <p>One mod: move its folder out of <code>StoryMods</code>. All of them: create an empty file named <code>disabled</code> in the <code>KitLoader</code> folder. <a href="#/setup">Set up</a> also says how to uninstall.</p></section>
-    <section><h3>Where is my work saved?</h3>
+    <section id="help-where-is-my-work-saved"><h3>Where is my work saved?</h3>
       <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2): the zip is your backup, pictures, music and sounds included.</p>
       <OpenMod /></section>
-    <section><h3>Can I work on two mods?</h3>
+    <section id="help-can-i-work-on-two-mods"><h3>Can I work on two mods?</h3>
       <p>One at a time. Download the current one, then click <b>Start a new mod</b> at the bottom of your mod’s overview in Write. Open the old one again from its zip or its folder in <code>StoryMods</code>.</p></section>
-    <section><h3>The game updated and my lists look wrong.</h3>
+    <section id="help-the-game-updated-and-my-lists-look-wrong"><h3>The game updated and my lists look wrong.</h3>
       <p>Start the game once so it writes a fresh <code>game-index.json</code>, then connect again in Set up, step 3.</p></section>
-    <section><h3>My conversation doesn’t appear.</h3>
+    <section id="help-my-conversation-doesnt-appear"><h3>My conversation doesn’t appear.</h3>
       <p>Follow step 4 on <a href="#/test">Test in game</a>. The usual causes are a doubled folder, an old save, or a rule that was false.</p></section>
-    <section><h3>Can I break my saves?</h3>
+    <section id="help-can-i-break-my-saves"><h3>Can I break my saves?</h3>
       <p>A campaign saved with your mod may refer to your conversations and memory. If you remove the mod, that campaign continues without them. Keep the mod installed for campaigns you started with it.</p></section>
-    <section><h3>Is this made by Torpor Games?</h3>
+    <section id="help-is-this-made-by-torpor-games"><h3>Is this made by Torpor Games?</h3>
       <p>No. Suzerain is made by Torpor Games. This is an unofficial fan tool, not endorsed by them. It includes no game files: everything it knows about the game comes from your own copy.</p></section>
   </div>
 </div>
 <style>
-  dl { display: grid; grid-template-columns: 11rem 1fr; margin: 1rem 0 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  dt, dd { padding: .6rem .9rem; border-bottom: 1px solid var(--line-2); }
-  dt { font-weight: 650; background: var(--surface-2); }
+  dl { display: grid; grid-template-columns: 11rem 1fr; margin: .8rem 0 0; border-top: 1px solid var(--line); }
+  dt, dd { padding: .5rem .2rem; border-bottom: 1px solid var(--line-2); }
+  dt { font-weight: 500; }
   dd { margin: 0; color: var(--text-2); }
-  dt:last-of-type, dd:last-of-type { border-bottom: none; }
-  .qa { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: 1rem; }
-  .qa section { border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1.05rem; }
-  .qa h3 { margin: 0 0 .35rem; font-size: 1.02rem; }
-  .qa p { margin: 0; color: var(--text-2); font-size: .97rem; }
-  @media (max-width: 760px) { .qa { grid-template-columns: 1fr; } }
+  .qa { margin-top: .6rem; border-top: 1px solid var(--line); }
+  .qa section { padding: .75rem .2rem .8rem; border-bottom: 1px solid var(--line-2); scroll-margin-top: calc(var(--topbar) + 1rem); }
+  .qa section:global(.flash) { background: var(--accent-soft); }
+  .qa h3 { margin: 0 0 .25rem; font-size: 1.04rem; }
+  .qa p { margin: 0; color: var(--text-2); }
   @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-bottom: none; padding-bottom: 0; } }
 </style>

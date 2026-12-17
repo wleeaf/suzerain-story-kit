@@ -1,7 +1,12 @@
 <script lang="ts">
+  // The Workbench: a top bar (the mod, search, undo and redo, Download, Test in game), a sidebar (the pages and the mod
+  // as a tree), the page, and a status bar (the game, saving, problems, the Story Kit the mod needs). The document
+  // scrolls; the bars and the sidebar stay where they are. On a narrow screen the sidebar is a drawer.
   import { app, build, loadIndex } from './lib/state.svelte.ts';
   import { startSync } from './lib/sync.svelte.ts';
   import { route } from './lib/router.svelte.ts';
+  import { writeParts } from './lib/write.svelte.ts';
+  import { ui, noteRecent, downloadMod, downloading, problemCounts } from './lib/workbench.svelte.ts';
   import Home from './pages/Home.svelte';
   import Setup from './pages/Setup.svelte';
   import Learn from './pages/Learn.svelte';
@@ -9,9 +14,12 @@
   import Write from './pages/Write.svelte';
   import Test from './pages/Test.svelte';
   import Help from './pages/Help.svelte';
-  import Seal from './components/Seal.svelte';
   import ProjectNav from './components/ProjectNav.svelte';
   import ThemeSwitch from './components/ThemeSwitch.svelte';
+  import TopBar from './components/shell/TopBar.svelte';
+  import StatusBar from './components/shell/StatusBar.svelte';
+  import SearchPalette from './components/shell/SearchPalette.svelte';
+  import WizardHost from './components/wizard/WizardHost.svelte';
 
   loadIndex().then(ix => { if (ix && !app.index) app.index = ix; }).catch(() => {});
 
@@ -21,49 +29,52 @@
 
   const parts = $derived(route.path.split('/').filter(Boolean));
   const section = $derived(parts[0] ?? '');
-  const errors = $derived((build.out?.problems ?? []).filter(p => p.level === 'error').length);
+  const errors = $derived(problemCounts().errors);
   const routeKey = $derived(section === 'learn' ? `learn/${parts[1] ?? ''}` : section);
   const NAV: [string, string, string][] = [
-    ['', 'Home', 'What the kit does'],
-    ['setup', 'Set up', 'Install the kit, connect the game'],
-    ['learn', 'Learn', 'Short lessons'],
-    ['write', 'Write', 'Your mod'],
-    ['test', 'Test in game', 'Download, install, check'],
-    ['help', 'Help', 'How to, words, questions'],
+    ['', 'Start', 'M2.5 7.5 8 3l5.5 4.5V13h-11z'],
+    ['write', 'Your mod', 'M3 2.5h7l3 3v8H3z M10 2.5v3h3'],
+    ['setup', 'Set up', 'M8 2.5v2M8 11.5v2M2.5 8h2M11.5 8h2M4.1 4.1l1.4 1.4M10.5 10.5l1.4 1.4M4.1 11.9l1.4-1.4M10.5 5.5l1.4-1.4'],
+    ['learn', 'Learn', 'M2.5 4h4.5a1.5 1.5 0 0 1 1 .5 1.5 1.5 0 0 1 1-.5h4.5v8.5H9a1 1 0 0 0-1 1 1 1 0 0 0-1-1H2.5z'],
+    ['test', 'Test in game', 'M5 3.5v9l7-4.5z'],
+    ['help', 'Help', 'M6.5 6.5a1.5 1.5 0 1 1 2 1.4c-.4.2-.5.5-.5.9v.4M8 11v.2'],
   ];
-  // On a narrow screen the sidebar is a menu that opens over the page; a new page closes it.
-  let menu = $state(false);
-  $effect(() => { void route.path; menu = false; });
+  // a new page closes the drawer
+  $effect(() => { void route.path; ui.drawer = false; });
+  // what was opened, for the start screen's Recent
+  $effect(() => {
+    const w = writeParts();
+    if (w.index >= 0) { const c = app.mod.conversations[w.index]; if (c) noteRecent('c:' + c.key); }
+    else if (w.itemId && app.mod.items.some(i => i.id === w.itemId)) noteRecent('i:' + w.itemId);
+  });
 </script>
 
 <a class="skip" href="#main" onclick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to the page</a>
-<div class="shell" class:menu>
-  <aside class="sidebar" aria-label="Navigation">
-    <div class="top">
-      <a class="brand" href="#/" aria-label="Suzerain Story Kit, home">
-        <Seal size={34} />
-        <span class="name"><b>Suzerain Story Kit</b><small>Unofficial fan tool</small></span>
-      </a>
-      <button class="menubtn" aria-expanded={menu} aria-controls="sidebar-body" onclick={() => (menu = !menu)}>{menu ? 'Close' : 'Menu'}</button>
+<div class="shell" class:drawer={ui.drawer}>
+  <TopBar />
+
+  <aside class="side" id="sidebar" aria-label="Navigation">
+    <nav class="nav" aria-label="Sections">
+      {#each NAV as [k, label, d]}
+        <a href="#/{k}" class:on={section === k} aria-current={section === k ? 'page' : undefined}>
+          <svg class="i" viewBox="0 0 16 16" aria-hidden="true">{#if k === 'help'}<circle cx="8" cy="8" r="5.5" />{/if}<path {d} /></svg>
+          <span class="l">{label}</span>
+          {#if k === 'setup' && !app.index}<span class="todo" title="Not finished">To do</span>{/if}
+          {#if k === 'test' && errors}<span class="count" title="{errors} problem{errors === 1 ? '' : 's'} to fix">{errors}</span>{/if}
+        </a>
+      {/each}
+    </nav>
+    <ProjectNav />
+    <div class="narrow-only">
+      <div class="acts">
+        <button class="small" onclick={downloadMod} disabled={!build.out || downloading.busy}>Download {app.mod.id}-{app.mod.version}.zip</button>
+        <a class="btn small primary" href="#/test">Test in game</a>
+      </div>
+      <ThemeSwitch />
     </div>
-    <div class="body" id="sidebar-body">
-      <nav class="sections" class:compact={section === 'write'} aria-label="Sections">
-        {#each NAV as [k, label, sub]}
-          <a href="#/{k}" class:on={section === k} aria-current={section === k ? 'page' : undefined}>
-            <span class="l">{label}</span>
-            {#if k === 'setup' && !app.index}<span class="todo" title="Not finished">To do</span>{/if}
-            {#if k === 'test' && errors}<span class="count" title="{errors} problem{errors === 1 ? '' : 's'} to fix">{errors}</span>{/if}
-            <small>{sub}</small>
-          </a>
-        {/each}
-      </nav>
-      <a class="status" class:ok={!!app.index} href="#/setup">
-        <i aria-hidden="true"></i>{app.index ? `Game connected · ${app.index.gameVersion}` : 'Game not connected'}
-      </a>
-      {#if section === 'write'}<div class="project"><ProjectNav /></div>{/if}
-      <div class="themebox"><ThemeSwitch /></div>
-    </div>
+    <p class="fan">Unofficial fan tool. Suzerain is made by Torpor Games; this tool is not made or endorsed by them and includes no game files.</p>
   </aside>
+  <button class="scrim" aria-label="Close the menu" tabindex="-1" onclick={() => (ui.drawer = false)}></button>
 
   <main class="content" class:wide={section === 'write'} id="main" tabindex="-1">
     {#if app.status}<div class="notice" role="status"><span>{app.status}</span><button class="ghost small" onclick={() => (app.status = '')}>Dismiss</button></div>{/if}
@@ -76,63 +87,49 @@
       {:else if section === 'help'}<Help />
       {:else}<Home />{/if}
     {/key}
-    {#if section !== 'write'}
-      <footer>
-        <p><b>Suzerain Story Kit</b> is an unofficial fan tool. Suzerain is made by Torpor Games; this tool is not made or endorsed by them and includes no game files. Everything runs in your browser.</p>
-      </footer>
-    {/if}
   </main>
+
+  <StatusBar />
 </div>
+<SearchPalette />
+<WizardHost />
 
 <style>
   .skip { position: absolute; left: -999rem; top: .5rem; z-index: 100; background: var(--surface); padding: .5rem .8rem; border: 2px solid var(--focus); border-radius: var(--radius); }
   .skip:focus { left: .5rem; }
-  .shell { display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); min-height: 100vh; }
-  .sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-  .top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .9rem .9rem .6rem; }
-  .brand { display: flex; align-items: center; gap: .6rem; text-decoration: none; color: var(--text); min-width: 0; }
-  .brand:hover { color: var(--text); }
-  .brand :global(svg) { flex: none; }
-  .name { display: flex; flex-direction: column; min-width: 0; }
-  .name b { font-size: 1rem; line-height: 1.15; font-weight: 750; letter-spacing: -.01em; }
-  .name small { font-size: .75rem; color: var(--muted); }
-  .menubtn { display: none; }
-  .body { flex: 1; display: flex; flex-direction: column; gap: .6rem; padding: 0 .75rem 1rem; }
-  .sections { display: flex; flex-direction: column; gap: .1rem; }
-  .sections a { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: .4rem; padding: .4rem .6rem; border-radius: var(--radius); color: var(--text); text-decoration: none; }
-  .sections a:hover { background: var(--line-2); color: var(--text); }
-  .sections a.on { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent), 0 0 0 1px var(--line); }
-  .sections .l { font-weight: 650; font-size: .97rem; }
-  .sections a.on .l { color: var(--accent-2); }
-  .sections small { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); line-height: 1.3; }
-  /* in Write, the list of the mod needs the room: one line per section */
-  .compact a { padding: .3rem .6rem; }
-  .compact small { display: none; }
-  .todo { font-size: .72rem; font-weight: 700; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: 99px; padding: 0 .45rem; }
-  .count { font-size: .75rem; font-weight: 700; color: var(--on-fill); background: var(--bad); border-radius: 99px; padding: 0 .45rem; min-width: 1.4rem; text-align: center; }
-  .status { display: flex; align-items: center; gap: .5rem; padding: .45rem .6rem; border-radius: var(--radius); font-size: .85rem; font-weight: 600; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); text-decoration: none; }
-  .status i { width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; flex: none; }
-  .status.ok { color: var(--good); background: var(--good-soft); border-color: var(--good-line); }
-  .status:hover { text-decoration: underline; }
-  .project { border-top: 1px solid var(--line); padding-top: .6rem; }
-  .themebox { margin-top: auto; padding-top: .8rem; }
+  .shell {
+    display: grid; min-height: 100vh;
+    grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: var(--topbar) 1fr var(--statusbar);
+    grid-template-areas: "top top" "side main" "status status";
+  }
+  .side {
+    grid-area: side; position: sticky; top: var(--topbar); height: calc(100vh - var(--topbar) - var(--statusbar)); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--bg); border-right: 1px solid var(--line); padding: 10px 8px 12px; display: flex; flex-direction: column;
+  }
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+  .nav a { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 5px; color: var(--text-2); text-decoration: none; }
+  .nav a:hover { background: var(--hover); color: var(--text); }
+  .nav a.on { background: var(--hover); color: var(--text); font-weight: 500; }
+  .nav a:focus-visible { outline-offset: -2px; }
+  .l { flex: 1; }
+  .todo { font-size: .85rem; color: var(--warn); }
+  .count { font-size: .85rem; font-weight: 500; color: var(--bad); font-variant-numeric: tabular-nums; }
+  .fan { margin: auto 0 0; padding: 18px 8px 0; font-size: .85rem; line-height: 1.4; color: var(--faint); }
+  .narrow-only { display: none; }
+  .scrim { display: none; }
 
-  .content { min-width: 0; background: var(--surface); }
+  .content { grid-area: main; min-width: 0; background: var(--surface); }
   .content:focus { outline: none; }
-  .notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .8rem 1.2rem 0; padding: .6rem .8rem; font-size: .9rem; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius); }
-  footer { max-width: 54rem; margin: 0 auto; padding: 1.5rem 2.5rem 2.5rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line-2); }
-  footer p { margin: 0; }
-  footer b { color: var(--text-2); }
+  .notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .8rem 1.2rem 0; padding: .5rem .8rem; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius); }
 
-  /* narrow screens: the sidebar becomes a bar at the top with a menu */
+  /* narrow screens: the sidebar is a drawer over the page, opened from the top bar */
   @media (max-width: 900px) {
-    .shell { grid-template-columns: 1fr; }
-    .sidebar { position: sticky; top: 0; z-index: 50; height: auto; max-height: 100vh; border-right: none; border-bottom: 1px solid var(--line); }
-    .top { padding: .55rem .8rem; }
-    .menubtn { display: inline-flex; }
-    .body { display: none; }
-    .menu .body { display: flex; }
-    .menu .sidebar { height: 100vh; }
-    footer { padding: 1.2rem; }
+    .shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main" "status"; }
+    .side { position: fixed; top: var(--topbar); left: 0; bottom: 0; z-index: 65; width: min(300px, 86vw); height: auto; transform: translateX(-100%); visibility: hidden; transition: transform .16s var(--ease), visibility .16s; }
+    .drawer .side { transform: none; visibility: visible; }
+    .drawer .scrim { display: block; position: fixed; inset: var(--topbar) 0 0 0; z-index: 64; padding: 0; min-height: 0; border: none; border-radius: 0; background: var(--shade); }
+    .narrow-only { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding: 12px 8px 0; border-top: 1px solid var(--line); }
+    .acts { display: flex; flex-direction: column; gap: 6px; }
+    .acts > * { width: 100%; }
   }
 </style>
