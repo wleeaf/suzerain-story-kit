@@ -15,6 +15,7 @@
   import Problems from '../components/Problems.svelte';
   import OpenMod from '../components/OpenMod.svelte';
   import Memory from '../components/Memory.svelte';
+  import Translations from '../components/Translations.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
   import { download } from '../lib/exporter.ts';
@@ -24,7 +25,7 @@
   import LessonGuide from '../components/LessonGuide.svelte';
   import { follow } from '../lib/guide.svelte.ts';
 
-  // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory
+  // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory, #/write/translations
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
   const itemId = $derived(sub === 'item' ? route.path.split('/').filter(Boolean)[2] ?? '' : '');
   const index = $derived(/^\d+$/.test(sub) ? Number(sub) : -1);
@@ -34,7 +35,7 @@
   const ofType = (ty: ContentType) => app.mod.items.filter(i => i.type === ty.id);
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
-  $effect(() => { if (sub && sub !== 'memory' && sub !== 'war' && sub !== 'narrativewar' && !conv && !item) goNow('/write', true); });
+  $effect(() => { if (sub && sub !== 'memory' && sub !== 'translations' && sub !== 'war' && sub !== 'narrativewar' && !conv && !item) goNow('/write', true); });
   // The folder name: lowercase letters, digits and dashes, never empty.
   const folderId = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   function fresh() {
@@ -105,6 +106,8 @@
     <div class="pane">
     {#if sub === 'memory'}
       <Memory />
+    {:else if sub === 'translations'}
+      <Translations />
     {:else if sub === 'war'}
       <WarWizard />
     {:else if sub === 'narrativewar'}
