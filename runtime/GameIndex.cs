@@ -40,7 +40,7 @@ public static class GameIndex
     /// without the format.</summary>
     static string DialogueStampOf(string stamp) => stamp[..stamp.LastIndexOf("|index ", StringComparison.Ordinal)] + $"|index {DialogueFormat}";
     /// <summary>The records indexes' stamp (<see cref="RecordsIndex"/>): the game index's, with their own format.</summary>
-    static string RecordsStampOf(string stamp) => stamp[..stamp.LastIndexOf("|index ", StringComparison.Ordinal)] + $"|records {RecordsIndex.Format}";
+    static string RecordsStampOf(string stamp) => stamp[..stamp.LastIndexOf("|index ", StringComparison.Ordinal)] + $"|index {RecordsIndex.Format}";
 
     static readonly string[] Skip = { "_Barks" };
 
