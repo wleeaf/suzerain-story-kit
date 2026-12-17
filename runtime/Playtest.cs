@@ -24,7 +24,8 @@ namespace ModKit.Runtime;
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded), "loadFile":
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name",
+/// "enact": "Decree" (enacted at once, as a change would), "sign": "Decree" (the decree panel opened on it and its
+/// own button pressed, as the player does: its counsel message and conversation come first when its rule holds), "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name",
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
@@ -81,7 +82,7 @@ public static class Playtest
 
     sealed class PtAction
     {
-        public string At, Lua, Enact, Probe, Shot, Show, Talk, Focus, Select, Click, Map;
+        public string At, Lua, Enact, Sign, Probe, Shot, Show, Talk, Focus, Select, Click, Map;
         /// <summary>"loadSave": back to the main menu, then this save loaded (another game in the same session).</summary>
         public string LoadSave;
         /// <summary>The camera check (PlaytestCamera): "front" or a tile name; at "deploy P" it also deploys a unit
@@ -161,7 +162,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -461,6 +462,7 @@ public static class Playtest
     {
         _at = now + 1.2f;
         if (_saveStage != 0) { SaveReload(now); return; }
+        if (_sign.panel != null) { SignPress(); _at = now + 3; _idle = 0; return; }
         if (_shown != null)
         {
             if (_then != null) { var t = _then; _then = null; try { t(); } catch (Exception e) { Say($"  show {_shownName}: {e.Message}"); } return; }
@@ -841,6 +843,21 @@ public static class Playtest
             }
             catch (Exception e) { Say($"  enact failed: {e.Message}"); }
         }
+        if (!string.IsNullOrEmpty(a.Sign))
+        {
+            try
+            {
+                var d = EntityDataManager.DecreesData.ToArray().FirstOrDefault(x => x.NameInDatabase == a.Sign);
+                if (d == null) Say($"  sign: no decree {a.Sign}");
+                else
+                {
+                    var p = Find<ReusableDecreesPanel>(); p.Setup(); p.Show(); p.ShowDecreeDetails(d);
+                    Say($"  sign {a.Sign}: the decree panel open on it (enabled {d.IsEnabled}, valid {d.IsValid}, enacted {d.IsEnacted})");
+                    _sign = (p, d); _at = now + 2.5f; _idle = 0; return true;
+                }
+            }
+            catch (Exception e) { Say($"  sign failed: {e.Message}"); }
+        }
         foreach (var t in a.Capture)
             try { Say("  capture " + PlaytestWar.Capture(t)); } catch (Exception e) { Say($"  capture {t} failed: {e.Message}"); }
         foreach (var t in a.Lose)
@@ -981,6 +998,30 @@ public static class Playtest
             if (g.ignoreParentGroups) break;
         }
         return true;
+    }
+
+    // --- "sign": the decree panel's own button pressed, as the player signs a decree ---
+    static (ReusableDecreesPanel panel, DecreeData decree) _sign;
+
+    /// <summary>Photographs the open decree and presses its sign button (the first button on the panel whose words
+    /// sign or enact). The game then shows the counsel message and plays the counsel conversation, or enacts it.</summary>
+    static void SignPress()
+    {
+        var (p, d) = _sign;
+        _sign = default;
+        Shot("sign_" + System.Text.RegularExpressions.Regex.Replace(d.NameInDatabase, @"[^A-Za-z0-9_.-]", "_"));
+        var seen = new List<string>();
+        foreach (var b in p.GetComponentsInChildren<UnityEngine.UI.Button>(false))
+        {
+            var label = string.Join(" ", b.GetComponentsInChildren<Il2CppTMPro.TMP_Text>().Select(t => t.text)).Replace("\n", " ").Trim();
+            seen.Add($"{b.name} \"{label}\"");
+            if (!b.isActiveAndEnabled || !b.interactable || !OnScreen(b)) continue;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(label + " " + b.name, "sign|enact", Rx)) continue;
+            Say($"  sign {d.NameInDatabase}: pressing \"{label}\" ({b.name})");
+            b.onClick.Invoke();
+            return;
+        }
+        Say($"  sign {d.NameInDatabase}: no sign button on the panel; its buttons: {string.Join(", ", seen)}");
     }
 
     // --- panels opened for a screenshot, closed after it ---
