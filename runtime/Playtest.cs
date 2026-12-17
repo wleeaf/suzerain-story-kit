@@ -21,7 +21,7 @@ namespace ModKit.Runtime;
 /// a shorter run when the story to test comes late; only saves of that campaign name are ever loaded), "loadFile":
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
-/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name",
+/// "enact": "Decree", "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name",
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
@@ -961,6 +961,12 @@ public static class Playtest
                 var d = EntityDataManager.DecreesData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
                 var p = Find<ReusableDecreesPanel>(); p.Setup(); p.Show(); p.ShowDecreeDetails(d); _shown = () => p.OnCloseButtonClick(); break;
             }
+            case "graph":
+            {
+                // A graph panel (The Neutral Lens's TV Ratings), as the HUD's toggle opens it.
+                var d = EntityDataManager.GraphPanelData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                var p = Find<GraphPanel>(); p.Setup(d); p.Show(); _shown = () => p.OnCloseButtonClick(); break;
+            }
             case "place":
             {
                 // A map place's information panel: its title, picture and description.
@@ -1216,6 +1222,9 @@ public static class Playtest
         if (f.TryCast<ConversationData>() != null) { Find<ConversationPanel>()?.ForceStartConversation(name); return true; }
         if (f.TryCast<DecisionData>() != null) { Find<DecisionPanel>()?.ForceStartDecision(name); return true; }
         if (f.TryCast<BillData>() != null) { Find<BillPanel>()?.ForceStartBill(name); return true; }
+        // A narration event (The Neutral Lens's events and broadcasts): as its map place's button does. Setup begins the
+        // story fragment; the panel finishes it when the narration ends.
+        if (f.TryCast<NarrationData>() is { } n && Find<NarrationPanel>() is { } np) { np.Setup(n, null); return true; }
         if (f.TryCast<WarFragmentData>() is { } w && Managers.Instance?.WarFlowManager is { } wf)
         {
             // As the map place's button does: a checkpoint, then the war phase.
