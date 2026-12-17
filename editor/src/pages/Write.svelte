@@ -103,7 +103,7 @@
     {:else if sub === 'narrativewar'}
       <NarrativeWarWizard />
     {:else if conv}
-      <ConversationEditor bind:conv={app.mod.conversations[index]} />
+      <ConversationEditor bind:conv={app.mod.conversations[index]} {index} />
     {:else if item}
       <ItemForm bind:item={app.mod.items[itemIndex]} />
     {:else if simple}

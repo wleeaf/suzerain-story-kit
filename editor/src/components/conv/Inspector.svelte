@@ -1,0 +1,186 @@
+<script module lang="ts">
+  /** The last "take the cursor" the inspectors answered (a new inspector must not take it for an old one). */
+  let answered = 0;
+</script>
+
+<script lang="ts">
+  // The inspector of the conversation table: edits the selected step (a line, a choice, an option of a choice, an
+  // "only if", a change, a "continue at", an end), with its tools (move up and down, delete). Beside the table on a wide
+  // screen, under the selected row on a narrow one.
+  import { tick, untrack } from 'svelte';
+  import Typeahead from '../Typeahead.svelte';
+  import RuleEditor from '../RuleEditor.svelte';
+  import ChangeEditor from '../ChangeEditor.svelte';
+  import { type Block, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../../lib/model.ts';
+  import { KIND_NAMES, LETTER, changeText, speakerBefore, type Found, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { joinHeading, splitHeading } from '../../lib/kinds.ts';
+
+  let { f, sel, sections, speakers, headings = undefined, inline = false }: {
+    f: Found; sel: Sel; sections: Section[]; speakers: SpeakerOption[]; headings?: string; inline?: boolean;
+  } = $props();
+
+  const b = $derived(f.b);
+  const o = $derived(f.option);
+  const k = $derived(f.optionIndex ?? -1);
+  /** The player character's name (a narration line by the player shows no heading). */
+  const mine = $derived(speakers.find(s => s.label === 'You (the player character)')?.value ?? '');
+
+  let box = $state<HTMLDivElement>();
+  $effect(() => {
+    const want = sel.focus;
+    if (want > answered) { answered = want; tick().then(() => untrack(() => box?.querySelector<HTMLElement>('input:not([type=checkbox]), textarea, select')?.focus())); }
+  });
+
+  function move(d: number) {
+    const j = f.i + d;
+    if (j < 0 || j >= f.list.length) return;
+    [f.list[f.i], f.list[j]] = [f.list[j], f.list[f.i]];
+  }
+  function remove() {
+    const big = (b.t === 'choice' && b.options.some(x => x.body.length || x.menu)) || (b.t === 'if' && (b.then.length || b.else.length));
+    if (big && !confirm('Delete this step and everything inside it? Undo brings it back.')) return;
+    const list = f.list, i = f.i;
+    list.splice(i, 1);
+    const next = list[i] ?? list[i - 1];
+    sel.id = next?.id ?? ''; sel.opt = '';
+  }
+  function removeOption(at: number) {
+    if (b.t !== 'choice') return;
+    if (b.options[at].body.length && !confirm('Delete this option and everything inside it? Undo brings it back.')) return;
+    b.options.splice(at, 1);
+    sel.opt = '';
+  }
+  function addTo(list: Block[], kind: Block['t'], inherit: string) {
+    const nb = kind === 'line' ? newLine(speakerBefore(list, list.length, inherit)) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf()
+      : kind === 'set' ? newSet() : kind === 'goto' ? newGoto(sections[0]?.id ?? '') : newEnd();
+    list.push(nb);
+    sel.id = nb.id; sel.opt = ''; sel.focus++;
+  }
+  /** "Continue at" a new section: it is added to the conversation's sections, named after its number. */
+  function newSectionFor(g: Extract<Block, { t: 'goto' }>) {
+    let n = sections.length + 1;
+    while (sections.some(s => s.name === `Section ${n}`)) n++;
+    const s = newSection(`Section ${n}`, [newLine(f.inherit)]);
+    sections.push(s);
+    g.to = s.id;
+  }
+  const here = $derived(speakerBefore(f.list, f.i + 1, f.inherit));
+</script>
+
+{#snippet adds(list: Block[], label: string)}
+  <div class="adds" role="group" aria-label={label}>
+    <span>{label}</span>
+    <button onclick={() => addTo(list, 'line', here)}>+ Line</button>
+    <button onclick={() => addTo(list, 'choice', here)}>+ Choice</button>
+    <button onclick={() => addTo(list, 'if', here)}>+ Only if</button>
+    <button onclick={() => addTo(list, 'set', here)}>+ Change memory</button>
+    <button onclick={() => addTo(list, 'end', here)}>+ End here</button>
+  </div>
+{/snippet}
+
+<div class="insp" class:inline bind:this={box}>
+  {#if o && b.t === 'choice'}
+    <div class="ih"><b>Option {LETTER(k)}</b><span class="num">choice {f.num}</span>
+      <span class="tools"><button class="tb" onclick={() => (sel.opt = '')}>All options</button>
+        <button class="tb del" onclick={() => removeOption(k)}>Delete</button></span></div>
+    <label class="f"><span>What the player can choose</span><input bind:value={o.menu} placeholder="e.g. “Freeze the pensions for one year.”" /></label>
+    <div class="f"><span>When picked, change memory</span><ChangeEditor bind:value={o.effects} /></div>
+    <details class="more-options" open={untrack(() => !!(o.text || o.cond || o.action || o.once || o.leave))}>
+      <summary>More options</summary>
+      <label class="f"><span>Your character says</span><textarea bind:value={o.text} rows="2" placeholder="Leave empty to use the option text"></textarea></label>
+      <div class="f"><span>Show this option only if</span><RuleEditor bind:value={o.cond} empty="Always shown" /></div>
+      <label class="chk"><input type="checkbox" bind:checked={() => !!o.action, v => (o.action = v)} /> An action, not words: shown in italics, like “Say nothing.”</label>
+      <label class="chk"><input type="checkbox" bind:checked={() => !!o.once, v => (o.once = v)} /> Only once: hide it after it has been picked</label>
+      {#if b.repeat}<label class="chk"><input type="checkbox" bind:checked={() => !!o.leave, v => (o.leave = v)} /> Leaves the menu and goes on with the conversation</label>{/if}
+    </details>
+    {@render adds(o.body, 'If picked, then')}
+    <p class="note">What follows this option is in the table, under it. {b.repeat ? 'After it, the player comes back to the menu.' : 'After it, the conversation goes on with the steps below the choice.'}</p>
+  {:else}
+    <div class="ih"><b>{KIND_NAMES[b.t]}</b><span class="num">{f.num}</span>
+      <span class="tools">
+        <button class="tb" title="Move up" aria-label="Move up" onclick={() => move(-1)} disabled={f.i === 0}>↑</button>
+        <button class="tb" title="Move down" aria-label="Move down" onclick={() => move(1)} disabled={f.i === f.list.length - 1}>↓</button>
+        <button class="tb del" onclick={remove}>Delete</button></span></div>
+
+    {#if b.t === 'line'}
+      <div class="f"><span>Who speaks</span><Typeahead bind:value={b.speaker} options={speakers} placeholder="Who speaks?" /></div>
+      <label class="f"><span>{headings !== undefined ? 'What happens, told as prose' : 'What they say'}</span>
+        <textarea bind:value={b.text} rows={Math.max(3, Math.ceil(b.text.length / 42))} placeholder={headings !== undefined ? 'What happens, told as prose' : 'What do they say?'}></textarea></label>
+      {#if headings !== undefined && b.speaker !== mine}
+        {@const [hp, hs] = splitHeading(b.menu ?? '')}
+        {@const [dp, ds] = splitHeading(headings)}
+        <div class="f"><span>Heading of this line</span>
+          <div class="two">
+            <input value={hp} oninput={e => (b.menu = joinHeading((e.target as HTMLInputElement).value, hs) || undefined)} placeholder={dp || 'Place'} aria-label="Heading: place" />
+            <input value={hs} oninput={e => (b.menu = joinHeading(hp, (e.target as HTMLInputElement).value) || undefined)} placeholder={ds || 'Second line'} aria-label="Heading: second line" />
+          </div>
+          <small>Empty: the event’s heading. Set one when the scene moves somewhere else.</small></div>
+      {/if}
+
+    {:else if b.t === 'choice'}
+      <label class="chk"><input type="checkbox" bind:checked={() => !!b.repeat, v => (b.repeat = v)} /> Come back to this menu after each answer (a question menu)</label>
+      {#each b.options as opt, at (opt.id)}
+        {@const fx = changeText(opt.effects)}
+        <div class="optblk">
+          <div class="oh"><span>Option {LETTER(at)}</span>
+            <span><button class="tb" onclick={() => (sel.opt = opt.id)}>More</button><button class="tb x" aria-label="Delete option {LETTER(at)}" title="Delete this option" onclick={() => removeOption(at)}>×</button></span></div>
+          <input bind:value={opt.menu} placeholder="What the player can choose" aria-label="Option {LETTER(at)}" />
+          {#if fx}<p class="fxl">{fx}</p>{/if}
+        </div>
+      {/each}
+      <button class="small addopt" onclick={() => b.options.push(newOption())}>+ Add an option</button>
+      <p class="note">{b.repeat ? 'After each answer, the player comes back to this menu. An option that leaves goes on to the steps below.' : 'After any option, the conversation goes on with the steps below this choice.'} Click an option, or <b>More</b>, for its changes and rules.</p>
+
+    {:else if b.t === 'if'}
+      <div class="f"><span>Test</span><RuleEditor bind:value={b.cond} empty="Add a test: the steps under “Then” play only when it is true" /></div>
+      {@render adds(b.then, 'Then')}
+      {@render adds(b.else, 'Otherwise')}
+      <p class="note">The steps under “Then” play when the test is true, those under “Otherwise” when it isn’t. Both are in the table.</p>
+
+    {:else if b.t === 'set'}
+      <div class="f"><span>Change memory or game values</span><ChangeEditor bind:value={b.code} /></div>
+
+    {:else if b.t === 'goto'}
+      <label class="f"><span>Goes on at</span>
+        <select value={b.to} onchange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '$new') newSectionFor(b); else b.to = v; }}>
+          <option value="" disabled>Pick a section…</option>
+          {#each sections as s (s.id)}<option value={s.id}>{s.name || 'Unnamed section'}</option>{/each}
+          <option value="$new">+ A new section</option>
+        </select></label>
+      <p class="note">The conversation goes on in that section (written once, under the script) and doesn’t come back here.</p>
+
+    {:else}
+      <p class="note">The conversation ends here, even if more steps follow below.</p>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .insp { display: flex; flex-direction: column; gap: 12px; }
+  .insp.inline { padding: 12px; }
+  .ih { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+  .ih b { font-weight: 600; }
+  .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tools { margin-left: auto; display: flex; gap: 2px; }
+  .tb { min-height: 0; height: 24px; padding: 0 7px; border: none; background: transparent; color: var(--muted); font-weight: 400; border-radius: 5px; }
+  .tb:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .tb.del:hover:not(:disabled), .tb.x:hover:not(:disabled) { background: var(--bad-soft); color: var(--bad); }
+  .f { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
+  .f > span { color: var(--muted); font-size: .9rem; }
+  .f > small { color: var(--muted); font-size: .9rem; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .chk { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); cursor: pointer; line-height: 1.4; }
+  .chk input { margin-top: 2px; }
+  .optblk { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .oh { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: .9rem; }
+  .fxl { margin: 0; font-size: .93rem; color: var(--text-2); }
+  .note { margin: 0; color: var(--muted); font-size: .93rem; }
+  .addopt { align-self: flex-start; }
+  .adds { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .adds span { color: var(--muted); font-size: .9rem; margin-right: 4px; flex-basis: 100%; }
+  .adds button { min-height: 0; height: 26px; padding: 0 8px; border: none; background: transparent; color: var(--text-2); font-weight: 400; border-radius: 5px; }
+  .adds button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .insp :global(details.more-options) { margin-top: 0; }
+  .insp :global(details.more-options[open]) { display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
+  .insp :global(details.more-options > summary) { padding: 8px 0 0; }
+</style>

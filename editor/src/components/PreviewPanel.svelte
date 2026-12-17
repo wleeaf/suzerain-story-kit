@@ -158,9 +158,9 @@
   .strip { margin-top: auto; width: 100%; min-height: 12rem; font-size: .95rem; border-radius: 8px 8px 0 0; border-bottom: none; }
   .strip.idle { display: flex; flex-direction: column; }
   .sys { display: flex; gap: .6rem; align-items: flex-start; margin: .2rem 0 0; font: 400 .92rem/1.45 var(--body); color: var(--text-2); }
-  .glyph { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--accent-soft); font: 700 .75rem/1 var(--body); color: var(--accent); }
+  .glyph { flex: none; display: grid; place-items: center; width: 1.2rem; height: 1.45rem; font: 700 .8rem/1 var(--body); color: var(--accent); }
   .sys.warn { color: var(--bad); }
-  .sys.warn .glyph { color: var(--bad); background: var(--bad-soft); }
+  .sys.warn .glyph { color: var(--bad); }
 
   .choices { animation: print .01s var(--d, 0ms) backwards; }
   .choices li { padding-top: .12rem; padding-bottom: .12rem; }

@@ -94,7 +94,7 @@
     .drawerbtn { display: grid; }
     .find { width: auto; flex: 1; }
     .find kbd { display: none; }
-    .tb.dl, .tb.test { display: none; }
+    button.tb.dl, a.tb.test { display: none; }
     .topbar { gap: 8px; padding: 0 8px 0 10px; }
   }
   @media (max-width: 600px) {

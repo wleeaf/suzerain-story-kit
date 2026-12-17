@@ -1,6 +1,6 @@
 <script lang="ts">
   // The script of a conversation: lines, choices, "only if" branches, memory changes and an ending.
-  import { modCharacters } from '../lib/ids.ts';
+  import { speakerOptions } from '../lib/convtable.ts';
   import BlockList from './BlockList.svelte';
   import RuleEditor from './RuleEditor.svelte';
   import ChangeEditor from './ChangeEditor.svelte';
@@ -11,7 +11,6 @@
   import { untrack } from 'svelte';
   import { ms } from '../lib/motion.ts';
   import { joinHeading, splitHeading } from '../lib/kinds.ts';
-  import { storyName } from '../lib/gameindex.ts';
 
   let { blocks = $bindable(), depth = 0, inherit = '', prefix = '', sections = undefined, game = undefined, headings = undefined }:
     { blocks: Block[]; depth?: number; inherit?: string; prefix?: string; sections?: Section[]; game?: GameLines;
@@ -32,21 +31,7 @@
   /** An option of the game that joins a menu of the edit. */
   function pickGameOption(b: Extract<Block, { t: 'choice' }>) { game?.pick((id, expect) => { if (!(b.game ?? []).some(m => m.id === id)) b.game = [...(b.game ?? []), { id, expect }]; }); }
 
-  const speakers = $derived.by(() => {
-    const ix = app.index;
-    if (!ix) return [];
-    const pack = app.mod.pack;
-    const rank = (c: any) => (c.mine ? -1 : c.packs?.includes(pack) ? 0 : c.name === 'Narrator' ? 1 : 2);
-    const all = [...(ix.entities.CharacterData ?? []), ...modCharacters(app.mod)];
-    const story = 'This story';
-    const storyOf = (c: any) => rank(c) === 2 ? (c.packs ?? []).map((p: string) => storyName(ix, p)) : [story];
-    const me = all.filter(c => c.player && c.packs?.includes(pack) && !/italic/i.test(c.name))
-      .map(c => ({ value: c.name, label: 'You (the player character)', detail: 'The person the player plays', common: true, groups: { Story: [story] } }));
-    return [...me, ...[...all].filter(c => !c.player)
-      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-      .map(c => ({ value: c.name, label: c.title && c.title !== c.name ? c.title : c.name, common: rank(c) === 1 || rank(c) === -1, groups: { Story: storyOf(c) },
-        detail: [c.mine ? 'Your character' : '', c.characterTitle && c.characterTitle !== '-' ? c.characterTitle : '', rank(c) === 2 ? `from ${storyOf(c).join(', ')}` : ''].filter(Boolean).join(' · ') }))];
-  });
+  const speakers = $derived(speakerOptions(app.index, app.mod));
 
   /** The player character's name (a narration line by the player shows no heading). */
   const mine = $derived(speakers.find(s => s.label === 'You (the player character)')?.value ?? '');
@@ -236,131 +221,99 @@
 </div>
 
 <style>
-  .list { display: flex; flex-direction: column; gap: .9rem; }
-  .nested { gap: .7rem; }
+  /* The script as nested boxes (game conversation edits and their sections; a mod's own conversations use the line
+     table, components/conv). Workbench look: thin borders, the step's kind in small text, no fills. */
+  .list { display: flex; flex-direction: column; gap: .6rem; }
+  .nested { gap: .5rem; }
 
-  /* each clause type is printed in its own ink */
-  .block { --k: var(--k-line); --k-soft: color-mix(in srgb, var(--k) 7%, transparent); }
-  .k-choice { --k: var(--k-choice); }
+  .block { --k: var(--k-line); }
+  .k-choice, .k-goto { --k: var(--k-choice); }
   .k-if { --k: var(--k-if); }
   .k-set { --k: var(--k-set); }
   .k-end { --k: var(--k-end); }
-  .k-goto { --k: var(--k-choice); }
   .gameopts { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; margin: .3rem 0; }
-  .gameopts .target { font-family: var(--type); font-size: .85rem; }
+  .gameopts .target { font-size: .93rem; }
   .goto { display: grid; grid-template-columns: auto minmax(0, 22rem); gap: .6rem; align-items: center; }
-  .goto .cap { font: 700 .82rem/1 var(--caps); color: var(--k-choice); }
+  .goto .cap { font-weight: 500; color: var(--muted); }
 
-  .block {
-    position: relative; background: color-mix(in srgb, var(--surface) 55%, transparent); border: 1px solid var(--rule); border-left: 3px solid var(--k);
-    padding: 0 .85rem .85rem; transition: box-shadow .2s, border-color .2s, background-color .2s;
-    animation: block-in .3s var(--ease) backwards;
-  }
-  @keyframes block-in { from { opacity: 0; transform: translateY(6px); } }
-  .block:hover { background: color-mix(in srgb, var(--surface) 77%, transparent); }
-  .block:focus-within { box-shadow: 0 0 0 1px var(--k), 0 10px 22px -16px #0006; background: color-mix(in srgb, var(--surface) 95%, transparent); }
-  .nested .block { background: color-mix(in srgb, var(--surface) 66%, transparent); }
+  .block { position: relative; background: var(--surface); border: 1px solid var(--line); border-left: 2px solid var(--k); border-radius: 4px; padding: 0 .75rem .7rem; }
+  .block:focus-within { border-color: var(--field-line); border-left-color: var(--k); }
 
-  /* the clause head: a coloured band with the clause number and type */
-  .head { display: flex; align-items: stretch; gap: .6rem; margin: 0 -.85rem .75rem; min-height: 2rem; border-bottom: 1px solid var(--rule-2); }
-  .band { display: inline-flex; align-items: stretch; background: var(--k); color: var(--on-fill); min-width: 0; overflow: hidden; }
-  .sec { display: flex; align-items: center; padding: 0 .55rem 0 .5rem; font: 700 .9rem/1 var(--type); background: #00000026; white-space: nowrap; }
-  .tag { display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .7rem .05rem .5rem; font: 700 .86rem/1 var(--caps); white-space: nowrap; min-width: 0; overflow: hidden; }
-  .opts { letter-spacing: .08em; opacity: .9; margin-left: -.4rem; }
-  .tico { display: grid; place-items: center; }
-  .tico svg { width: .95rem; height: .95rem; }
+  /* the step's head: its number and kind, small, with its tools */
+  .head { display: flex; align-items: center; gap: .6rem; margin: 0 -.75rem .55rem; min-height: 1.9rem; padding: 0 .3rem 0 .75rem; border-bottom: 1px solid var(--line-2); }
+  .band { display: inline-flex; align-items: baseline; gap: .55rem; min-width: 0; overflow: hidden; }
+  .sec { color: var(--faint); font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; color: var(--k); white-space: nowrap; min-width: 0; overflow: hidden; }
+  .k-line .tag { color: var(--text-2); }
+  .opts { color: var(--muted); font-weight: 400; margin-left: -.3rem; }
+  .tico { display: none; }
   .rule { flex: 1; }
-  .tools { display: flex; align-items: center; gap: 0; opacity: .45; transition: opacity .15s; padding-right: .2rem; flex: none; }
+  .tools { display: flex; align-items: center; gap: 0; opacity: .55; transition: opacity .12s; flex: none; }
   .block:hover > .head .tools, .block:focus-within > .head .tools { opacity: 1; }
-  .tools button { padding: .15rem .45rem; font-size: .9rem; }
+  .tools button { padding: .1rem .45rem; min-height: 1.6rem; }
   .tools .del:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
 
-  /* a line: two boxes, a speaker and the words spoken */
-  .line { display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); }
-  .line > .box { margin: 0 -1px 0 0; }
-  .who { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: .45rem; align-items: center; align-content: start; }
+  /* a line: who speaks and the words spoken */
+  .line { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: .6rem; }
+  .who { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; align-content: start; }
   .who .cap { grid-column: 1 / -1; }
-  .line > .heading { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-top: -1px; }
+  .line > .heading { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
   .heading .cap, .heading small { grid-column: 1 / -1; }
   .pick { min-width: 0; }
-  .pick :global(input) { border-color: transparent; background-color: transparent; padding-left: .1rem; font-weight: 700; }
-  .pick :global(input:focus) { box-shadow: none; border-color: transparent; }
-  .ava {
-    --cc: color-mix(in srgb, var(--c), var(--text) var(--ink-lift)); /* a speaker's hue, lifted on a dark page */
-    width: 2.1rem; height: 2.1rem; display: grid; place-items: center; margin-top: .05rem; border: 1.5px solid var(--cc); color: var(--cc); background: var(--surface);
-    font: 800 .95rem/1 var(--caps); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 3px color-mix(in srgb, var(--cc) 35%, transparent);
-  }
-  .ava.narr { border-style: dashed; color: var(--muted); border-color: var(--muted); box-shadow: none; font-family: var(--body); }
-  .say { font-size: 1.04rem; line-height: 1.55; border-color: transparent; background-color: transparent; padding: .1rem .15rem; }
-  .say:focus { box-shadow: none; border-color: transparent; }
+  .pick :global(input) { font-weight: 500; }
+  .ava { display: none; }
+  .say { line-height: 1.5; }
 
-  /* a choice: options as a ballot */
-  .check { display: flex; gap: .6rem; align-items: center; font-size: .94rem; margin: .2rem 0 .6rem; cursor: pointer; color: var(--text-2); }
+  /* a choice: its options */
+  .check { display: flex; gap: .55rem; align-items: center; margin: .15rem 0 .5rem; cursor: pointer; color: var(--text-2); }
   .check:hover { color: var(--text); }
-  .repeat { display: inline-flex; padding: .35rem .7rem .35rem .5rem; border: 1px dashed var(--rule); background: color-mix(in srgb, var(--surface) 50%, transparent); }
-  .options { display: flex; flex-direction: column; gap: .6rem; margin: .3rem 0 .6rem; }
-  .option { border: 1px solid color-mix(in srgb, var(--k-choice) 35%, transparent); background: color-mix(in srgb, var(--k-choice) 4%, color-mix(in srgb, var(--surface) 69%, transparent)); padding: .55rem .65rem .65rem; }
+  .options { display: flex; flex-direction: column; gap: .5rem; margin: .3rem 0 .5rem; }
+  .option { border: 1px solid var(--line); border-radius: 4px; padding: .5rem .6rem .6rem; }
   .opt-head { display: flex; gap: .5rem; align-items: center; }
-  .num { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border: 1.5px solid var(--k-choice); color: var(--k-choice); background: var(--surface); font: 800 1.05rem/1 var(--caps); }
-  .menu { flex: 1; min-width: 0; border-width: 0 0 1.5px; border-color: color-mix(in srgb, var(--k-choice) 50%, transparent); background-color: transparent; font-weight: 700; }
-  .menu:hover:not(:disabled) { background-color: color-mix(in srgb, var(--surface) 63%, transparent); }
-  .x { padding: .3rem .5rem; color: var(--muted); }
+  .num { flex: none; width: 1.4rem; text-align: center; color: var(--muted); font-weight: 500; }
+  .menu { flex: 1; min-width: 0; font-weight: 500; }
+  .x { padding: .2rem .5rem; color: var(--muted); }
   .x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); text-decoration: none; }
-  .more { margin: .45rem 0 0 2.4rem; }
-  .more summary { display: inline-flex; align-items: center; color: var(--k-choice); font: 700 .92rem/1 var(--caps); padding: .3rem .45rem; margin-left: -.45rem; transition: background-color .15s; }
-  .more summary:hover { background: color-mix(in srgb, var(--k-choice) 8%, transparent); }
-  .more-body { margin-top: .4rem; background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--rule-2); padding: .9rem .9rem .4rem; animation: open .22s var(--ease); display: flex; flex-direction: column; gap: .9rem; }
+  .more { margin: .4rem 0 0 1.9rem; }
+  .more summary { display: inline-flex; align-items: center; color: var(--muted); padding: .2rem 0; }
+  .more summary:hover { color: var(--text); }
+  .more-body { margin-top: .4rem; border-top: 1px solid var(--line-2); padding: .7rem 0 .2rem; display: flex; flex-direction: column; gap: .8rem; }
   .more-body > .box, .more-body > .field { margin: 0; }
   .more-body > .check { margin: 0; }
-  @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
-  .addopt { margin-top: .1rem; color: var(--k-choice); border-color: color-mix(in srgb, var(--k-choice) 60%, transparent); border-style: dashed; }
-  .addopt:hover:not(:disabled) { color: var(--k-choice); border-style: solid; }
+  .addopt { margin-top: .1rem; }
 
-  /* sub-clauses */
-  .then { display: flex; align-items: center; gap: .5rem; margin: .75rem 0 .4rem; font: 700 .86rem/1 var(--caps); color: var(--text-2); }
-  .subno { font: 700 .85rem/1 var(--type); letter-spacing: 0; text-transform: none; padding: .15rem .35rem; border: 1px solid currentColor; }
-  .picked { margin-left: 2.4rem; color: var(--k-choice); }
-  .yes { color: var(--good); }
-  .no { color: var(--bad); }
-  .branch { position: relative; padding-left: 1.1rem; margin-left: .5rem; border-left: 2px solid var(--rail, var(--rule)); }
-  .branch::before { content: ""; position: absolute; left: -2px; top: 0; width: .6rem; border-top: 2px solid var(--rail, var(--rule)); }
-  .branch::after { content: ""; position: absolute; left: -2px; bottom: 0; width: .6rem; border-bottom: 2px solid var(--rail, var(--rule)); }
-  .b-opt { --rail: color-mix(in srgb, var(--k-choice) 45%, transparent); margin-left: 2.95rem; }
-  .b-yes { --rail: color-mix(in srgb, var(--k-set) 45%, transparent); }
-  .b-no { --rail: color-mix(in srgb, var(--k-end) 40%, transparent); }
-  .test { position: relative; border: 1px solid color-mix(in srgb, var(--k-if) 50%, transparent); background: color-mix(in srgb, var(--warn-soft) 75%, transparent); padding: 1.4rem .7rem .6rem; }
-  .test > .cap { position: absolute; left: .55rem; top: .35rem; font: 700 .82rem/1 var(--caps); color: var(--k-if); }
+  /* steps inside: an option's, an "only if"'s */
+  .then { display: flex; align-items: center; gap: .5rem; margin: .6rem 0 .35rem; font-weight: 500; color: var(--text-2); font-size: .93rem; }
+  .subno { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .picked { margin-left: 1.9rem; color: var(--muted); }
+  .yes { color: var(--k-if); }
+  .no { color: var(--k-if); }
+  .branch { position: relative; padding-left: .9rem; margin-left: .4rem; border-left: 1px solid var(--line); }
+  .b-opt { margin-left: 2.3rem; }
+  .test { border: 1px solid var(--line); border-radius: 4px; padding: .5rem .6rem .6rem; }
+  .test > .cap { display: block; font-weight: 500; color: var(--k-if); margin-bottom: .3rem; }
 
-  .note { color: var(--muted); font-size: .9rem; margin: .5rem 0 0; font-style: italic; }
-  .k-end .note { margin: 0; color: var(--k-end); font: italic 400 .98rem/1.4 var(--type); }
-  .k-end { padding-bottom: .7rem; background: repeating-linear-gradient(-45deg, #0000 0 9px, color-mix(in srgb, var(--k-end) 4%, transparent) 9px 18px), color-mix(in srgb, var(--surface) 55%, transparent); }
+  .note { color: var(--muted); font-size: .93rem; margin: .45rem 0 0; }
+  .k-end .note { margin: 0; color: var(--k-end); }
 
-  /* the add strip */
-  .add {
-    display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .7rem .75rem; border: 1px dashed var(--rule); background: color-mix(in srgb, var(--surface) 40%, transparent);
-    transition: border-color .2s, background-color .2s;
-  }
-  .add:hover, .add:focus-within { border-color: var(--form); background: color-mix(in srgb, var(--surface) 69%, transparent); }
-  .addcap { font: 700 .82rem/1 var(--caps); color: var(--form); margin-right: .4rem; }
-  .add button { gap: .4rem; }
-  .ai { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; color: var(--on-fill); background: var(--c); transition: transform .2s var(--ease); }
-  .ai svg { width: .82rem; height: .82rem; }
-  .add button:hover .ai { transform: rotate(-6deg) scale(1.08); }
-  .a-line { --c: var(--k-line); } .a-goto { --c: var(--k-choice); } .a-choice { --c: var(--k-choice); } .a-if { --c: var(--k-if); } .a-set { --c: var(--k-set); } .a-end { --c: var(--k-end); }
-  .add.inner { padding: .3rem; gap: .2rem; background: transparent; border-color: var(--rule-2); }
-  .add.inner button { font-size: .9rem; padding: .2rem .5rem; }
-  .add.inner:not(:hover):not(:focus-within) button:not(.a-line):not(.a-choice) { opacity: .75; }
+  /* the add row */
+  .add { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; padding: .35rem .3rem; border: 1px dashed var(--line); border-radius: 4px; }
+  .add:hover, .add:focus-within { border-color: var(--field-line); }
+  .addcap { color: var(--muted); margin: 0 .4rem 0 .3rem; }
+  .add button { min-height: 1.8rem; padding: .1rem .55rem; border-color: transparent; background: transparent; color: var(--text-2); font-weight: 400; }
+  .add button:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: transparent; }
+  .ai { display: none; }
+  .add.inner { border-color: var(--line-2); }
 
-  .empty { display: flex; align-items: center; gap: .9rem; padding: 1rem 1.1rem; border: 1px solid var(--rule); background: color-mix(in srgb, var(--surface) 55%, transparent); }
-  .empty p { margin: 0; font: italic 400 1.05rem/1.4 var(--type); color: var(--text-2); }
-  .quill { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border: 1.5px solid var(--form); color: var(--form); flex: none; font: 700 1.3rem/1 var(--type); }
+  .empty { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 4px; }
+  .empty p { margin: 0; color: var(--muted); }
+  .quill { display: none; }
 
-  textarea { font-size: 1rem; }
-  @media (max-width: 1240px) { .line { grid-template-columns: 1fr; } .line > .box { margin: 0 0 -1px; } }
+  @media (max-width: 1240px) { .line { grid-template-columns: 1fr; } }
   @media (max-width: 600px) {
-    .b-opt, .picked, .more { margin-left: 0; } .branch { padding-left: .6rem; margin-left: .15rem; }
+    .b-opt, .picked, .more { margin-left: 0; } .branch { padding-left: .55rem; margin-left: .1rem; }
     .opts { display: none; }
     .head { gap: .3rem; }
-    .tools button { padding: .15rem .35rem; }
+    .tools button { padding: .1rem .35rem; }
   }
 </style>
