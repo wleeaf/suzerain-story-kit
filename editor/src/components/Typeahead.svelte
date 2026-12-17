@@ -27,8 +27,10 @@
   // button) clears it. Nothing is cut short: long names and descriptions wrap, in the list and in the field.
   import { fitDropdown } from '../lib/dropdown.ts';
   import { commonOf, facetsOf, groupsMatching, searchOptions, type Scope } from '../lib/pick.ts';
-  let { value = $bindable(''), options, placeholder = '', onpick, id }: {
+  let { value = $bindable(''), options, placeholder = '', onpick, id, empty = '' }: {
     value?: string; options: Option[]; placeholder?: string; onpick?: (o: Option) => void; id?: string;
+    /** Said when the list has no options at all (why there is nothing to pick yet), instead of "Nothing matches". */
+    empty?: string;
   } = $props();
   let open = $state(false), active = $state(0), query = $state(''), typed = $state(false), moved = $state(false), limit = $state(PAGE);
   /** The group browsed, or the whole list asked for; null on the starting view. */
@@ -188,7 +190,9 @@
   <span class="chev" aria-hidden="true"></span>
   </div>
   {#if !open && current?.detail}<div class="hint">{current.detail}</div>{/if}
-  {#if open && typed && q && !matches.length && !groupHits.length}
+  {#if open && empty && !options.length}
+    <p class="dropdown none" role="status" use:fitDropdown>{empty}</p>
+  {:else if open && typed && q && !matches.length && !groupHits.length}
     <p class="dropdown none" role="status" use:fitDropdown>Nothing {scope ? `in ${scope.group} ` : ''}matches “{q}”. Try fewer letters or another word{scope ? ', or press Backspace twice to search everything' : ''}.</p>
   {/if}
   {#if open && view.nav.length}

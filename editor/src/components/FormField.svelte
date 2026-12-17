@@ -145,7 +145,8 @@
       {:else if f.kind === 'pick'}
         <div class="grow"><Typeahead bind:value={item[f.key]} {options} placeholder={f.placeholder} /></div>
       {:else if f.kind === 'gamepick'}
-        <div class="grow"><Typeahead value={item[f.key]} {options} placeholder={dxFor(app.mod.pack) ? f.placeholder : 'Connect the dialogue index first (Set up, step 3)'} onpick={o => pickRecord(o.value)} /></div>
+        <div class="grow"><Typeahead value={item[f.key]} {options} placeholder={dxFor(app.mod.pack) ? f.placeholder : 'Connect the dialogue index first (Set up, step 3)'} onpick={o => pickRecord(o.value)}
+          empty={dxFor(app.mod.pack) ? '' : 'The game’s texts come from the dialogue index of this story, which isn’t connected yet. Connect it under Set up, step 3, then search here.'} /></div>
       {:else if f.kind === 'rule'}
         <div class="grow"><RuleEditor bind:value={item[f.key]} empty={f.empty} /></div>
       {:else if f.kind === 'changes'}
