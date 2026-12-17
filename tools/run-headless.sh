@@ -6,6 +6,8 @@
 #   W=1920 H=1080 tools/run-headless.sh ...   the screen size (default 1280x720); the game runs fullscreen at it
 #   GAME_ARGS="-screen-fullscreen 0 -screen-width 1600 -screen-height 900" ...   more arguments for the game
 #       (Unity's player options: here a window smaller than the screen)
+#   GAME_LANG=Chinese tools/run-headless.sh ...   the game's language for this run (English, Chinese, Japanese, Czech,
+#       BrazilianPortuguese), set in the test prefix's settings (tools/test-language.py) and set back to English after
 # Linux + Steam only. Steam must be running (the game checks ownership through it). The game folder must be on
 # KitLoader (the Suzerain Story Kit): its version.dll and KitLoader/Mods/ModKit.Runtime.dll.
 #
@@ -34,6 +36,9 @@ SAVES=$TEST_PREFIX/$SAVES_IN_PFX
 FIXTURES=${FIXTURES:-$HOME/.local/share/modkit/test-fixtures}
 SEED_SAVES=${SEED_SAVES:-}
 KEEP_SAVES=${KEEP_SAVES:-0}
+GAME_LANG=${GAME_LANG:-English}
+SETTINGS=$SAVES/playersettings.dat
+SET_LANG="$(dirname "$(realpath "$0")")/test-language.py"
 W=${W:-1280}
 H=${H:-720}
 GAME_ARGS=${GAME_ARGS:--screen-fullscreen 1 -screen-width $W -screen-height $H}
@@ -99,6 +104,9 @@ for s in $SEED_SAVES; do
   if [ -f "$smk" ]; then mkdir -p "$SAVES/moddingkit"; cp -p --reflink=auto "$smk" "$SAVES/moddingkit/$name"; fi
   echo "test saves: seeded $name from $(dirname "$src")$([ -f "$smk" ] && echo " (with its moddingkit file)")"
 done
+# The language: this run's, and English again after it (other runs, with older copies of this script, expect English).
+python3 "$SET_LANG" "$SETTINGS" "$GAME_LANG" || exit 2
+if [ "$GAME_LANG" != English ]; then echo "language: $GAME_LANG (set back to English after the run)"; fi
 before=$(save_files "$SAVES" | while read -r f; do echo "$f $(stat -c %Y "$SAVES/$f")"; done)
 usum0=$(user_sums | sha256sum | cut -c1-16)
 
@@ -122,6 +130,7 @@ stop_game() {
   done
   # The test prefix's Wine processes only: no game of the player's runs in this prefix.
   WINEPREFIX=$TEST_PREFIX/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null
+  if [ "$GAME_LANG" != English ]; then python3 "$SET_LANG" "$SETTINGS" English; fi
 }
 report_saves() {
   local f n=0 c=0
