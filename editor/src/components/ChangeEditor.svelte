@@ -2,6 +2,7 @@
   // Changes as rows: [value] [set to / add / subtract] [amount], and action rows that trigger something
   // ("Publish news article ▸ …", "Joins the conversation ▸ …", any game function the editor offers: lib/luafns.ts), and
   // "if … then … otherwise …" rows holding changes of their own. Anything else stays as code.
+  import { itemIs } from '../lib/recordkinds.ts';
   import ChangeEditor from './ChangeEditor.svelte';
   import RuleEditor from './RuleEditor.svelte';
   import VarPicker from './VarPicker.svelte';
@@ -59,7 +60,7 @@
       value: decreeFlag(app.mod, i.key), label: i.title || i.key, detail: i.unlock === 'change' ? 'Your decree' : 'Your decree · set “Available” to “once a change makes it available”' }));
     const a = ACTIONS.find(x => x.id === act)!;
     return [
-      ...app.mod.items.filter(i => i.type === a.type).map(i => ({ value: i.key, label: i.title || i.key, detail: `Your ${typeById(a.type)?.label ?? a.type}` })),
+      ...app.mod.items.filter(i => itemIs(i, [a.type], [a.file])).map(i => ({ value: i.key, label: i.title || i.key, detail: `Your ${typeById(a.type)?.label ?? a.type}` })),
       ...ofStory(app.index, a.file, app.mod.pack).map(e => ({ value: e.name, label: e.title ?? e.name, detail: `Game · ${e.path ?? ''}` })),
       ...(act === 'objective' ? (warNow()?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: `Game objective · tile ${o.tile}` })) : []),
     ];

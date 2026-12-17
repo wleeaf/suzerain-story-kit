@@ -15,6 +15,9 @@ import { checkRx, fieldLabel, fieldsOf, kindOf, pattern, referencesTo, rxEntry, 
 import { makeChange, RECORD_OPS, refreshChanges, staleChanges, type RecChange } from '../src/lib/types/recordedit.ts';
 import { newItem, typeById } from '../src/lib/types/index.ts';
 import { KIT_VERSION } from '../src/lib/kitversion.ts';
+import { kindOptions } from '../src/lib/luafns.ts';
+import { modCharacters } from '../src/lib/ids.ts';
+import { itemType } from '../src/lib/recordkinds.ts';
 
 let fails = 0, passes = 0;
 function ok(cond: unknown, what: string) { if (cond) passes++; else { fails++; console.error('FAIL ' + what); } }
@@ -240,6 +243,70 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   const none = project();
   record(none, 'Missing', { file: 'BillData', record: 'No_Such_Bill', changes: [] });
   ok(compile(none, ix).errors.some(e => e.includes('no bill “No_Such_Bill”')), 'a record the game doesn’t have');
+}
+
+// ---- A new record counts as a mod item of its file's kind (COVERAGE 3.1) ----
+{
+  const CHAR = { Id: '0xC1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Lucian Galade', CharacterProperties: { IsPlayer: false, NoCodexEntry: false, CharacterName: 'Lucian Galade', ColourHexCode: '#CD0000', CharacterTitle: 'Minister', PortraitImagePath: 'Portraits/p_lucian' } };
+  const DECREE = { Id: '0xE1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Decree_Curfew', DecreeProperties: { Title: 'Curfew' } };
+  const KEEP = { Id: '0xK1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Collection_Pen', CollectionItemProperties: { Title: 'A pen' } };
+  const STATUS = { Id: '0xS1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Status_Riots', TokenStatusEffectProperties: { Title: 'Riots' } };
+  const TUT = { Id: '0xT1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'Tutorial_Map', TutorialPanelProperties: { Title: 'The map' } };
+  const NEWS = { Id: '0xN1', IsWIP: false, Notes: '', StoryPacks: [PACK], NameInDatabase: 'News_Strike', NewsProperties: { Title: 'Strike' } };
+  rx.files.push(
+    { file: 'CharacterData', fields: { CharacterProperties: 'object', 'CharacterProperties.CharacterName': 'text', 'CharacterProperties.CharacterTitle': 'text', 'CharacterProperties.PortraitImagePath': 'image', 'CharacterProperties.ColourHexCode': 'color' }, records: [CHAR] },
+    { file: 'DecreeData', fields: { DecreeProperties: 'object', 'DecreeProperties.Title': 'text' }, records: [DECREE] },
+    { file: 'CollectionItemData', fields: { CollectionItemProperties: 'object', 'CollectionItemProperties.Title': 'text' }, records: [KEEP] },
+    { file: 'TokenStatusEffectData', fields: { TokenStatusEffectProperties: 'object', 'TokenStatusEffectProperties.Title': 'text' }, records: [STATUS] },
+    { file: 'TutorialPanelData', fields: { TutorialPanelProperties: 'object', 'TutorialPanelProperties.Title': 'text' }, records: [TUT] },
+    { file: 'NewsData', fields: { NewsProperties: 'object', 'NewsProperties.Title': 'text' }, records: [NEWS] },
+  );
+  const fn = (name: string, ...types: string[]) => ({ name, params: types.map((t, i) => ({ name: `p${i}`, type: t })), returns: 'Void' });
+  const ix2: GameIndex = normalizeIndex({ ...structuredClone(ix),
+    entities: { ...structuredClone(ix.entities), CharacterData: [{ id: '0xC1', name: 'Lucian Galade', packs: [PACK] }], DecreeData: [{ id: '0xE1', name: 'Decree_Curfew', packs: [PACK] }],
+      CollectionItemData: [{ id: '0xK1', name: 'Collection_Pen', packs: [PACK] }], TokenStatusEffectData: [{ id: '0xS1', name: 'Status_Riots', packs: [PACK] }],
+      TutorialPanelData: [{ id: '0xT1', name: 'Tutorial_Map', packs: [PACK] }], NewsData: [{ id: '0xN1', name: 'News_Strike', packs: [PACK] }],
+      MapTokenData: [{ id: '0xP1', name: 'Place_Capital', packs: [PACK] }] },
+    luaFunctions: [...ix.luaFunctions, fn('EnableJournalEntry', 'String'), fn('AddConversant', 'String'), fn('EnactDecree', 'String'), fn('EnableCollectionItem', 'String'),
+      fn('AddTokenStatusImmediately', 'String', 'String'), fn('SetupAndShowTutorialPanel', 'String'), fn('EnableNews', 'String'), fn('EnableDecision', 'String')] } as any);
+  const m = project();
+  const clone = (key: string, file: string, from: string, changes: RecChange[] = []) => record(m, key, { key, autoKey: false, mode: 'new', file, record: from, changes });
+  clone('RecTest_Journal', 'JournalEntryData', JOURNAL.NameInDatabase, [ch('JournalEntryData', JOURNAL.NameInDatabase, { op: 'set', path: 'JournalEntryProperties.IsEnabledVariable', value: 'RecTest.Journal_Angry' })]);
+  clone('RecTest_Char', 'CharacterData', 'Lucian Galade', [ch('CharacterData', 'Lucian Galade', { op: 'set', path: 'CharacterProperties.CharacterName', value: 'Anna Vell' })]);
+  clone('RecTest_Decree', 'DecreeData', 'Decree_Curfew');
+  clone('RecTest_Keep', 'CollectionItemData', 'Collection_Pen');
+  clone('RecTest_Status', 'TokenStatusEffectData', 'Status_Riots');
+  clone('RecTest_Tut', 'TutorialPanelData', 'Tutorial_Map');
+  clone('RecTest_News', 'NewsData', 'News_Strike');
+  clone('RecTest_Dec', 'DecisionData', DECISION.NameInDatabase);
+  ok(itemType(m.items.find(i => i.key === 'RecTest_Journal')!) === 'journal' && itemType(m.items.find(i => i.key === 'RecTest_Tut')!) === 'record:TutorialPanelData'
+    && itemType({ type: 'recordedit', mode: 'edit', file: 'JournalEntryData' }) === 'recordedit', 'a new record counts as its file’s kind; a change of a game record does not');
+  const calls = ['EnableJournalEntry("RecTest_Journal")', 'AddConversant("RecTest_Char")', 'EnactDecree("RecTest_Decree")', 'EnableCollectionItem("RecTest_Keep")',
+    'AddTokenStatusImmediately("Place_Capital", "RecTest_Status")', 'SetupAndShowTutorialPanel("RecTest_Tut")', 'EnableNews("RecTest_News")', 'EnableDecision("RecTest_Dec")'];
+  record(m, 'Calls', { file: 'BillData', record: BILL.NameInDatabase, changes: [ch('BillData', BILL.NameInDatabase, { op: 'do', path: 'BillProperties.SignVariables', text: calls.join('\n') })] });
+  const o = compile(m, ix2);
+  ok(o.errors.length === 0, 'every row accepts a new record of its kind: ' + o.errors.join(' / '));
+  // A new record of another kind is still refused, by what it is.
+  const bad = project();
+  bad.items.push(...structuredClone(m.items.filter(i => i.key === 'RecTest_Journal')));
+  record(bad, 'Wrong', { file: 'BillData', record: BILL.NameInDatabase, changes: [ch('BillData', BILL.NameInDatabase, { op: 'do', path: 'BillProperties.SignVariables', text: 'EnableDecision("RecTest_Journal")\nAddConversant("RecTest_Journal")' })] });
+  const ob = compile(bad, ix2);
+  ok(ob.errors.some(e => e.includes('Offer decision') && e.includes('new journal entry')) && ob.errors.some(e => e.includes('AddConversant') && e.includes('not a character')), 'a new record of another kind is refused: ' + ob.errors.join(' / '));
+  // The pickers offer them, the mod's first.
+  const pc = { ix: ix2, mod: m };
+  ok(kindOptions('journal', pc)[0]?.value === 'RecTest_Journal' && kindOptions('character', pc)[0]?.value === 'RecTest_Char' && kindOptions('decree', pc)[0]?.value === 'RecTest_Decree'
+    && kindOptions('collection', pc)[0]?.value === 'RecTest_Keep' && kindOptions('status', pc)[0]?.value === 'RecTest_Status' && kindOptions('tutorialPanel', pc)[0]?.value === 'RecTest_Tut',
+    'the pickers offer new records of their kind: ' + kindOptions('tutorialPanel', pc).map(x => x.value).join(','));
+  ok(!kindOptions('journal', pc).some(x => x.value === 'RecTest_Char') && !kindOptions('tutorialPanel', pc).some(x => x.value === 'RecTest_Journal'), 'and not records of other kinds');
+  // A new character speaks like the mod's own: the name it was given, the template's title and portrait, the record's id.
+  const ch2 = modCharacters(m).find(c => c.name === 'RecTest_Char');
+  const made = o.files.CharacterData.items.find((x: any) => x.NameInDatabase === 'RecTest_Char');
+  ok(ch2 && ch2.title === 'Anna Vell' && ch2.characterTitle === 'Minister' && ch2.portrait === 'Portraits/p_lucian' && made && made.Id === ch2.id, 'a new character from a game one is a speaker: ' + JSON.stringify(ch2));
+  // And it can speak a line.
+  const talk = project();
+  talk.items.push(...structuredClone(m.items.filter(i => i.key === 'RecTest_Char')));
+  ok(modCharacters(talk).some(c => c.name === 'RecTest_Char'), 'listed among the speakers of a project');
+  ok(o.manifest.requiresKit === '0.3.0', 'needs Story Kit 0.3.0');
 }
 
 // ---- An older project (without the type's fields) loads ----

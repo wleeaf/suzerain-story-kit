@@ -15,6 +15,8 @@ import { fitProblem, imageKey } from './images.ts';
 import { withModUnits } from './types/unittype.ts';
 import { parseTurnAnchor } from './types/turn.ts';
 import { hash48, withModCharacters } from './ids.ts';
+import { itemIs, itemType, newRecordFile } from './recordkinds.ts';
+import { fileName } from './records.ts';
 export { entityId, modCharacters, withModCharacters } from './ids.ts';
 import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
 import { allOf } from './types/schema.ts';
@@ -317,13 +319,13 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   for (const c of mod.conversations) for (const k of sceneKeys(c)) sceneFiles.set(k, isNarration(c) ? 'NarrationData' : 'ConversationData');
   const callLook: CallLookups = {
     gameHas: (files, name) => { for (const f of files) { const e = entityNamed(f, name); if (e) return e; } return undefined; },
-    modItem: key => { const i = itemByKey.get(key); return i && { type: i.type, title: i.title }; },
+    modItem: key => { const i = itemByKey.get(key); return i && { type: itemType(i), title: i.title }; },
     scenes: sceneFiles, pack: mod.pack, war, pictures: { mod: mod.id, names: new Set((mod.images ?? []).map(i => i.name)) },
   };
   // Music and sounds: the tracks the game's own scenes play, known from an index of format 7 (with the story's
   // dialogue index); a track outside them may not exist in the game's files, so it is a warning, never an error.
   const audio = ix.audio ? gameAudio(ix.audio, dx ? [dx as any] : []) : null;
-  const places = new Set([...(ix.entities.MapTokenData ?? []).map(e => e.name), ...mod.items.filter(i => i.type === 'mapplace').map(i => i.key)]);
+  const places = new Set([...(ix.entities.MapTokenData ?? []).map(e => e.name), ...mod.items.filter(i => itemIs(i, ['mapplace'])).map(i => i.key)]);
   const keys = new Set<string>();
   const hidden: string[] = [];   // flags the editor makes for "only once" options
   const existing = new Set(Object.values(gameIx.entities).flat().map(e => e.name));
@@ -343,6 +345,8 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     if (!m) { m = new Map(); for (const e of ix.entities[file] ?? []) if (!m.has(e.name)) m.set(e.name, e); entityByName.set(file, m); }
     return m.get(name);
   };
+  /** What a mod item is, in words: "a decision", or for a new record made from a game record, "a new journal entry". */
+  const itemWords = (i: { type: string }) => { const f = newRecordFile(i); return f ? `a new ${fileName(f).toLowerCase()} (made from one of the game’s)` : `a ${typeById(i.type)?.label ?? i.type}`; };
   const actionByFn = new Map<string, typeof ACTIONS[number]>();
   for (const a of ACTIONS) if (!actionByFn.has(a.fn)) actionByFn.set(a.fn, a);
   const music = audio ? new Set(audio.music) : null, sounds = audio ? new Set(audio.sounds) : null;
@@ -394,7 +398,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
         const target = e.lit0;
         const mine = itemByKey.get(target);
         const game = entityNamed(act.file, target) ?? (act.id === 'objective' && objectives.has(target) ? { name: target } as any : undefined);
-        if (mine && mine.type !== act.type) err(`${where}: “${act.label}” names “${mine.title}”, which is a ${typeById(mine.type)?.label ?? mine.type}, not a ${typeById(act.type)!.label}.`);
+        if (mine && !itemIs(mine, [act.type], [act.file])) err(`${where}: “${act.label}” names “${mine.title}”, which is ${itemWords(mine)}, not a ${typeById(act.type)!.label}.`);
         else if (!mine && !game) err(`${where}: “${act.label}” names “${target}”, which is neither in your mod nor in the game.`);
         else if (!mine && game?.packs?.length && !game.packs.includes(mod.pack)) warn(`${where}: “${act.label}” names “${game.title ?? target}”, which belongs to another story.`);
       }

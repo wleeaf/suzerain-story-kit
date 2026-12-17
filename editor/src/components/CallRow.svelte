@@ -2,6 +2,7 @@
   // A call of one of the game's functions as a row (lib/luafns.ts): its plain name, then a picker for each of its values
   // (a character, a map place, a status, a number …), and what is wrong with it, said under it. With no function yet
   // ("Call a game function"), a picker of the functions the editor offers.
+  import { itemType } from '../lib/recordkinds.ts';
   import Typeahead from './Typeahead.svelte';
   import VarPicker from './VarPicker.svelte';
   import { app, warNow, dxFor } from '../lib/state.svelte.ts';
@@ -42,7 +43,7 @@
     for (const c of mod.conversations) for (const k of sceneKeys(c)) scenes.set(k, isNarration(c) ? 'NarrationData' : 'ConversationData');
     return {
       gameHas: (files, name) => { for (const f of files) { const e = ix?.entities[f]?.find(x => x.name === name); if (e) return e; } return undefined; },
-      modItem: key => { const i = mod.items.find(x => x.key === key); return i && { type: i.type, title: (i as any).title }; },
+      modItem: key => { const i = mod.items.find(x => x.key === key); return i && { type: itemType(i), title: (i as any).title }; },
       scenes, pack: mod.pack, war: warNow() as any, pictures: { mod: mod.id, names: new Set((mod.images ?? []).map(i => i.name)) },
     };
   });

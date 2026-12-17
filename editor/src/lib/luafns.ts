@@ -11,6 +11,7 @@
 // The kind of each parameter is read off the game's own calls (every call in the three stories' data, with the
 // records its values name), and off the game's code where the stories never call a function.
 import { imageKey } from './images.ts';
+import { itemIs } from './recordkinds.ts';
 import type { GameIndex, IndexEntity } from './gameindex.ts';
 import type { Mod } from './model.ts';
 
@@ -394,28 +395,36 @@ function ofPack(ix: GameIndex | null, file: string, pack: string): IndexEntity[]
 const sub = (path?: string) => path?.split('/').slice(1).join(' › ') ?? '';
 const game = (ix: GameIndex | null, files: string[], pack: string, detail?: (e: IndexEntity) => string): Opt[] =>
   files.flatMap(f => ofPack(ix, f, pack).map(e => ({ value: e.name, label: e.title && e.title !== e.name ? e.title : e.name, detail: detail?.(e) ?? sub(e.path) })));
-const mine = (mod: Mod, types: string[], what: string): Opt[] =>
-  mod.items.filter(i => types.includes(i.type)).map(i => ({ value: i.key, label: (i as any).title || i.key, detail: `Your ${what}` }));
+/** The mod's own items of these types, and its new records made from game records of these files (lib/recordkinds.ts). */
+const mine = (mod: Mod, types: string[], what: string, files: string[] = []): Opt[] =>
+  mod.items.filter(i => itemIs(i, types, files)).map(i => ({ value: i.key, label: (i as any).title || i.key, detail: `Your ${what}` }));
 const words2 = (list: string[], detail: string): Opt[] => list.map(v => ({ value: v, label: v, detail }));
 
 /** The options of a parameter's picker (mod's own items first). Empty for a free number, text or yes/no. */
 export function kindOptions(kind: ParamKind, c: PickCtx): Opt[] {
+  const k = KINDS[kind];
+  // A kind no type of the mod's items makes (a tutorial panel, a position …): the mod's new records of its files.
+  const own = !k.mod && k.files && kind !== 'conversation' && kind !== 'narration' ? mine(c.mod, [], k.noun.replace(/^an? /, ''), k.files) : [];
+  return own.length ? [...own, ...baseOptions(kind, c)] : baseOptions(kind, c);
+}
+function baseOptions(kind: ParamKind, c: PickCtx): Opt[] {
   const { ix, mod } = c, pack = mod.pack;
+  const F = (k: ParamKind) => KINDS[k].files ?? [];
   const scenes = (file: string) => [
     ...mod.conversations.filter(cv => (file === 'NarrationData') === ((cv as any).type === 'Narration')).flatMap(cv => [cv.key, ...(cv.repeats ?? []).map(r => r.key)].map(k => ({ value: k, label: cv.title || k, detail: 'Your scene' }))),
     ...game(ix, [file], pack)];
   switch (kind) {
-    case 'character': return [...mine(mod, ['character'], 'character'),
+    case 'character': return [...mine(mod, ['character'], 'character', F('character')),
       ...ofPack(ix, 'CharacterData', pack).filter(e => !/italic/i.test(e.name) && e.name !== 'Player').map(e => ({ value: e.name, label: e.name, detail: e.characterTitle || sub(e.path) }))];
-    case 'place': return [...mine(mod, ['mapplace'], 'map place'), ...game(ix, ['MapTokenData'], pack, e => [e.kind, sub(e.path)].filter(Boolean).join(' · '))];
-    case 'city': return [...mine(mod, ['mapplace'], 'map place'), ...game(ix, ['MapTokenData'], pack).filter(o => kindOf(ix, o.value) !== 'Country' && kindOf(ix, o.value) !== 'Event')];
-    case 'country': return [...mine(mod, ['mapplace'], 'map place'), ...game(ix, ['MapTokenData'], pack).filter(o => kindOf(ix, o.value) === 'Country')];
+    case 'place': return [...mine(mod, ['mapplace'], 'map place', F('place')), ...game(ix, ['MapTokenData'], pack, e => [e.kind, sub(e.path)].filter(Boolean).join(' · '))];
+    case 'city': return [...mine(mod, ['mapplace'], 'map place', F('place')), ...game(ix, ['MapTokenData'], pack).filter(o => kindOf(ix, o.value) !== 'Country' && kindOf(ix, o.value) !== 'Event')];
+    case 'country': return [...mine(mod, ['mapplace'], 'map place', F('place')), ...game(ix, ['MapTokenData'], pack).filter(o => kindOf(ix, o.value) === 'Country')];
     case 'status': case 'progress': {
-      const all = [...mine(mod, ['mapstatus'], 'status'), ...game(ix, ['TokenStatusEffectData'], pack)];
+      const all = [...mine(mod, ['mapstatus'], 'status', F('status')), ...game(ix, ['TokenStatusEffectData'], pack)];
       return kind === 'progress' ? [...all.filter(o => /Progress/i.test(o.value)), ...all.filter(o => !/Progress/i.test(o.value))] : all;
     }
     case 'countryStatus': {
-      const all = [...mine(mod, ['mapstatus'], 'status'), ...game(ix, ['TokenStatusEffectData'], pack)];
+      const all = [...mine(mod, ['mapstatus'], 'status', F('status')), ...game(ix, ['TokenStatusEffectData'], pack)];
       return [...all.filter(o => /^Country_/.test(o.value)), ...all.filter(o => !/^Country_/.test(o.value))];
     }
     case 'connPage': return game(ix, ['AdvisorsPageData', 'FactionsPageData', 'CompositionPageData'], pack, e => e.title ? `${e.title} · ${sub(e.path)}` : sub(e.path));
@@ -429,20 +438,20 @@ export function kindOptions(kind: ParamKind, c: PickCtx): Opt[] {
       const sorted = page ? [...all.filter(under), ...all.filter(o => !under(o))] : all;
       return kind === 'connection' ? [{ value: '', label: '(nobody: the post is vacant)', detail: 'Empty' }, ...sorted] : sorted;
     }
-    case 'decree': return [...mine(mod, ['decree'], 'decree'), ...game(ix, ['DecreeData'], pack)];
-    case 'routine': return [...mine(mod, ['routine', 'facts', 'lasting'], 'routine'), ...game(ix, ['ConditionalInstructionData'], pack)];
-    case 'codex': return [...mine(mod, ['codex'], 'codex entry'), ...game(ix, ['CodexEntryData'], pack)];
-    case 'collection': return [...mine(mod, ['collection'], 'keepsake'), ...game(ix, ['CollectionItemData'], pack)];
-    case 'journal': return [...mine(mod, ['journal'], 'journal entry'), ...game(ix, ['JournalEntryData'], pack)];
+    case 'decree': return [...mine(mod, ['decree'], 'decree', F('decree')), ...game(ix, ['DecreeData'], pack)];
+    case 'routine': return [...mine(mod, ['routine', 'facts', 'lasting'], 'routine', F('routine')), ...game(ix, ['ConditionalInstructionData'], pack)];
+    case 'codex': return [...mine(mod, ['codex'], 'codex entry', F('codex')), ...game(ix, ['CodexEntryData'], pack)];
+    case 'collection': return [...mine(mod, ['collection'], 'keepsake', F('collection')), ...game(ix, ['CollectionItemData'], pack)];
+    case 'journal': return [...mine(mod, ['journal'], 'journal entry', F('journal')), ...game(ix, ['JournalEntryData'], pack)];
     case 'conversation': return scenes('ConversationData');
     case 'narration': return scenes('NarrationData');
-    case 'bill': return [...mine(mod, ['bill'], 'bill'), ...game(ix, ['BillData'], pack)];
+    case 'bill': return [...mine(mod, ['bill'], 'bill', F('bill')), ...game(ix, ['BillData'], pack)];
     case 'warFragment': return game(ix, ['WarFragmentData'], pack);
-    case 'assignmentPanel': return [...mine(mod, ['assignment'], 'assignment panel'), ...game(ix, ['AssignmentPanelData'], pack)];
+    case 'assignmentPanel': return [...mine(mod, ['assignment'], 'assignment panel', F('assignmentPanel')), ...game(ix, ['AssignmentPanelData'], pack)];
     case 'tutorialPanel': return game(ix, ['TutorialPanelData'], pack);
     case 'decreePanel': return game(ix, ['OneTimeDecreesPanelData'], pack);
     case 'mapSegment': return game(ix, ['MapSegmentData'], pack);
-    case 'hudSlot': return [...mine(mod, ['hudstat'], 'top-bar stat').filter(o => mod.items.find(i => i.key === o.value)?.kind !== 'meter'), ...game(ix, ['HUDStatData', 'HUDTextStatData'], pack)];
+    case 'hudSlot': return [...mine(mod, ['hudstat'], 'top-bar stat', F('hudSlot')).filter(o => mod.items.find(i => i.key === o.value)?.kind !== 'meter'), ...game(ix, ['HUDStatData', 'HUDTextStatData'], pack)];
     case 'customization': return game(ix, ['CharacterCustomizationTypeData'], pack);
     case 'demographic': return game(ix, ['CountryDetailsDemographicData'], pack);
     case 'relationship': return RELATIONSHIPS.map(([v, l]) => ({ value: v, label: l }));
@@ -452,7 +461,7 @@ export function kindOptions(kind: ParamKind, c: PickCtx): Opt[] {
     case 'unitType': return (c.war?.unitTypes ?? []).filter(u => !u.name.startsWith('City_')).map(u => ({ value: u.name, label: u.title || u.name, detail: u.name }));
     case 'warCity': return (c.war?.unitTypes ?? []).filter(u => u.name.startsWith('City_')).map(u => ({ value: u.name.slice(5), label: u.name.slice(5), detail: 'A city on the war map' }));
     case 'allegiance': return [{ value: 'Player', label: 'The player' }, { value: 'Enemy', label: 'The enemy' }];
-    case 'objective': return [...mine(mod, ['objective'], 'objective'), ...(c.war?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: o.tile ? `Tile ${o.tile}` : '' }))];
+    case 'objective': return [...mine(mod, ['objective'], 'objective', F('objective')), ...(c.war?.objectives ?? []).map(o => ({ value: o.name, label: o.title || o.name, detail: o.tile ? `Tile ${o.tile}` : '' }))];
     case 'mapMusic': return words2(MAP_MUSIC, 'Map music the game plays');
     case 'prologueImage': return [{ value: '', label: '(no picture)' },
       ...(c.mod.images ?? []).map(i => ({ value: imageKey(c.mod, i.name), label: i.name, detail: 'Your picture' })),
@@ -471,7 +480,8 @@ function kindOf(ix: GameIndex | null, name: string): string | undefined {
 export interface CallLookups {
   /** A game record of one of these files with this name. */
   gameHas: (files: string[], name: string) => IndexEntity | undefined;
-  /** The mod's own item with this key, and its type. */
+  /** The mod's own item with this key, and the type it counts as (lib/recordkinds.ts itemType: a new record made from a
+   *  game journal entry counts as "journal"). */
   modItem: (key: string) => { type: string; title?: string } | undefined;
   /** The mod's own scene keys (conversations and narration events, every time). */
   scenes: Map<string, 'ConversationData' | 'NarrationData'>;
@@ -521,7 +531,7 @@ export function checkCall(fn: string, args: ({ n: string; v?: unknown; op?: stri
       const g = k.files ? look.gameHas(k.files, v) : undefined;
       const scene = p.kind === 'conversation' || p.kind === 'narration' ? look.scenes.get(v) : undefined;
       if (scene && scene !== k.files![0]) { out.push({ level: 'err', text: `${fn}(): “${v}” is ${scene === 'NarrationData' ? 'a narration event' : 'a conversation'}, not ${k.noun}.` }); return; }
-      if (m && k.mod && !k.mod.includes(m.type)) { out.push({ level: 'err', text: `${fn}(): “${m.title || v}” is not ${k.noun}.` }); return; }
+      if (m && k.mod && !itemIs(m, k.mod, k.files)) { out.push({ level: 'err', text: `${fn}(): “${m.title || v}” is not ${k.noun}.` }); return; }
       if (!m && !g && !scene && k.strict) { out.push({ level: 'err', text: `${fn}(): “${v}” is not ${k.noun} of the game or of your mod.` }); return; }
       if (g?.packs?.length && !g.packs.includes(look.pack) && !m && !scene) out.push({ level: 'warn', text: `${fn}(): “${g.title ?? v}” belongs to another story.` });
       if (g && (p.kind === 'city' || p.kind === 'country') && g.kind && (p.kind === 'country') !== (g.kind === 'Country'))
