@@ -18,6 +18,8 @@ import { newItem, typeById } from '../src/lib/types/index.ts';
 import { characterShown } from '../src/lib/ids.ts';
 import { describeChanges } from '../src/lib/rules.ts';
 import { kindOptions } from '../src/lib/luafns.ts';
+import { compile } from '../src/lib/compile.ts';
+import { makeEconomy, newEconomyAnswers } from '../src/lib/wizards/economy.ts';
 
 // ---- The wizards are listed; the turn schedule in plain words ----
 {
@@ -89,6 +91,15 @@ for (const [pack, person, player, place] of [[RIZIA, 'Hugo Toras', 'Romus Toras'
   const said = describeChanges((m.conversations[0].body[0] as any).code, () => '', v => v, shown)?.[0];
   ok(character.key !== 'Lena Voss' && said === 'Lena Voss joins the conversation', 'the joins row reads “Lena Voss joins the conversation”: ' + said);
   ok(kindOptions('character', { ix, mod: m })[0]?.label === 'Lena Voss', 'the character pickers show her name');
+}
+
+// ---- An income with no "while" rule counts every turn (the game leaves out a line whose Condition is empty) ----
+{
+  const m = project(RIZIA);
+  makeEconomy(m, ix, { ...newEconomyAnswers(), kind: 'line', stat: 'Rizia_HUDStat_Budget', amount: 3, why: 'harbour dues' });
+  const out = compile(m, ix, null);
+  const line = out.files.HUDPeriodicStatModifierData?.items[0] as any;
+  ok(out.errors.length === 0 && line?.HUDPeriodicStatModifierProperties?.Condition === 'true', 'a line without a rule has the Condition “true”: ' + JSON.stringify(line?.HUDPeriodicStatModifierProperties));
 }
 
 // ---- Publish a news article ----

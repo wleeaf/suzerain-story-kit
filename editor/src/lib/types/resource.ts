@@ -144,8 +144,10 @@ export const resource: ContentType = {
     const reason = it.reason.trim() || `{amount} per turn from ${it.title}`;
     const shown = reason.includes('{amount}') ? reason.replaceAll('{amount}', '{0}') : `{0} ${reason}`;
     const stat = (ctx.ix.entities.HUDStatData ?? []).find(s => s.name === it.stat);
+    // A line with no "while" rule counts every turn: the game counts a line only while its Condition holds, and an
+    // empty one never does (every line of the game has one; a headless run showed an empty one left out).
     ctx.add('HUDPeriodicStatModifierData', ctx.entity(it.key, {
-      HUDPeriodicStatModifierProperties: { Variable: amountOf(it, ctx), Condition: it.rule.trim(), Description: shown },
+      HUDPeriodicStatModifierProperties: { Variable: amountOf(it, ctx), Condition: it.rule.trim() || 'true', Description: shown },
     }, `${stat?.path ?? `${ctx.prefix}/HUD Panel`}/Modifiers/${ctx.mod.name}`));
     if (stat) ctx.append('HUDStatData', stat.name, 'HUDStatProperties', 'Modifiers', [it.key]);
   },
