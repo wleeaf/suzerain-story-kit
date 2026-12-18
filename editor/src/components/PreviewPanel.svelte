@@ -153,7 +153,9 @@
 </div>
 
 <style>
-  .pv { display: flex; flex-direction: column; flex: 1; } /* never squeezed under its controls: the side panel scrolls instead */
+  /* fills its box (a fixed height beside a conversation) and never grows past it: the transcript (.feed) scrolls instead,
+     so a long scene can't push the buttons over what comes after the box */
+  .pv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .feed { flex: 1; min-height: 14rem; overflow: auto; display: flex; flex-direction: column; }
   .strip { margin-top: auto; width: 100%; min-height: 12rem; font-size: .95rem; border-radius: 8px 8px 0 0; border-bottom: none; }
   .strip.idle { display: flex; flex-direction: column; }
