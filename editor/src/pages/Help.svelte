@@ -3,6 +3,8 @@
   // bar lists them: lib/search.ts HELP_TOPICS).
   import OpenMod from '../components/OpenMod.svelte';
   import { route } from '../lib/router.svelte.ts';
+  import { WIZARDS } from '../lib/wizards/index.ts';
+  import { openWizard } from '../lib/workbench.svelte.ts';
   const topic = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
   $effect(() => {
     if (!topic) return;
@@ -21,6 +23,12 @@
 
   <h2>How do I…</h2>
   <div class="qa how">
+    <section id="help-get-step-by-step-help-with-a-task"><h3>Get step-by-step help with a task?</h3>
+      <p>Click <b>Start</b> in the left sidebar. Each task there asks a few plain questions, one step at a time, then makes what you asked for and opens it in the editor, where you can change everything it made. The last step, <b>Check and add</b>, lists what will be added; <b>Undo</b> takes a whole task back in one go. On the start screen, press a task’s number or letter to start it; the search in the top bar finds them too. The editor needs your game connected (<a href="#/setup">Set up</a>) to offer the story’s people, places and turns.</p>
+      <ul class="wiz">
+        {#each WIZARDS as w}<li><button class="link" onclick={() => openWizard(w.id)}>{w.what}</button><span>{w.how}</span></li>{/each}
+      </ul>
+      <p><a href="#/learn/wizards">Lesson</a></p></section>
     <section id="help-make-something-happen-on-a-certain-turn"><h3>Make something happen on a certain turn?</h3>
       <p>In a rule (“Only available if”, “Publish when”, …), click <b>+ Add a test</b>, pick <b>Turn number</b> and choose <b>is</b> or <b>is at least</b> and the turn. To place a conversation or a decision in a turn, use <b>When and where</b>: type “turn 3” to see that turn’s events.</p></section>
     <section id="help-react-to-a-decree-the-player-signed"><h3>React to a decree the player signed?</h3>
@@ -92,5 +100,12 @@
   .qa section:global(.flash) { background: var(--accent-soft); }
   .qa h3 { margin: 0 0 .25rem; font-size: 1.04rem; }
   .qa p { margin: 0; color: var(--text-2); }
+  .wiz { list-style: none; margin: .5rem 0; padding: 0; }
+  .wiz li { display: grid; grid-template-columns: minmax(12rem, 22rem) 1fr; gap: .2rem 1rem; padding: .3rem 0; border-bottom: 1px solid var(--line-2); }
+  .wiz span { color: var(--muted); }
+  .wiz .link { all: unset; cursor: pointer; color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+  .wiz .link:hover { text-decoration-color: currentColor; }
+  .wiz .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 640px) { .wiz li { grid-template-columns: 1fr; } }
   @media (max-width: 640px) { dl { grid-template-columns: 1fr; } dt { border-bottom: none; padding-bottom: 0; } }
 </style>

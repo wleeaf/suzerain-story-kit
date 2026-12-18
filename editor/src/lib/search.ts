@@ -35,6 +35,7 @@ const PAGES: [string, string, string][] = [
 
 /** The topics of the Help page (pages/Help.svelte gives each section the id help-<id>). */
 export const HELP_TOPICS: [string, string][] = [
+  ['get-step-by-step-help-with-a-task', 'How do I get step-by-step help with a task?'],
   ['make-something-happen-on-a-certain-turn', 'How do I make something happen on a certain turn?'],
   ['react-to-a-decree-the-player-signed', 'How do I react to a decree the player signed?'],
   ['read-or-change-authority-budget-or-energ', 'How do I read or change Authority, Budget or Energy?'],

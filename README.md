@@ -18,6 +18,31 @@ Also here: `tools/` (the war index, the importer that ports [The Zille War](http
 to the kit, reverse-engineering helpers that hold no game code), `docs/` (notes on how the game stores and runs its
 story, and the release log), `release/` (the player zips and the site deploy), `tests/` and `examples/`.
 
+## Wizards
+
+The editor's start screen offers tasks that build a mod from a few plain questions: each is a wizard of 3 to 6 steps
+that makes ordinary items (the same ones the forms make, compiled the same way) and then opens the result in the
+editor, where everything stays editable. A whole wizard run is one undo step.
+
+| Wizard | What it makes |
+| --- | --- |
+| Rewrite something in the game | a game text edit (news, report, decision, bill, codex, journal, situation, panel words) |
+| Add a new conversation | a conversation with its people, first lines, answers, turn and map place |
+| Publish a news article | a news item published on a turn, once something is remembered, or by a change |
+| Change a game conversation | a game conversation edit (new words, lines after a line, a new answer, a rule, hidden) |
+| Change how a decree, decision or bill works | a decree, decision or bill edit (wording, more changes, a new option) |
+| A new character who talks to the player | a character (name, role, colour, portrait) and a conversation with them |
+| A new decision whose choices change the numbers | a decision whose options change the story's stats, placed in a turn |
+| A new turn with its chapter card | a new turn (or a game turn's new card) and a conversation in its first step |
+| Add an option to a game menu or panel | a new answer in a game conversation, decision option or choice panel option |
+| Change the economy or the starting numbers | memory starts, a resource line, or a game resource line's amount |
+| Remember a choice and react to it later | a yes/no memory item set by the choice, and a news article or conversation that needs it |
+
+They work for Sordland, Rizia and The Neutral Lens, from the game index and the records index, and say so when a story
+lacks something. The code is in `editor/src/lib/wizards/` (one module per wizard, with the answers it asks for and a
+`make…` function) and `editor/src/components/wizard/`; `editor/tests/wizards*.test.ts` checks that each wizard's mod
+compiles to the same files as the forms filled in by hand.
+
 ## Build from source
 
 You need Node.js 22.6 or newer and the .NET SDK 8 or newer (the projects target net6.0 and roll forward). These steps

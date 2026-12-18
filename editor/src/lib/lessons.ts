@@ -323,6 +323,30 @@ export const LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'wizards',
+    title: 'Let the editor ask: tasks step by step',
+    minutes: 2,
+    summary: 'The start screen’s tasks ask a few questions, then make the pieces for you.',
+    body: [
+      { p: 'You don’t have to know which pieces a job needs. The tasks on the **Start** screen ask a few plain questions, one step at a time, then make everything for you: the character, the conversation, its place in the turns, the memory item, the news article. What they make opens in the editor, as if you had filled in the forms yourself, so you can change any of it afterwards.' },
+      { h: 'Try one' },
+      { steps: [
+        'Click **Start** in the left sidebar.',
+        'Click **Add a new conversation**, or press **2**.',
+        'Answer each step and click **Next**. **Back** goes to an earlier step; nothing is made yet.',
+        'On the last step, **Check and add**, read what will be added, then click the button at the bottom.',
+      ] },
+      { see: 'The conversation opens in the editor, with its people, lines and answers, and its place under **When and where**.' },
+      { tip: 'Changed your mind? **Undo** in the top bar takes the whole task back in one go, however many pieces it made.' },
+      { h: 'What they do' },
+      { list: [
+        '**Everyday tasks** (number keys): rewrite something in the game, add a conversation, publish a news article, change a game conversation, change how a decree, decision or bill works.',
+        '**Bigger jobs** (letter keys): a new character who talks to the player, a decision whose choices change the numbers, a new turn with its chapter card, a new option in a game menu or panel, the economy and starting numbers, and remembering a choice so the story reacts to it later.',
+      ] },
+      { p: 'They work for every story. When a story lacks something, the task says so: The Neutral Lens has no newspapers, for example. The search in the top bar finds the tasks too: type what you want to do.' },
+    ],
+  },
+  {
     id: 'memory',
     title: 'Make the story remember',
     minutes: 5,
@@ -465,7 +489,7 @@ export const LESSONS: Lesson[] = [
       ] },
       { h: 'Not yet' },
       { list: [
-        'New characters with portraits and voices.',
+        'Voices for new characters.',
         'Whole new stories with their own map.',
         'New kinds of panels or buttons the game doesn’t have.',
       ] },
