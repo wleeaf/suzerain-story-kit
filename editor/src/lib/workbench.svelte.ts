@@ -41,27 +41,41 @@ export function startNewMod() {
   window.scrollTo(0, 0);
 }
 
-// --- what was opened lately (the start screen's Recent), kept in this browser ---
+// --- what was opened lately (the sidebar's and the start screen's Recent), kept in this browser for each mod ---
 
 const RECENT_KEY = 'storykit.recent';
 /** `ref`: "c:<key>" for a conversation, "i:<id>" for any other item. */
 interface Seen { ref: string; at: number }
-function loadRecent(): Seen[] {
+/** Each mod keeps its own list, under its id seed (the four letters that start its node ids, fixed when it was made). */
+const recentKey = () => `${RECENT_KEY}.${app.mod.idSeed || 'mod'}`;
+function loadRecent(key: string): Seen[] {
   try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    // a mod without its own list yet starts from the list every mod shared before (what isn't in it is left out)
+    const v = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(RECENT_KEY) ?? '[]');
     return Array.isArray(v) ? v.filter(x => x && typeof x.ref === 'string' && typeof x.at === 'number').slice(0, 20) : [];
   } catch { return []; }
 }
-export const recent = $state<{ list: Seen[] }>({ list: loadRecent() });
+/** The lists read so far (not reactive: `recent.v` says when one changed, so reading never writes state). */
+const lists = new Map<string, Seen[]>();
+function listOf(key: string): Seen[] {
+  let l = lists.get(key);
+  if (!l) lists.set(key, l = loadRecent(key));
+  return l;
+}
+export const recent = $state({ v: 0 });
 export function noteRecent(ref: string) {
-  if (recent.list[0]?.ref === ref) return;
-  recent.list = [{ ref, at: Date.now() }, ...recent.list.filter(x => x.ref !== ref)].slice(0, 20);
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent.list)); } catch { /* not kept: fine */ }
+  const key = recentKey(), list = listOf(key);
+  if (list[0]?.ref === ref) return;
+  const next = [{ ref, at: Date.now() }, ...list.filter(x => x.ref !== ref)].slice(0, 20);
+  lists.set(key, next);
+  recent.v++;
+  try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* not kept: fine */ }
 }
 /** The recent things that are still in the mod, newest first. */
 export function recentEntries(n = 6): { href: string; title: string; kind: string; at: number }[] {
   const out: { href: string; title: string; kind: string; at: number }[] = [];
-  for (const s of recent.list) {
+  void recent.v;
+  for (const s of listOf(recentKey())) {
     if (out.length >= n) break;
     if (s.ref.startsWith('c:')) {
       const i = app.mod.conversations.findIndex(c => c.key === s.ref.slice(2));

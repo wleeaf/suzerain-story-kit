@@ -27,7 +27,8 @@
     </button>
     {#if ui.modMenu}
       <div class="menu" role="menu" aria-label="Your mod">
-        <a role="menuitem" href="#/write" onclick={() => (ui.modMenu = false)}><b>Overview and settings</b><span>Name, story, contents, problems</span></a>
+        <a role="menuitem" href="#/write" onclick={() => (ui.modMenu = false)}><b>Overview and settings</b><span>Name, story, problems</span></a>
+        <a role="menuitem" href="#/contents" onclick={() => (ui.modMenu = false)}><b>Contents</b><span>Everything in it, to filter, open and add to</span></a>
         <button role="menuitem" onclick={() => { ui.modMenu = false; downloadMod(); }} disabled={!build.out || downloading.busy}>
           <b>Download {app.mod.id}-{app.mod.version}.zip</b><span>Your mod, ready for the game; also your backup</span></button>
         <button role="menuitem" onclick={() => { ui.modMenu = false; startNewMod(); }}><b>Start a new mod</b><span>Replaces this one (download it first)</span></button>

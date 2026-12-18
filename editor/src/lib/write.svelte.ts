@@ -1,5 +1,5 @@
-// What the Write workspace and its list in the sidebar share: which groups of the list are open, and the actions that
-// add, open and delete conversations and items.
+// What the Write pages, the Contents page and the sidebar share: the actions that add, open and delete conversations
+// and items, and which groups were open in the old sidebar tree (kept for the wizards that still set them).
 import { app } from './state.svelte.ts';
 import { route, go } from './router.svelte.ts';
 import { newConversation, keyFor, usedKeys } from './model.ts';
@@ -29,7 +29,7 @@ export function setPanel(open: boolean) {
 
 /** The part of #/write/… that is open: '' (overview), a conversation's number, 'item', 'memory', 'war', 'narrativewar'. */
 export function writeParts() {
-  const p = route.path.split('/').filter(Boolean);
+  const p = route.path.split('?')[0].split('/').filter(Boolean);
   const sub = p[0] === 'write' ? p[1] ?? '' : '';
   return { sub, itemId: sub === 'item' ? p[2] ?? '' : '', index: /^\d+$/.test(sub) ? Number(sub) : -1 };
 }

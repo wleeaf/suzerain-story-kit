@@ -2,7 +2,7 @@
   import { app, build } from '../lib/state.svelte.ts';
   import { route } from '../lib/router.svelte.ts';
   import { renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
-  import { TYPES, typeById, type ContentType } from '../lib/types/index.ts';
+  import { typeById } from '../lib/types/index.ts';
   import { goNow, addItem, addConversation, panel, setPanel } from '../lib/write.svelte.ts';
   import { hasNarration, isNarration } from '../lib/kinds.ts';
   import { storyName, storyPacks } from '../lib/gameindex.ts';
@@ -34,7 +34,6 @@
   const item = $derived(itemIndex >= 0 ? app.mod.items[itemIndex] : undefined);
   /** A game conversation edit fills the page like a conversation: the game's script, the inspector at the right. */
   const gameEdit = $derived(item?.type === 'convedit');
-  const ofType = (ty: ContentType) => app.mod.items.filter(i => i.type === ty.id);
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
   $effect(() => { if (sub && sub !== 'memory' && sub !== 'translations' && sub !== 'audio' && sub !== 'war' && sub !== 'narrativewar' && sub !== 'problems' && !conv && !item) goNow('/write', true); });
@@ -135,7 +134,7 @@
     {:else}
       <section class="overview">
         <h1>Your mod</h1>
-        <p class="lead">Name your mod and choose which story it adds to. Then add conversations, news, decrees, decisions and more from the list on the left. When you are done, click <b>Download</b> in the top bar or at the bottom of this page.</p>
+        <p class="lead">Name your mod and choose which story it adds to. Then add conversations, news, decrees, decisions and more: start a task on the <a href="#/">start screen</a>, or click <b>New…</b> on <a href="#/contents">Contents</a>. When you are done, click <b>Download</b> in the top bar or at the bottom of this page.</p>
         {#if !app.index}
           <div class="callout warn"><b>Your game isn’t connected yet.</b> The editor needs it to know the characters, places and turns. <a href="#/setup">Finish setting up</a> (step 3).</div>
         {/if}
@@ -146,7 +145,7 @@
               <li><button class="start" onclick={s.start}><b>{s.what}</b><span>{s.how}</span></button><a class="lesson" href="#/learn/{s.lesson}">Lesson</a></li>
             {/each}
           </ul>
-          <p class="hint">Everything else the kit can make is in the list on the left, in groups: Story, Government, Press, Map, War, Game edits and Advanced. Each kind has a lesson under <a href="#/learn">Learn</a>.</p>
+          <p class="hint">Everything else the kit can make is under <b>New…</b> on <a href="#/contents">Contents</a>, in groups: Story, Government, Press, Map, War, Game edits and Advanced. Each kind has a lesson under <a href="#/learn">Learn</a>.</p>
         </details>
 
         <h2 class="part">Name and story</h2>
@@ -161,26 +160,9 @@
 
         <h2 class="part">Contents</h2>
         {#if total === 0}
-          <div class="callout tip"><b>Nothing written yet.</b> <button class="linkish" onclick={() => showFull(false)}>Back to the simple start</button>. Pick one of the things under “What do you want to make?” above, click <b>+ New …</b> in the list on the left, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
+          <div class="callout tip"><b>Nothing written yet.</b> <button class="linkish" onclick={() => showFull(false)}>Back to the simple start</button>. Pick one of the things under “What do you want to make?” above, start a task on the <a href="#/">start screen</a>, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
         {:else}
-          {#if app.mod.conversations.length}
-            <h3 class="group">Conversations</h3>
-            <ul class="convs">
-              {#each app.mod.conversations as c, i}
-                <li><a href="#/write/{i}"><span class="ct">{c.title || 'Untitled'}</span><span class="muted">{c.body.length} step{c.body.length === 1 ? '' : 's'}{c.placement?.fragment ? '' : ' · not placed yet'}</span></a></li>
-              {/each}
-            </ul>
-          {/if}
-          {#each TYPES as ty (ty.id)}
-            {#if ofType(ty).length}
-              <h3 class="group">{ty.plural}</h3>
-              <ul class="convs">
-                {#each ofType(ty) as it (it.id)}
-                  <li><a href="#/write/item/{it.id}"><span class="ct">{it.title || 'Untitled'}</span><span class="muted">{ty.summary?.(it, app.index, app.mod) ?? ty.label}</span></a></li>
-                {/each}
-              </ul>
-            {/if}
-          {/each}
+          <p>Your mod has {total === 1 ? 'one thing' : `${total} things`} in it. <a href="#/contents">Contents</a> lists them all, to filter, sort, open and delete, and makes new ones with <b>New…</b>. The left sidebar counts them by kind; a red dot marks a kind with something to fix.</p>
         {/if}
 
         <h2 class="part" id="problems">Problems</h2>
@@ -261,13 +243,6 @@
   .form { margin-top: .4rem; }
   .wide { grid-column: 1 / -1; }
   .box .note { display: block; margin-top: .4rem; padding: .35rem .6rem; border-left: 3px solid var(--warn-mark); background: var(--warn-soft); color: var(--text); border-radius: 3px; }
-  h3.group { margin: 1.1rem 0 .3rem; font-size: .93rem; font-weight: 500; color: var(--muted); }
-  .convs { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
-  .convs li { border-bottom: 1px solid var(--line-2); }
-  .convs a { display: flex; align-items: baseline; gap: .8rem; padding: .4rem .4rem; color: var(--text); text-decoration: none; }
-  .convs a:hover { background: var(--hover); }
-  .ct { font-weight: 500; }
-  .convs .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* the preview and problems, beside the form */
   .side { position: sticky; top: var(--topbar); height: calc(100vh - var(--topbar) - var(--statusbar)); overflow: auto; overscroll-behavior: contain; padding: .9rem 1rem 2rem; display: flex; flex-direction: column; gap: .5rem; background: var(--surface); border-left: 1px solid var(--line); }

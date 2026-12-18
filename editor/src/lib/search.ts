@@ -20,7 +20,8 @@ export interface Hit {
 /** The editor's pages. */
 const PAGES: [string, string, string][] = [
   ['Start', '#/', 'What do you want to do?'],
-  ['Your mod: overview', '#/write', 'Name, story, contents, problems, download'],
+  ['Your mod: overview', '#/write', 'Name, story, problems, download'],
+  ['Contents', '#/contents', 'Everything in your mod, to filter, sort and open'],
   ['Problems', '#/write/problems', 'What to fix before the game can load it all'],
   ['Story memory', '#/write/memory', 'Yes/no items, numbers and texts your mod remembers'],
   ['Music and sounds', '#/write/audio', 'Your own tracks and sound effects'],

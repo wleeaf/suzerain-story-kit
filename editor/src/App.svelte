@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The Workbench: a top bar (the mod, search, undo and redo, Download, Test in game), a sidebar (the pages and the mod
-  // as a tree), the page, and a status bar (the game, saving, problems, the Story Kit the mod needs). The document
-  // scrolls; the bars and the sidebar stay where they are. On a narrow screen the sidebar is a drawer.
+  // The Workbench: a top bar (the mod, search, undo and redo, Download, Test in game), a sidebar (the pages, the kinds
+  // of content the mod has and what was opened lately), the page, and a status bar (the game, saving, problems, the
+  // Story Kit the mod needs). The document scrolls; the bars and the sidebar stay where they are. On a narrow screen the sidebar is a drawer.
   import { app, build, loadIndex } from './lib/state.svelte.ts';
   import { startSync } from './lib/sync.svelte.ts';
   import { route } from './lib/router.svelte.ts';
@@ -14,6 +14,7 @@
   import Write from './pages/Write.svelte';
   import Test from './pages/Test.svelte';
   import Help from './pages/Help.svelte';
+  import Contents from './pages/Contents.svelte';
   import ProjectNav from './components/ProjectNav.svelte';
   import ThemeSwitch from './components/ThemeSwitch.svelte';
   import TopBar from './components/shell/TopBar.svelte';
@@ -27,9 +28,11 @@
   // download read it) and saves it, so a change never waits for any of that (lib/sync.svelte.ts).
   startSync();
 
-  const parts = $derived(route.path.split('/').filter(Boolean));
+  const parts = $derived(route.path.split('?')[0].split('/').filter(Boolean));
   const section = $derived(parts[0] ?? '');
   const errors = $derived(problemCounts().errors);
+  /** The page the sidebar marks: an open conversation or item is marked under Recent and its kind, not as "Your mod". */
+  const navOn = $derived.by(() => { const w = writeParts(); return section === 'write' && (w.index >= 0 || w.itemId || ['memory', 'audio', 'translations'].includes(w.sub)) ? '-' : section; });
   const routeKey = $derived(section === 'learn' ? `learn/${parts[1] ?? ''}` : section);
   const NAV: [string, string, string][] = [
     ['', 'Start', 'M2.5 7.5 8 3l5.5 4.5V13h-11z'],
@@ -56,7 +59,7 @@
   <aside class="side" id="sidebar" aria-label="Navigation">
     <nav class="nav" aria-label="Sections">
       {#each NAV as [k, label, d]}
-        <a href="#/{k}" class:on={section === k} aria-current={section === k ? 'page' : undefined}>
+        <a href="#/{k}" class:on={navOn === k} aria-current={navOn === k ? 'page' : undefined}>
           <svg class="i" viewBox="0 0 16 16" aria-hidden="true">{#if k === 'help'}<circle cx="8" cy="8" r="5.5" />{/if}<path {d} /></svg>
           <span class="l">{label}</span>
           {#if k === 'setup' && !app.index}<span class="todo" title="Not finished">To do</span>{/if}
@@ -85,6 +88,7 @@
       {:else if section === 'write'}<Write />
       {:else if section === 'test'}<Test />
       {:else if section === 'help'}<Help />
+      {:else if section === 'contents'}<Contents />
       {:else}<Home />{/if}
     {/key}
   </main>
