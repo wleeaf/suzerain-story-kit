@@ -1083,7 +1083,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'In Rizia, wars are fought on the **war table**: a board of tiles and units. The **war wizard** writes a whole war from a few answers.' },
       { steps: [
         'Connect the war index (Set up).',
-        'In the left menu, under **Make something › Step by step**, click **A war with its map**.',
+        'In the left menu, under **Make something › Step by step**, click **New war on a map**.',
         'Name the operation and the enemy, pick the turns of its phases, and say what winning means.',
         'Click **Write the war**. It writes the operation, a decision that declares the war, the reports for winning and losing, and news of the outcome.',
       ] },
@@ -1239,7 +1239,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'Not every war needs a board. Some are told: news comes from the front, the player gives orders in decisions, and a **war score** decides how it ends. The wizard writes it from a few answers, in any story.' },
       { steps: [
-        'In the left menu, under **Make something › Step by step**, click **A war told in decisions**.',
+        'In the left menu, under **Make something › Step by step**, click **New war in decisions**.',
         'Name the war and the enemy, the turn it can be declared, the turns of its fronts, the turn it ends, and the score to win.',
         'Click **Write the war**. It writes a decision to declare it, one decision per front (attack +2, hold +1, fall back +0), a card in the overview while it lasts, the decision that ends it, news of victory and of peace, and the enemy country’s relation (at war) when it is on the map.',
       ] },

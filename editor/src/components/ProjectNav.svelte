@@ -2,8 +2,9 @@
   // The mod in the sidebar, short at any size. Contents (everything the mod has, with its total) stands out under the
   // pages; Recent keeps what was opened last one click away; "Make something" holds what can be made, the same
   // catalogue as the Contents page's "New…": the wizards and a conversation at the top, then the families, folded
-  // (which are open is kept in this browser); then the mod's memory, music and sounds, and translations. What the mod
-  // has made is listed on the Contents page, not here: a mod like the Zille War has about 1,600 things.
+  // (which are open is kept in this browser). The mod's memory, music and sounds, and translations sit under Contents,
+  // so they are never below the fold. What the mod has made is listed on the Contents page, not here: a mod like the
+  // Zille War has about 1,600 things. The wizards have short names here; the whole sentence shows on hover.
   import { app } from '../lib/state.svelte.ts';
   import { route } from '../lib/router.svelte.ts';
   import { writeParts, addItem, addConversation } from '../lib/write.svelte.ts';
@@ -11,7 +12,7 @@
   import { FAMILIES, typeById } from '../lib/types/index.ts';
   import { hasNarration } from '../lib/kinds.ts';
   import { WIZARDS } from '../lib/wizards/index.ts';
-  import { WAR_PAGES, makeName } from '../lib/contents.ts';
+  import { WAR_PAGES, makeName, wizardShort } from '../lib/contents.ts';
 
   const where = $derived(writeParts());
   const sub = $derived(where.sub);
@@ -37,6 +38,11 @@
   <a class="contents" class:on={onContents} href="#/contents" aria-current={onContents ? 'page' : undefined}>
     <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M5 6.5h6 M5 9.5h6" /></svg>
     <span class="t">Contents</span><span class="n">{total}</span></a>
+  <ul class="modp" aria-label="Your mod’s memory, sounds and languages">
+    <li class:on={sub === 'memory'}><a href="#/write/memory" aria-current={sub === 'memory' ? 'page' : undefined}><span class="t">Story memory</span><span class="n">{app.mod.variables.length || ''}</span></a></li>
+    <li class:on={sub === 'audio'}><a href="#/write/audio" aria-current={sub === 'audio' ? 'page' : undefined}><span class="t">Music and sounds</span><span class="n">{app.mod.audio?.length || ''}</span></a></li>
+    <li class:on={sub === 'translations'}><a href="#/write/translations" aria-current={sub === 'translations' ? 'page' : undefined}><span class="t">Translations</span><span class="n">{Object.keys(app.mod.lang ?? {}).length || ''}</span></a></li>
+  </ul>
 
   {#if recents.length}
     <section class="grp">
@@ -61,9 +67,9 @@
       <ul class="sub">
         {#each WIZARDS as w (w.id)}
           {@const off = w.missing?.(app.index, app.mod.pack)}
-          <li><button class="mk" disabled={!!off} title={off ?? w.how} onclick={() => openWizard(w.id)}>{w.what}</button></li>
+          <li><button class="mk" disabled={!!off} title={off ?? `${w.what}: ${w.how}`} onclick={() => openWizard(w.id)}>{wizardShort(w)}</button></li>
         {/each}
-        {#each WAR_PAGES as w (w.href)}<li class:on={sub === w.sub}><a class="mk" href={w.href} title={w.what}>{w.what}</a></li>{/each}
+        {#each WAR_PAGES as w (w.href)}<li class:on={sub === w.sub}><a class="mk" href={w.href} title={w.what}>{w.short}</a></li>{/each}
       </ul>
     {/if}
     {#each FAMILIES as f (f.id)}
@@ -76,14 +82,6 @@
     {/each}
   </section>
 
-  <section class="grp">
-    <p class="h">Mod</p>
-    <ul>
-      <li class:on={sub === 'memory'}><a href="#/write/memory" aria-current={sub === 'memory' ? 'page' : undefined}><span class="t">Story memory</span><span class="n">{app.mod.variables.length || ''}</span></a></li>
-      <li class:on={sub === 'audio'}><a href="#/write/audio" aria-current={sub === 'audio' ? 'page' : undefined}><span class="t">Music and sounds</span><span class="n">{app.mod.audio?.length || ''}</span></a></li>
-      <li class:on={sub === 'translations'}><a href="#/write/translations" aria-current={sub === 'translations' ? 'page' : undefined}><span class="t">Translations</span><span class="n">{Object.keys(app.mod.lang ?? {}).length || ''}</span></a></li>
-    </ul>
-  </section>
 </div>
 
 <style>
@@ -96,6 +94,8 @@
   .contents .n { font-weight: 500; color: var(--muted); }
   .contents:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); }
+  .modp { margin-top: 4px; }
+  .modp a { padding-left: 33px; }
   .grp { margin-top: 14px; }
   .h { box-sizing: border-box; display: flex; align-items: center; height: 22px; padding: 0 8px; margin: 0; color: var(--muted); font-size: .88rem; font-weight: 500; }
   ul { list-style: none; margin: 0; padding: 0; }

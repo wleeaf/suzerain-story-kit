@@ -360,7 +360,7 @@ export const LESSONS: Lesson[] = [
       { p: 'Memory is saved with the player’s game, so it lasts until the end of the campaign.' },
       { h: 'Do it yourself' },
       { steps: [
-        'In the left sidebar, click **Story memory**, under **Mod**. Click **+ Add a yes/no item** (or **+ Add a number**).',
+        'In the left sidebar, click **Story memory**, under **Contents**. Click **+ Add a yes/no item** (or **+ Add a number**).',
         'Give it a short name without spaces, like `TrustedHugo`.',
         'Go back to your conversation and click an option in the table.',
         'Under **When picked, change memory**, click **+ Add a change**, pick `TrustedHugo` and set it to **yes**.',

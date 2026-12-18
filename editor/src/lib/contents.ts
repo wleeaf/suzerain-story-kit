@@ -142,10 +142,18 @@ export function contentsHref(kind = '', text = '', sort: SortKey = 'order', desc
 /** What makes a kind, as the sidebar's "Make something" and the Contents page's "New…" name it: "News article". */
 export const makeName = (ty: ContentType) => ty.label[0].toUpperCase() + ty.label.slice(1);
 /** The two war wizards that are pages of their own, after the dialog wizards under "Step by step". */
-export const WAR_PAGES: { what: string; href: string; sub: string }[] = [
-  { what: 'A war with its map', href: '#/write/war', sub: 'war' },
-  { what: 'A war told in decisions', href: '#/write/narrativewar', sub: 'narrativewar' },
+export const WAR_PAGES: { what: string; short: string; href: string; sub: string }[] = [
+  { what: 'A war with its map', short: 'New war on a map', href: '#/write/war', sub: 'war' },
+  { what: 'A war told in decisions', short: 'New war in decisions', href: '#/write/narrativewar', sub: 'narrativewar' },
 ];
+/** The wizards' names in the sidebar, short enough for one line; the dialog keeps the whole sentence as its title, and
+ *  the sidebar shows it on hover. */
+const WIZARD_SHORT: Record<string, string> = {
+  rewrite: 'Rewrite game text', conversation: 'New conversation', news: 'Publish news', gameconv: 'Edit a game conversation',
+  gamerule: 'Change a decree or decision', character: 'New character', decision: 'New decision', turn: 'New turn',
+  menuoption: 'Add a menu option', economy: 'Change the economy', remember: 'Remember a choice',
+};
+export const wizardShort = (w: { id: string; what: string }) => WIZARD_SHORT[w.id] ?? w.what;
 
 /** An item kind, or the mod's conversations. */
 export const kindLabel = (kind: string, plural = false) => kind === CONVERSATIONS ? (plural ? 'Conversations' : 'Conversation')
