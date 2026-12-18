@@ -305,10 +305,36 @@ public static class JsonMerge
             catch (Exception e) { rec.Problems.Add($"{key}: {e.Message}; skipped"); }
         }
 
+        if (rec.File == "HUDPeriodicStatModifierData") AlwaysCountRuleless(appended, rec);
         if (replace.Count == 0 && appended.All(a => a == null)) return bytes;
         var repl = new Dictionary<int, byte[]>(replace.Count);
         foreach (var (i, r) in replace) repl[i] = r == null ? null : Encoding.UTF8.GetBytes(r);
         return Rebuild(bytes, contentStart, contentEnd, elems, repl, appended.Where(a => a != null).Select(a => Encoding.UTF8.GetBytes(a)).ToList());
+    }
+
+    /// <summary>A top-bar line (HUDPeriodicStatModifierData) a mod adds with no rule (an empty, blank or missing
+    /// Condition) gets "true": the game counts a line only while its Condition holds, and an empty one never does, so
+    /// such a line was shown nowhere and never changed its number. The editor of kit 0.1.0 wrote these for a line with
+    /// no "while" rule (it writes "true" since). Only the mod's new items: the game's own lines and patches of them are
+    /// left as they are. One note per file says how many.</summary>
+    static void AlwaysCountRuleless(List<string> appended, MergeRecord rec)
+    {
+        int n = 0;
+        for (int i = 0; i < appended.Count; i++)
+        {
+            if (appended[i] == null) continue;
+            if (JsonNode.Parse(appended[i]) is not JsonObject o || o["HUDPeriodicStatModifierProperties"] is not JsonObject p) continue;
+            var c = p["Condition"];
+            string rule = null;
+            if (c is JsonValue v && v.TryGetValue<string>(out var str)) rule = str;
+            else if (c != null) continue;   // not text: left for the game to refuse, as before
+            if (!string.IsNullOrWhiteSpace(rule)) continue;
+            p["Condition"] = "true";
+            appended[i] = o.ToJsonString(Files.Json);
+            n++;
+        }
+        if (n > 0) rec.Notes.Add($"{n} top-bar line{(n == 1 ? "" : "s")} had no rule and now always count{(n == 1 ? "s" : "")}" +
+                                 " (Condition \"true\"); export the mod again from the Story Kit editor to write that into it");
     }
 
     /// <summary>A file's bytes with some of its items replaced (null: left out) and others added at the end, in one

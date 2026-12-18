@@ -300,6 +300,7 @@ static class SelfTest
             MenuMarkerCases();
             PanelTitleCases();
             HudSlotCases();
+            RulelessLineCases();
             KeepsakeShapeCases();
             UnitTypeAttemptCases();
             CameraBoundsCases();
@@ -2770,6 +2771,49 @@ static class SelfTest
             Ok(PanelTitles.Paged.Count == 0, "cleared: " + PanelTitles.Paged.Count);
         }
     }
+
+    /// <summary>A top-bar line a mod adds with no rule always counts ("true"); the game's lines and patches of them are
+    /// left alone; one note says how many.</summary>
+    static void RulelessLineCases()
+    {
+        Case("top-bar lines without a rule");
+        var game = """
+{"items": [
+  {"Id": "0x60", "NameInDatabase": "Game_Line", "HUDPeriodicStatModifierProperties": {"Variable": "G.A", "Condition": "", "Description": "{0} game"}},
+  {"Id": "0x61", "NameInDatabase": "Game_Line2", "HUDPeriodicStatModifierProperties": {"Variable": "G.B", "Condition": "G.On == true", "Description": "{0} game 2"}}
+]}
+""";
+        var mod = JsonDocument.Parse("""
+{"items": [
+  {"Id": "0x70", "NameInDatabase": "M_Empty", "HUDPeriodicStatModifierProperties": {"Variable": "M.A", "Condition": "", "Description": "{0} dues"}},
+  {"Id": "0x71", "NameInDatabase": "M_Blank", "HUDPeriodicStatModifierProperties": {"Variable": "M.B", "Condition": "  \n ", "Description": "{0} tolls"}},
+  {"Id": "0x72", "NameInDatabase": "M_None", "HUDPeriodicStatModifierProperties": {"Variable": "M.C", "Description": "{0} rents"}},
+  {"Id": "0x73", "NameInDatabase": "M_Rule", "HUDPeriodicStatModifierProperties": {"Variable": "M.D", "Condition": "M.On == true", "Description": "{0} fees"}},
+  {"NameInDatabase": "Game_Line2", "$patch": true, "HUDPeriodicStatModifierProperties": {"Condition": ""}},
+  {"NameInDatabase": "M_Clone", "Id": "0x74", "$clone": "Game_Line"}
+]}
+""").RootElement;
+        var rec = new MergeRecord { ModId = "m", File = "HUDPeriodicStatModifierData" };
+        var items = JsonNode.Parse(JsonMerge.Merge(game, mod, rec))!["items"]!.AsArray().OfType<JsonObject>().ToList();
+        string Cond(string n) => items.First(i => i["NameInDatabase"]!.GetValue<string>() == n)["HUDPeriodicStatModifierProperties"]!["Condition"]?.GetValue<string>();
+        Ok(Cond("M_Empty") == "true" && Cond("M_Blank") == "true" && Cond("M_None") == "true", "a new line with an empty, blank or missing rule always counts: " + Cond("M_Empty") + "/" + Cond("M_Blank") + "/" + Cond("M_None"));
+        Ok(Cond("M_Rule") == "M.On == true", "a new line with a rule keeps it");
+        Ok(Cond("Game_Line") == "", "the game's own line with an empty Condition is left alone");
+        Ok(Cond("Game_Line2") == "", "a patch of a game line is applied as written, not made \"true\"");
+        Ok(Cond("M_Clone") == "true", "a new line cloned from a rule-less game line counts too: " + Cond("M_Clone"));
+        Ok(rec.Notes.Count(n => n.Contains("top-bar line")) == 1 && rec.Notes.Any(n => n.StartsWith("4 top-bar lines had no rule and now always count")), "one note says how many: " + string.Join(" | ", rec.Notes));
+        Ok(rec.Problems.Count == 0, "no problems: " + string.Join(" | ", rec.Problems));
+        // Another file is never touched.
+        var rec2 = new MergeRecord { ModId = "m", File = "ConversationData" };
+        var other = JsonDocument.Parse("""{"items": [{"Id": "0x80", "NameInDatabase": "C", "HUDPeriodicStatModifierProperties": {"Condition": ""}}]}""").RootElement;
+        var o2 = JsonNode.Parse(JsonMerge.Merge("""{"items": []}""", other, rec2))!["items"]![0]!["HUDPeriodicStatModifierProperties"]!["Condition"]!.GetValue<string>();
+        Ok(o2 == "" && rec2.Notes.Count == 0, "only top-bar line files");
+        // No rule-less line: no note.
+        var rec3 = new MergeRecord { ModId = "m", File = "HUDPeriodicStatModifierData" };
+        JsonMerge.Merge(game, JsonDocument.Parse("""{"items": [{"Id": "0x75", "NameInDatabase": "M_Ok", "HUDPeriodicStatModifierProperties": {"Condition": "true"}}]}""").RootElement, rec3);
+        Ok(rec3.Notes.Count == 0, "no note when every line has a rule");
+    }
+
 
     static void HudSlotCases()
     {
