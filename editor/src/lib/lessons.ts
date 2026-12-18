@@ -149,7 +149,7 @@ export const LESSONS: Lesson[] = [
       ] },
       { h: 'Make it' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Conversation**. It opens in the middle, its lines as a table; on the right, **Try it** has **Play** and the problems.',
+        'In the left menu, under **Make something**, click **Conversation**. It opens in the middle, its lines as a table; on the right, **Try it** has **Play** and the problems.',
         'At the top, click the title **New conversation** and type “A Loan from the Family” over it. Under it, in the subtitle, type “Palas Rezna”. Players see both on the map.',
       ] },
       { h: 'When and where' },
@@ -187,7 +187,7 @@ export const LESSONS: Lesson[] = [
       { p: 'Each option can **change** something when the player picks it. In Rizia, the three numbers at the top of the game screen are **Authority** (the crown), **Budget** (the ticket) and **Energy** (the lightning). Your mod can change any of them.' },
       { h: 'Make it' },
       { steps: [
-        'Open your conversation: click its title under **Recent** in the left sidebar, or find it on **Contents**.',
+        'Open your conversation: click its title under **Recent** in the left sidebar, or find it on **Contents**, just under the pages.',
         'In the table, click option A (“Yes, Uncle. We need it.”). The inspector on the right edits it.',
         'Under **When picked, change memory**, click **+ Add a change**.',
         'Click the first box, type “Budget” and pick **Budget**, “shown at the top of the screen”.',
@@ -209,7 +209,7 @@ export const LESSONS: Lesson[] = [
       { p: 'A **news article** is printed in one of the story’s newspapers. The player reads it in the game’s news panel. An article of your mod comes out when something publishes it, here the player’s answer.' },
       { h: 'Write the article' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **News article** under **Press**.',
+        'In the left menu, under **Make something**, open **Press** and click **News article**.',
         'In **1. Headline**, type “Toras Family Lends to the Crown”.',
         'In **2. Text**, write the article. A blank line starts a new paragraph.',
         'In **3. Newspaper**, pick **Royal Herald**.',

@@ -34,7 +34,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **character** is a person of the story: the game shows their name in their colour above their lines, the role under it, and their portrait beside them and among the people present. Once you make one, they are in every speaker list of your mod, next to the game’s people, and in every change that names a character (“joins the conversation”, say).' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Character** under **Story**. Name her “Lena Voss”.',
+        'In the left menu, under **Make something**, open **Story** and click **Character**. Name her “Lena Voss”.',
         'Write her role, “Union Organiser”, and pick a colour.',
         'Upload a portrait: a square picture, 278×278 pixels like the game’s, head and shoulders on a plain background.',
         'Open a conversation and pick **Lena Voss** as the speaker of a line. She is at the top of the list.',
@@ -63,7 +63,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'Between the game’s turns, a **chapter card** fills the screen: a title, a second line and a picture. A **new turn** of your mod comes after one of the game’s turns, once all its scenes are done, and opens with a card of its own. Your scenes are placed in it under their **When and where**.' },
       { p: 'It doesn’t change the game’s turn numbers: everything the game does in its later turns still comes when it should, and a save made during your turn is a save of the game turn before it.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Turn** under **Story**. Title it “Three Weeks Later”.',
+        'In the left menu, under **Make something**, open **Story** and click **Turn**. Title it “Three Weeks Later”.',
         'Under **The game’s turn**, pick **Turn 1**. Write a second line, “The Strike”, and upload a picture (1920×1080) if you like.',
         'Open a conversation’s **When and where**, choose **at the same time as**, and pick **Three Weeks Later** from the list.',
       ] },
@@ -91,7 +91,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The **top bar** shows the story’s resources, like Budget and Authority. A **top-bar stat** of your mod adds one: an amount with a lowest and a highest value, a word for a level (five words, from -2 to 2, like The Neutral Lens’s Ratings), or a meter by the player’s portrait with tiers (like Stress). Its value is a memory item: change it in any change, test it in any rule.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Top-bar stat** under **Government**. Name it “Union Strength”.',
+        'In the left menu, under **Make something**, open **Government** and click **Top-bar stat**. Name it “Union Strength”.',
         'Choose **An amount**, a starting value of 5, a lowest of 0 and a highest of 10, and an icon.',
         'In a change, raise it: its memory item is listed with your story memory.',
       ] },
@@ -109,7 +109,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **graph** follows a number memory item over the turns, like Sordland’s Economic Stability: the game adds a point every turn, and a red **danger line** can mark the level to stay above. Its button is on the right of the screen, always or while a rule holds.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Graph** under **Government** and title it “Union Strength”.',
+        'In the left menu, under **Make something**, open **Government** and click **Graph** and title it “Union Strength”.',
         'Under **The number**, make a new memory item (or pick one, such as a top-bar stat’s).',
         'Write the text and the side label, and a danger line if you want one.',
       ] },
@@ -132,7 +132,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **reminder panel** is pinned to the side of the screen while its rule holds, like Sordland’s “Current Proposal”. Each of its rows has a heading and a text and shows while its own rule holds, so the page follows the player’s choices: the terms of a treaty, the demands of a strike.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Reminder panel** under **Government**. Title it “The Dockers’ Demands”.',
+        'In the left menu, under **Make something**, open **Government** and click **Reminder panel**. Title it “The Dockers’ Demands”.',
         'Give it a rule for when it is there, such as a yes/no memory item your conversation sets.',
         'Add rows: “Wages”, “Hours”, each with its text and, if it depends on a choice, its rule.',
       ] },
@@ -156,7 +156,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'An **assignment panel** is a list of entries the player chooses a few of, like The Neutral Lens’s Send Correspondents. Each entry costs some of a number memory item (a budget), gives part back when dropped, and runs changes when chosen or dropped. A change opens it with **Open assignment panel**.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Assignment panel** under **Story**. Title it “Send Organisers”.',
+        'In the left menu, under **Make something**, open **Story** and click **Assignment panel**. Title it “Send Organisers”.',
         'Pick what it is paid from (a budget, or a memory item of your own), and how many entries the player may choose.',
         'Add entries: a name, a text, a picture, what each costs and gives back, and the changes when chosen and dropped.',
         'In a conversation’s change, add the action **Open assignment panel** and pick it.',
@@ -173,7 +173,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **keepsake** is an object the player collects, like Sordland’s FC Anrica trophy. It has a picture, a group it is listed under and a text, and the collection panel shows the date it was given. A change gives it with **Give a keepsake**.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Keepsake** under **Story** and name it.',
+        'In the left menu, under **Make something**, open **Story** and click **Keepsake** and name it.',
         'Upload its picture (about square, on a clear background), and write its group and text.',
         'In a change, add the action **Give a keepsake** and pick it.',
       ] },
@@ -188,7 +188,7 @@ export const MORE_LESSONS: Lesson[] = [
     summary: 'A heading of the codex your entries can be listed under.',
     body: [
       { p: 'The codex lists its entries under **topics**, in four categories: characters, history, places and organisations. A **codex topic** of your mod adds a heading; pick it as the topic of your codex entries.' },
-      { steps: ['Open **Contents** in the left sidebar, click **New…**, then **Codex topic** under **Story**, title it and pick its category.', 'In a codex entry, pick it under **Topic**.'] },
+      { steps: ['In the left menu, under **Make something**, open **Story** and click **Codex topic**, title it and pick its category.', 'In a codex entry, pick it under **Topic**.'] },
       { h: 'Test it in the game' },
       { steps: PLAY('Open the codex: the topic is listed under its category once one of its entries is unlocked.') },
     ],
@@ -207,7 +207,7 @@ export const MORE_LESSONS: Lesson[] = [
     summary: 'A short note on a word of the prologue and epilogue texts.',
     body: [
       { p: 'In the prologue’s and the epilogue’s texts, the game explains some words when the player points at them, like the names of places. A **tooltip** of your mod adds one: the word, exactly as written, and its note.' },
-      { steps: ['Open **Contents** in the left sidebar, click **New…**, then **Tooltip** under **Story**.', 'Write the word as it appears in the text, and its note.'] },
+      { steps: ['In the left menu, under **Make something**, open **Story** and click **Tooltip**.', 'Write the word as it appears in the text, and its note.'] },
     ],
     tryIt: { label: 'Add this tooltip', build: mod => ({ items: [made(mod, 'tooltip', 'Havas', { description: 'A port city on the north coast of Rizia.' })] }) },
   },
@@ -220,7 +220,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'A **decision** is a card that waits on a place of the map. The player opens it, reads a short text and picks **one option**. Each option can have a rule (it only shows while the rule is true) and changes (what happens when it is picked).' },
       { h: 'Make one' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Decision** under **Story** and give it a title, such as “Repair the Old Road”.',
+        'In the left menu, under **Make something**, open **Story** and click **Decision** and give it a title, such as “Repair the Old Road”.',
         'Write the text the player reads under **Text of the decision**.',
         'Add two options: “Pay for the repairs” and “Leave it for now”.',
         'On the first option, add the rule **Budget is at least 2**, and the change **Budget subtract 2**.',
@@ -254,7 +254,7 @@ export const MORE_LESSONS: Lesson[] = [
       ] },
       { h: 'Make one' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **News article** under **Press**. Type the headline “Road to Havas Repaired”.',
+        'In the left menu, under **Make something**, open **Press** and click **News article**. Type the headline “Road to Havas Repaired”.',
         'Write the article. A blank line starts a new paragraph.',
         'Pick a newspaper, such as the **Royal Herald**.',
         'Leave **Published** on **By a change elsewhere**. Then open a decision, and on an option add the change **Publish news article** and pick your article.',
@@ -292,7 +292,7 @@ export const MORE_LESSONS: Lesson[] = [
       { warn: 'Use only pictures you made or may share. Never copy the game’s own pictures into a mod.' },
       { h: 'Make a newspaper' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Newspaper** under **Press** and name it, such as “The Havas Courier”.',
+        'In the left menu, under **Make something**, open **Press** and click **Newspaper** and name it, such as “The Havas Courier”.',
         'Upload a **masthead**: black letters on a clear background, about 1600×285 pixels.',
         'Upload a **button**, about 220×74 pixels, and if you like a second one for when its page is open.',
         'Make a news article and pick your newspaper as its newspaper.',
@@ -309,7 +309,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **report** tells the player what happened somewhere. It is pinned to a place on the map and listed with the turn’s reports. A **letter** is the same, written to the player, on lined paper.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Report** under **Story**. Title it “The Bridge Is Busy”.',
+        'In the left menu, under **Make something**, open **Story** and click **Report**. Title it “The Bridge Is Busy”.',
         'Write the text, pick **Report** or **Letter**, and a place such as **Havas**.',
         'Under **Shown**, pick “By a rule” and write a rule, or leave “By a change” and show it from an option with **Show report**.',
       ] },
@@ -331,7 +331,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **decree** waits on the decree panel until the player enacts it. It shows a cost text and how each councillor feels about it. Enacting it runs its changes.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Decree** under **Government**. Title it “Fund the Havas Fair”.',
+        'In the left menu, under **Make something**, open **Government** and click **Decree**. Title it “Fund the Havas Fair”.',
         'Pick a **category** (the tab it is listed under) and write its description.',
         'Write the **cost text**, one line each, such as “-1 Budget”. This is only shown: put the real cost under **When enacted**, for example **Budget subtract 1**.',
         'Under **How each councillor reacts**, pick who likes it and who doesn’t. A reaction can depend on a rule.',
@@ -357,7 +357,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The **overview** panel lists what is going on in the country. A **situation** (with a severity) or a **policy** (a standing decision) is a card there. It shows while a yes/no memory item is yes, and your changes set that item.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Situation or policy** under **Government**. Title it “Havas Fair Season”.',
+        'In the left menu, under **Make something**, open **Government** and click **Situation or policy**. Title it “Havas Fair Season”.',
         'Pick a category and a severity, and write a few sentences.',
         'Under **Shown while**, click **Make a new one**: the editor makes a memory item for it.',
         'In a decision or conversation, add the change: that memory item **set to yes**.',
@@ -383,7 +383,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **resource line** changes a resource at the end of every turn while its rule is true. Pointing at the resource on the game’s top bar lists the lines, with your reason.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Resource line** under **Government**.',
+        'In the left menu, under **Make something**, open **Government** and click **Resource line**.',
         'Pick the resource, such as **Budget**, and the amount per turn, such as 1 or -1.',
         'Write the reason shown in the list, for example “{amount} per turn from the Havas fair”.',
         'Add a rule, so it only counts while something is true.',
@@ -405,7 +405,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'Some numbers are **worked out again** by the game after every scene, from all their causes. In Rizia, the opinions of the three royal houses are like this. If you just add 2 to House Azaro, the game’s next count wipes it out.' },
       { p: 'A **lasting change** becomes one of the causes. It counts every time the game works the number out, as long as its rule is true. For a number the game never recounts, it is added when the rule becomes true and taken back when the rule stops being true.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Lasting change** under **Government**.',
+        'In the left menu, under **Make something**, open **Government** and click **Lasting change**.',
         'Pick the number, such as **Country House Azaro**, and the amount, such as 2.',
         'Add the rule: while it is true, the change counts.',
       ] },
@@ -432,7 +432,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'Rules often test the same thing in many places: the bridge is built **and** not yet tolled, the war was declared **and** is not yet won. A **fact** names such a state once. It is a yes/no memory item that the game sets from its rule when a turn begins and after every scene and every step, so your rules can simply test the fact.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Set of facts** under **Advanced**.',
+        'In the left menu, under **Make something**, open **Advanced** and click **Set of facts**.',
         'Click **+ Add a fact**, pick or make a yes/no memory item, and write its rule.',
         'Leave **It is** on “yes while the rule holds, no otherwise”.',
       ] },
@@ -465,7 +465,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'Most changes happen in a scene: an option, a decision, the end of a conversation. Some belong to no scene: the step a war is declared, a neighbour recalls its ambassador; every turn a blockade lasts, the enemy grows weaker. A **routine** makes such changes by itself.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Routine** under **Advanced**.',
+        'In the left menu, under **Make something**, open **Advanced** and click **Routine**.',
         'Pick when it runs: **once, the first time the rule holds**, or **once every turn, while the rule holds**.',
         'Write the rule, then add the changes.',
       ] },
@@ -490,7 +490,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **map place** is a marker on the map. It looks like one of the game’s places (it starts as a copy), stands where you move it, and has its own name, picture and description. Your decisions, reports and conversations can be put on it.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Map place** under **Map**. Name it “The Old Bridge”.',
+        'In the left menu, under **Make something**, open **Map** and click **Map place**. Name it “The Old Bridge”.',
         'Under **Copy of**, pick a game place near where it should stand, such as **Havas**.',
         'Move it with **East** and **North** (small numbers such as 0.04).',
         'Pick its **kind**. The kind names its button: an Event place has **Open Event Information**.',
@@ -515,7 +515,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **map paint** colours part of a region of the national map: the ground an army holds, a city state carved out of a province. It is drawn over one of the game’s **map layers**, in its shape. You make a **region picture** the shape of that layer: each part of the region painted in its own red value (red 1, red 2, ...), the rest black. In the game each part is painted while its rule holds.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Map paint** under **Map**. Name it “The occupied north”.',
+        'In the left menu, under **Make something**, open **Map** and click **Map paint**. Name it “The occupied north”.',
         'Under **Over the map layer**, pick the layer that shows the region the way you want the painted parts to look, such as **Zille Brenas** (Zille as part of Brenas).',
         'Upload your region picture. Leave **Painted in** at the layer’s own colours.',
         'Add a part for each red value of the picture, with its rule. A part of a war can name **war tiles**: pick the war under **Follows the war** and the part is painted while the player holds one of its tiles.',
@@ -535,7 +535,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **status** is a badge on a place of the map: a building site, a strike, a closed port. Pointing at it shows its title and text. It can have a **progress bar** that fills over a few turns, with changes when it is full.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Map place status** under **Map**. Title it “Bridge Under Construction”.',
+        'In the left menu, under **Make something**, open **Map** and click **Map place status**. Title it “Bridge Under Construction”.',
         'Pick the place (such as **Havas**), an icon (such as **construction**) and a colour.',
         'Choose when it is shown: from the start, or while a rule holds.',
         'Under **Progress bar**, answer yes, pick 2 turns, and add a change for when it is full.',
@@ -559,7 +559,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **bill** waits on a place of the map like a decision. The player reads it and **signs** or **vetoes** it, and each answer has its own changes. A rule can lock the veto, so the player must sign.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Bill** under **Government**. Title it “The Havas Bridge Act”.',
+        'In the left menu, under **Make something**, open **Government** and click **Bill**. Title it “The Havas Bridge Act”.',
         'Write the text of the bill.',
         'Add the changes for **When signed** and **When vetoed**.',
         'Under **When and where**, pick a moment and a place. Or leave it unplaced and send it with the change **Send bill**.',
@@ -584,7 +584,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'A **choice panel** is a form the player fills in: a treaty, a budget, a list of promises. It has pages. On each page the player ticks options, picks one, or turns through options one at a time (a carousel, with a picture).' },
       { p: 'A **bar** and a **counter** can show how the choices add up while the player chooses. Each option moves them by a number you choose.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Choice panel** under **Story**. Title it “Terms of the Treaty”.',
+        'In the left menu, under **Make something**, open **Story** and click **Choice panel**. Title it “Terms of the Treaty”.',
         'Add pages, choose each page’s kind, and add options to each.',
         'Give options their changes (they happen when the player finishes) and bar or counter moves.',
         'Name the bar and click **Make a new one** to give it a memory item.',
@@ -622,7 +622,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The **codex** is the game’s encyclopedia. A new entry has a title, a topic (which decides its category), a picture and its text. Words you list as **keywords** become links to it in other texts.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Codex entry** under **Story**. Title it “The Havas Fair”.',
+        'In the left menu, under **Make something**, open **Story** and click **Codex entry**. Title it “The Havas Fair”.',
         'Pick a topic, such as **Important Events**.',
         'Upload a picture and write the text.',
         'Choose when it is unlocked: from the start, by a change (**Unlock codex entry**), or by a rule.',
@@ -651,7 +651,7 @@ export const MORE_LESSONS: Lesson[] = [
         ['Hold the standing', 'Never below a floor, or above a ceiling, while a rule is true.'],
       ] },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Foreign relation** under **Government**. Pick a country, such as **Wehlen**.',
+        'In the left menu, under **Make something**, open **Government** and click **Foreign relation**. Pick a country, such as **Wehlen**.',
         'Add a row: **Friendly** while a rule of yours is true.',
         'Or shift the standing by 2, the first time a rule is true.',
       ] },
@@ -681,7 +681,7 @@ export const MORE_LESSONS: Lesson[] = [
         ['Summary lines', 'Lines on the summary page, each with an extra rule if you like.'],
       ] },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Ending** under **Story**. Write its rule, such as “your memory item **Bridge built** is yes”.',
+        'In the left menu, under **Make something**, open **Story** and click **Ending**. Write its rule, such as “your memory item **Bridge built** is yes”.',
         'Optional: pick one of your conversations as its last scene. Leave that conversation’s **When and where** empty.',
         'Add epilogue lines. Upload a picture for the first one (1920×1080, the size of the screen). A year and a place, such as “1960” and “Havas”, show above the text, as in the game’s own epilogue.',
         'Give each line an answer the player clicks to go on, such as “You smiled at the thought.” The epilogue has no **Continue** button, so without one the editor uses “Continue.”',
@@ -711,7 +711,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The summary page after the epilogue is made of **segments**. Each segment shows **the first of its lines whose rule holds**; the ruler’s title on the compass page works the same way. **Summary and title rows** put lines of yours among the game’s, so your line takes the place of the game’s while its rule holds.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Summary or title rows** under **Game edits**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Summary or title rows**.',
         'Pick a segment, or the ruler’s title. The form lists its rows as your game has them, and where yours go.',
         'Choose **Before all of the game’s rows**, or after a number of them (a title after the game’s first three, say).',
         'Write each row and its rule. Every row needs a rule: one without is always shown, and the game’s rows after it never are.',
@@ -739,7 +739,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The credits roll after the ending, and under **Credits** in the main menu. **Credits lines** add yours, before the game’s credits or after them. Each line is a **heading**, a **name**, or a **role** under a name.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Credits lines** under **Story**.',
+        'In the left menu, under **Make something**, open **Story** and click **Credits lines**.',
         'Write a heading (the mod’s name), then a line with your names.',
         'Choose whether they open the roll or close it.',
       ] },
@@ -761,7 +761,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The **main menu look** puts your mod on the game’s main menu: a picture of yours in place of the SUZERAIN logo, and a title under it in the game’s own letters and gold, between two fine gold rules, with a line beneath. The menu keeps the rest as it is.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Main menu look** under **Story**.',
+        'In the left menu, under **Make something**, open **Story** and click **Main menu look**.',
         'Write a title, in capitals, and a line beneath if you like. The preview shows the band as the game draws it.',
         'For a logo, upload a PNG with a transparent background, about 650×126 pixels: the size of the game’s own. Leave it empty to keep SUZERAIN.',
       ] },
@@ -788,7 +788,7 @@ export const MORE_LESSONS: Lesson[] = [
         ['War board names', 'If a war is under way, the save keeps its board under the older names of its phases and unit types; give the names they have now and the next phase starts from it.'],
       ] },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Older saves** under **Advanced**.',
+        'In the left menu, under **Make something**, open **Advanced** and click **Older saves**.',
         'Pick where the older version kept its values, and leave **Copy** on.',
         'For each item you renamed, add a row: the new name, and Old("Set.OldName") as its value.',
         'Copies a war operation keeps of its lists of names are worked out again for each phase played; set its other copies (Item_P1, Item_P2) and its kept flags with rows.',
@@ -857,7 +857,7 @@ export const MORE_LESSONS: Lesson[] = [
       ] },
       { steps: [
         'Connect the dialogue index first (Set up, step 3).',
-        'Open **Contents** in the left sidebar, click **New…**, then **Game conversation edit** under **Game edits** and pick a conversation by its title. Remember a line but not its conversation? Type a few of its words under **Or find a line**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game conversation edit** and pick a conversation by its title. Remember a line but not its conversation? Type a few of its words under **Or find a line**.',
         'Click a line of the script, then an edit in the inspector. The edit appears under the line as **E1**, **E2**…; the lines it adds are written there, numbered **E1.1**, **E1.2**…, in the same table and inspector as your own conversations.',
       ] },
       { tip: 'Each edit remembers the line it is attached to. If a game update changes that line, the game skips your edit and the load report says so, instead of breaking the scene.' },
@@ -876,7 +876,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game text edit** rewrites one text of the game: a news article, a report, a decision, a situation, a codex entry. You can replace it or add to its end, always or only while a rule holds.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game text edit** under **Game edits**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game text edit**.',
         'Pick the record and the text (title or description). The preview shows the game’s text.',
         'Write your text, and choose replace or add.',
       ] },
@@ -894,7 +894,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game decree edit** changes a decree of the game. Every field left empty keeps the game’s. You can also add a reason it is blocked, add changes when it is enacted, or change how a councillor reacts.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game decree edit** under **Game edits** and pick a decree.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game decree edit** and pick a decree.',
         'Change what you like. The preview shows the decree as it will look.',
       ] },
       { h: 'Wording that changes with the story' },
@@ -912,7 +912,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'A **game decision edit** changes a decision of the game, in any story. Every field left empty keeps the game’s. You can reword it, change one of its options (its text, the rule that shows it, what it does), take an option out, add new options, and add changes for when it opens or after any option.' },
       { steps: [
         'Under **Set up**, step 3, connect the StoryMods folder after starting the game once with Story Kit 0.3.0, so the editor has the `records-….json` files.',
-        'Open **Contents** in the left sidebar, click **New…**, then **Game decision edit** under **Game edits** and pick a decision. **As the game has it** shows its words and what it does when it opens.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game decision edit** and pick a decision. **As the game has it** shows its words and what it does when it opens.',
         'Under **The game’s options**, click **+ Change an option**, pick the option by its text, then write what changes, or choose **Take it out of the decision**.',
         'Under **New options**, add an option of your own with its rule and changes.',
       ] },
@@ -929,7 +929,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game bill edit** changes a bill of the game (Sordland and Rizia have them). Reword it; add changes when it is signed or vetoed, or replace the game’s; lock the veto while a rule of yours holds, or always allow it.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game bill edit** under **Game edits** and pick a bill.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game bill edit** and pick a bill.',
         'Under **Sign or veto**, write **Also when signed** or **Also when vetoed**, or a rule under **Also no veto while**.',
       ] },
       { p: 'Only a bill’s words? A **game text edit** can reword them too: pick the bill under **Text of the game**.' },
@@ -945,7 +945,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game choice panel edit** changes the options of one page of a choice panel of the game. Change an option’s text, rule, changes or how it moves the panel’s bar and counter; take an option off the page; or add new options. A new option is made from one of the page’s own, so it looks like the others.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game choice panel edit** under **Game edits**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game choice panel edit**.',
         'Pick the **choice panel**, then the **page**.',
         'Under **The game’s options**, click **+ Change an option**; under **New options**, **+ Add an option**.',
       ] },
@@ -962,7 +962,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **journal entry** is a line in the journal’s Decisions page, under a turn: “I signed the finance bill, and the unions marched.” The game’s own entries record the player’s choices this way.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Journal entry** under **Story**, write its text and say which turn the journal lists it under (usually the turn it is written in).',
+        'In the left menu, under **Make something**, open **Story** and click **Journal entry**, write its text and say which turn the journal lists it under (usually the turn it is written in).',
         'Add it from a change elsewhere (an option, a line, a bill): **Add journal entry**, then pick it. Or give it a rule under **Written once this holds**.',
       ] },
       { p: 'The editor makes the memory item that shows it. Pick one of yours under **Shown while** to write it simply by setting that item to yes.' },
@@ -979,7 +979,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'A **game record** reaches every record the game keeps, of every kind and in every story: bills, decisions, journal entries, map statuses, characters, the desks of The Neutral Lens’s Send Correspondents panel, and dozens more. It is the plain, complete tool under the friendlier forms: it shows a record’s fields as the game has them, and you change what you need.' },
       { steps: [
         'Under **Set up**, step 3, connect the StoryMods folder again after starting the game once with Story Kit 0.3.0: it then has the `records-….json` files.',
-        'Open **Contents** in the left sidebar, click **New…**, then **Game record** under **Game edits**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game record**.',
         'Pick the **kind of record**, then the **record** (search by its title or internal name).',
         'Next to a field, click **Change** to give it a new value; next to a rule, **Also only if** or **Either**; next to changes, **Also do**; next to a list, **Add**, or **Take it out** on one of its entries.',
       ] },
@@ -998,7 +998,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The game runs some changes by itself when a turn begins, or when one of its steps begins, and some turns need a rule: when it fails as play reaches the turn, the story ends there and the epilogue plays (Rizia ends this way when its last turn’s rule fails). A **change to a game turn** adds to those changes, replaces them, or changes the rule.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Change to a game turn** under **Game edits**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Change to a game turn**.',
         'Pick **the game’s turn**, then **what to change**: the changes when the turn begins, the changes when one of its steps begins (pick the step), or the rule the turn needs. **The game has** shows what is there now.',
         'Pick **how**: add your changes to the game’s, or replace them; for a rule, replace it, or add one that must hold too (**also only if**) or is enough by itself (**or if**).',
         'Write your changes or rule. Under **Only while**, a rule keeps your change to the games your story is about; otherwise the game’s own code runs.',
@@ -1016,7 +1016,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'Every memory item of the game starts a new game at a value of its own: Rizia’s energy at 11, most yes/no items at no. A **game memory start** changes that value.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game memory start** under **Game edits**.',
+        'In the left menu, under **Make something**, open **Game edits** and click **Game memory start**.',
         'Pick the **memory item** (search by its name). **The game starts it at** shows its value now.',
         'Under **Start it at**, write the new value: yes or no, a whole number, or a text.',
       ] },
@@ -1034,7 +1034,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'A **game scene gate** adds a rule of yours to one of the game’s own scenes. The game’s rule stays: the scene comes up only when both hold. While yours doesn’t, the game passes the scene by, as it does any scene whose rule fails, and the rest of the turn goes on.' },
       { p: 'Use it when your story makes a scene of the game wrong: talks with a country your story has gone to war with, an offer your story has already turned down. Make the rule hold in every game your story doesn’t touch, so those games stay as the game wrote them.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game scene gate** under **Advanced**.',
+        'In the left menu, under **Make something**, open **Advanced** and click **Game scene gate**.',
         'Pick the scene. The list says when the game’s schedule brings it up.',
         'Under **Only while**, add your rule, such as “Sordland’s money was turned away is no”.',
       ] },
@@ -1057,7 +1057,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'The game changes some things by itself, with no scene to carry them: a **conditional instruction** checks its rows every step or scene, and each row whose rule holds makes its changes (publishes a report, gives the King a trait, moves a number). A **game instruction gate** adds a rule of yours to some of those rows.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game instruction gate** under **Advanced**.',
+        'In the left menu, under **Make something**, open **Advanced** and click **Game instruction gate**.',
         'Pick the instruction. **Rows it gates** lists its rows as your copy of the game has them.',
         'Under **Only the rows that mention**, write a name from the row you want, such as the report it publishes. The marked rows are the ones your rule holds back. Leave it empty for every row.',
         'Under **Only while**, add your rule.',
@@ -1083,7 +1083,7 @@ export const MORE_LESSONS: Lesson[] = [
       { p: 'In Rizia, wars are fought on the **war table**: a board of tiles and units. The **war wizard** writes a whole war from a few answers.' },
       { steps: [
         'Connect the war index (Set up).',
-        'Open **Contents** in the left sidebar, click **New…**, then **A war with its map** under **Step by step**.',
+        'In the left menu, under **Make something › Step by step**, click **A war with its map**.',
         'Name the operation and the enemy, pick the turns of its phases, and say what winning means.',
         'Click **Write the war**. It writes the operation, a decision that declares the war, the reports for winning and losing, and news of the outcome.',
       ] },
@@ -1122,7 +1122,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game war rebalance** changes one of Rizia’s own war operations without rebuilding it. What you leave as the game’s stays the game’s: its phases, units, events and the story around them.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Game war rebalance** under **War**.',
+        'In the left menu, under **Make something**, open **War** and click **Game war rebalance**.',
         'Pick **the game’s operation**: Operation 1, Operation 2 or the tutorial.',
         'Set a **war setting**: 14 war turns per phase, say, or enemy reinforcements only below 5 units.',
         'Under **Tiles**, add a tile and give it a fort of 2, or have the enemy hold it.',
@@ -1188,7 +1188,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **war objective** asks the player to take one tile. It is listed on the war map while it runs, and done when the tile is taken.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **War objective** under **War**, and write its title and text.',
+        'In the left menu, under **Make something**, open **War** and click **War objective**, and write its title and text.',
         'Pick the tile.',
         'Start it from an operation (under its **Objectives**) or from a change with **Start war objective**.',
       ] },
@@ -1204,7 +1204,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **unit type** is a new kind of unit for the war map. It starts as a copy of one of the game’s units (its model and sounds) and you change its name, side, strength, abilities, costs and pictures.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **Unit type** under **War**. Name it “Royal Guard”.',
+        'In the left menu, under **Make something**, open **War** and click **Unit type**. Name it “Royal Guard”.',
         'Pick the unit it copies, such as **Infantry**.',
         'Change its attack, defence and organization.',
         'Upload its picture (512×512) and its small icon (128×128).',
@@ -1222,7 +1222,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **war map** is a picture you upload, with **tiles** you draw on it. The game shows your picture on its war table and makes a tile for every tile you draw.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **War map** under **War** and upload its picture.',
+        'In the left menu, under **Make something**, open **War** and click **War map** and upload its picture.',
         'Draw tiles: click to place the corners of a tile, close it, and name it.',
         'Mark sea tiles, and let the editor find each tile’s neighbours.',
         'In an operation, under its board, choose **Starts from** your map.',
@@ -1239,7 +1239,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'Not every war needs a board. Some are told: news comes from the front, the player gives orders in decisions, and a **war score** decides how it ends. The wizard writes it from a few answers, in any story.' },
       { steps: [
-        'Open **Contents** in the left sidebar, click **New…**, then **A war told in decisions** under **Step by step**.',
+        'In the left menu, under **Make something › Step by step**, click **A war told in decisions**.',
         'Name the war and the enemy, the turn it can be declared, the turns of its fronts, the turn it ends, and the score to win.',
         'Click **Write the war**. It writes a decision to declare it, one decision per front (attack +2, hold +1, fall back +0), a card in the overview while it lasts, the decision that ends it, news of victory and of peace, and the enemy country’s relation (at war) when it is on the map.',
       ] },
