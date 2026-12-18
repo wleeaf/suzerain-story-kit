@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { callLabel } from '../../lib/convtable.ts';
   // "Change a game conversation": find one of the game's conversations, click a line or an answer in it, say what to do
   // with it and write it. It becomes one edit of a game conversation edit, which opens in the editor.
   import WizardDialog from './WizardDialog.svelte';
@@ -66,7 +67,7 @@
   const what = $derived(a.action === 'text' ? `Says instead: “${a.text.trim() || n?.t}”${answer && a.menu.trim() ? ` (button: “${a.menu.trim()}”)` : ''}`
     : a.action === 'after' ? a.lines.filter(l => l.text.trim()).map(l => `${speakers.find(s => s.value === l.speaker)?.label ?? l.speaker}: “${l.text.trim()}”`).join(' / ')
     : a.action === 'option' || a.action === 'menuoption' ? `“${a.answer.menu.trim()}”${a.answer.reply.trim() ? ` and the reply “${a.answer.reply.trim()}”` : ''}`
-    : a.rule.trim() ? `Only while ${describeCondition(a.rule, friendly)}` : 'Always');
+    : a.rule.trim() ? `Only while ${describeCondition(a.rule, friendly, callLabel)}` : 'Always');
 </script>
 
 <WizardDialog title="Change a game conversation" steps={STEPS} bind:step canNext={can} finishLabel="Add the change" onclose={closeWizard}

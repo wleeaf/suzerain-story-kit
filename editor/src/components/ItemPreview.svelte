@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { callLabel } from '../lib/convtable.ts';
   // A modest preview of an item, roughly as the game shows it: a decision's options, a decree card with the
   // councillors' reactions, a newspaper clipping, a report, an overview card, a line under a resource.
   import type { Item } from '../lib/model.ts';
@@ -25,11 +26,11 @@
   import { MENU_BAND, menuLayout } from '../lib/types/menulook.ts';
 
   let { item }: { item: Item } = $props();
-  const rule = (src: string) => describeCondition(src, friendly);
+  const rule = (src: string) => describeCondition(src, friendly, callLabel);
   const paras = (t: string) => (t || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const changes = (src: string) => {
     const rows = describeChanges(src, r => r.act && r.act !== 'call' ? (CUES.some(c => c.id === r.act) ? `${ACT_WORD[r.act]}${r.v ? ` “${r.v}”` : ''}` : `${ACT_WORD[r.act]} “${actTitle(r.act as ActionId, r.v)}”`)
-      : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`, friendly);
+      : `${friendly(r.v)} ${r.op === 'set' ? '→' : r.op === 'add' ? '+' : '−'} ${r.val.replace(/^"|"$/g, '')}`, friendly, callLabel);
     if (!rows) return src.trim() ? ['(changes written as code)'] : [];
     return rows;
   };

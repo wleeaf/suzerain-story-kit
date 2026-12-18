@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { callLabel } from '../../lib/convtable.ts';
   // "Publish a news article": which newspaper, the headline and the article, a picture, and when it comes out. Makes a
   // news article and opens it in the editor.
   import WizardDialog from './WizardDialog.svelte';
@@ -29,7 +30,7 @@
   const can = $derived([!!a.newspaper, !!a.headline.trim() && !!a.text.trim(), true, a.when !== 'remembered' || !!a.remembered.trim(), true][step]);
   const paper = $derived(papers.find(p => p.value === a.newspaper)?.label ?? a.newspaper);
   const whenText = $derived(a.when === 'turn' ? (a.turn > 1 ? `On turn ${a.turn}` : 'At once, on the first turn')
-    : a.when === 'remembered' ? `Once ${describeCondition(a.remembered, friendly)}${a.turn > 1 ? `, from turn ${a.turn}` : ''}` : 'When one of your choices publishes it');
+    : a.when === 'remembered' ? `Once ${describeCondition(a.remembered, friendly, callLabel)}${a.turn > 1 ? `, from turn ${a.turn}` : ''}` : 'When one of your choices publishes it');
   const STEPS = ['Which newspaper', 'The article', 'A picture', 'When it comes out', 'Check and add'];
   const SUBS = [`The newspapers of ${storyName(app.index, app.mod.pack)}, and your own.`, 'Newspapers lead with a short headline. A blank line starts a new paragraph.',
     'Optional. Printed above the article, as wide as the page.', 'It shows at the top of its newspaper on the day it comes out.', 'This is what will be added to your mod. Undo takes it all back in one go.'];

@@ -3,9 +3,11 @@
 import type { Block, ChoiceOption, Mod, Section } from './model.ts';
 import type { GameIndex } from './gameindex.ts';
 import { storyName } from './gameindex.ts';
-import { modCharacters } from './ids.ts';
+import { modCharacters, characterShown } from './ids.ts';
 import { describeChanges, describeCondition, ACTIONS, CUES } from './rules.ts';
 import { friendly } from './vars.svelte.ts';
+import { app } from './state.svelte.ts';
+import type { ParamKind } from './luafns.ts';
 
 /** What is selected in the table: a step (`id`), or one of its answers (`opt`); `focus` counts the times the inspector
  *  should take the cursor (a step just added). */
@@ -80,14 +82,19 @@ export function flat(list: Block[]): { id: string; opt: string }[] {
   return out;
 }
 
+/** A value of a function's argument as the game shows it: a character by their shown name (the mod's characters, new
+ *  or cloned from a game record, by the name the player reads, not their internal key). */
+export function callLabel(kind: ParamKind, v: string): string {
+  return kind === 'character' && v ? characterShown(app.mod, v) : v;
+}
 /** A rule in a few words. */
-export const ruleText = (src: string) => (src.trim() ? describeCondition(src, friendly) : '');
+export const ruleText = (src: string) => (src.trim() ? describeCondition(src, friendly, callLabel) : '');
 /** Changes in a few words: "Budget +5 · Trusted Hugo → yes". */
 export function changeText(src: string): string {
   if (!src.trim()) return '';
   const r = describeChanges(src, c => c.act
     ? `${ACTIONS.find(a => a.id === c.act)?.label ?? CUES.find(a => a.id === c.act)?.label ?? c.act}${c.v ? ` “${c.v}”` : ''}`
-    : `${friendly(c.v)} ${c.op === 'set' ? '→ ' : c.op === 'add' ? '+' : '−'}${c.val.replace(/^"|"$/g, '').replace(/^true$/, 'yes').replace(/^false$/, 'no')}`, friendly);
+    : `${friendly(c.v)} ${c.op === 'set' ? '→ ' : c.op === 'add' ? '+' : '−'}${c.val.replace(/^"|"$/g, '').replace(/^true$/, 'yes').replace(/^false$/, 'no')}`, friendly, callLabel);
   return r ? r.join(' · ') : src.trim().replace(/\s*\n\s*/g, ' ');
 }
 

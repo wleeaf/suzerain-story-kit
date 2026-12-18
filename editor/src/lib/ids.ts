@@ -47,3 +47,9 @@ export function withModCharacters(ix: GameIndex, mod: Pick<Mod, 'id' | 'idSeed' 
   return { ...ix, entities: { ...ix.entities, CharacterData: [...(ix.entities.CharacterData ?? []), ...mine] } };
 }
 
+
+/** A character as the game shows them: the mod's own (new, or cloned from a game record) by the name the player reads,
+ *  anyone else by their name. */
+export function characterShown(mod: Pick<Mod, 'id' | 'idSeed' | 'pack' | 'items'>, name: string): string {
+  return modCharacters(mod).find(c => c.name === name)?.title || name;
+}

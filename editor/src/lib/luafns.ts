@@ -13,6 +13,7 @@
 import { imageKey } from './images.ts';
 import { audioOptions } from './audio.ts';
 import { itemIs } from './recordkinds.ts';
+import { modCharacters } from './ids.ts';
 import type { GameIndex, IndexEntity } from './gameindex.ts';
 import type { Mod } from './model.ts';
 
@@ -415,7 +416,8 @@ function baseOptions(kind: ParamKind, c: PickCtx): Opt[] {
     ...mod.conversations.filter(cv => (file === 'NarrationData') === ((cv as any).type === 'Narration')).flatMap(cv => [cv.key, ...(cv.repeats ?? []).map(r => r.key)].map(k => ({ value: k, label: cv.title || k, detail: 'Your scene' }))),
     ...game(ix, [file], pack)];
   switch (kind) {
-    case 'character': return [...mine(mod, ['character'], 'character', F('character')),
+    // the mod's characters by the name the game shows (a cloned record's CharacterName), then the game's
+    case 'character': return [...modCharacters(mod).map(e => ({ value: e.name, label: e.title || e.name, detail: 'Your character' })),
       ...ofPack(ix, 'CharacterData', pack).filter(e => !/italic/i.test(e.name) && e.name !== 'Player').map(e => ({ value: e.name, label: e.name, detail: e.characterTitle || sub(e.path) }))];
     case 'place': return [...mine(mod, ['mapplace'], 'map place', F('place')), ...game(ix, ['MapTokenData'], pack, e => [e.kind, sub(e.path)].filter(Boolean).join(' · '))];
     case 'city': return [...mine(mod, ['mapplace'], 'map place', F('place')), ...game(ix, ['MapTokenData'], pack).filter(o => kindOf(ix, o.value) !== 'Country' && kindOf(ix, o.value) !== 'Event')];
@@ -565,7 +567,8 @@ export function describeCall(fn: string, args: string[], ix?: GameIndex | null, 
   if (!s) return `${fn}(${args.join(', ')})`;
   const a = args.map((v, i) => { const k = s.params[i]?.kind ?? 'text'; return KINDS[k].lua === 's' ? (v === '' && k === 'connection' ? 'nobody' : v === '' && k === 'prologueImage' ? 'none'
     : k === 'prologueImage' && v.startsWith('mod:') ? `your “${v.slice(v.indexOf('/') + 1)}”` : `“${label(k, v)}”`) : v === 'true' ? 'yes' : v === 'false' ? 'no' : v; });
-  if (fn === 'AddConversant') return `${a[0]} joins the conversation`;
-  if (fn === 'RemoveConversant') return `${a[0]} leaves the conversation`;
+  // A person by the name the game shows (a mod character's own name, not its internal key), without quotes.
+  if (fn === 'AddConversant') return `${label('character', args[0] ?? '')} joins the conversation`;
+  if (fn === 'RemoveConversant') return `${label('character', args[0] ?? '')} leaves the conversation`;
   return a.length ? `${s.label || words(fn)}: ${a.join(', ')}` : s.label || words(fn);
 }

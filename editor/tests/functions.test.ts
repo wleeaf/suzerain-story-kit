@@ -105,7 +105,7 @@ const GAME_CALLS = [
   ok(parseChanges('ScheduleProgress("Progress_X", -2);')![0].args![1] === '-2', 'a negative number is a row');
   // descriptions
   const d = describeChanges('AddConversant("Titus Gordion");\nAssignConnection("Page_Council", "Position_GrandVizier", "");', () => '?', v => v);
-  ok(d?.[0] === '“Titus Gordion” joins the conversation' && d?.[1] === 'Put someone in a position: “Page_Council”, “Position_GrandVizier”, nobody', 'rows read as sentences: ' + d?.join(' / '));
+  ok(d?.[0] === 'Titus Gordion joins the conversation' && d?.[1] === 'Put someone in a position: “Page_Council”, “Position_GrandVizier”, nobody', 'rows read as sentences: ' + d?.join(' / '));
   ok(describeCall('Wait', ['1']) === 'Wait: 1', 'a number in a sentence');
 }
 

@@ -15,6 +15,9 @@ import { turnAnchor } from '../src/lib/types/turn.ts';
 import { newOptionChange } from '../src/lib/types/decisionedit.ts';
 import { DECISION } from './wizard-fixture.ts';
 import { newItem, typeById } from '../src/lib/types/index.ts';
+import { characterShown } from '../src/lib/ids.ts';
+import { describeChanges } from '../src/lib/rules.ts';
+import { kindOptions } from '../src/lib/luafns.ts';
 
 // ---- The wizards are listed; the turn schedule in plain words ----
 {
@@ -76,6 +79,16 @@ for (const [pack, person, player, place] of [[RIZIA, 'Hugo Toras', 'Romus Toras'
   const m = project(RIZIA);
   m.conversations.push(newConversation('WizardTest_Old'));
   oneStep('new character', m, w => makeCharacter(w, ix, { ...newCharacterAnswers(), name: 'Lena Voss', turn: 2, lines: [{ speaker: THEM, text: 'Hello.' }] }));
+}
+
+// ---- A new character reads by their name in the editor, not their key ----
+{
+  const m = project(RIZIA);
+  const { character } = makeCharacter(m, ix, { ...newCharacterAnswers(), name: 'Lena Voss', role: 'Organiser', lines: [{ speaker: THEM, text: 'Hello.' }] });
+  const shown = (kind: any, v: string) => (kind === 'character' ? characterShown(m, v) : v);
+  const said = describeChanges((m.conversations[0].body[0] as any).code, () => '', v => v, shown)?.[0];
+  ok(character.key !== 'Lena Voss' && said === 'Lena Voss joins the conversation', 'the joins row reads “Lena Voss joins the conversation”: ' + said);
+  ok(kindOptions('character', { ix, mod: m })[0]?.label === 'Lena Voss', 'the character pickers show her name');
 }
 
 // ---- Publish a news article ----

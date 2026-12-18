@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { callLabel } from '../lib/convtable.ts';
   import { fileName } from '../lib/records.ts';
   import { app, build, loadHandle, dxFor } from '../lib/state.svelte.ts';
   import { download as save, writeFiles } from '../lib/exporter.ts';
@@ -59,7 +60,7 @@
   });
   /** Where the player finds a piece of the mod in the game, and when it shows. */
   function lookFor(it: Item, dx: ReturnType<typeof dxFor>): { where: string; when?: string } {
-    const rule = (r: string) => describeCondition(r, friendly);
+    const rule = (r: string) => describeCondition(r, friendly, callLabel);
     switch (it.type) {
       case 'news': return { where: 'The news panel (the News button on the right of the map)', when: it.publish === 'rule' ? (it.rule?.trim() ? `the first time ${rule(it.rule)}` : 'never: it has no rule yet') : 'when a change of your mod publishes it' };
       case 'convedit': {

@@ -16,7 +16,8 @@ import { makeChange, RECORD_OPS, refreshChanges, staleChanges, type RecChange } 
 import { newItem, typeById } from '../src/lib/types/index.ts';
 import { KIT_VERSION } from '../src/lib/kitversion.ts';
 import { kindOptions } from '../src/lib/luafns.ts';
-import { modCharacters } from '../src/lib/ids.ts';
+import { modCharacters, characterShown } from '../src/lib/ids.ts';
+import { describeChanges } from '../src/lib/rules.ts';
 import { itemType } from '../src/lib/recordkinds.ts';
 
 let fails = 0, passes = 0;
@@ -297,6 +298,11 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   ok(kindOptions('journal', pc)[0]?.value === 'RecTest_Journal' && kindOptions('character', pc)[0]?.value === 'RecTest_Char' && kindOptions('decree', pc)[0]?.value === 'RecTest_Decree'
     && kindOptions('collection', pc)[0]?.value === 'RecTest_Keep' && kindOptions('status', pc)[0]?.value === 'RecTest_Status' && kindOptions('tutorialPanel', pc)[0]?.value === 'RecTest_Tut',
     'the pickers offer new records of their kind: ' + kindOptions('tutorialPanel', pc).map(x => x.value).join(','));
+  // A cloned character reads by the name the player sees, in pickers and in the conversation table's change rows.
+  const shown = (kind: any, v: string) => (kind === 'character' ? characterShown(m, v) : v);
+  ok(kindOptions('character', pc)[0]?.label === 'Anna Vell' && characterShown(m, 'RecTest_Char') === 'Anna Vell'
+    && describeChanges('AddConversant("RecTest_Char")', () => '', v => v, shown)?.[0] === 'Anna Vell joins the conversation',
+    'a cloned character shows as “Anna Vell”, not its key: ' + describeChanges('AddConversant("RecTest_Char")', () => '', v => v, shown)?.[0]);
   ok(!kindOptions('journal', pc).some(x => x.value === 'RecTest_Char') && !kindOptions('tutorialPanel', pc).some(x => x.value === 'RecTest_Journal'), 'and not records of other kinds');
   // A new character speaks like the mod's own: the name it was given, the template's title and portrait, the record's id.
   const ch2 = modCharacters(m).find(c => c.name === 'RecTest_Char');

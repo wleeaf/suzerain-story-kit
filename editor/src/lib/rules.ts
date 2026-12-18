@@ -4,7 +4,7 @@
 //   if:         if RiziaDLC.Army > 3 then RiziaDLC.Army -= 1; else MyMod.Short = true; end
 // Anything more complex stays as code (parse returns null).
 import { parse, showStmt, type Node } from './expr.ts';
-import { specOf, offered, rowValue, callLua, describeCall } from './luafns.ts';
+import { specOf, offered, rowValue, callLua, describeCall, type ParamKind } from './luafns.ts';
 
 export type CondOp = 'is' | 'isnot' | 'atleast' | 'atmost' | 'over' | 'under';
 /** A test: a memory item compared with a value, or (with `fn`) a game function that gives a value (luafns.ts), called
@@ -216,24 +216,24 @@ export function formatChanges(list: Change[]): string {
 }
 
 /** A short, readable sentence for a condition or a change list, for summaries. */
-export function describeCondition(src: string, label: (v: string) => string): string {
+export function describeCondition(src: string, label: (v: string) => string, callLabel?: (kind: ParamKind, v: string) => string): string {
   const c = parseCondition(src);
   if (!c) return src;
   const words: Record<CondOp, string> = { is: 'is', isnot: 'is not', atleast: 'is at least', atmost: 'is at most', over: 'is more than', under: 'is less than' };
   return c.items.map(i => {
     if (!i.fn) return `${label(i.v)} ${words[i.op]} ${showVal(i.val)}`;
-    const said = describeCall(i.fn, i.args ?? []);
+    const said = describeCall(i.fn, i.args ?? [], null, callLabel);
     if (specOf(i.fn)?.returns === 'bool' && (i.val === 'true' || i.val === 'false')) return (i.op === 'is') === (i.val === 'true') ? said : `not: ${said}`;
     return `${said} ${words[i.op]} ${showVal(i.val)}`;
   }).join(c.join === 'or' ? ', or ' : ', and ');
 }
 /** Change rows as short sentences, for summaries; an "if" row reads "if …: …; otherwise …". */
-export function describeChanges(src: string, one: (c: Change) => string, label: (v: string) => string): string[] | null {
+export function describeChanges(src: string, one: (c: Change) => string, label: (v: string) => string, callLabel?: (kind: ParamKind, v: string) => string): string[] | null {
   const rows = parseChanges(src);
   if (!rows) return null;
-  const inner = (t: string) => describeChanges(t, one, label)?.join('; ') ?? t.trim().replace(/\s*\n\s*/g, ' ');
+  const inner = (t: string) => describeChanges(t, one, label, callLabel)?.join('; ') ?? t.trim().replace(/\s*\n\s*/g, ' ');
   return rows.map(r => r.iff
-    ? `if ${describeCondition(r.v, label)}: ${inner(r.iff.then) || 'nothing'}${r.iff.else.trim() ? `; otherwise ${inner(r.iff.else)}` : ''}`
-    : r.act === 'call' ? describeCall(r.fn!, r.args ?? []) : one(r));
+    ? `if ${describeCondition(r.v, label, callLabel)}: ${inner(r.iff.then) || 'nothing'}${r.iff.else.trim() ? `; otherwise ${inner(r.iff.else)}` : ''}`
+    : r.act === 'call' ? describeCall(r.fn!, r.args ?? [], null, callLabel) : one(r));
 }
 export const showVal = (v: string) => (v === 'true' ? 'yes' : v === 'false' ? 'no' : v);

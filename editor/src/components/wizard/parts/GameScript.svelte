@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { callLabel } from '../../../lib/convtable.ts';
   // One of the game's conversations as a script to pick from: its lines and the player's answers in order, indented
   // under the menus and rules that lead to them, with a box to find a line by its words. Clicking a line (or an answer)
   // picks it. `can` limits what can be picked (the answers of a menu, say); the rest is shown, dimmed.
@@ -34,7 +35,7 @@
           <span class="no">{r.no}</span><span class="who">{r.kind === 'option' ? 'You' : names.get(r.speaker ?? '') ?? '—'}</span><span class="t">{said(r)}</span>
         </button>
       {:else if r.kind === 'menu'}<span class="meta">The player picks an answer:</span>
-      {:else if r.kind === 'if'}<span class="meta">Only if {describeCondition(r.code ?? '', friendly)}</span>
+      {:else if r.kind === 'if'}<span class="meta">Only if {describeCondition(r.code ?? '', friendly, callLabel)}</span>
       {:else if r.kind === 'else'}<span class="meta">Otherwise</span>
       {:else if r.kind === 'end'}<span class="meta">The conversation ends.</span>
       {:else if r.kind === 'goto'}<span class="meta">Goes on further up.</span>
