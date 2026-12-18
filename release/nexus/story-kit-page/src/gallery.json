@@ -44,10 +44,10 @@
     "tag": "Editor",
     "label": "Try it, in the editor",
     "src": [
-     1440,
-     170,
-     470,
-     860
+     1568,
+     184,
+     344,
+     654
     ],
     "web": true,
     "flex": 0.8
@@ -272,7 +272,7 @@
   "web": "#/learn",
   "shot": "web-learn.png",
   "title": "Learn by making a mod",
-  "sub": "50 short lessons, from naming your mod to seeing it in the game."
+  "sub": "68 short lessons, from naming your mod to seeing it in the game."
  },
  {
   "id": "11-set-up",

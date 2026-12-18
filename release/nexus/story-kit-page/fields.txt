@@ -15,7 +15,7 @@ Adult content:     No
 Summary (294 of 350 characters):
   Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and
   ModKit Runtime) that you install once in the game folder, plus a free story editor website.
-  Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with
+  Required by The Zille War 2.0.1. Windows, Linux and Steam Deck. Fan-made, not affiliated with
   Torpor Games.
 
 Tags:              Modders Resources, Framework, Story, Quests, Linux, Steam Deck, Open Source
@@ -136,7 +136,7 @@ IMAGES, IN UPLOAD ORDER (images/)
       Caption: Characters, places, turns and values: browse them or type to search.
   10. gallery/10-learn.jpg
       Title:   Learn by making a mod
-      Caption: 50 short lessons, from naming your mod to seeing it in the game.
+      Caption: 68 short lessons, from naming your mod to seeing it in the game.
   11. gallery/11-set-up.jpg
       Title:   Set up, step by step
       Caption: Install guide for Windows, Linux and Steam Deck, checked with you as you go.

@@ -13,11 +13,11 @@ The Suzerain Story Kit lets Suzerain 4.0 load [b]story mods[/b]: new conversatio
 [img]{IMG:header-for-players}[/img]
 [list]
 [*][b]Install the kit once[/b] (see Install below). Then extract each story mod's zip into the same game folder. Its files land in [font=Courier New]StoryMods[/font].
-[*][b]See what is loaded.[/b] The main menu shows a small line in the top-left corner, for example [i]Suzerain Story Kit 0.1.0 · The Zille War 2.0.0[/i]. If a mod fails to load, a second line says so.
+[*][b]See what is loaded.[/b] The main menu shows a small line in the top-left corner, for example [i]Suzerain Story Kit 0.3.0 · The Zille War 2.0.1[/i]. If a mod fails to load, a second line says so.
 [*][b]Switch mods off without uninstalling.[/b] To turn off one mod, move its folder out of [font=Courier New]StoryMods[/font]. To turn off all of them, create an empty file named [font=Courier New]disabled[/font] in the [font=Courier New]KitLoader[/font] folder, or add [font=Courier New]--kitloader-off[/font] to the launch options.
 [*][b]Your saves are never touched.[/b] If you start a campaign with a story mod, keep playing it with that mod installed.
 [/list]
-[b]The first story mod:[/b] [url=https://www.nexusmods.com/suzerain/mods/20]The Zille War (Wleeaf Edition) 2.0.0[/url] for Kingdom of Rizia. King Romus can take Zille back by force: a declaration of war, a war map of its own, War Councils, treaties, and endings where Zille is liberated, divided or lost.
+[b]The first story mod:[/b] [url=https://www.nexusmods.com/suzerain/mods/20]The Zille War (Wleeaf Edition) 2.0.1[/url] for Kingdom of Rizia. King Romus can take Zille back by force: a declaration of war, a war map of its own, War Councils, treaties, and endings where Zille is liberated, divided or lost.
 [center][img]{IMG:gallery-07-main-menu}[/img][/center]
 
 [img]{IMG:header-for-modders}[/img]
@@ -59,7 +59,7 @@ Do the same steps. Before you start the game, open Steam, right-click Suzerain >
 [code]WINEDLLOVERRIDES="version=n,b" %command%[/code]
 Without it, Proton ignores [font=Courier New]version.dll[/font] and the game starts without mods. On Steam Deck, install in Desktop Mode, then play in Game Mode.
 
-[b]Is it working?[/b] The main menu shows [i]Suzerain Story Kit 0.1.0[/i] in the top-left corner. [font=Courier New]KitLoader.log[/font] in the game folder says "Mods are running.", and [font=Courier New]StoryMods\load-report.json[/font] says what each story mod loaded. If something goes wrong, KitLoader writes the reason to its log and the game starts without mods.
+[b]Is it working?[/b] The main menu shows [i]Suzerain Story Kit 0.3.0[/i] in the top-left corner. [font=Courier New]KitLoader.log[/font] in the game folder says "Mods are running.", and [font=Courier New]StoryMods\load-report.json[/font] says what each story mod loaded. If something goes wrong, KitLoader writes the reason to its log and the game starts without mods.
 
 [spoiler]
 [b]Uninstall[/b]
@@ -78,24 +78,24 @@ Close the game. Delete these from the game folder: [font=Courier New]version.dll
 
 [img]{IMG:header-safety}[/img]
 [list]
-[*][b]Open source.[/b] The source code is public: [url=https://github.com/wleeaf/suzerain-story-kit]the Story Kit[/url] (runtime and editor) and [url=https://github.com/wleeaf/suzerain-kitloader]KitLoader[/url]. Both build reproducibly, so anyone can check that the same source gives the same files, byte for byte. The same zip is also on the [url=https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.1.0]GitHub release[/url], as a mirror.
+[*][b]Open source.[/b] The source code is public: [url=https://github.com/wleeaf/suzerain-story-kit]the Story Kit[/url] (runtime and editor) and [url=https://github.com/wleeaf/suzerain-kitloader]KitLoader[/url]. Both build reproducibly, so anyone can check that the same source gives the same files, byte for byte. The same zip is also on the [url=https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.3.0]GitHub release[/url], as a mirror.
 [*][b]Small native part.[/b] The only native file is [font=Courier New]version.dll[/font], 66 KB of plain C. It forwards the system's own version.dll and starts .NET inside the game. That's the usual way mod loaders get into a game.
 [*][b]Nothing goes online,[/b] and nothing is installed outside the game folder. KitLoader brings its own .NET runtime in [font=Courier New]KitLoader\dotnet[/font].
 [*][b]No game files shipped.[/b] The code KitLoader needs to talk to the game is generated on your machine from your own copy at the first start.
 [*][b]Never touches the store,[/b] DLC ownership, purchases or ads.
 [*][b]VirusTotal:[/b] no engine flags anything.
 [list]
-[*]Suzerain-Story-Kit-0.1.0.zip: 0 / 56 ([url=https://www.virustotal.com/gui/file/247ba7c69c484f640246c561c211fd5f7ec097fa9b6c3eb1c197324ffaac27fe]report[/url])
+[*]Suzerain-Story-Kit-0.3.0.zip: 0 / 65 ([url=https://www.virustotal.com/gui/file/601667d69f2e12f4106bd43f174d9984c7c26676759f5645a93085c838be5a35]report[/url])
 [*]version.dll: 0 / 68 ([url=https://www.virustotal.com/gui/file/bf37a82d4bb7836de1b104ae71f88ebaa7201a4c6549414ce425c7ad905de4c1]report[/url])
-[*]KitLoader\Mods\ModKit.Runtime.dll: 0 / 66 ([url=https://www.virustotal.com/gui/file/7868845e4dd6d6b892c04b30114b266d745ece7a31fc496c14a62e84b6730253]report[/url])
+[*]KitLoader\Mods\ModKit.Runtime.dll: 0 / 69 ([url=https://www.virustotal.com/gui/file/46f3d0c37509f18202f4545cd0941f434db9858971a29ffee2471ee968c52e6b]report[/url])
 [/list]
 [/list]
 [spoiler]
 [b]SHA-256 hashes[/b]
-[code]Suzerain-Story-Kit-0.1.0.zip       247ba7c69c484f640246c561c211fd5f7ec097fa9b6c3eb1c197324ffaac27fe
+[code]Suzerain-Story-Kit-0.3.0.zip       601667d69f2e12f4106bd43f174d9984c7c26676759f5645a93085c838be5a35
 version.dll                        bf37a82d4bb7836de1b104ae71f88ebaa7201a4c6549414ce425c7ad905de4c1
-KitLoader\Mods\ModKit.Runtime.dll  7868845e4dd6d6b892c04b30114b266d745ece7a31fc496c14a62e84b6730253[/code]
-The SHA-256 of every file in the zip: [url=https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.1.0]Suzerain-Story-Kit-0.1.0.sha256[/url], attached to the kit's GitHub release.
+KitLoader\Mods\ModKit.Runtime.dll  46f3d0c37509f18202f4545cd0941f434db9858971a29ffee2471ee968c52e6b[/code]
+The SHA-256 of every file in the zip: [url=https://github.com/wleeaf/suzerain-story-kit/releases/tag/v0.3.0]Suzerain-Story-Kit-0.3.0.sha256[/url], attached to the kit's GitHub release.
 [/spoiler]
 
 [img]{IMG:header-faq}[/img]
@@ -106,10 +106,10 @@ No. It's a free fan project, not made, endorsed or supported by Torpor Games.
 No, they are two different projects. The Suzerain Modding Kit (SMK) is a code API for mods that run on MelonLoader. The Suzerain Story Kit has its own loader, needs no MelonLoader, and is made for story content that you write on a website rather than in code.
 
 [b]Do I need it?[/b]
-Only for story mods made with the Story Kit, such as The Zille War 2.0.0. With no story mods in [font=Courier New]StoryMods[/font], the game plays its own story as usual.
+Only for story mods made with the Story Kit, such as The Zille War 2.0.1. With no story mods in [font=Courier New]StoryMods[/font], the game plays its own story as usual.
 
 [b]I had The Zille War 1.5.0 on Suzerain 3.1. What now?[/b]
-Remove MelonLoader and the old mod (the README in the zip explains how), then install the kit and The Zille War 2.0.0. Saves from the old version carry over. When the old uninstaller offers to delete the "moddingkit" save folder, keep it.
+Remove MelonLoader and the old mod (the README in the zip explains how), then install the kit and The Zille War 2.0.1. Saves from the old version carry over. When the old uninstaller offers to delete the "moddingkit" save folder, keep it.
 
 [b]My antivirus removed version.dll.[/b]
 Mod loaders use a proxy DLL, and some antivirus programs distrust that. The files are scanned clean (see Safety) and the source code is public. If there's no [font=Courier New]KitLoader.log[/font] after you start the game, check your antivirus quarantine.
