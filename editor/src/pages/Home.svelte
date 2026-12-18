@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The start screen: what do you want to do? A numbered list of wizards (press 1–9; 0 opens the full editor), with
+  // The start screen: what do you want to do? The everyday wizards numbered (press 1–5), the bigger jobs lettered
+  // (press A–F), 0 for the full editor; with
   // what was opened lately and the mod at a glance beside it. A first-time visitor sees where to begin (Set up) and a few answers under it.
   import { app } from '../lib/state.svelte.ts';
   import { go } from '../lib/router.svelte.ts';
@@ -15,7 +16,8 @@
   const STARTS: Start[] = $derived(WIZARDS.filter(w => w.group === 'start').map(w => (w.id === 'news' && w.missing?.(app.index, app.mod.pack) ? byId('decision') : wiz(w))));
   const MORE: Start[] = $derived(WIZARDS.filter(w => w.group === 'more' && !STARTS.some(s => s.what === w.what)).map(wiz));
   const FULL: Start = { what: 'Open the full editor', how: 'Every kind of content, no guide. For when you know the kit.', icon: 'M2.5 2.5h4.5v4.5H2.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5H2.5z M9 9h4.5v4.5H9z', run: () => go('/write') };
-  /** Keys 1 to 9 start the first nine; 0 opens the full editor. */
+  /** The everyday tasks have numbers (1, 2, …), the bigger jobs letters (A, B, …); 0 opens the full editor. */
+  const keyOf = (i: number) => (i < STARTS.length ? String(i + 1) : String.fromCharCode(65 + i - STARTS.length));
   const ALL = $derived([...STARTS, ...MORE]);
   let hl = $state(-1);
 
@@ -24,8 +26,9 @@
     const t = e.target as HTMLElement;
     if (t && (t.closest('input, textarea, select, [contenteditable], [role=dialog]'))) return;
     if (e.key === '0') { e.preventDefault(); FULL.run(); return; }
-    const n = Number(e.key);
-    if (n >= 1 && n <= Math.min(9, ALL.length) && !ALL[n - 1].off) { e.preventDefault(); ALL[n - 1].run(); }
+    if (e.key.length !== 1) return;
+    const i = ALL.findIndex((_, j) => keyOf(j) === e.key.toUpperCase());
+    if (i >= 0 && !ALL[i].off) { e.preventDefault(); ALL[i].run(); }
   }
 
   const recents = $derived(recentEntries(6));
@@ -42,14 +45,14 @@
 
 {#snippet row(s: Start, i: number)}
   <button class="srow" class:hl={hl === i} disabled={!!s.off} onmouseenter={() => (hl = i)} onmouseleave={() => (hl = -1)} onclick={s.run}>
-    <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d={s.icon} /></svg><b>{s.what}</b><span>{s.off ?? s.how}</span>{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}
+    <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d={s.icon} /></svg><b>{s.what}</b><span>{s.off ?? s.how}</span><kbd aria-hidden="true">{keyOf(i)}</kbd>
   </button>
 {/snippet}
 
 <div class="start">
   <div class="main">
     <h1>What do you want to do?</h1>
-    <p class="sub">Each one asks a few questions, then opens what it made in the editor. Press its number to start.</p>
+    <p class="sub">Each one asks a few questions, then opens what it made in the editor. Press its number or letter to start.</p>
     {#if !app.index}
       <div class="callout warn"><b>First, set up.</b> The editor needs your game connected to know its characters, places and turns. <a href="#/setup">Set up</a> takes about ten minutes, once.</div>
     {/if}
