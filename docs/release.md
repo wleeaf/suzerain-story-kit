@@ -1,7 +1,7 @@
 # Player release
 
-What players download, how it is built, and how it was checked. The first release is the Story Kit 0.1.0 with
-The Zille War 2.0.0 as its first story mod. The kit runs on KitLoader only: MelonLoader is retired (2026-12-15) and
+What players download, how it is built, and how it was checked. The first release was the Story Kit 0.1.0 with
+The Zille War 2.0.0 as its first story mod; the current one is 0.3.0 with The Zille War 2.0.1. The kit runs on KitLoader only: MelonLoader is retired (2026-12-15) and
 nothing is released for it.
 
 ## Layout
@@ -60,6 +60,36 @@ last commit that changed what is in that zip (`loader/tools/zip_reproducible.py`
 KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip takes its project's commit and its
 README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
 `dist/<zip>.sha256` lists every file in each zip.
+
+## Release 0.3.0 with The Zille War 2.0.1 (2026-12-18)
+
+The first release since 0.1.0 (0.2.0 was never released); what changed is in `CHANGELOG.md`. KitLoader is unchanged:
+`version.dll` and every file of `KitLoader/` are byte for byte those of kit 0.1.0 (`247ba7c6…`). Against kit 0.1.0
+the zip differs in `KitLoader/Mods/ModKit.Runtime.dll`, the kit README and the new `KitLoader/licenses/NVorbis-LICENSE.txt`.
+The Zille War 2.0.1 zip is the one released on 2026-12-18 (built again from this commit: same bytes).
+
+Built from modkit 18c5878, loader 07fed12, zille-war 4756ee6 (kit-port 9b75d77); game index 4.0.0.1.218; war index from
+the game's files (`cd9a520abf00…`).
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.3.0.zip | 37,189,160 | 601667d69f2e12f4106bd43f174d9984c7c26676759f5645a93085c838be5a35 |
+| Suzerain-The-Zille-War-2.0.1.zip | 12,441,899 | 9c630dfab8170c27751268be2a1848eb88b7440b4737d2b052b9dd95b76f17e4 |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 842,752 | 46f3d0c37509f18202f4545cd0941f434db9858971a29ffee2471ee968c52e6b |
+| in the kit: version.dll | 66,048 | bf37a82d4bb7836de1b104ae71f88ebaa7201a4c6549414ce425c7ad905de4c1 (unchanged) |
+
+VirusTotal (2026-12-18): kit zip 0 / 65 (uploaded; 2 timeouts), ModKit.Runtime.dll 0 / 69 (uploaded), version.dll 0 / 68
+(known), Zille War zip 0 / 64 (uploaded). The kit ships no `.exe`.
+
+Checks before release: editor `npm test` (every suite 0 failed) and `npm run check` (0 errors), MergeTest `--selftest`
+683 passed. Headless smoke test (K030) on a reflink copy of the game with the kit files from the zip, The Zille War
+2.0.1, The Silent Bell 1.0.1 and a test mod with `"requiresKit": "9.0.0"`: the load report has runtime 0.3.0, both
+story mods loaded with no problems, and the test mod refused ("needs Story Kit 9.0.0 or newer … Not loaded"); the main
+menu line reads "Suzerain Story Kit 0.3.0 · The Silent Bell 1.0.1 · The Zille War 2.0.1" with "Future Test Mod needs
+Story Kit 9.0.0 · update the Story Kit to play it" under it; the playtest campaign's turn 6 Rizia save loaded and the
+won war returned Zille to Rizia at turn 7 (ZilleReturn_Success, the map layers, Wehlen hostile with NP -6, kept after a
+reload). The player's saves kept their checksum (`94e3bc3fe383032a`). The same Zille War 2.0.1 had passed on the
+released kit 0.1.0's runtime (load report clean, the same outcome at turn 7).
 
 ## Release 0.1.0 with The Zille War 2.0.0: the war map camera once per phase (2026-12-15)
 
