@@ -119,9 +119,11 @@
   // zoomRect: [sx, sy, sw, sh, dx, dy, f]: the source rectangle (px of the shot), shown f times larger at dx, dy of the box
   if (g.zoomRect) {
     await img.decode();
+    // zoomShot: take the inset from another shot (e.g. a crop of the same screenshot) instead of the main one
+    const zsrc = 'shots/' + (g.zoomShot ?? g.shot), zimg = g.zoomShot ? Object.assign(new Image(), { src: zsrc }) : img; await zimg.decode();
     const [sx, sy, sw, sh, dx, dy, f] = g.zoomRect, el = document.createElement('div');
     el.className = 'zoomrect'; Object.assign(el.style, { left: dx + 'px', top: dy + 'px', width: sw * f + 'px', height: sh * f + 'px',
-      backgroundImage: `url(shots/${g.shot})`, backgroundSize: `${img.naturalWidth * f}px ${img.naturalHeight * f}px`, backgroundPosition: `${-sx * f}px ${-sy * f}px` });
+      boxSizing: g.zoomShot ? 'content-box' : '', backgroundImage: `url(${zsrc})`, backgroundSize: `${zimg.naturalWidth * f}px ${zimg.naturalHeight * f}px`, backgroundPosition: `${-sx * f}px ${-sy * f}px` });
     shot.append(el);
   }
   for (const t of g.notes ?? []) { const el = document.createElement('div'); el.className = 'note'; el.textContent = t.text; Object.assign(el.style, t.style); shot.append(el); }

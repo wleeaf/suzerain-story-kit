@@ -127,7 +127,7 @@ IMAGES, IN UPLOAD ORDER (images/)
       Caption: Operation Northern Crown, phase 1, on The Zille War's own war map.
    7. gallery/07-main-menu.jpg
       Title:   The main menu says what's loaded
-      Caption: The kit and every story mod, with their versions, in the top-left corner. A mod that can't load says why.
+      Caption: The main menu shows the kit and every loaded story mod, with their versions.
    8. gallery/08-write-a-conversation.jpg
       Title:   Write a conversation, play it on the spot
       Caption: Lines, choices and what they change. Try it plays the scene as the game does.

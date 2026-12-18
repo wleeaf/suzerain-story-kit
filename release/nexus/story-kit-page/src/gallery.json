@@ -242,16 +242,17 @@
   "shot": "game-menu.png",
   "where": "Suzerain 4.0 with the kit",
   "title": "The main menu says what's loaded",
-  "sub": "The kit and every story mod, with their versions, in the top-left corner. A mod that can't load says why.",
+  "sub": "The main menu shows the kit and every loaded story mod, with their versions.",
   "zoomRect": [
-   22,
-   22,
-   797,
-   72,
+   0,
+   0,
+   796,
+   38,
    24,
-   470,
+   24,
    1.2
-  ]
+  ],
+  "zoomShot": "game-menu-line.png"
  },
  {
   "id": "08-write-a-conversation",

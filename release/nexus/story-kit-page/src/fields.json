@@ -4,7 +4,7 @@
  "version": "0.1.0",
  "category": "Miscellaneous",
  "category_note": "Suzerain's mod section has a single category, Miscellaneous (checked on the live site).",
- "summary": "Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and ModKit Runtime) that you install once in the game folder, plus a free story editor website. Required by The Zille War 2.0.0. Windows, Linux and Steam Deck. Fan-made, not affiliated with Torpor Games.",
+ "summary": "Play story mods in Suzerain 4.0, and write your own. A small open-source loader (KitLoader and ModKit Runtime) that you install once in the game folder, plus a free story editor website. Required by The Zille War 2.0.1. Windows, Linux and Steam Deck. Fan-made, not affiliated with Torpor Games.",
  "tags": [
   "Modders Resources",
   "Framework",
