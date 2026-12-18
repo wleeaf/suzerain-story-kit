@@ -96,8 +96,11 @@ export function gameConvEdit(dx: DxFile | null, a: GameConvAnswers): ConvEdit {
   return e;
 }
 
-/** The conversation edit item with the one edit. */
+/** The edit, added to the mod's edit of that conversation (the editor shows a conversation's edits together, E1, E2…),
+ *  or a new conversation edit item with the one edit. */
 export function makeGameConv(mod: Mod, dx: DxFile | null, a: GameConvAnswers): Item {
+  const had = mod.items.find(i => i.type === 'convedit' && i.conversation === a.conversation && !i.only);
+  if (had) { had.edits.push(gameConvEdit(dx, a)); return had; }
   return addItemOf(mod, 'convedit', editTitle(dx, a.conversation), { conversation: a.conversation, edits: [gameConvEdit(dx, a)], only: '' });
 }
 export const gameConvWizard = (dx: DxFile | null, a: GameConvAnswers) => (mod: Mod) => routeOf(mod, makeGameConv(mod, dx, a));

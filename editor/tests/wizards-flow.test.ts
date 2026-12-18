@@ -143,6 +143,21 @@ for (const [pack, dx, conv, line, answer, who] of STORIES) {
 }
 
 // ---- One undo step each ----
+// A second change to the same conversation joins the mod's edit of it (E2), as "+ Add an edit" in its form does.
+{
+  const [pack, dx, conv, line, answer, who] = STORIES[0];
+  const w = project(pack);
+  makeGameConv(w, dx, { ...newGameConvAnswers(), conversation: conv, anchor: line, action: 'text', text: 'We need an answer by noon.' });
+  const again = makeGameConv(w, dx, { ...newGameConvAnswers(), conversation: conv, anchor: answer, action: 'hide', rule: '' });
+  const h = project(pack);
+  const hi = convEditByHand(h, dx, conv, { op: 'text', anchor: line, text: 'We need an answer by noon.' });
+  const n = node(dx, answer); const e2 = newEdit('hide', n.id, n.f, kindOfNode(n)); e2.rule = '';
+  hi.edits.push(e2);
+  ok(w.items.length === 1 && again === w.items[0] && (again.edits as ConvEdit[]).length === 2, 'the second change is the edit’s E2, not a second edit of the conversation');
+  sameEditIds(w.items[0], h.items[0]);
+  same(w, h, 'two changes to one conversation, in one edit');
+  void who;
+}
 oneStep('change a game conversation', project(RIZIA), m => makeGameConv(m, dxRizia, { ...newGameConvAnswers(), conversation: 'Turn01_A_TorasPoliticalOverview', anchor: '0xL1', action: 'after', lines: [{ speaker: 'Hugo Toras', text: 'Hm.' }] }));
 oneStep('a new option on a panel', project(RIZIA), m => makeMenuOption(m, ix, dxRizia, { ...newMenuOptionAnswers(), target: 'panel', panel: 'Panel_Executions', page: 'Page_Executions', text: 'Only the leaders' }));
 
