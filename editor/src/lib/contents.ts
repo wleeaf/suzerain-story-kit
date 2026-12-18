@@ -139,6 +139,14 @@ export function contentsHref(kind = '', text = '', sort: SortKey = 'order', desc
   return '/contents' + (s ? '?' + s : '');
 }
 
+/** What makes a kind, as the sidebar's "Make something" and the Contents page's "New…" name it: "News article". */
+export const makeName = (ty: ContentType) => ty.label[0].toUpperCase() + ty.label.slice(1);
+/** The two war wizards that are pages of their own, after the dialog wizards under "Step by step". */
+export const WAR_PAGES: { what: string; href: string; sub: string }[] = [
+  { what: 'A war with its map', href: '#/write/war', sub: 'war' },
+  { what: 'A war told in decisions', href: '#/write/narrativewar', sub: 'narrativewar' },
+];
+
 /** An item kind, or the mod's conversations. */
 export const kindLabel = (kind: string, plural = false) => kind === CONVERSATIONS ? (plural ? 'Conversations' : 'Conversation')
   : (plural ? typeById(kind)?.plural : typeById(kind)?.label) ?? kind;

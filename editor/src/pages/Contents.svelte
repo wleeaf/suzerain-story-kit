@@ -12,7 +12,7 @@
   import { hasNarration } from '../lib/kinds.ts';
   import { openWizard } from '../lib/workbench.svelte.ts';
   import { WIZARDS } from '../lib/wizards/index.ts';
-  import { CONVERSATIONS, contentRows, contentsHref, filterRows, kindLabel, kindsOf, type Row, type SortKey } from '../lib/contents.ts';
+  import { CONVERSATIONS, WAR_PAGES, makeName, contentRows, contentsHref, filterRows, kindLabel, kindsOf, type Row, type SortKey } from '../lib/contents.ts';
 
   const params = () => new URLSearchParams(route.path.split('?')[1] ?? '');
   const sortOf = (p: URLSearchParams) => { const s = p.get('sort') ?? ''; const k = s.replace(/-$/, '') as SortKey; return { sort: (['order', 'name', 'kind', 'where', 'problems'].includes(k) ? k : 'order') as SortKey, desc: s.endsWith('-') }; };
@@ -119,14 +119,13 @@
             {#if narration}<button role="menuitem" onclick={() => { menu = false; addConversation(true); }}>Narration event</button>{/if}
             <p class="mh">Step by step</p>
             {#each WIZARDS as w (w.id)}<button role="menuitem" disabled={!!w.missing?.(app.index, app.mod.pack)} title={w.missing?.(app.index, app.mod.pack) ?? w.how} onclick={() => { menu = false; openWizard(w.id); }}>{w.what}</button>{/each}
-            <a role="menuitem" href="#/write/war" onclick={() => (menu = false)}>A war with its map</a>
-            <a role="menuitem" href="#/write/narrativewar" onclick={() => (menu = false)}>A war told in decisions</a>
+            {#each WAR_PAGES as w (w.href)}<a role="menuitem" href={w.href} onclick={() => (menu = false)}>{w.what}</a>{/each}
           </div>
           {#each MENU_COLS as col}
             <div class="mcol">
               {#each col as f (f.id)}
                 <p class="mh">{f.name}</p>
-                {#each f.types as t (t)}{@const ty = typeById(t)}{#if ty}<button role="menuitem" onclick={() => newOf(ty)}>{ty.label[0].toUpperCase() + ty.label.slice(1)}</button>{/if}{/each}
+                {#each f.types as t (t)}{@const ty = typeById(t)}{#if ty}<button role="menuitem" onclick={() => newOf(ty)}>{makeName(ty)}</button>{/if}{/each}
               {/each}
             </div>
           {/each}
@@ -141,7 +140,7 @@
       <ul>
         {#each WIZARDS.filter(w => w.group === 'start') as w (w.id)}<li><button class="link" onclick={() => openWizard(w.id)}>{w.what}</button></li>{/each}
       </ul>
-      <p>Or click <b>New…</b> above for any kind of content, or follow <a href="#/learn/first">the first lesson</a>.</p>
+      <p>Or make any kind of content under <b>Make something</b> in the left menu (or <b>New…</b> above), or follow <a href="#/learn/first">the first lesson</a>.</p>
     </div>
   {:else}
     <div class="bar">

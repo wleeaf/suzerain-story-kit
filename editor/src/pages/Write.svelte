@@ -134,7 +134,7 @@
     {:else}
       <section class="overview">
         <h1>Your mod</h1>
-        <p class="lead">Name your mod and choose which story it adds to. Then add conversations, news, decrees, decisions and more: start a task on the <a href="#/">start screen</a>, or click <b>New…</b> on <a href="#/contents">Contents</a>. When you are done, click <b>Download</b> in the top bar or at the bottom of this page.</p>
+        <p class="lead">Name your mod and choose which story it adds to. Then add conversations, news, decrees, decisions and more: start a task on the <a href="#/">start screen</a>, or pick it under <b>Make something</b> in the left menu. When you are done, click <b>Download</b> in the top bar or at the bottom of this page.</p>
         {#if !app.index}
           <div class="callout warn"><b>Your game isn’t connected yet.</b> The editor needs it to know the characters, places and turns. <a href="#/setup">Finish setting up</a> (step 3).</div>
         {/if}
@@ -145,7 +145,7 @@
               <li><button class="start" onclick={s.start}><b>{s.what}</b><span>{s.how}</span></button><a class="lesson" href="#/learn/{s.lesson}">Lesson</a></li>
             {/each}
           </ul>
-          <p class="hint">Everything else the kit can make is under <b>New…</b> on <a href="#/contents">Contents</a>, in groups: Story, Government, Press, Map, War, Game edits and Advanced. Each kind has a lesson under <a href="#/learn">Learn</a>.</p>
+          <p class="hint">Everything else the kit can make is under <b>Make something</b> in the left menu, in groups: Story, Government, Press, Map, War, Game edits and Advanced. Each kind has a lesson under <a href="#/learn">Learn</a>.</p>
         </details>
 
         <h2 class="part">Name and story</h2>
@@ -162,7 +162,7 @@
         {#if total === 0}
           <div class="callout tip"><b>Nothing written yet.</b> <button class="linkish" onclick={() => showFull(false)}>Back to the simple start</button>. Pick one of the things under “What do you want to make?” above, start a task on the <a href="#/">start screen</a>, or follow <a href="#/learn/first">the first lesson</a>, which writes a conversation with you.</div>
         {:else}
-          <p>Your mod has {total === 1 ? 'one thing' : `${total} things`} in it. <a href="#/contents">Contents</a> lists them all, to filter, sort, open and delete, and makes new ones with <b>New…</b>. The left sidebar counts them by kind; a red dot marks a kind with something to fix.</p>
+          <p>Your mod has {total === 1 ? 'one thing' : `${total} things`} in it. <a href="#/contents">Contents</a> lists them all, to filter, sort, open and delete, and makes new ones with <b>New…</b>.</p>
         {/if}
 
         <h2 class="part" id="problems">Problems</h2>
