@@ -4,8 +4,10 @@
 // a conversation that opens the right one and reads the signed treaty aloud, a schedule, the map changes and the news of
 // the signing), the victory parade or homecoming in Zille (VictoryParade), the public's verdict when the war ends, and
 // the national map (StrategicMap: the part of Zille Rizia holds painted with a front band, the badges, Zille city's token,
-// the Kreleck isles). Here the panels become choice panels, the conversations conversations placed in the steps 3.1 offered
-// them in, the C# step functions routines, and the map map paints, map place statuses and routines.
+// the Kreleck isles), and the outcome written into the game's own state (LateState: a liberation is the game's return of
+// Zille, with MapChange_Zille annexing it on the national and world maps; Wehlen hostile after the war). Here the panels
+// become choice panels, the conversations conversations placed in the steps 3.1 offered them in, the C# step functions
+// routines, and the map map paints, map place statuses and routines.
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -17,6 +19,7 @@ import { structure, type GameLink } from './structure.ts';
 import { TypeRef } from './interp.ts';
 import { Sym } from './csx.ts';
 import type { Slice5, portDecrees } from './decrees.ts';
+import { guardOf } from './decrees.ts';
 import type { Scene } from './scenes.ts';
 
 type S5 = ReturnType<typeof portDecrees>;
@@ -69,6 +72,110 @@ export function portLate(c: Slice5, s5: S5, x: LateCtx) {
       `if ${LIB} then`, `${op} += 6;`, `elseif ${x.captured('Zille')} == true then`, `${op} += 2;`, `elseif ${cease} == true then`, `${op} -= 1;`, 'else', `${op} -= 3;`, 'end',
     ].join('\n'));
     report.converted.push({ what: 'the public’s verdict when the war ends: +6 for a liberation, +2 with Zille city held, -1 after a ceasefire the King sought, -3 for a lost war', from: `VictoryParade.OnWarEnded (${at('VictoryParade', 'OnWarEnded')})`, to: `routine ${r.key}`, route: 'hand-mapped' });
+  }
+
+  // ================================================================ F21: the war's outcome in the game's own state
+  // LateState.OnStep (3.1, every step of a declared war): the outcome written into the game's Zille flags once per
+  // outcome (a liberation is the game's own return of Zille: ZilleReturn_Success, who governs it, the Reclaimed
+  // Territories authority line, and MapChange_Zille, which annexes Zille on the national and the world map and shows
+  // Zille city and Nanta as Rizian cities), Wehlen hostile after the war, the game's Wehlen flags a war makes false, the
+  // Royal Herald's story of the Turn 9 Crown choice, and the game's liberation texts rewritten for a liberation by force.
+  {
+    const L = (n: string): string => K('LateState', n);
+    const outcome = own(L('VarOutcomeApplied'), 'String'), byForce = own(L('VarByForce'), 'Boolean');
+    const zLost = own(L('VarZilleLost'), 'Boolean'), divided = own(L('VarDivided'), 'Boolean');
+    const synced = own(L('VarAdminSynced'), 'Boolean');
+    const admin: string = own(K('EarlyT7', 'VarZilleAdmin'), 'String');
+    const R = (n: string) => `RiziaDLC.${n}`;
+    const brenas = R('ZilleOwnership_Brenas'), imperii = R('ZilleOwnership_RiziaImperii'), reclaim = R('Authority_Modifier_TerritorialReclaimation');
+    const ret = R('ZilleReturn_Success');
+    const cleared = ['Situation_Diplomacy_AN_ThreatMitigationProtocol', 'Policy_Diplomacy_ZLLAActive', 'ZilleReferendum_StoppedByAN', 'ZilleReferendum_Won',
+      'ZilleReferendum_Lost', 'Turn08_ZilleNeg_GiveSmolakEstelasHome', 'Situation_Law_WehlenRights_Full', 'Situation_Law_WehlenRights_WorkersOnly'].map(R);
+    const mapChange = 'EvaluateConditionalInstruction("MapChange_Zille");';
+    const rLib = routine('ZilleWar_Routine_Outcome_Liberated', 'A liberated Zille returns to Rizia', 'step', `${x.declared} == true && ${over} == true && ${LIB} && ${outcome} != "liberated"`, [
+      `${outcome} = "liberated";`, `${byForce} = true;`, `${zLost} = false;`, `${divided} = false;`, `${ret} = true;`,
+      // the Turn 7 war debate may already have decided who governs Zille; else the Crown, until the Turn 9 speech
+      `if ${admin} == "brenas" then`, `${brenas} = true;`, `${imperii} = false;`, `elseif ${brenas} != true then`, `${imperii} = true;`, 'end',
+      `if ${reclaim} < 1 then`, `if ${brenas} == true then`, `${reclaim} = 1;`, 'else', `${reclaim} = 2;`, 'end', 'end',
+      ...cleared.map(v => `${v} = false;`),
+      mapChange,
+    ].join('\n'));
+    // The liberation can come before the Turn 7 House debate: its answer is written into the game's ownership flags when
+    // it is given, once and only before the Turn 9 speech (which decides it again). 3.1 left the map as the liberation
+    // drew it; here the map follows the answer (MapChange_Zille again: Brenas's green, or the Crown's own colours).
+    const rAdmin = routine('ZilleWar_Routine_Outcome_Administration', 'Who governs a liberated Zille, as the King told the House', 'step',
+      `${x.declared} == true && ${LIB} && (${admin} == "brenas" || ${admin} == "imperii") && ${synced} == false && ${CUR} < 9`, [
+        `${synced} = true;`,
+        `if ${admin} == "brenas" then`, `${brenas} = true;`, `${imperii} = false;`, `${reclaim} = 1;`, 'else', `${brenas} = false;`, `${imperii} = true;`, `${reclaim} = 2;`, 'end',
+        `if ${ret} == true then`, mapChange, 'end',
+      ].join('\n'));
+    const rPart = routine('ZilleWar_Routine_Outcome_Divided', 'The war ends with Zille divided', 'step',
+      `${x.declared} == true && ${PART} && ${outcome} != "partial" && ${outcome} != "liberated"`,
+      [`${outcome} = "partial";`, `${divided} = true;`, `${zLost} = false;`, `${ret} = false;`].join('\n'));
+    const rLost = routine('ZilleWar_Routine_Outcome_Lost', 'The war ends with Zille city Wehzek', 'step',
+      `${x.declared} == true && ${over} == true && ${lib} == false && ${cityHeld} == false && ${outcome} != "lost" && ${outcome} != "liberated"`,
+      [`${outcome} = "lost";`, `${zLost} = true;`, `${divided} = false;`, `${ret} = false;`].join('\n'));
+    report.converted.push({ what: 'the war’s outcome in the game’s own Zille state, once per outcome: a liberation is the game’s return of Zille (ZilleReturn_Success, Zille governed by Brenas or the Crown, the Reclaimed Territories line, the AN protocol, the lease and the referendum cleared, and MapChange_Zille: Zille annexed on the national and world maps, Zille city and Nanta shown as Rizian cities); a divided or a lost Zille keeps it Wehzek; the Turn 7 debate’s answer on who governs a liberated Zille',
+      from: `LateState.OnStep, ApplyOutcome (${at('LateState', 'ApplyOutcome')})`, to: `routines ${[rLib, rAdmin, rPart, rLost].map(r => r.key).join(', ')}`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'who governs a liberated Zille after the Turn 7 debate', where: at('LateState', 'ApplyOutcome'), why: '3.1 changed the ownership flags and left the map as the liberation drew it; the port runs MapChange_Zille again, so the map shows the colours of the administration the King chose' });
+
+    // Wehlen after the war: Hostile, its standing at -6 or lower, until a treaty settles Zille; then Unfriendly (3.1 held
+    // the standing at -3 when it left -4 to -1; here it is kept between them).
+    const peace: string = K('ZilleTreaty', 'VarPeace');
+    const afterWar = `${x.declared} == true && ${over} == true && ${peace} == false`, afterTreaty = `${x.declared} == true && ${over} == true && ${peace} == true`;
+    const relHostile = add('relation', 'Wehlen hostile after the war', 'ZilleWar_Relation_WehlenAfterWar', {
+      country: 'Rizia_Country_Wehlen', levels: [{ rule: rw(afterWar), level: 'Hostile' }], shift: 0, shiftRule: '', floor: null, floorRule: '', ceiling: -6, ceilingRule: rw(afterWar) });
+    const relTreaty = add('relation', 'Wehlen unfriendly after the treaty', 'ZilleWar_Relation_WehlenAfterTreaty', {
+      country: 'Rizia_Country_Wehlen', levels: [{ rule: rw(afterTreaty), level: 'Unfriendly' }], shift: 0, shiftRule: '', floor: -4, floorRule: rw(afterTreaty), ceiling: -1, ceilingRule: rw(afterTreaty) });
+    report.converted.push({ what: 'Wehlen after the war: hostile, its standing held at -6 or lower, until a treaty settles Zille, then unfriendly', from: `LateState.KeepWehlenHostile, PatchRelationsInstruction (${at('LateState', 'KeepWehlenHostile')})`, to: `foreign relations ${relHostile.key}, ${relTreaty.key}`, route: 'hand-mapped' });
+    report.handMapped.push({ what: 'Wehlen’s standing after a treaty', where: at('LateState', 'KeepWehlenHostile'), why: '3.1 set it to -3 whenever it left -4 to -1; a foreign relation keeps it between a floor and a ceiling, so it stays at the nearer end' });
+
+    // The game's Wehlen flags a war makes false, each step of a declared war (the wedding invitation, the Intermerkopum, the
+    // trade deals and the pipeline, the referendum's answers), and the Intermerkopum without Wehlen.
+    const offs = ['Trait_PacifistKing', 'Turn08_Wehlen_SmolakInvitedToWedding', 'Diplomacy_Wehlen_IntermerkopumPotential', 'Diplomacy_Wehlen_IntermerkopumApproved',
+      'Policy_Diplomacy_TradeDeal_Wehlen', 'Situation_Diplomacy_Wehlen_ImportTobacco', 'Situation_Diplomacy_Wehlen_ExportGas', 'Policy_Economy_WehlenPipeline_Project',
+      'ZilleReferendum_Approved', 'ZilleReferendum_Disapproved', 'ZilleReferendum_NotStoppedByAN', 'ZilleReferendum_SmolakOffer_Accepted'].map(R);
+    const imc = 'RiziaDLCText.IntermerkopumCountries', imcWords = 'Pales, Derdia and Morella';
+    const rOff = routine('ZilleWar_Routine_WarKeepsWehlenFlagsOff', 'A war keeps the game’s Wehlen flags off', 'step',
+      `${x.declared} == true && (${offs.map(v => `${v} == true`).join(' || ')} || ${imc} != "${imcWords}")`,
+      [...offs.map(v => `${v} = false;`), `${imc} = "${imcWords}";`].join('\n'));
+    report.converted.push({ what: `the game’s Wehlen flags a war makes false (${offs.length}: the peaceful king, the wedding invitation, the Intermerkopum, the trade deals, the pipeline, the referendum’s answers) and the Intermerkopum without Wehlen`, from: `LateState.OnStep (${at('LateState', 'OnStep')})`, to: `routine ${rOff.key}`, route: 'hand-mapped' });
+
+    // The Royal Herald's "Zille Incorporated Into Rizia Imperii", after the Turn 9 speech's Crown choice in a liberated Zille.
+    attempt('the Royal Herald’s story of Zille given to the Crown', at('LateState', 'PublishImperii'), () => {
+      tr.where = at('LateState', 'PublishImperii');
+      const g = guardOf(tr.changes(tr.method('LateState', 'PublishImperii')).split('\n'));
+      const r = routine('ZilleWar_Routine_ImperiiNews', 'The papers on Zille given to the Crown', 'once', g.rule, g.changes.join('\n'));
+      report.converted.push({ what: 'the Royal Herald on Zille given to the Crown at the Turn 9 speech, after a liberation', from: `LateState.PublishImperii (${at('LateState', 'PublishImperii')})`, to: `routine ${r.key}`, route: 'automatic' });
+    });
+
+    // The game's liberation texts, rewritten while a war's outcome makes them read wrong (LateState.Swaps): one edit per
+    // text, its versions in 3.1's order.
+    attempt('the game’s liberation texts rewritten for a war', at('LateState', 'OverrideTexts'), () => {
+      const swaps: any[] = [...K('LateState', 'Swaps')];
+      const m = (o: any, k: string) => it.member(o, k);
+      const byName = new Map<string, { news: boolean; cases: { when: string; title: string; text: string }[] }>();
+      for (const s of swaps) {
+        tr.where = at('LateState', 'OverrideTexts');
+        const name: string = m(s, 'Name'), news: boolean = m(s, 'IsNews');
+        const e = byName.get(name) ?? { news, cases: [] };
+        e.cases.push({ when: rw(tr.rule(m(s, 'When'))), title: m(s, 'Title'), text: m(s, 'Text') });
+        byName.set(name, e);
+      }
+      const made: Item[] = [];
+      for (const [name, e] of byName) {
+        const file = e.news ? 'NewsData' : 'ReportData', group = e.news ? 'NewsProperties' : 'ReportProperties';
+        const rule = e.cases.length === 1 ? e.cases[0].when : e.cases.map(cs => `(${cs.when})`).join(' || ');
+        for (const [field, pick] of [['Title', (cs: any) => cs.title], ['Description', (cs: any) => cs.text]] as const) {
+          const last = e.cases.at(-1)!;
+          const variants = e.cases.slice(0, -1).filter(cs => pick(cs) !== pick(last)).map((cs, i) => ({ id: `v${i + 1}`, rule: cs.when, text: pick(cs) }));
+          made.push(add('textedit', `${e.news ? 'Article' : 'Report'} of the game after the war: ${name} (${field === 'Title' ? 'title' : 'text'})`, `ZilleWar_Late_${name}_${field}`, {
+            target: `${file}/${name}`, field: `${group}.${field}`, mode: 'replace', text: pick(last), when: 'rule', rule, expects: {}, ...(variants.length ? { variants: { text: variants } } : {}) }));
+        }
+      }
+      report.converted.push({ what: `the game’s texts a war’s outcome makes read wrong (the reunion article and the Nanta festival after a liberation, Operation Sanctuary’s camps while Mave Nortus is occupied): ${made.length} text edits, each while its rule holds`,
+        from: `LateState.OverrideTexts, Swaps (${at('LateState', 'OverrideTexts')})`, to: 'game text edits ZilleWar_Late_*', route: 'automatic' });
+    });
   }
 
   // ================================================================ F20: the treaty

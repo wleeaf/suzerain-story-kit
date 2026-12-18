@@ -1630,3 +1630,45 @@ instructions; worked out from both saves, rows and totals match the saves, and t
 -1), and Dapalle occupied (the mod's war-outcome row: -1). Below 0 the situation is Weak, and Weak's modifier is -2.
 The deployed units themselves cost nothing: the mod's rows count them back in (`Army_Unit_GrandTotal_Deployed`).
 Also on the turn: the Xina export quotas -1. 2 - 1 + 4 = 5.
+
+## 2.0.1: a won war returns Zille to Rizia (player report)
+
+A player who won the war saw Zille still Wehzek on the national and world maps. The cause was in the port, not in
+4.0: 3.1 wrote the war's outcome into the game's own state every step (`LateState.OnStep`: `ApplyOutcome`,
+`KeepWehlenHostile`, the Wehlen flags a war makes false, `PublishImperii`, the text swaps of `OverrideTexts`), and the
+importer ported none of it. It read only the gates `LateState.Register` set up. So in 2.0.0 nothing ever set
+`RiziaDLC.ZilleReturn_Success` or ran the game's `MapChange_Zille` (the instruction that shows the Brenas or Crown
+Zille layer, the world map's Rizian Zille and flag, Zille city and Nanta as Rizian cities, and hides the Zille event
+place). The divided-Zille paint stops at a liberation, as 3.1's did, so the map fell back to the game's Wehzek Zille.
+`Outcome_ZilleDivided` and `Outcome_ZilleLost` were never set either, so the decrees and decree rows that read them
+never applied, and none of the game's own branches for a returned Zille (71 of its flow conditions read
+`ZilleReturn_Success`) nor the mod's liberated versions of its reports could be reached.
+
+`late.ts` now ports `LateState.OnStep`:
+
+| 3.1 | Now |
+|---|---|
+| `ApplyOutcome`, liberated | routine `ZilleWar_Routine_Outcome_Liberated` (each step until applied): `ZilleReturn_Success`, who governs Zille (the Turn 7 debate's answer, else the Crown), the Reclaimed Territories line, the AN protocol, the lease and the referendum cleared, `EvaluateConditionalInstruction("MapChange_Zille")` |
+| `ApplyOutcome`, the Turn 7 answer after a liberation | routine `ZilleWar_Routine_Outcome_Administration`, before turn 9; it also runs `MapChange_Zille` again, so the layer follows the answer (3.1 left the map as the liberation drew it) |
+| `ApplyOutcome`, divided or lost | routines `ZilleWar_Routine_Outcome_Divided`, `_Lost` |
+| `KeepWehlenHostile`, `PatchRelationsInstruction` | foreign relations `ZilleWar_Relation_WehlenAfterWar` (Hostile, standing at most -6) and `_WehlenAfterTreaty` (Unfriendly, standing kept between -4 and -1; 3.1 set -3) |
+| the Wehlen flags `OnStep` turned off | routine `ZilleWar_Routine_WarKeepsWehlenFlagsOff` |
+| `PublishImperii` | the Royal Herald's article and routine `ZilleWar_Routine_ImperiiNews`, translated from the method |
+| `OverrideTexts`, `Swaps` | game text edits `ZilleWar_Late_*` (the reunion article, the Nanta festival, the Smolak reef, Operation Sanctuary's camps), read from the list |
+
+All of it is behind `ZilleWar.War_Declared == true`, so a peace game stays the game's own. The routines check every
+step, so a 2.0.0 save of a won war is mended at its next step.
+
+In the game (headless, test prefix, KitLoader; the same turn 6 save of the playtest campaign, Phase III on the map with
+all four cities taken, probed and photographed at turn 7 step 1):
+
+| | 2.0.0 (the released zip) | 2.0.1 |
+|---|---|---|
+| `ZilleReturn_Success`, `War_Zille_Liberated` | false, true | true, true |
+| national map | Zille in Wehzek colours with its orange border, the Zille event place, no Nanta | Zille in the Crown's colours (the Turn 7 debate not yet held), Zille city and Nanta as Rizian cities |
+| world map | the Zille corner beside Iza Wehzek | Zille Rizian |
+| Wehlen | `AtWar` still yes, standing 8 | Hostile, standing -6 |
+| saved and loaded again | | the same |
+
+Another run of the released 2.0.0 that let the enemy retake the cities in Phase III ended with a lost war; its summary
+row ("Rizia lost the war for Zille …") read right, since a lost war needs nothing written into the game's state.
