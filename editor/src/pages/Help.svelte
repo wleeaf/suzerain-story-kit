@@ -36,7 +36,7 @@
     <section id="help-read-or-change-authority-budget-or-energ"><h3>Read or change Authority, Budget or Energy?</h3>
       <p>Pick them by name in any rule or change; the story’s key numbers come first in the list. A change of 1 to 3 is what the game’s own choices usually give or take.</p></section>
     <section id="help-change-a-line-of-one-of-the-games-conver"><h3>Change a line of one of the game’s conversations?</h3>
-      <p>In the left sidebar, click <b>+ New game conversation edit</b> (under <b>Add something else › Game edits</b>), or start it from the start screen. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
+      <p>Open <b>Contents</b> in the left sidebar, click <b>New…</b>, then <b>Game conversation edit</b> under <b>Game edits</b>, or start it from the start screen. Pick the conversation, or find it by typing a few words of the line under <b>Or find a line</b>. Click the line, then <b>Replace the text</b>. <a href="#/learn/convedit">Lesson</a></p></section>
     <section id="help-add-an-answer-to-one-of-the-games-menus"><h3>Add an answer to one of the game’s menus?</h3>
       <p>In a game conversation edit, click one of the menu’s answers (a row that says <b>You</b>), or the line just before the menu, then <b>Add an option to this menu</b> in the inspector. Write its button text; what follows it goes in the table, under the edit. <a href="#/learn/convedit">Lesson</a></p></section>
     <section id="help-find-a-character-place-or-game-value"><h3>Find a character, place or game value?</h3>

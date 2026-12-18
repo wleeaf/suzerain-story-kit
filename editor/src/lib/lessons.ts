@@ -149,7 +149,7 @@ export const LESSONS: Lesson[] = [
       ] },
       { h: 'Make it' },
       { steps: [
-        'In the left sidebar, under **Conversations**, click **+ New conversation**. It opens in the middle, its lines as a table; on the right, **Try it** has **Play** and the problems.',
+        'Open **Contents** in the left sidebar, click **New…**, then **Conversation**. It opens in the middle, its lines as a table; on the right, **Try it** has **Play** and the problems.',
         'At the top, click the title **New conversation** and type “A Loan from the Family” over it. Under it, in the subtitle, type “Palas Rezna”. Players see both on the map.',
       ] },
       { h: 'When and where' },
@@ -187,7 +187,7 @@ export const LESSONS: Lesson[] = [
       { p: 'Each option can **change** something when the player picks it. In Rizia, the three numbers at the top of the game screen are **Authority** (the crown), **Budget** (the ticket) and **Energy** (the lightning). Your mod can change any of them.' },
       { h: 'Make it' },
       { steps: [
-        'Open your conversation: click its title in the left sidebar, under **Conversations**.',
+        'Open your conversation: click its title under **Recent** in the left sidebar, or find it on **Contents**.',
         'In the table, click option A (“Yes, Uncle. We need it.”). The inspector on the right edits it.',
         'Under **When picked, change memory**, click **+ Add a change**.',
         'Click the first box, type “Budget” and pick **Budget**, “shown at the top of the screen”.',
@@ -209,7 +209,7 @@ export const LESSONS: Lesson[] = [
       { p: 'A **news article** is printed in one of the story’s newspapers. The player reads it in the game’s news panel. An article of your mod comes out when something publishes it, here the player’s answer.' },
       { h: 'Write the article' },
       { steps: [
-        'In the left sidebar, under **Add something else**, click **Press** to open it, then **+ New news article**.',
+        'Open **Contents** in the left sidebar, click **New…**, then **News article** under **Press**.',
         'In **1. Headline**, type “Toras Family Lends to the Crown”.',
         'In **2. Text**, write the article. A blank line starts a new paragraph.',
         'In **3. Newspaper**, pick **Royal Herald**.',
@@ -218,7 +218,7 @@ export const LESSONS: Lesson[] = [
       { see: 'The right panel shows a preview of the article. Its problems say that no change publishes it yet: the next steps do that.' },
       { h: 'Publish it from the answer' },
       { steps: [
-        'Click your conversation in the left sidebar, under **Conversations**.',
+        'Open your conversation again: click it under **Recent** in the left sidebar.',
         'On option A, under **When picked, change memory** (in **More options**), open the list **+ Add an action…** and pick **Publish news article**.',
         'Click **Pick which one** and pick your article.',
       ] },
@@ -360,7 +360,7 @@ export const LESSONS: Lesson[] = [
       { p: 'Memory is saved with the player’s game, so it lasts until the end of the campaign.' },
       { h: 'Do it yourself' },
       { steps: [
-        'In the left sidebar, click **Story memory**, at the bottom of your mod’s list. Click **+ Add a yes/no item** (or **+ Add a number**).',
+        'In the left sidebar, click **Story memory**, under **Mod**. Click **+ Add a yes/no item** (or **+ Add a number**).',
         'Give it a short name without spaces, like `TrustedHugo`.',
         'Go back to your conversation and click an option in the table.',
         'Under **When picked, change memory**, click **+ Add a change**, pick `TrustedHugo` and set it to **yes**.',
