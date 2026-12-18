@@ -14,11 +14,16 @@
   import { friendly } from '../lib/vars.svelte.ts';
   import { dxConversation, dxEntity } from '../lib/dialogue.ts';
   import { recordTitle } from '../lib/types/schema.ts';
+  import { FIRST_KIT, compareVersions, stampKit } from '../lib/kitversion.ts';
 
   const out = $derived(build.out);
   const errors = $derived((out?.problems ?? []).filter(p => p.level === 'error').length);
   const story = $derived(storyName(app.index, app.mod.pack));
   let saveErr = $state('');
+  /** The Story Kit the connected game runs, and the one this mod needs, when the game's is too old for it. */
+  const gameKit = $derived(stampKit(app.index?.stamp));
+  const need = $derived(out?.requires?.version ?? FIRST_KIT);
+  const tooOld = $derived(!!gameKit && compareVersions(need, gameKit) > 0);
   /** The game's StoryMods folder at Steam's usual place (Set up shows other places). */
   const storyMods = $derived(app.setup.os === 'windows' ? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain\\StoryMods' : '~/.local/share/Steam/steamapps/common/Suzerain/StoryMods');
 
@@ -188,6 +193,7 @@
   <section class="step">
     <div class="body">
       <h2><span class="num">3</span>Start the game and find what you made</h2>
+      {#if tooOld}<div class="callout bad" role="alert"><b>Your game has Story Kit {gameKit}, but this mod needs Story Kit {need}</b>{out?.requires?.because?.length ? ` for its ${out.requires.because.join(' and ')}` : ''}. {compareVersions(gameKit, '0.2.0') < 0 ? 'That kit loads the mod without those parts.' : 'That kit skips the mod and says so on the main menu.'} <a href="#/setup">Update the Story Kit</a> first: Set up shows how, in two minutes.</div>{/if}
       <p>Start Suzerain and begin a <b>new campaign of {story}</b>. A save from before the turn you chose works too, but a later save has already passed it.</p>
       {#if where.convs.length}
         <table>

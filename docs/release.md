@@ -61,6 +61,19 @@ KitLoader's package inputs, `runtime/` and the kit's release files; a mod zip ta
 README's. Docs, tests and the editor's UI don't move them, so recording results doesn't change a scanned release.
 `dist/<zip>.sha256` lists every file in each zip.
 
+## Before every release
+
+- **Updates are extract-over.** Players update by extracting the new kit zip over the old one (README-kit.txt,
+  "Updating"; the editor's Set up notice). Files are replaced, never removed. So never rename or remove a file in
+  `KitLoader/Mods`: KitLoader loads every top-level `*.dll` there, and the old one would keep loading beside the new.
+  If one has to go, have KitLoader ignore it by name first, in a release before the one that drops it.
+- **Bump `KIT_VERSION`** (`editor/src/lib/kitversion.ts`) with `runtime/Plugin.cs` `Version`: the editor tells writers
+  whose game index has an older `runtime` stamp to update, and the GitHub release `v<version>` must exist before the
+  site deploys (the notice links to it).
+- **Test the editor in real browsers** before deploying it: Google Chrome and Firefox, the writer's flows end to end
+  (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
+  scrolled to the bottom.
+
 ## Release 0.3.0 with The Zille War 2.0.1 (2026-12-18)
 
 The first release since 0.1.0 (0.2.0 was never released); what changed is in `CHANGELOG.md`. KitLoader is unchanged:

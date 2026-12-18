@@ -5,6 +5,7 @@
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
   import { PANEL_TEXTS_FORMAT, sameGame, stampFormat, storyName } from '../lib/gameindex.ts';
+  import { oldKit } from '../lib/kitversion.ts';
   import Copy from '../components/Copy.svelte';
 
   /** The Suzerain Story Kit release zip (KitLoader, ModKit Runtime, an empty StoryMods folder): scripts/copy-runtime.mjs. */
@@ -16,6 +17,8 @@
   /** A path inside the game folder, as this computer writes it. */
   const inGame = (...p: string[]) => [gameDir, ...p].join(sep);
   const KIT = __KIT_VERSION__;
+  /** The game's Story Kit when it is older than this editor's (from the connected game index). */
+  const behind = $derived(oldKit(app.index?.stamp));
   const LAUNCH = 'WINEDLLOVERRIDES="version=n,b" %command%';
   function setOs(v: 'windows' | 'linux' | 'mac') { app.setup.os = v; saveSetup(); }
   // a connected game index shows the kit is installed and the game was started with it
@@ -51,6 +54,25 @@
 <div class="page">
   <h1>Set up</h1>
   <p class="lead">Install the Suzerain Story Kit in the game folder, start the game once, then connect this editor. About ten minutes, once. After that you only need this website.</p>
+
+  {#if behind && os !== 'mac'}
+    <div class="callout warn update" id="update" role="status">
+      <p><b>Your game has Story Kit {behind}. Story Kit {KIT} is out.</b> Update it so your game plays everything this editor makes.</p>
+      <ol class="do">
+        <li><b>Close the game</b> if it is running.</li>
+        <li><a class="btn primary small" href={STORY_KIT} download>Download Suzerain-Story-Kit.zip</a></li>
+        {#if win}
+          <li><b>Extract it into the game folder</b>, as when you installed it: right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → paste the game folder’s path → <b>Select Folder</b> → <b>Extract</b>. When Windows asks, choose <b>Replace the files in the destination</b>.
+            <Copy text={gameDir} /></li>
+        {:else}
+          <li><b>Extract it into the game folder</b>, replacing the old files. In a terminal:
+            <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} /></li>
+        {/if}
+        <li><b>Start the game once</b>: the main menu says <b>Suzerain Story Kit {KIT}</b>. Then <b>pick the files again</b> in step 3 below, so the editor gets what the new kit writes.</li>
+      </ol>
+      <p class="hint">Your story mods, your saves{#if !win}, the launch option{/if} and your work in this editor stay as they are. <a href="https://github.com/wleeaf/suzerain-story-kit/releases/tag/v{KIT}" target="_blank" rel="noopener">What’s new in {KIT}</a></p>
+    </div>
+  {/if}
 
   <div class="os" role="group" aria-labelledby="os-label">
     <span id="os-label">My computer runs</span>
@@ -285,4 +307,6 @@
   .plain { padding-left: 1.2rem; }
   .plain li { margin: .35rem 0; }
   @media (max-width: 640px) { .files td:first-child { width: auto; } }
+  .update ol.do { margin: .4rem 0; }
+  .update p { margin: .3rem 0; }
 </style>
