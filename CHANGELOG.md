@@ -1,0 +1,83 @@
+# Changelog
+
+The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
+[storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
+
+## 0.3.0 (2026-12-18)
+
+### For players
+
+- **Mods can do much more in the game.** A story mod can now:
+  - play its own music and sounds;
+  - add chapters after a game turn, with their own chapter cards;
+  - bring new characters, keepsakes in the Collections, and stats in the top bar;
+  - change the game's own conversations, decrees, decisions, bills, wars and starting numbers.
+- **Translations.** A mod's texts show in your game language when the mod brings a translation. A game text that a mod
+  changed never falls back to the game's old translation.
+- **The Neutral Lens.** Mods can be made for The Neutral Lens as well as Kingdom of Rizia, including its narration and
+  its assignment panels.
+- **"This mod needs a newer kit".** A mod can say which Story Kit it needs (`requiresKit` in its `mod.json`). An older
+  kit (0.3.0 on) leaves that mod out, and the main menu says which version it needs, instead of running the mod
+  without the parts it relies on. Kit 0.1.0 doesn't read the field.
+- **Fixes:**
+  - Top-bar lines added by mods made with 0.1.0's editor now count every turn.
+  - Top-bar stats that a mod shows or hides are kept in saves.
+  - Mod unit types are tried again in each new game.
+  - A mod keepsake shows as a card with its picture in the Collections.
+  - The war map's turn counter follows the operation's turn limit.
+- **Compatibility.** Mods made for 0.1.0, such as The Zille War 2.0.1, load as before. KitLoader is unchanged (0.1.0),
+  and the kit still ships no executable files.
+
+### For modders (the editor)
+
+- **The Workbench.** The editor has a new look and layout:
+  - a top bar with the mod menu, search over everything (Ctrl K), undo and redo, Download and Test in game;
+  - a Contents page that lists every item in one table;
+  - a short sidebar with Recent and Make something;
+  - a status bar with the game, saving, problems and the Story Kit the mod needs;
+  - light and dark themes.
+- **Conversations as a line table.** A conversation, or an edit of one of the game's, is a numbered table of lines with
+  an inspector for the selected line, choice or option, and Try it beside it. Every node of a game conversation can be
+  edited:
+  - its words;
+  - its code, and the stage directions of a line;
+  - where it leads, including a change that holds only while a rule is true;
+  - prologues.
+- **Building blocks for everything in the game.** The low-level blocks that everything else is made from:
+  - a Game record item that changes, adds to, takes from, removes, or makes a new record from any record of any of
+    the game's database files, in every story;
+  - every game function as an action row or a game test;
+  - every node of every conversation, narration and prologue.
+  Characters, relationships, sides, stats, panels and keepsakes are picked from their lists.
+- **Forms for the game's own content.** Friendly forms sit over those blocks:
+  - decisions, bills, choice panels and journal entries;
+  - routines, characters, map places and cabinet posts;
+  - decree counsel, story panels, help panels, summary segments and resource lines;
+  - a game turn's or step's start, starting values of the game's memory items, and rebalancing the game's own war
+    operations.
+- **New things to make:**
+  - new characters, and new turns with chapter cards;
+  - top-bar stats, graphs, reminder and assignment panels, keepsakes, codex topics and tooltips.
+- **Wizards** walk through common jobs step by step:
+  - a new conversation, or a character who talks to the player;
+  - rewriting something in the game;
+  - changing a decree, decision or bill;
+  - changing the economy or the starting numbers;
+  - changing a game conversation, or adding an option to a game menu;
+  - publishing a news article;
+  - a decision whose choices change the numbers;
+  - a new turn with its chapter card;
+  - remembering a choice and reacting to it later.
+- **Music and sounds.** A page to upload Ogg Vorbis or WAV tracks and listen to them. Every music and sound picker
+  lists the mod's tracks next to the game's.
+- **Translations.** A page to translate a mod's texts, written into the mod's `lang/` files.
+- **Safer editing:**
+  - undo and redo across the whole project;
+  - renaming something rewrites every reference to it;
+  - the last edits and uploads survive a page reload.
+- **The Story Kit a mod needs** is worked out from the features it uses and written into `mod.json`.
+
+## 0.1.0 (2026-12-15)
+
+The first release: KitLoader 0.1.0 and ModKit Runtime 0.1.0 for Suzerain 4.0, the editor at storykit.wleeaf.dev, and
+The Zille War 2.0.0 as the first story mod.

@@ -165,7 +165,7 @@
         {@const older = dx.packs.filter(p => stampFormat(p.stamp) < PANEL_TEXTS_FORMAT)}
         {#if older.length}
           <div class="callout warn"><b>The dialogue index of {older.map(p => storyName(app.index, p.pack)).join(' and ')} was written by Story Kit 0.1.0.</b>
-            It has the conversations, news, reports and decrees, but not the texts of the game’s panels, map and top bar. Those appear once you start the game with Story Kit 0.2.0 and connect the StoryMods folder here again.</div>
+            It has the conversations, news, reports and decrees, but not the texts of the game’s panels, map and top bar. Those appear once you start the game with Story Kit 0.3.0 and connect the StoryMods folder here again.</div>
         {/if}
       {:else}
         <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>

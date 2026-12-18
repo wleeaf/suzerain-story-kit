@@ -1,4 +1,4 @@
-SUZERAIN STORY KIT 0.1.0 (UNOFFICIAL)
+SUZERAIN STORY KIT 0.3.0 (UNOFFICIAL)
 A free, fan-made kit that lets Suzerain 4.0 load story mods.
 
 This is a fan project. It is not made, endorsed or supported by Torpor Games.
@@ -19,11 +19,28 @@ WHAT IS IN THIS ZIP
   open-source mod loader for Suzerain (MIT licence). It brings its own .NET
   runtime (KitLoader\dotnet), so nothing is installed
   on your system and nothing is downloaded.
-- KitLoader\Mods\ModKit.Runtime.dll: ModKit Runtime 0.1.0, which loads the
+- KitLoader\Mods\ModKit.Runtime.dll: ModKit Runtime 0.3.0, which loads the
   story mods into the game's own story database.
 - An empty StoryMods folder. Each story mod goes into it, in a folder of its
   own (for example StoryMods\zille-war).
 - This file.
+
+WHAT'S NEW IN 0.3.0 (SINCE 0.1.0)
+For players:
+- Story mods can now play their own music and sounds, add chapters with
+  chapter cards, new characters, keepsakes in the Collections, stats in the
+  top bar, and change the game's own conversations, decrees, decisions, bills,
+  wars and starting numbers.
+- Story mods can be translated: a mod's texts show in your game language when
+  the mod brings a translation, and a text a mod changed never shows the
+  game's old translation instead.
+- The Neutral Lens story is supported as well as Kingdom of Rizia.
+- A story mod can say which Story Kit it needs. If yours is older, the mod is
+  left out and the main menu tells you to update, instead of the mod running
+  without what it needs.
+- Top-bar lines added by mods made with 0.1.0's editor count every turn.
+Everything that worked in 0.1.0 still works: mods made for 0.1.0, such as
+The Zille War 2.0.1, load as before. KitLoader is unchanged (0.1.0).
 
 REQUIREMENTS
 - Suzerain on Steam, game version 4.0 (tested with 4.0.0.1.218).
@@ -52,9 +69,11 @@ On Steam Deck, do the install in Desktop Mode, then play in Game Mode.
 
 CHECKING THAT IT WORKS
 The main menu shows a small label in the top-left corner of the screen:
-"Suzerain Story Kit 0.1.0" and your story mods by name and version (more than
+"Suzerain Story Kit 0.3.0" and your story mods by name and version (more than
 two: their number). If a story mod failed to load or had problems, a second
-line says so and points to StoryMods\load-report.json.
+line says so and points to StoryMods\load-report.json. If a story mod needs a
+newer Story Kit than this one, it is not loaded, and a line says which
+version it needs: update the kit to play it.
 For the details, open KitLoader.log in the game folder after reaching the
 main menu. It should contain "Mods are running." and, from ModKit Runtime,
 "story mod(s) in" with the names of your story mods, then "Load report
@@ -99,6 +118,11 @@ War reads the old mod's values (the war, its phases, the cities held, what the
 papers already printed) from the "moddingkit" folder inside that save folder,
 and the game continues from there. Keep that folder.
 
+UPDATING FROM AN EARLIER STORY KIT
+Close the game and extract this zip into the game folder again, replacing
+the files it asks about. Your story mods in StoryMods and your saves stay as
+they are, and so does the Linux / Steam Deck launch option.
+
 SWITCH MODS OFF WITHOUT UNINSTALLING
 - One story mod: move its folder out of StoryMods.
 - Everything: create an empty file named "disabled" in the KitLoader folder,
@@ -117,8 +141,9 @@ Saves are kept. A game played with a story mod should be continued with it.
 
 LICENCES AND SOURCES
 KitLoader and ModKit Runtime: MIT licence (KitLoader\licenses\
-KitLoader-LICENSE.txt and ModKit-LICENSE.txt). Story mods come with their
-own terms: see each one's README.
+KitLoader-LICENSE.txt and ModKit-LICENSE.txt). ModKit Runtime includes
+NVorbis (MIT licence, KitLoader\licenses\NVorbis-LICENSE.txt) to play story
+mods' own music. Story mods come with their own terms: see each one's README.
 KitLoader: Its licence and those of the libraries it uses
 (Il2CppInterop, HarmonyX, MonoMod, Cpp2IL, MinHook and others) are in
 KitLoader\licenses; the .NET runtime's licence and notices are in
