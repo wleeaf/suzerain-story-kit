@@ -23,7 +23,11 @@
     {:else}No problems{/if}</a>
   <span class="r">
     <span class="story">{storyName(app.index, app.mod.pack)}</span>
-    <span class="kit" title={because.length ? `Players need the Story Kit ${need} or newer, for its ${because.join(' and ')}` : `Any Story Kit from ${FIRST_KIT} plays this mod`}>Needs Story Kit {need}</span>
+    {#if because.length}
+      <span class="kit" title={`Players need the Story Kit ${need} or newer, for its ${because.join(' and ')}`}>Plays on Story Kit {need}+</span>
+    {:else}
+      <span class="kit" title={`Any Story Kit from ${FIRST_KIT} plays this mod`}>Plays on any Story Kit</span>
+    {/if}
   </span>
 </footer>
 
