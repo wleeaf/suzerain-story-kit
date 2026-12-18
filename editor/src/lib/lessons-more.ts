@@ -911,7 +911,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game decision edit** changes a decision of the game, in any story. Every field left empty keeps the game’s. You can reword it, change one of its options (its text, the rule that shows it, what it does), take an option out, add new options, and add changes for when it opens or after any option.' },
       { steps: [
-        'Under **Set up**, step 3, connect the StoryMods folder after starting the game once with Story Kit 0.3.0, so the editor has the `records-….json` files.',
+        'Under **Set up**, step 3, pick the files in `StoryMods` after starting the game once with Story Kit 0.3.0, so the editor has the `records-….json` files.',
         'In the left menu, under **Make something**, open **Game edits** and click **Game decision edit** and pick a decision. **As the game has it** shows its words and what it does when it opens.',
         'Under **The game’s options**, click **+ Change an option**, pick the option by its text, then write what changes, or choose **Take it out of the decision**.',
         'Under **New options**, add an option of your own with its rule and changes.',
@@ -978,7 +978,7 @@ export const MORE_LESSONS: Lesson[] = [
     body: [
       { p: 'A **game record** reaches every record the game keeps, of every kind and in every story: bills, decisions, journal entries, map statuses, characters, the desks of The Neutral Lens’s Send Correspondents panel, and dozens more. It is the plain, complete tool under the friendlier forms: it shows a record’s fields as the game has them, and you change what you need.' },
       { steps: [
-        'Under **Set up**, step 3, connect the StoryMods folder again after starting the game once with Story Kit 0.3.0: it then has the `records-….json` files.',
+        'Under **Set up**, step 3, pick the files in `StoryMods` again after starting the game once with Story Kit 0.3.0: it then has the `records-….json` files.',
         'In the left menu, under **Make something**, open **Game edits** and click **Game record**.',
         'Pick the **kind of record**, then the **record** (search by its title or internal name).',
         'Next to a field, click **Change** to give it a new value; next to a rule, **Also only if** or **Either**; next to changes, **Also do**; next to a list, **Add**, or **Take it out** on one of its entries.',

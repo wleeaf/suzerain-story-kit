@@ -191,7 +191,7 @@
         <div class="grow"><VarPicker bind:value={item[f.key]} type={memType} placeholder="Pick {memType ? MEM_WORD[memType] : 'a memory item'}" /></div>
         <button class="small" onclick={makeMemory} title="Adds a new item to your story memory and picks it">Make a new one</button>
       {/if}
-      {#if help || unknownPick || oldDx}<small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : help ? f.hint : ''}{#if oldDx}{' '}The texts of the game’s panels, map and top bar aren’t listed: your dialogue index is from Story Kit 0.1.0. Start the game once with Story Kit 0.3.0, then connect the StoryMods folder again (Set up, step 3).{/if}</small>{/if}
+      {#if help || unknownPick || oldDx}<small class="shint" class:bad={unknownPick}>{unknownPick ? `“${item[f.key]}” isn’t in this story. Pick again.` : help ? f.hint : ''}{#if oldDx}{' '}The texts of the game’s panels, map and top bar aren’t listed: your dialogue index is from Story Kit 0.1.0. Start the game once with Story Kit 0.3.0, then pick the files in StoryMods again (Set up, step 3).{/if}</small>{/if}
     </div>
   </div>
 {/if}

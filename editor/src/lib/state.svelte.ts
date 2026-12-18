@@ -194,11 +194,9 @@ export async function reloadProject() {
 export const givenGid = (g: { proj: string; ids: SavedIds | null }, key: 'conversations' | 'items', i: number, n: number) =>
   (g.ids && Array.isArray(g.ids[key]) && g.ids[key].length === n && g.ids[key][i]) || loadGid(g.proj, key, i);
 
-// --- IndexedDB (lib/idb.ts): the project, its pictures, the game index and the StoryMods folder ---
+// --- IndexedDB (lib/idb.ts): the project, its pictures, and the game index ---
 export const saveIndex = (ix: GameIndex) => kv('readwrite', s => s.put(ix, 'index'));
 export const loadIndex = () => kv<GameIndex | undefined>('readonly', s => s.get('index')).then(ix => ix && ix.entities && ix.variables && ix.storypacks ? normalizeIndex(ix) : undefined);
-export const saveHandle = (h: FileSystemDirectoryHandle) => kv('readwrite', s => s.put(h, 'storymods'));
-export const loadHandle = () => kv<FileSystemDirectoryHandle | undefined>('readonly', s => s.get('storymods'));
 
 export function setIndex(ix: GameIndex) {
   if (!ix || !ix.entities || !ix.variables || !ix.storypacks) throw new Error('That file isn’t the game index. Pick the file called game-index.json in the StoryMods folder.');

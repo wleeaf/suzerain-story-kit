@@ -275,7 +275,6 @@ export const LESSONS: Lesson[] = [
       } },
       { see: 'The file `StoryMods/{mod}/mod.json` exists: inside `StoryMods` there is a folder `{mod}`, and `mod.json` is directly in it.' },
       { warn: 'Some unzip tools add a second folder: `StoryMods/{mod}/{mod}/mod.json`. Then the game doesn’t find your mod. Move the inner folder up one level.' },
-      { tip: 'In Chrome or Edge, **Test in game** → **Save into StoryMods** does all of this for you: it asks once for the `StoryMods` folder and writes your mod into it.' },
     ],
   },
   {

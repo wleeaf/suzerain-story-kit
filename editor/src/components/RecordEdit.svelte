@@ -167,7 +167,7 @@
   </div>
 
   {#if !sources.length}
-    <p class="callout warn">The records of the game come from the records index of {storyName(app.index, app.mod.pack)}, which isn’t connected yet. Start the game once with Story Kit 0.3.0, then connect the StoryMods folder under <b>Set up</b>, step 3.</p>
+    <p class="callout warn">The records of the game come from the records index of {storyName(app.index, app.mod.pack)}, which isn’t connected yet. Start the game once with Story Kit 0.3.0, then pick the files in StoryMods under <b>Set up</b>, step 3.</p>
   {:else}
     <div class="pickrow">
       <label for="{uid}-file">Kind of record</label>

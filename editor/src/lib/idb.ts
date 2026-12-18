@@ -1,5 +1,5 @@
-// The editor's IndexedDB store ("modkit", object store "kv"): the project, its pictures, the game index and the
-// StoryMods folder. Used by the page (state.svelte.ts) and by the build worker, which saves the project.
+// The editor's IndexedDB store ("modkit", object store "kv"): the project, its pictures and the game index.
+// Used by the page (state.svelte.ts) and by the build worker, which saves the project.
 // One connection per thread, kept open: read-write transactions on it run in the order they were made, so saves land
 // in order.
 let conn: Promise<IDBDatabase> | null = null;

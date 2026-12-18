@@ -1,6 +1,6 @@
 <script lang="ts">
   import OpenMod from '../components/OpenMod.svelte';
-  import { app, saveSetup, setIndex, saveHandle, setDx, dx, setWar, war, setRx, rx } from '../lib/state.svelte.ts';
+  import { app, saveSetup, setIndex, setDx, dx, setWar, war, setRx, rx } from '../lib/state.svelte.ts';
   import { isRecordsIndex } from '../lib/records.ts';
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
@@ -45,23 +45,6 @@
     if (!list.length) return;
     try { await readFiles(list.map(f => ({ name: f.name, file: async () => f }))); err = ''; }
     catch (x: any) { loading = ''; err = x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message; }
-  }
-  const hasFS = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
-  async function pickFolder() {
-    try {
-      const dir: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ id: 'storymods', mode: 'readwrite' });
-      await dir.getFileHandle('game-index.json');   // NotFoundError when it is the wrong folder
-      const files: { name: string; file: () => Promise<File> }[] = [];
-      for await (const [name, h] of (dir as any).entries()) if (h.kind === 'file' && (name === 'game-index.json' || name === WAR_INDEX_FILE || isDialogueIndex(name) || isRecordsIndex(name))) files.push({ name, file: () => h.getFile() });
-      await readFiles(files);
-      await saveHandle(dir);
-      err = '';
-    } catch (x: any) {
-      loading = '';
-      if (x.name === 'AbortError') return;
-      err = x.name === 'NotFoundError' || x.name === 'TypeMismatchError' ? 'There is no game-index.json in that folder. Pick the StoryMods folder inside the game folder. If it isn’t there, do step 2 again.'
-        : x instanceof SyntaxError ? 'That file couldn’t be read. Pick game-index.json from the StoryMods folder.' : x.message;
-    }
   }
 </script>
 
@@ -161,32 +144,31 @@
         {(app.index.entities.MapTokenData ?? []).length} map places, {app.index.variables.length.toLocaleString('en')} game values.</div>
       {#if dx.packs.length}
         <div class="callout good"><b>Dialogue index connected</b> for {dx.packs.map(p => `${app.index?.storypacks.find(s => s.NameInDatabase === p.pack)?.DisplayName ?? p.pack} (${p.conversations} conversations)`).join(', ')}.
-          {#if dx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+          {#if dx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Pick the files again.{/if}</div>
         {@const older = dx.packs.filter(p => stampFormat(p.stamp) < PANEL_TEXTS_FORMAT)}
         {#if older.length}
           <div class="callout warn"><b>The dialogue index of {older.map(p => storyName(app.index, p.pack)).join(' and ')} was written by Story Kit 0.1.0.</b>
-            It has the conversations, news, reports and decrees, but not the texts of the game’s panels, map and top bar. Those appear once you start the game with Story Kit 0.3.0 and connect the StoryMods folder here again.</div>
+            It has the conversations, news, reports and decrees, but not the texts of the game’s panels, map and top bar. Those appear once you start the game with Story Kit 0.3.0 and pick the files here again.</div>
         {/if}
       {:else}
-        <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Choose the folder again, or pick the <code>dialogue-index-….json</code> files with the game index.</div>
+        <div class="callout warn"><b>The dialogue index isn’t connected yet.</b> You need it only to change the game’s own conversations, texts and decrees. Pick the files again, with the <code>dialogue-index-….json</code> files.</div>
       {/if}
       {#if rx.packs.length}
         <div class="callout good"><b>Records index connected</b> for {rx.packs.map(p => `${storyName(app.index, p.pack)} (${p.records.toLocaleString('en')} records)`).join(', ')}.
-          {#if rx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Connect the StoryMods folder again.{/if}</div>
+          {#if rx.packs.some(p => !sameGame(p.stamp, app.index?.stamp))}<br /><b>Some of it is from another version of the game.</b> Pick the files again.{/if}</div>
       {:else}
-        <div class="callout warn"><b>The records index isn’t connected yet.</b> You need it only for <b>Game records</b>: changing, removing or copying any record of the game. It is written by Story Kit 0.3.0 and later: start the game once with it, then choose the folder again, or pick the <code>records-….json</code> files.</div>
+        <div class="callout warn"><b>The records index isn’t connected yet.</b> You need it only for <b>Game records</b>: changing, removing or copying any record of the game. It is written by Story Kit 0.3.0 and later: start the game once with it, then pick the files again, with the <code>records-….json</code> files.</div>
       {/if}
       {#if war.tiles}
         <div class="callout good"><b>War index connected:</b> the Pales war map with {war.tiles} tiles and {war.units} unit types{war.source === 'game' ? ', as your last war set it up' : ', made from the game files'}.</div>
       {/if}
-      <p>After a game update, start the game once more and connect again here.</p>
+      <p>After a game update, start the game once more and pick the files here again.</p>
     {:else}
       <p>Give the editor the files the game wrote in step 2. They are in the <code>StoryMods</code> folder in the game folder:</p>
       <Copy text={inGame('StoryMods')} />
     {/if}
     <div class="row">
-      {#if hasFS}<button class="primary" onclick={pickFolder}>Choose the StoryMods folder…</button>{/if}
-      <label class="btn" class:primary={!hasFS && !app.index}>{hasFS ? 'Or pick the files…' : 'Pick the files…'}<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
+      <label class="btn" class:primary={!app.index}>{app.index ? 'Pick the files again…' : 'Pick the files…'}<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
     </div>
     {#if loading}<p class="hint" role="status">{loading}</p>{/if}
     {#if err}<div class="callout bad" role="alert">{err}</div>{/if}
@@ -199,7 +181,7 @@
         <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map. The runtime writes it with the game index when the game first starts with the kit, from the game’s own files.</td></tr>
       </tbody>
     </table>
-    <p class="hint">{hasFS ? 'With the folder, the editor reads all of them at once, and can later save your mod straight into the game. ' : ''}When picking files, select them all in the file window ({win ? 'Ctrl+A or Ctrl+click' : 'Ctrl+A or Ctrl+click'}) and click Open; other files are ignored. Your mod never contains these files or the game’s text.</p>
+    <p class="hint">In the file window, open the <code>StoryMods</code> folder, select all its files (<kbd>Ctrl</kbd>+<kbd>A</kbd>) and click Open; other files are ignored. The editor only reads a copy of them, which works in every browser wherever the game is installed. Your mod never contains these files or the game’s text.</p>
     {#if !win}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>
     {:else}<p class="hint">In the file window, you can paste the folder’s path into the address bar at the top.</p>{/if}
   </section>

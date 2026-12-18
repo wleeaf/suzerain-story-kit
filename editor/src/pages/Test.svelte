@@ -1,11 +1,12 @@
 <script lang="ts">
   import { callLabel } from '../lib/convtable.ts';
   import { fileName } from '../lib/records.ts';
-  import { app, build, loadHandle, dxFor } from '../lib/state.svelte.ts';
-  import { download as save, writeFiles } from '../lib/exporter.ts';
+  import { app, build, dxFor } from '../lib/state.svelte.ts';
+  import { download as save } from '../lib/exporter.ts';
   import { modFilesNow, modZipNow } from '../lib/sync.svelte.ts';
   import { scheduleOf, storyName } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
+  import Copy from '../components/Copy.svelte';
   import { osPath } from '../lib/paths.ts';
   import type { Anchor, Item, Mod } from '../lib/model.ts';
   import { typeById } from '../lib/types/index.ts';
@@ -17,8 +18,9 @@
   const out = $derived(build.out);
   const errors = $derived((out?.problems ?? []).filter(p => p.level === 'error').length);
   const story = $derived(storyName(app.index, app.mod.pack));
-  const hasFS = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
-  let saved = $state(''), saveErr = $state('');
+  let saveErr = $state('');
+  /** The game's StoryMods folder at Steam's usual place (Set up shows other places). */
+  const storyMods = $derived(app.setup.os === 'windows' ? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain\\StoryMods' : '~/.local/share/Steam/steamapps/common/Suzerain/StoryMods');
 
   const where = $derived.by(() => {
     const ix = app.index;
@@ -104,22 +106,6 @@
     catch (e: any) { saveErr = 'Couldn’t make the zip: ' + e.message; }
     finally { busy = false; }
   }
-  async function saveToGame() {
-    if (!out || stillBad('Save it')) return;
-    saveErr = ''; saved = '';
-    try {
-      let dir = await loadHandle();
-      if (!dir || (await (dir as any).requestPermission({ mode: 'readwrite' })) !== 'granted')
-        dir = await (window as any).showDirectoryPicker({ id: 'storymods', mode: 'readwrite' });
-      busy = true;
-      const files = await modFilesNow();
-      if (!files) throw new Error('your mod isn’t ready yet');
-      await writeFiles(dir!, app.mod.id, files);
-      saved = `Saved to StoryMods/${app.mod.id}.`;
-    } catch (e: any) { if (e.name !== 'AbortError') saveErr = 'Couldn’t save there: ' + e.message; }
-    finally { busy = false; }
-  }
-
   // --- the load report ---
   type FileReport = { mod: string; file: string; items: number; found: number; missing: string[]; conditionErrors: string[] };
   let report = $state<{ time: string; mods: { Id: string; Name: string; Version: string }[]; files: FileReport[] } | null>(null);
@@ -175,16 +161,16 @@
   <section class="step">
     <div class="body">
       <h2><span class="num">2</span>Put your mod in the StoryMods folder</h2>
-      {#if hasFS}
-        <p><b>The quick way:</b> let the editor save it straight into the game folder.</p>
-        <button class="primary" onclick={saveToGame} disabled={!out || busy}>Save into StoryMods</button>
-        {#if saved}<div class="callout good"><b>{saved}</b> Go on to step 3.</div>{/if}
-        {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}
-        <p class="or"><span>Or by hand:</span></p>
-      {/if}
       <ol>
-        <li><button class:primary={!hasFS} onclick={download} disabled={!out || busy}>Download {app.mod.id}-{app.mod.version}.zip</button></li>
-        <li>Extract the zip into the <code>StoryMods</code> folder in the game folder. It holds one folder, <code>{app.mod.id}</code>.{#if app.setup.os === 'windows'} On Windows: right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → choose <code>StoryMods</code> → <b>Extract</b>.{/if} It should look like this:
+        <li><button class="primary" onclick={download} disabled={!out || busy}>Download {app.mod.id}-{app.mod.version}.zip</button>
+          {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}</li>
+        <li>Extract the zip into the <code>StoryMods</code> folder in the game folder. It holds one folder, <code>{app.mod.id}</code>.
+          <Copy text={storyMods} />
+          <span class="hint block">That is Steam’s usual place. A game on another drive or in Flatpak Steam is elsewhere: see <a href="#/setup">Set up</a>, step 1.</span>
+          {#if app.setup.os === 'windows'}<p>Right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → paste the path above into the address bar → <b>Select Folder</b> → <b>Extract</b>.</p>
+          {:else}<p>Open the zip with your file manager and extract it there (press <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path above, since <code>.local</code> is hidden), or in a terminal:</p>
+            <Copy text={`unzip -o ~/Downloads/${app.mod.id}-${app.mod.version}.zip -d ${storyMods}`} />{/if}
+          <p>It should look like this:</p>
           <pre class="tree">{osPath('Suzerain/')}
 └─ {osPath('StoryMods/')}
    ├─ game-index.json
@@ -268,11 +254,10 @@
   ol { padding-left: 1.4rem; }
   ol > li { margin: .7rem 0; padding-left: .3rem; }
   ol > li::marker { font-weight: 700; color: var(--accent-2); }
-  .or { display: flex; align-items: center; gap: .8rem; margin: 1.4rem 0 .4rem; font-weight: 600; color: var(--muted); }
-  .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
   .tree { font-family: var(--mono); font-size: .88rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: .7rem 1rem; line-height: 1.55; overflow-x: auto; }
   .tree b { color: var(--accent-2); }
   .hint { color: var(--muted); font-size: .9rem; }
+  .hint.block { display: block; margin-top: .3rem; }
   table { margin: .9rem 0; }
   td:first-child { font-weight: 600; }
   .callout ul { margin: .35rem 0 0; padding-left: 1.1rem; }

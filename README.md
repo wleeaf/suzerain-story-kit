@@ -8,7 +8,7 @@ editor at **https://storykit.wleeaf.dev**, which also has the player's setup gui
    store, ads or purchases.
 2. **Mod format**: versioned JSON in the same shape as the game's own database files.
 3. **Editor** (`editor/`): a static, client-side website for writing mods, playing conversations in the browser, and
-   exporting straight into the game's `StoryMods` folder.
+   downloading the mod as a zip to extract into the game's `StoryMods` folder.
 
 A fan project, not affiliated with or endorsed by Torpor Games. Suzerain, its story, art and data belong to Torpor
 Games. This repository holds no game files and no game data: the runtime and the editor read what they need from the

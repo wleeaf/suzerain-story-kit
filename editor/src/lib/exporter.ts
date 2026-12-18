@@ -32,21 +32,3 @@ export function downloadZip(mod: Mod, out: Compiled) {
   download(`${mod.id}-${mod.version}.zip`, zip(files));
 }
 
-/** Writes the mod straight into the game's StoryMods folder (Chromium browsers). Replaces the mod's data, kit, images, audio and lang folders. */
-export async function writeToFolder(dir: FileSystemDirectoryHandle, mod: Mod, out: Compiled) {
-  await writeFiles(dir, mod.id, modFiles(mod, out));
-}
-/** Writes a mod folder's files (modFiles) into StoryMods/<id>, replacing its data, kit, images, audio and lang folders. */
-export async function writeFiles(dir: FileSystemDirectoryHandle, id: string, files: Record<string, string | Uint8Array>) {
-  const target = await dir.getDirectoryHandle(id, { create: true });
-  for (const sub of ['data', 'kit', 'images', 'audio', 'lang']) try { await target.removeEntry(sub, { recursive: true }); } catch { /* not there yet */ }
-  for (const [path, content] of Object.entries(files)) {
-    const parts = path.split('/');
-    let d = target;
-    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
-    const f = await d.getFileHandle(parts.at(-1)!, { create: true });
-    const w = await f.createWritable();
-    await w.write(content as FileSystemWriteChunkType);
-    await w.close();
-  }
-}

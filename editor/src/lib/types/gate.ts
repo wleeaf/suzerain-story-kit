@@ -119,7 +119,7 @@ export const instgate: ContentType = {
       else ctx.err(`“${name}” isn’t a conditional instruction of ${ctx.storyName}. Pick another.`);
     } else {
       const g = gatedRows(ctx.ix, ctx.pack, it);
-      if (!g) ctx.warn('The game index is older than format 8, so the editor can’t check which rows this takes. Start the game once more and connect the StoryMods folder again.');
+      if (!g) ctx.warn('The game index is older than format 8, so the editor can’t check which rows this takes. Start the game once more and pick its files again under Set up, step 3.');
       else if (!g.rows.length) ctx.err(`“${name}” has no rows to gate.`);
       else if (m && !g.on.some(Boolean)) ctx.err(`No row of “${name}” mentions “${m}”, so the gate would take nothing. Check the spelling (it is case-sensitive).`);
     }
