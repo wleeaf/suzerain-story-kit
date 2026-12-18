@@ -1,4 +1,4 @@
-SUZERAIN: THE ZILLE WAR (WLEEAF EDITION) 2.0.0
+SUZERAIN: THE ZILLE WAR (WLEEAF EDITION) 2.0.1
 A story mod for Suzerain: Kingdom of Rizia (game version 4.0).
 
 On Turn 4 King Romus can declare war on Wehlen and take Zille back by force:
@@ -48,6 +48,13 @@ DECLARING THE WAR
 - If you don't declare at the session, the evening after Konstantium brings
   a talk with Laurento, Lucita and Hugo at Palas Rezna. Keep to the talks, or
   prepare a declaration and give it in a speech from the palace balcony.
+
+WHAT'S NEW IN 2.0.1
+- A won war now returns Zille to Rizia: the national map shows Zille as a
+  Rizian province with Zille city and Nanta as Rizian cities, the world map
+  shows Zille as Rizian, and Wehlen stays hostile after the war. In 2.0.0 the
+  maps kept Zille Wehzek. A save of a war already won corrects itself at its
+  next step.
 
 UPDATING
 - From Zille War 3.1 (1.5.0 for Suzerain 3.1): remove it and MelonLoader
