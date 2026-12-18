@@ -264,17 +264,17 @@ export const LESSONS: Lesson[] = [
       { p: 'The Story Kit made a `StoryMods` folder in the game folder when you set it up. Your mod goes inside it, as a folder of its own.' },
       { platform: {
         windows: [
-          'In Steam, open your **Library**, right-click **Suzerain**, then choose **Manage** → **Browse local files**. The game folder opens, usually `C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain`.',
+          'In Steam, open your **Library**, right-click **Suzerain**, then choose **Manage** → **Browse local files**. The game folder opens. It is usually:\n`C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain`',
           'In your Downloads folder, right-click `{zip}` → **Extract All…** → **Browse…**.',
           'Go into the game folder, click **StoryMods**, then **Select Folder** → **Extract**.',
         ],
         linux: [
-          'Open a terminal and paste this (with Steam from Flathub, or a game on another drive, change the path to that game folder):\n`unzip -o ~/Downloads/{zip} -d ~/.local/share/Steam/steamapps/common/Suzerain/StoryMods`',
-          'Or with your file manager: open the zip and extract it into `~/.local/share/Steam/steamapps/common/Suzerain/StoryMods`. Press **Ctrl+H** to see the hidden `.local` folder. On a Steam Deck, do this in **Desktop Mode**.',
+          'Open a terminal and paste this:\n`unzip -o ~/Downloads/{zip} -d ~/.local/share/Steam/steamapps/common/Suzerain/StoryMods`\nSteam from Flathub, or the game on another drive? Change the path at the end to that game folder’s `StoryMods`.',
+          'Or with your file manager: open the zip and extract it into this folder:\n`~/.local/share/Steam/steamapps/common/Suzerain/StoryMods`\nPress **Ctrl+L** and paste the path, since `.local` is hidden. On a Steam Deck, do this in **Desktop Mode**.',
         ],
       } },
-      { see: 'The file `StoryMods/{mod}/mod.json` exists: inside `StoryMods` there is a folder `{mod}`, and `mod.json` is directly in it.' },
-      { warn: 'Some unzip tools add a second folder: `StoryMods/{mod}/{mod}/mod.json`. Then the game doesn’t find your mod. Move the inner folder up one level.' },
+      { see: 'Inside `StoryMods` there is a folder `{mod}`, with `mod.json` directly in it:\n`StoryMods/{mod}/mod.json`' },
+      { warn: 'Some unzip tools add a second folder:\n`StoryMods/{mod}/{mod}/mod.json`\nThen the game doesn’t find your mod. Move the inner folder up one level.' },
     ],
   },
   {
@@ -511,7 +511,10 @@ export const lessonById = (id: string) => LESSONS.find(l => l.id === id);
 export function md(s: string, mod?: { id: string; version: string }): string {
   if (mod) s = s.replace(/\{mod\}/g, mod.id).replace(/\{zip\}/g, `${mod.id}-${mod.version}.zip`);
   const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return esc.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>').replace(/\n/g, '<br />');
+  // A line that is only a `path` or `command` shows on a line of its own, as a block.
+  const lines = esc.split('\n').map(l => (/^`[^`]+`$/.test(l.trim()) ? `<code class="line">${l.trim().slice(1, -1)}</code>` : l));
+  return lines.join('\n').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
+    .replace(/\n?(<code class="line">[^<]*<\/code>)\n?/g, '$1').replace(/\n/g, '<br />');
 }
 
 /** A lesson's steps one by one, for following it beside the editor: every numbered step with the heading it is

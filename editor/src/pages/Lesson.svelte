@@ -2,6 +2,7 @@
   import { app, markLesson, saveSetup } from '../lib/state.svelte.ts';
   import { LESSONS, md, lessonSteps, type Lesson } from '../lib/lessons.ts';
   import { go } from '../lib/router.svelte.ts';
+  import OsIcon from '../components/OsIcon.svelte';
   import { follow } from '../lib/guide.svelte.ts';
   import Scene from '../components/Scene.svelte';
   let { id }: { id: string } = $props();
@@ -77,8 +78,8 @@
     {:else if 'platform' in b}
       <div class="plat" role="group" aria-label="My computer runs">
         <span>My computer runs</span>
-        <button class:sel={winSteps} aria-pressed={winSteps} onclick={() => setOs('windows')}>Windows</button>
-        <button class:sel={!winSteps} aria-pressed={!winSteps} onclick={() => setOs('linux')}>Linux or Steam Deck</button>
+        <button class:sel={winSteps} aria-pressed={winSteps} onclick={() => setOs('windows')}><OsIcon os="windows" />Windows</button>
+        <button class:sel={!winSteps} aria-pressed={!winSteps} onclick={() => setOs('linux')}><OsIcon os="linux" />Linux or <OsIcon os="deck" />Steam Deck</button>
       </div>
       <ol class="steps">{#each winSteps ? b.platform.windows : b.platform.linux as s}<li>{@html md(s, app.mod)}</li>{/each}</ol>
     {:else if 'see' in b}<div class="callout good"><b>You should see:</b> {@html md(b.see, app.mod)}</div>
@@ -115,7 +116,9 @@
   .follow .hint { flex-basis: 100%; margin: 0; font-size: .88rem; }
   .plat { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: 1rem 0 .2rem; }
   .plat span { font-weight: 650; margin-right: .3rem; }
-  .plat button { min-height: 2.1rem; }
+  .plat button { min-height: 2.1rem; display: inline-flex; align-items: center; gap: .4rem; }
+  @media (max-width: 560px) { .plat button { flex: 1 1 100%; justify-content: flex-start; } }
+  .text :global(code.line) { display: block; margin: .4rem 0 .5rem; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   .plat .sel, .plat .sel:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .back { font-weight: 500; }

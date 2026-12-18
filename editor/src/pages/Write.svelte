@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Copy from '../components/Copy.svelte';
   import { app, build } from '../lib/state.svelte.ts';
   import { route } from '../lib/router.svelte.ts';
   import { renameMod, folderIsAuto, folderFor, folderTies } from '../lib/model.ts';
@@ -172,7 +173,9 @@
         <Problems />
 
         <h2 class="part">Download</h2>
-        <p>Download your mod as a zip. To put it in the game, extract it into the <code>StoryMods</code> folder in the game folder, so that <code>{osPath(`StoryMods/${app.mod.id}/mod.json`)}</code> exists, and start the game. <a href="#/test">Test in game</a> shows each step, where to find what you made, and how to read the game’s load report if something doesn’t show up.</p>
+        <p>Download your mod as a zip. To put it in the game, extract it into the <code>StoryMods</code> folder in the game folder, so that this file exists:</p>
+        <Copy text={osPath(`StoryMods/${app.mod.id}/mod.json`)} kind="path" />
+        <p>Then start the game. <a href="#/test">Test in game</a> shows each step, where to find what you made, and how to read the game’s load report if something doesn’t show up.</p>
         <div class="row">
           <button class="primary" onclick={downloadMod} disabled={!build.out || downloading.busy}>Download {app.mod.id}-{app.mod.version}.zip</button>
           <a class="btn" href="#/test">How to install and test it</a>

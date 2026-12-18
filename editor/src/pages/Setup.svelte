@@ -7,6 +7,8 @@
   import { PANEL_TEXTS_FORMAT, sameGame, stampFormat, storyName } from '../lib/gameindex.ts';
   import { oldKit } from '../lib/kitversion.ts';
   import Copy from '../components/Copy.svelte';
+  import OsIcon from '../components/OsIcon.svelte';
+  import OsTag from '../components/OsTag.svelte';
 
   /** The Suzerain Story Kit release zip (KitLoader, ModKit Runtime, an empty StoryMods folder): scripts/copy-runtime.mjs. */
   const STORY_KIT = 'downloads/Suzerain-Story-Kit.zip';
@@ -57,18 +59,22 @@
 
   {#if behind && os !== 'mac'}
     <div class="callout warn update" id="update" role="status">
-      <p><b>Your game has Story Kit {behind}. Story Kit {KIT} is out.</b> Update it so your game plays everything this editor makes.</p>
+      <p><b>Your game has Story Kit {behind}. Story Kit {KIT} is out.</b></p>
+      <p>Update it so your game plays everything this editor makes. It takes two minutes.</p>
       <ol class="do">
         <li><b>Close the game</b> if it is running.</li>
         <li><a class="btn primary small" href={STORY_KIT} download>Download Suzerain-Story-Kit.zip</a></li>
         {#if win}
-          <li><b>Extract it into the game folder</b>, as when you installed it: right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → paste the game folder’s path → <b>Select Folder</b> → <b>Extract</b>. When Windows asks, choose <b>Replace the files in the destination</b>.
-            <Copy text={gameDir} /></li>
+          <li><b>Extract it into the game folder:</b>
+            <Copy text={gameDir} kind="path" />
+            Right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → paste the path above into the address bar → <b>Select Folder</b> → <b>Extract</b>.
+            When Windows asks about files that already exist, choose <b>Replace the files in the destination</b>.</li>
         {:else}
           <li><b>Extract it into the game folder</b>, replacing the old files. In a terminal:
-            <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} /></li>
+            <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} kind="command" /></li>
         {/if}
-        <li><b>Start the game once</b>: the main menu says <b>Suzerain Story Kit {KIT}</b>. Then <b>pick the files again</b> in step 3 below, so the editor gets what the new kit writes.</li>
+        <li><b>Start the game once.</b> The main menu should say <b>Suzerain Story Kit {KIT}</b>.</li>
+        <li><b>Pick the files again</b> in step 3 below, so the editor gets what the new kit writes.</li>
       </ol>
       <p class="hint">Your story mods, your saves{#if !win}, the launch option{/if} and your work in this editor stay as they are. <a href="https://github.com/wleeaf/suzerain-story-kit/releases/tag/v{KIT}" target="_blank" rel="noopener">What’s new in {KIT}</a></p>
     </div>
@@ -77,16 +83,17 @@
   <div class="os" role="group" aria-labelledby="os-label">
     <span id="os-label">My computer runs</span>
     <div class="seg">
-      <button class:sel={os === 'windows'} aria-pressed={os === 'windows'} onclick={() => setOs('windows')}>Windows</button>
-      <button class:sel={os === 'linux'} aria-pressed={os === 'linux'} onclick={() => setOs('linux')}>Linux or Steam Deck</button>
-      <button class:sel={os === 'mac'} aria-pressed={os === 'mac'} onclick={() => setOs('mac')}>macOS</button>
+      <button class:sel={os === 'windows'} aria-pressed={os === 'windows'} onclick={() => setOs('windows')}><OsIcon os="windows" />Windows</button>
+      <button class:sel={os === 'linux'} aria-pressed={os === 'linux'} onclick={() => setOs('linux')}><OsIcon os="linux" />Linux or <OsIcon os="deck" />Steam Deck</button>
+      <button class:sel={os === 'mac'} aria-pressed={os === 'mac'} onclick={() => setOs('mac')}><OsIcon os="mac" />macOS</button>
     </div>
   </div>
 
   {#if os === 'mac'}
     <div class="callout warn">
-      <p><b>macOS isn’t supported.</b> The Story Kit’s loader, KitLoader, is a Windows program that the game loads as <code>version.dll</code>. It works on Windows 10 and 11, and on Linux and Steam Deck through Proton, but the Mac version of Suzerain can’t load it.</p>
-      <p>To write and test story mods you need Suzerain on Steam on a Windows or Linux computer, or on a Steam Deck. Pick it above to see its steps.</p>
+      <p><b>macOS isn’t supported.</b></p>
+      <p>The Story Kit’s loader, KitLoader, is a Windows program that the game loads as <code>version.dll</code>. It runs on Windows 10 and 11, and on Linux and Steam Deck through Proton. The Mac version of Suzerain can’t load it.</p>
+      <p>To write and test story mods, you need Suzerain on Steam on a Windows or Linux computer, or on a Steam Deck. Pick it above to see its steps.</p>
     </div>
   {:else}
 
@@ -98,44 +105,77 @@
 
   <section class="step" class:done={steps[0]} id="install">
     <h2><span class="num">1</span>Install the Suzerain Story Kit</h2>
-    <p>The Story Kit lets Suzerain load story mods. It is one zip with <b>KitLoader</b>, a small mod loader, and the <b>ModKit Runtime</b>, which adds story mods to the game. It brings everything it needs and never goes online. You need Suzerain 4.0 on Steam.</p>
+    <p>The Story Kit lets Suzerain load story mods. It is one zip with two parts:</p>
+    <ul class="plain">
+      <li><b>KitLoader</b>, a small mod loader;</li>
+      <li><b>ModKit Runtime</b>, which adds story mods to the game.</li>
+    </ul>
+    <p>It brings everything it needs and never goes online. You need Suzerain 4.0 on Steam.</p>
     <ol class="do">
       <li><b>Close the game</b> if it is running.</li>
-      <li><b>Remove MelonLoader or Zille War 3.1 first</b>, if you have either installed. If you never installed them, skip this.
+      <li><b>Remove MelonLoader or Zille War 3.1 first</b>, if you have either. Never installed them? Skip this.
         <details class="more"><summary>What to delete</summary>
-          <p>If the game folder has <code>{win ? 'Uninstall The Zille War.bat' : 'uninstall-the-zille-war.sh'}</code>, run it (when it says you can delete the “moddingkit” save folder: don’t). Otherwise delete these from the game folder, those that exist:</p>
+          <p>If the game folder has this file, run it:</p>
+          <Copy text={win ? 'Uninstall The Zille War.bat' : 'uninstall-the-zille-war.sh'} kind="path" />
+          <p>When it asks whether to delete the “moddingkit” save folder, say no.</p>
+          <p>Otherwise, delete these from the game folder (the ones that exist):</p>
           <ul>
-            <li><code>version.dll</code>, <code>dobby.dll</code></li>
-            <li>the folders <code>MelonLoader</code>, <code>Mods</code>, <code>Plugins</code>, <code>UserData</code>, <code>UserLibs</code></li>
-            <li><code>{['LICENSES', 'MelonLoader-LICENSE.md'].join(sep)}</code>, <code>{['LICENSES', 'SuzerainModdingKit-LICENSE.txt'].join(sep)}</code></li>
+            <li><code>version.dll</code> and <code>dobby.dll</code></li>
+            <li>the folders <code>MelonLoader</code>, <code>Mods</code>, <code>Plugins</code>, <code>UserData</code> and <code>UserLibs</code></li>
+            <li>in the <code>LICENSES</code> folder: <code>MelonLoader-LICENSE.md</code> and <code>SuzerainModdingKit-LICENSE.txt</code></li>
             <li><code>README - The Zille War.txt</code></li>
           </ul>
           <p>Saves from Zille War 3.1 carry over to the new Zille War.</p>
         </details></li>
-      <li><b>Download the Story Kit:</b> <a class="btn primary small" href={STORY_KIT} download>Download Suzerain-Story-Kit.zip</a>
-        <span class="hint">The same zip players install from Nexus Mods (“Suzerain Story Kit”).</span></li>
-      <li><b>Open the game folder.</b> In Steam, open your <b>Library</b>, right-click <b>Suzerain</b>, then choose <b>Manage</b> → <b>Browse local files</b>. A folder opens; it holds <code>Suzerain.exe</code>. It is usually:
-        <Copy text={gameDir} />
-        {#if !win}<span class="hint">On a Steam Deck it is <code>/home/deck/.local/share/Steam/steamapps/common/Suzerain</code>. With Steam from Flathub: <code>~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Suzerain</code>. A game on another drive is in that drive’s Steam library, under <code>steamapps/common/Suzerain</code>.</span>
-        {:else}<span class="hint">A game on another drive is in that drive’s Steam library, under <code>steamapps\common\Suzerain</code>.</span>{/if}</li>
+      <li><b>Download the Story Kit.</b> It is the same zip players install from Nexus Mods.
+        <div class="act"><a class="btn primary small" href={STORY_KIT} download>Download Suzerain-Story-Kit.zip</a></div></li>
+      <li><b>Find the game folder.</b> In Steam, open your <b>Library</b>, right-click <b>Suzerain</b>, then choose <b>Manage</b> → <b>Browse local files</b>. The folder that opens holds <code>Suzerain.exe</code>. It is usually:
+        <Copy text={gameDir} kind="path" />
+        {#if win}
+          <details class="more"><summary>Game on another drive?</summary>
+            <p>It is in that drive’s Steam library, for example:</p>
+            <Copy text={'D:\\SteamLibrary\\steamapps\\common\\Suzerain'} kind="path" />
+          </details>
+        {:else}
+          <details class="more"><summary>Steam Deck, Flathub Steam or another drive?</summary>
+            <p><OsTag os="deck" /></p>
+            <Copy text="/home/deck/.local/share/Steam/steamapps/common/Suzerain" kind="path" />
+            <p><OsTag os="linux" text="Steam from Flathub" /></p>
+            <Copy text="~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Suzerain" kind="path" />
+            <p><b>Another drive:</b> that drive’s Steam library, then <code>steamapps/common/Suzerain</code>.</p>
+          </details>
+        {/if}</li>
       {#if win}
-        <li><b>Extract the zip into that folder.</b> Right-click <code>Suzerain-Story-Kit.zip</code> in your Downloads folder → <b>Extract All…</b> → <b>Browse…</b> → choose the game folder from the step above → <b>Select Folder</b> → <b>Extract</b>. If Windows asks whether to replace files, choose <b>Replace</b>.</li>
+        <li><b>Extract the zip into the game folder.</b>
+          <ol class="sub">
+            <li>In your Downloads folder, right-click <code>Suzerain-Story-Kit.zip</code> → <b>Extract All…</b></li>
+            <li>Click <b>Browse…</b>, paste the game folder’s path into the address bar, then click <b>Select Folder</b> → <b>Extract</b>.</li>
+            <li>If Windows asks about files that already exist, choose <b>Replace</b>.</li>
+          </ol></li>
       {:else}
-        <li><b>Extract the zip into that folder.</b> {#if os === 'linux'}On a Steam Deck, switch to <b>Desktop Mode</b> first (Steam button → Power → Switch to Desktop).{' '}{/if}Open the zip with your file manager and extract everything into the game folder, or in a terminal:
-          <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} /></li>
+        <li><b>Extract the zip into the game folder.</b>
+          {#if os === 'linux'}<p class="hint"><OsTag os="deck" /> Switch to <b>Desktop Mode</b> first: Steam button → Power → Switch to Desktop.</p>{/if}
+          In a terminal:
+          <Copy text={`unzip -o ~/Downloads/Suzerain-Story-Kit.zip -d ${gameDir}`} kind="command" />
+          Or open the zip with your file manager and extract everything into the game folder.</li>
       {/if}
       <li><b>Check the result.</b> <code>version.dll</code> must sit right next to <code>Suzerain.exe</code>, with the folders <code>KitLoader</code> and <code>StoryMods</code> beside it:
         <pre class="tree">Suzerain{sep}
 ├─ Suzerain.exe
 ├─ <b>version.dll</b>
-├─ <b>KitLoader{sep}</b>      (the runtime is KitLoader{sep}Mods{sep}ModKit.Runtime.dll)
+├─ <b>KitLoader{sep}</b>
 ├─ <b>StoryMods{sep}</b>
 └─ README - Suzerain Story Kit.txt</pre>
-        <span class="hint">If you see a folder <code>Suzerain-Story-Kit</code> with these inside it instead, move its contents up into the game folder.</span></li>
+        <span class="hint">See a folder <code>Suzerain-Story-Kit</code> with these inside it instead? Move its contents up into the game folder.</span></li>
       {#if !win}
-        <li><b>Tell Proton to load it.</b> In Steam, right-click <b>Suzerain</b> → <b>Properties…</b> → <b>General</b>. Paste this into the <b>Launch Options</b> box at the bottom, then close the window (it saves by itself):
-          <Copy text={LAUNCH} />
-          <span class="hint">Without it, Proton ignores <code>version.dll</code> and the game starts without mods. If the box already has something with <code>%command%</code>, put <code>WINEDLLOVERRIDES="version=n,b"</code> in front of it.</span></li>
+        <li><b>Tell Proton to load it.</b>
+          <ol class="sub">
+            <li>In Steam, right-click <b>Suzerain</b> → <b>Properties…</b> → <b>General</b>.</li>
+            <li>Paste this into the <b>Launch Options</b> box at the bottom:
+              <Copy text={LAUNCH} /></li>
+            <li>Close the window. It saves by itself.</li>
+          </ol>
+          <span class="hint">Without it, Proton ignores <code>version.dll</code> and the game starts without mods. If the box already has a line with <code>%command%</code>, put <code>WINEDLLOVERRIDES="version=n,b"</code> in front of it.</span></li>
       {/if}
     </ol>
     <label class="check"><input type="checkbox" checked={steps[0]} onchange={e => tick('kit', (e.target as HTMLInputElement).checked)} /> I’ve done this</label>
@@ -144,15 +184,15 @@
   <section class="step" class:done={steps[1]} id="start">
     <h2><span class="num">2</span>Start the game once</h2>
     <ol class="do">
-      <li><b>Start Suzerain from Steam</b> as usual{#if !win}{' '}(on a Steam Deck, Game Mode is fine){/if}.</li>
-      <li><b>Wait for the main menu.</b> The first start takes longer, about one to two minutes, while KitLoader prepares itself from your copy of the game. No window shows this. It happens once, and once more after each game update.</li>
-      <li><b>Check the main menu.</b> In the top-left corner of the screen, a small label says <b>Suzerain Story Kit {KIT}</b>, followed by your story mods. Then you can quit.</li>
+      <li><b>Start Suzerain from Steam</b> as usual.{#if !win}{' '}<OsTag os="deck" text="Game Mode is fine" />{/if}</li>
+      <li><b>Wait for the main menu.</b> The first start takes one to two minutes longer while KitLoader prepares itself. Nothing shows this. It happens once, and again after each game update.</li>
+      <li><b>Check the main menu.</b> A small label in the top-left corner says <b>Suzerain Story Kit {KIT}</b>, followed by your story mods. Then you can quit.</li>
     </ol>
-    <p>While the game starts, the runtime writes <code>game-index.json</code> and one <code>dialogue-index-….json</code> per story into the <code>StoryMods</code> folder. They describe <i>your</i> copy of the game (characters, places, turns, values and its own texts), so this editor can offer them in its lists. They stay on your computer.</p>
-    <details class="more"><summary>No “Suzerain Story Kit” line on the main menu?</summary>
+    <p>While the game starts, the kit writes a few files into the <code>StoryMods</code> folder. They describe <i>your</i> copy of the game: its characters, places, turns, values and texts. The editor uses them for its lists. They stay on your computer.</p>
+    <details class="more"><summary>No “Suzerain Story Kit” label on the main menu?</summary>
       <ul>
-        <li>Open <code>KitLoader.log</code> in the game folder: it says what went wrong. <code>KitLoader.prev.log</code> is the start before.</li>
-        <li><b>No <code>KitLoader.log</code> at all:</b> <code>version.dll</code> isn’t next to <code>Suzerain.exe</code>, an antivirus removed it{#if !win}, or the launch option from step 1 is missing{/if}.</li>
+        <li>Open <code>KitLoader.log</code> in the game folder. It says what went wrong. <code>KitLoader.prev.log</code> is the start before.</li>
+        <li><b>No <code>KitLoader.log</code> at all?</b> Then <code>version.dll</code> isn’t next to <code>Suzerain.exe</code>, or an antivirus removed it{#if !win}, or the launch option from step 1 is missing{/if}.</li>
         <li>KitLoader runs only with Suzerain 4.0. After a game update, the first start is slow again.</li>
       </ul>
     </details>
@@ -186,26 +226,35 @@
       {/if}
       <p>After a game update, start the game once more and pick the files here again.</p>
     {:else}
-      <p>Give the editor the files the game wrote in step 2. They are in the <code>StoryMods</code> folder in the game folder:</p>
-      <Copy text={inGame('StoryMods')} />
+      <p>Give the editor the files the game wrote in step 2. It reads a copy of them; nothing is changed.</p>
     {/if}
+    <ol class="do">
+      <li><b>Copy the path of the StoryMods folder:</b>
+        <Copy text={inGame('StoryMods')} kind="path" />
+        <span class="hint">Game somewhere else? Use that game folder, then <code>StoryMods</code>.</span></li>
+      <li><b>Click {app.index ? 'Pick the files again…' : 'Pick the files…'}</b> below. A file window opens.</li>
+      <li><b>Go to the folder.</b>
+        {#if win}<OsTag os="windows" /> Paste the path into the address bar at the top, then press <kbd>Enter</kbd>.
+        {:else}<OsTag os="linux" /> Press <kbd>Ctrl</kbd>+<kbd>L</kbd>, paste the path, then press <kbd>Enter</kbd>. The <code>.local</code> folder is hidden, so this is the quickest way.{/if}</li>
+      <li><b>Select all the files</b> with <kbd>Ctrl</kbd>+<kbd>A</kbd>, then click <b>Open</b>. Files the editor doesn’t need are ignored.</li>
+    </ol>
     <div class="row">
       <label class="btn" class:primary={!app.index}>{app.index ? 'Pick the files again…' : 'Pick the files…'}<input type="file" multiple accept=".json,application/json" class="vh" onchange={pickFile} /></label>
     </div>
     {#if loading}<p class="hint" role="status">{loading}</p>{/if}
     {#if err}<div class="callout bad" role="alert">{err}</div>{/if}
-    <table class="files">
-      <thead><tr><th>File in StoryMods</th><th>What it is for</th></tr></thead>
-      <tbody>
-        <tr><td><code>game-index.json</code></td><td><b>Needed.</b> The characters, places, turns and values of your game.</td></tr>
-        <tr><td><code>dialogue-index-StoryPack_Rizia.json</code>, <code>dialogue-index-StoryPack_Main.json</code> (Sordland), …</td><td>One per story. Needed to change the game’s own conversations, texts and decrees.</td></tr>
-        <tr><td><code>records-StoryPack_Rizia.json</code>, <code>records-StoryPack_Main.json</code>, …</td><td>One per story. Every record of the game, for <b>Game records</b> (Story Kit 0.3.0 and later).</td></tr>
-        <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map. The runtime writes it with the game index when the game first starts with the kit, from the game’s own files.</td></tr>
-      </tbody>
-    </table>
-    <p class="hint">In the file window, open the <code>StoryMods</code> folder, select all its files (<kbd>Ctrl</kbd>+<kbd>A</kbd>) and click Open; other files are ignored. The editor only reads a copy of them, which works in every browser wherever the game is installed. Your mod never contains these files or the game’s text.</p>
-    {#if !win}<p class="hint">Can’t see the <code>.local</code> folder in the file window? Press <kbd>Ctrl</kbd>+<kbd>H</kbd> to show hidden folders, or <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path.</p>
-    {:else}<p class="hint">In the file window, you can paste the folder’s path into the address bar at the top.</p>{/if}
+    <details class="more"><summary>What are these files?</summary>
+      <table class="files">
+        <thead><tr><th>File in StoryMods</th><th>What it is for</th></tr></thead>
+        <tbody>
+          <tr><td><code>game-index.json</code></td><td><b>Needed.</b> The characters, places, turns and values of your game.</td></tr>
+          <tr><td><code>dialogue-index-StoryPack_Rizia.json</code><br /><code>dialogue-index-StoryPack_Main.json</code> (Sordland)<br />…</td><td>One per story. Needed to change the game’s own conversations, texts and decrees.</td></tr>
+          <tr><td><code>records-StoryPack_Rizia.json</code><br /><code>records-StoryPack_Main.json</code><br />…</td><td>One per story. Every record of the game, for <b>Game records</b>. Written by Story Kit 0.3.0 and later.</td></tr>
+          <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map, read from the game’s own files.</td></tr>
+        </tbody>
+      </table>
+      <p>Your mod never contains these files or the game’s text.</p>
+    </details>
   </section>
 
   {#if app.index}
@@ -224,31 +273,37 @@
   <h2 class="ref" id="reference">Good to know</h2>
 
   <h3>Where mods go, and how to install one</h3>
-  <p>Each story mod is a folder in <code>StoryMods</code> with a <code>mod.json</code> directly inside it:</p>
-  <Copy text={inGame('StoryMods', 'the-mod', 'mod.json')} />
+  <p>Each story mod is a folder in <code>StoryMods</code>, with a <code>mod.json</code> directly inside it:</p>
+  <Copy text={inGame('StoryMods', 'the-mod', 'mod.json')} kind="path" />
   <ul class="plain">
-    <li><b>A mod zip with a <code>StoryMods</code> folder inside</b> (like The Zille War from Nexus Mods): extract it into the game folder.</li>
-    <li><b>A mod zip with just the mod’s folder</b> (as this editor downloads them): extract it into the <code>StoryMods</code> folder.</li>
-    <li>Then start the game. The main menu line lists the story mods that loaded.</li>
+    <li><b>A zip with a <code>StoryMods</code> folder inside</b>, like The Zille War from Nexus Mods: extract it into the game folder.</li>
+    <li><b>A zip with just the mod’s folder</b>, as this editor downloads them: extract it into the <code>StoryMods</code> folder.</li>
+    <li>Then start the game. The label on the main menu lists the story mods that loaded.</li>
     <li>To update a mod, delete its old folder first, then extract the new one.</li>
   </ul>
 
   <h3>Turn mods off without uninstalling</h3>
   <ul class="plain">
-    <li><b>One mod:</b> move its folder out of <code>StoryMods</code> (for example to your Desktop). Move it back to turn it on.</li>
-    <li><b>All mods:</b> create an empty file named <code>disabled</code> (no extension) in the <code>KitLoader</code> folder, or add <code>--kitloader-off</code> to the game’s launch options{#if !win}{' '}(after <code>%command%</code>){/if}. Delete the file or remove the option to turn them back on.</li>
+    <li><b>One mod:</b> move its folder out of <code>StoryMods</code>, for example to your Desktop. Move it back to turn it on.</li>
+    <li><b>All mods:</b> create an empty file named <code>disabled</code>, with no extension, in the <code>KitLoader</code> folder. Delete it to turn them back on.</li>
+    <li><b>All mods, from Steam:</b> add <code>--kitloader-off</code> to the game’s launch options{#if !win}, after <code>%command%</code>{/if}. Remove it to turn them back on.</li>
     <li>A campaign played with a story mod should be continued with it.</li>
   </ul>
 
-  <h3>The load report and the logs</h3>
-  <table class="files">
-    <tbody>
-      <tr><td><code>{inGame('StoryMods', 'load-report.json')}</code></td><td>Written at every start: what each story mod loaded, and what was skipped and why. <a href="#/test">Test in game</a>, step 4, explains it.</td></tr>
-      <tr><td><code>{inGame('KitLoader.log')}</code></td><td>KitLoader’s log of the last start. It should contain “Mods are running.” and “Load report written”. <code>KitLoader.prev.log</code> is the start before.</td></tr>
-      <tr><td>{#if win}<code>%USERPROFILE%\AppData\LocalLow\Torpor Games\Suzerain</code>{:else}<code>&lt;Steam library&gt;/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain</code>{/if}</td><td>Your saves. Installing or uninstalling never touches them; back them up before modding, as with any mod.</td></tr>
-    </tbody>
-  </table>
-  <p class="hint">Please report problems with <code>KitLoader.log</code> and <code>load-report.json</code>.</p>
+  <h3>The load report, the logs and your saves</h3>
+  <dl class="paths">
+    <dt>Load report</dt>
+    <dd><Copy text={inGame('StoryMods', 'load-report.json')} kind="path" />
+      Written at every start: what each story mod loaded, and what was skipped and why. <a href="#/test">Test in game</a>, step 4, explains it.</dd>
+    <dt>KitLoader’s log</dt>
+    <dd><Copy text={inGame('KitLoader.log')} kind="path" />
+      The log of the last start. It should contain “Mods are running.” and “Load report written”. <code>KitLoader.prev.log</code>, next to it, is the start before.</dd>
+    <dt>Your saves</dt>
+    <dd>{#if win}<Copy text={'%USERPROFILE%\AppData\LocalLow\Torpor Games\Suzerain'} kind="path" />
+      {:else}<Copy text="<Steam library>/steamapps/compatdata/1207650/pfx/drive_c/users/steamuser/AppData/LocalLow/Torpor Games/Suzerain" kind="path" />{/if}
+      Installing or uninstalling never touches them. Back them up before modding, as with any mod.</dd>
+  </dl>
+  <p class="hint">Reporting a problem? Please attach <code>KitLoader.log</code> and <code>load-report.json</code>.</p>
 
   <h3>Uninstall</h3>
   <p>Close the game, then delete these from the game folder:</p>
@@ -308,5 +363,16 @@
   .plain li { margin: .35rem 0; }
   @media (max-width: 640px) { .files td:first-child { width: auto; } }
   .update ol.do { margin: .4rem 0; }
+  .seg button { display: inline-flex; align-items: center; gap: .4rem; }
+  @media (max-width: 560px) {
+    .seg { display: flex; flex-direction: column; width: 100%; }
+    .seg button { justify-content: flex-start; }
+    .seg button + button { border-left: none; border-top: 1px solid var(--field-line); }
+  }
+  .act { margin: .45rem 0 .2rem; }
+  .sub { margin: .35rem 0 .2rem; padding-left: 1.3rem; list-style: lower-alpha; }
+  .sub li { margin: .3rem 0; }
+  .paths dt { font-weight: 650; margin-top: .9rem; }
+  .paths dd { margin: 0; }
   .update p { margin: .3rem 0; }
 </style>

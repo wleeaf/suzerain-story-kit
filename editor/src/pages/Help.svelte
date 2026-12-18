@@ -2,6 +2,8 @@
   // Help: how to do the common things, the words, questions. #/help/<topic> opens it at a topic (the search in the top
   // bar lists them: lib/search.ts HELP_TOPICS).
   import OpenMod from '../components/OpenMod.svelte';
+  import Copy from '../components/Copy.svelte';
+  import OsTag from '../components/OsTag.svelte';
   import { route } from '../lib/router.svelte.ts';
   import { WIZARDS } from '../lib/wizards/index.ts';
   import { openWizard } from '../lib/workbench.svelte.ts';
@@ -44,7 +46,12 @@
     <section id="help-use-my-own-music-or-sounds"><h3>Use my own music or sounds?</h3>
       <p>Upload Ogg Vorbis (.ogg) or WAV files under <a href="#/write/audio">Music and sounds</a>. They are then listed first wherever you pick music or a sound: “Play music” and “Play sound” in a change, a conversation’s music, a war’s map music. Music plays once, then loops; for a separate loop, upload a second file named like the first with <code>_Loop</code> at the end. MP3 doesn’t work in the game: save it as Ogg.</p></section>
     <section id="help-put-my-mod-in-the-game-and-test-it"><h3>Put my mod in the game and test it?</h3>
-      <p>Download the zip (<b>Download</b> in the top bar, or <a href="#/test">Test in game</a>, step 2). Unzip it into the <code>StoryMods</code> folder in the game folder, so that <code>StoryMods/&lt;your mod&gt;/mod.json</code> exists. Start a new campaign; <a href="#/test">Test in game</a> lists where to find each part of your mod.</p></section>
+      <ol>
+        <li>Download the zip: <b>Download</b> in the top bar, or <a href="#/test">Test in game</a>, step 2.</li>
+        <li>Extract it into the <code>StoryMods</code> folder in the game folder, so that this file exists:
+          <Copy text={'StoryMods/<your mod>/mod.json'} kind="path" /></li>
+        <li>Start a new campaign. <a href="#/test">Test in game</a> lists where to find each part of your mod.</li>
+      </ol></section>
   </div>
 
   <h2>Words</h2>
@@ -62,19 +69,28 @@
     <dt>Turn and step</dt><dd>The game moves in turns, and each turn in steps. Each step opens a few things on the map.</dd>
     <dt>Event</dt><dd>One of the game’s own conversations, decisions or bills. You place yours next to one of them.</dd>
     <dt>Map place</dt><dd>Where a conversation’s icon sits on the map.</dd>
-    <dt>Runtime</dt><dd>The small mod (<code>ModKit.Runtime.dll</code>, in <code>KitLoader/Mods</code>) that loads story mods into the game.</dd>
+    <dt>Runtime</dt><dd>The part of the Story Kit that loads story mods into the game: <code>ModKit.Runtime.dll</code>, in the <code>KitLoader</code> folder.</dd>
     <dt>Story Kit</dt><dd>The Suzerain Story Kit: what players install once to play story mods. It holds <b>KitLoader</b>, the mod loader that lets the game load the runtime, and the runtime itself.</dd>
-    <dt>Load report</dt><dd>The file <code>StoryMods/load-report.json</code>, written at every start, that says what loaded.</dd>
+    <dt>Load report</dt><dd>The file <code>load-report.json</code> in <code>StoryMods</code>. The game writes it at every start; it says what loaded.</dd>
   </dl>
 
   <h2>Questions</h2>
   <div class="qa">
     <section id="help-where-is-the-game-folder"><h3>Where is the game folder?</h3>
-      <p>In Steam, right-click Suzerain → Manage → Browse local files. It is usually <code>C:\Program Files (x86)\Steam\steamapps\common\Suzerain</code> on Windows and <code>~/.local/share/Steam/steamapps/common/Suzerain</code> on Linux and Steam Deck. <a href="#/setup">Set up</a> has every step.</p></section>
+      <p>In Steam, right-click <b>Suzerain</b> → <b>Manage</b> → <b>Browse local files</b>. It is usually:</p>
+      <p><OsTag os="windows" /></p>
+      <Copy text={'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Suzerain'} kind="path" />
+      <p><OsTag os="linux" text="Linux and Steam Deck" /></p>
+      <Copy text="~/.local/share/Steam/steamapps/common/Suzerain" kind="path" />
+      <p><a href="#/setup">Set up</a> lists other places, such as another drive or Flathub Steam.</p></section>
     <section id="help-does-it-work-on-a-mac"><h3>Does it work on a Mac?</h3>
-      <p>No. The Story Kit’s loader is a Windows program; it runs on Windows 10 and 11, and on Linux and Steam Deck through Proton.</p></section>
+      <p>No. The Story Kit’s loader is a Windows program. It runs on <OsTag os="windows" text="Windows 10 and 11" />, and through Proton on <OsTag os="linux" /> and <OsTag os="deck" />.</p></section>
     <section id="help-how-do-i-turn-mods-off"><h3>How do I turn mods off?</h3>
-      <p>One mod: move its folder out of <code>StoryMods</code>. All of them: create an empty file named <code>disabled</code> in the <code>KitLoader</code> folder. <a href="#/setup">Set up</a> also says how to uninstall.</p></section>
+      <ul>
+        <li><b>One mod:</b> move its folder out of <code>StoryMods</code>.</li>
+        <li><b>All of them:</b> create an empty file named <code>disabled</code> in the <code>KitLoader</code> folder.</li>
+      </ul>
+      <p><a href="#/setup">Set up</a> also says how to uninstall.</p></section>
     <section id="help-where-is-my-work-saved"><h3>Where is my work saved?</h3>
       <p>In this browser, automatically. Clearing your browser data deletes it, so download your mod now and then (Test in game, step 2): the zip is your backup, pictures, music and sounds included.</p>
       <OpenMod /></section>

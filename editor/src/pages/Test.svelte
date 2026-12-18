@@ -7,6 +7,7 @@
   import { scheduleOf, storyName } from '../lib/gameindex.ts';
   import Problems from '../components/Problems.svelte';
   import Copy from '../components/Copy.svelte';
+  import OsTag from '../components/OsTag.svelte';
   import { osPath } from '../lib/paths.ts';
   import type { Anchor, Item, Mod } from '../lib/model.ts';
   import { typeById } from '../lib/types/index.ts';
@@ -166,27 +167,35 @@
   <section class="step">
     <div class="body">
       <h2><span class="num">2</span>Put your mod in the StoryMods folder</h2>
-      <ol>
-        <li><button class="primary" onclick={download} disabled={!out || busy}>Download {app.mod.id}-{app.mod.version}.zip</button>
+      <ol class="do">
+        <li><b>Download your mod.</b>
+          <div class="act"><button class="primary" onclick={download} disabled={!out || busy}>Download {app.mod.id}-{app.mod.version}.zip</button></div>
+          {#if !out}<span class="hint block">Connect your game first (<a href="#/setup">Set up</a>, step 3): the editor needs it to build the mod.</span>{/if}
           {#if saveErr}<div class="callout bad">{saveErr}</div>{/if}</li>
-        <li>Extract the zip into the <code>StoryMods</code> folder in the game folder. It holds one folder, <code>{app.mod.id}</code>.
-          <Copy text={storyMods} />
-          <span class="hint block">That is Steam’s usual place. A game on another drive or in Flatpak Steam is elsewhere: see <a href="#/setup">Set up</a>, step 1.</span>
-          {#if app.setup.os === 'windows'}<p>Right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → paste the path above into the address bar → <b>Select Folder</b> → <b>Extract</b>.</p>
-          {:else}<p>Open the zip with your file manager and extract it there (press <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path above, since <code>.local</code> is hidden), or in a terminal:</p>
-            <Copy text={`unzip -o ~/Downloads/${app.mod.id}-${app.mod.version}.zip -d ${storyMods}`} />{/if}
-          <p>It should look like this:</p>
+        <li><b>Updating it?</b> Delete the old <code>{app.mod.id}</code> folder in <code>StoryMods</code> first. New mod? Skip this.</li>
+        <li><b>Extract the zip into the StoryMods folder:</b>
+          <Copy text={storyMods} kind="path" />
+          <span class="hint block">That is Steam’s usual place. Game somewhere else? See <a href="#/setup">Set up</a>, step 1.</span>
+          {#if app.setup.os === 'windows'}
+            <p><OsTag os="windows" /> Right-click the zip → <b>Extract All…</b> → <b>Browse…</b> → paste the path above into the address bar → <b>Select Folder</b> → <b>Extract</b>.</p>
+          {:else}
+            <p><OsTag os="linux" /> In a terminal:</p>
+            <Copy text={`unzip -o ~/Downloads/${app.mod.id}-${app.mod.version}.zip -d ${storyMods}`} kind="command" />
+            <p class="hint">Or open the zip with your file manager and extract it there. Press <kbd>Ctrl</kbd>+<kbd>L</kbd> and paste the path, since <code>.local</code> is hidden.</p>
+          {/if}</li>
+        <li><b>Check the result.</b> The zip holds one folder, <code>{app.mod.id}</code>, with <code>mod.json</code> directly inside it:
           <pre class="tree">{osPath('Suzerain/')}
 └─ {osPath('StoryMods/')}
    ├─ game-index.json
    └─ <b>{osPath(`${app.mod.id}/`)}</b>
-      ├─ mod.json
+      ├─ <b>mod.json</b>
       ├─ project.modkit.json
-      └─ {osPath('data/')}</pre>
-        </li>
+      └─ {osPath('data/')}</pre></li>
       </ol>
-      <div class="callout warn"><b>Check for a doubled folder.</b> Some unzip tools make <code>{osPath(`StoryMods/${app.mod.id}/${app.mod.id}/mod.json`)}</code>, or a folder named after the zip. The file <code>mod.json</code> must be directly inside <code>{osPath(`StoryMods/${app.mod.id}/`)}</code>.</div>
-      <p class="hint">Updating your mod later? Delete the old <code>{app.mod.id}</code> folder first, then copy the new one in.</p>
+      <div class="callout warn"><p><b>Watch for a doubled folder.</b> Some unzip tools make one more folder, named after the mod or the zip:</p>
+        <Copy text={osPath(`StoryMods/${app.mod.id}/${app.mod.id}/mod.json`)} kind="path" />
+        <p>Then the game doesn’t find your mod. Move the inner folder up one level, so that this exists:</p>
+        <Copy text={osPath(`StoryMods/${app.mod.id}/mod.json`)} kind="path" /></div>
     </div>
   </section>
 
@@ -215,7 +224,9 @@
   <section class="step">
     <div class="body">
       <h2><span class="num">4</span>Didn’t show up? Read the load report</h2>
-      <p>Each time the game starts, it writes <code>{osPath('StoryMods/load-report.json')}</code> in the game folder: what it loaded from every mod and what went wrong. Choose that file and this page explains it.</p>
+      <p>Each time the game starts, it writes a load report: what it loaded from every mod, and what went wrong. It is here, in the game folder:</p>
+      <Copy text={osPath('StoryMods/load-report.json')} kind="path" />
+      <p>Choose that file and this page explains it.</p>
       <label class="btn">Choose load-report.json…<input type="file" accept=".json" class="vh" onchange={readReport} /></label>
       {#if reportErr}<div class="callout bad">{reportErr}</div>{/if}
       {#if report}
@@ -232,7 +243,7 @@
       {/if}
       <h3>Other things to check</h3>
       <ul>
-        <li>Is the Suzerain Story Kit installed: <code>version.dll</code> next to <code>Suzerain.exe</code>, and <code>ModKit.Runtime.dll</code> in <code>{osPath('KitLoader/Mods')}</code>? Does the main menu show “Suzerain Story Kit” in the top-left corner? On Linux or Steam Deck, is the launch option set? (<a href="#/setup">Set up</a>, step 1)</li>
+        <li><b>Is the Story Kit installed?</b> The main menu shows “Suzerain Story Kit” in the top-left corner, and <code>version.dll</code> sits next to <code>Suzerain.exe</code>.{#if app.setup.os !== 'windows'}{' '}<OsTag os="linux" /> Is the launch option set?{/if} See <a href="#/setup">Set up</a>, step 1.</li>
         <li>No load report at all? KitLoader didn’t start the runtime. <code>KitLoader.log</code> in the game folder says why.</li>
         <li>Did you play to the right turn, in a campaign of {story}?</li>
         <li>Does it have a rule (“Only available if”, “Publish when”, …) that was false at that point?</li>
@@ -264,6 +275,10 @@
   .tree b { color: var(--accent-2); }
   .hint { color: var(--muted); font-size: .9rem; }
   .hint.block { display: block; margin-top: .3rem; }
+  .act { margin: .45rem 0 .2rem; }
+  .do { padding-left: 1.4rem; }
+  .do > li { margin: .9rem 0; }
+  .callout p { margin: .3rem 0; }
   table { margin: .9rem 0; }
   td:first-child { font-weight: 600; }
   .callout ul { margin: .35rem 0 0; padding-left: 1.1rem; }
