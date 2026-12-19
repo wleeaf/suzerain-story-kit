@@ -3,7 +3,7 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-20)
 
 ### For players
 

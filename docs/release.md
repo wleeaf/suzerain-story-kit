@@ -74,6 +74,42 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## Release 0.4.0 (2026-12-20)
+
+Code in story mods (the Story Kit API 1, Roslyn in `KitLoader/Mods/libs`), mod settings, pictures that replace the
+game's own (portrait packs), and the editor's Code page; what changed is in `CHANGELOG.md`. KitLoader is unchanged
+(0.1.0). New files only under `KitLoader/Mods/libs` (Roslyn 4.4, `StoryKit.Api.dll` and its XML docs) and their
+licences, so extract-over updates load nothing twice. The Zille War zip is the released 2.0.2 (built again: same bytes).
+
+Built from modkit 0f19794, loader 296760b, zille-war ecfeded; game index 4.0.0.1.218; war index `cd9a520abf00…`.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.4.0.zip | 40,449,161 | 3b2899cbbea7d2b395e3c1d466fb5d90124daa0b1caba3779f54aa1079b4b29b |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 893,952 | 5a0406319fd1a987e91f883c4348a3a3e0a489f0b4efab018a0ba00c713889f1 |
+| in the kit: KitLoader/Mods/libs/StoryKit.Api.dll | 39,424 | bf5678023aec1318fdadec62258915bbc10334c623cd801626ccc26e94633546 |
+
+VirusTotal (2026-12-20): kit zip 0 / 53 (uploaded; 13 timeouts on the 39 MB zip), ModKit.Runtime.dll 0 / 68,
+StoryKit.Api.dll 0 / 69 (both uploaded); the Roslyn DLLs are Microsoft's, known 0 / 71. The kit ships no `.exe`.
+
+Checks before release, on a clean checkout of 0f19794: MergeTest `--selftest` 697 passed; CodeTest 57 checks and every
+example compiled against the game (17 patches fenced in unbound, 2 in more-decree-slots); InteropCheck 1261
+references, 0 missing; editor `npm test` 0 failed, `npm run check` 0 errors; the editor's six e2e suites in Google
+Chrome and Firefox at 1422 px (1.35 scale) and 390 px, all passed, screenshots looked at.
+
+In the game (headless, isolated copies; the player's saves kept `94e3bc3fe383032a`):
+- **As a player updates:** the 0.4.0 zip extracted over a 0.3.0 install with The Zille War 2.0.2: KitLoader loads
+  ModKit Runtime 0.4.0; early-loan's code compiled (4.1 s) and its Turn 3 decision opened, "Take" gave the loan with
+  the code's effect, the game went on to Turn 4; a converted portrait pack had 366/366 pictures ready.
+- **Examples:** early-loan, better-call-beatrice (Rumburg's summit at Turn 9, the Queen's call at Turn 10),
+  more-decree-slots (the panel says "up to 6 decrees" with the setting at 6), speech (Wine's partial speech API:
+  warnings, still reads), variable-desk (the window over the map, 193 variables for "Budget"), unbound (every feature
+  patched, notices on screen), reason-about-reforms (12/12 conversation edits; Gloria, Albin, Isabel recover),
+  investigate-everyone (6/6; Turns 7 to 9 through all three investigations).
+- **Portrait packs** converted with `tools/convert-asset-mod.py` (Photographic Portraits, Realistic Portraits, Karl
+  Greiser's restoration, Suzermoe; the Photographic pack played): the president's layered portrait shows the pack's
+  pictures in place, and the log has the replaced character portraits (p_bernard and others) loaded.
+
 ## The Zille War 2.0.2 (2026-12-19)
 
 A mod-only release; the kit stays 0.3.0 (the zip on the site is still `601667d6…`). Built with `release/build.sh` from
