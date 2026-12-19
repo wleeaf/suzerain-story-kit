@@ -75,6 +75,10 @@ only what the pack changed. Pictures the game
 draws from its scenes rather than loading by name (some interface art) can't be replaced this way; the converter
 can't tell, so check the converted pack in the game.
 
+**Whose work it is.** A converted pack is still its author's pictures or translation: convert it for your own game,
+and share the converted mod only if its author allows it (many packs' pages say they may not be re-uploaded; ask
+them, or point players to the original and to these tools).
+
 ## When the API has no word for it
 
 Use the game's code directly (see "Past the API" in [code.md](code.md)), as [more-decree-slots](../examples/more-decree-slots)
