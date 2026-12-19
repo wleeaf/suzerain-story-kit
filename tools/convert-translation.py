@@ -93,9 +93,6 @@ for start, n in _FORMS:
     if n == 4:
         INITIAL.add(chr(start + 2))
 
-TAG = re.compile(r"<[A-Za-z/#][^<>\n]*>")
-
-
 def visual_order(s):
     """Whether shaped Arabic is stored in visual order (written for a left-to-right component: words start with a final
     form and end with an initial one) rather than logical order."""
@@ -108,18 +105,46 @@ def visual_order(s):
     return visual > logical
 
 
+ATOM = re.compile(r"<[A-Za-z/#][^<>\n]*>|\{\d+(?:[,:][^{}]*)?\}")
+
+
 def to_logical(s):
-    """A visual-order text as TextMeshPro's right-to-left layout wants it: the whole text turned round, tags kept."""
-    parts = []
-    pos = 0
-    for m in TAG.finditer(s):
+    """A visual-order text as TextMeshPro's right-to-left layout wants it: the whole text turned round, with tags and
+    format items ({0}) kept whole and each tag pair still opening before it closes."""
+    toks, pos = [], 0
+    for m in ATOM.finditer(s):
         if m.start() > pos:
-            parts.append(("t", s[pos:m.start()]))
-        parts.append(("g", m.group(0)))
+            toks.append(["t", s[pos:m.start()]])
+        toks.append(["a", m.group(0)])
         pos = m.end()
     if pos < len(s):
-        parts.append(("t", s[pos:]))
-    return "".join(p if k == "g" else p[::-1] for k, p in reversed(parts))
+        toks.append(["t", s[pos:]])
+    # pair tags: an opening tag and the closing tag of its name that follows it
+    stack = []
+    for i, (k, v) in enumerate(toks):
+        if k != "a" or not v.startswith("<"):
+            continue
+        name = re.match(r"</?([A-Za-z#]+)", v)
+        name = name.group(1).lower() if name else ""
+        if v.startswith("</"):
+            for j in range(len(stack) - 1, -1, -1):
+                if stack[j][1] == name:
+                    oi = stack.pop(j)[0]
+                    toks[oi].append(i)
+                    toks[i].append(oi)
+                    break
+        else:
+            stack.append((i, name))
+    out = []
+    for k, v, *pair in reversed(toks):
+        if k == "t":
+            out.append(v[::-1])
+        elif pair:
+            other = toks[pair[0]][1]
+            out.append(other)  # a closing tag now opens (its pair's text), an opening tag now closes
+        else:
+            out.append(v)
+    return "".join(out)
 
 
 # --- pack files ---
