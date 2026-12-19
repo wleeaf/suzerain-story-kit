@@ -38,6 +38,8 @@ static class CodeMods
         StoryKit.KitCore.Game = GameBridge.Instance;
         Story.Fragments = GameBridge.Instance;
         Keys.Input = GameBridge.Instance;
+        Game.Window = CodeScreen.Instance;
+        Ui.View = CodeScreen.Instance;
         StoryKit.KitCore.RuntimeError = s => Plugin.Log.Error("Story code: " + s);
         StoryKit.KitCore.OnDisabled = (o, where, msg) => Plugin.Problems.Add(new(o.Mod.Id, "code", $"its code was switched off in this session: it failed in {where} ({msg})."));
         AssemblyLoadContext.Default.Resolving += ResolveFromCode;
@@ -101,6 +103,8 @@ static class CodeMods
         }
         catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
         foreach (var e in Entries) Load(e);
+        // The settings the mods asked for in Start, written once for all of them.
+        try { Settings.FlushAll(); } catch (Exception x) { Plugin.Log.Warning("Story code: settings: " + x.Message); }
         HooksFor(Entries.Count > 0);
         // The saved-data variables the merge declared: the game keeps only declared variables in its saves.
         try
@@ -137,8 +141,10 @@ static class CodeMods
                 Plugin.Log.Error($"{m.Id}: code doesn't compile:\n  " + string.Join("\n  ", b.Errors));
                 return;
             }
-            Plugin.Log.Msg($"{m.Id}: code {(b.FromCache ? "from the cache" : $"compiled in {b.Milliseconds} ms")} ({m.CodeSources.Count} file(s)).");
+            var fenced = b.Fenced.Count > 0 ? $", {b.Fenced.Count} Harmony patch(es) fenced" : "";
+            Plugin.Log.Msg($"{m.Id}: code {(b.FromCache ? "from the cache" : $"compiled in {b.Milliseconds} ms")} ({m.CodeSources.Count} file(s){fenced}).");
             foreach (var w in b.Warnings.Take(5)) Plugin.Log.Warning($"{m.Id}: {w}");
+            foreach (var n in b.Notes) Plugin.Log.Warning($"{m.Id}: {n}");
         }
         var files = new List<string>();
         files.AddRange(m.CodeLibraries);
@@ -199,12 +205,21 @@ static class CodeMods
     public static void Update()
     {
         if (!_started) return;
+        try { CodeScreen.Update(); } catch (Exception x) { Plugin.Log.Error("Story code: " + x.Message); }
         for (int i = 0; i < Entries.Count; i++)
         {
             var e = Entries[i];
             if (e.Owner == null || e.Owner.Disabled || e.Updating.Count == 0) continue;
             foreach (var c in e.Updating) StoryKit.KitCore.Guard(e.Owner, $"{c.GetType().Name}.Update", c.Update);
         }
+    }
+
+    /// <summary>The game is closing: the mods' Game.Quitting, then their changed settings written.</summary>
+    public static void Quit()
+    {
+        if (!_started) return;
+        Game.FireQuitting();
+        Settings.FlushAll();
     }
 
     static void HooksFor(bool any)

@@ -63,7 +63,7 @@ public static class Plugin
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
         if (CodeMods.WithCode.Any())
             Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
-                typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLine2), typeof(CodeLine3));
+                typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLineContinue), typeof(CodeLine2), typeof(CodeLine3));
     }
 
     static void PtPatches()
@@ -114,6 +114,12 @@ public static class Plugin
         WarIndexStart.Update();
         HudSlots.Update();
         if (Playtest.Armed) { PtCardShot.Update(); Playtest.Update(); }
+    }
+
+    /// <summary>The game is closing (KitLoader's OnQuit).</summary>
+    public static void Quit()
+    {
+        try { CodeMods.Quit(); } catch (Exception e) { Log.Error("Story code: " + e.Message); }
     }
 }
 

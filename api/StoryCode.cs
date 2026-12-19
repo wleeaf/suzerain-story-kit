@@ -56,16 +56,25 @@ public sealed class ModInfo
     public override string ToString() => $"{Name} {Version}";
 }
 
-/// <summary>A mod's log: lines go to the game's log, marked with the mod's name.</summary>
+/// <summary>A mod's log: lines go to the game's log, marked with the mod's name. Safe to call from any thread (a
+/// background task, a timer, a network callback): lines are written one at a time, whole.</summary>
 public sealed class ModLog
 {
     readonly Action<int, string> _write;
+    readonly object _lock = new();
     internal ModLog(Action<int, string> write) => _write = write;
 
     /// <summary>A line of information.</summary>
-    public void Info(string message) => _write(0, message);
+    public void Info(string message) => Write(0, message);
     /// <summary>Something odd that the mod can live with.</summary>
-    public void Warn(string message) => _write(1, message);
+    public void Warn(string message) => Write(1, message);
     /// <summary>Something that went wrong.</summary>
-    public void Error(string message) => _write(2, message);
+    public void Error(string message) => Write(2, message);
+
+    void Write(int level, string message)
+    {
+        // Logging must never take the mod (or a background thread) down.
+        try { lock (_lock) _write(level, message ?? ""); }
+        catch { }
+    }
 }

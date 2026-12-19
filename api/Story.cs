@@ -202,9 +202,14 @@ public sealed class Line
     public string Id { get; }
     /// <summary>Where it is: "conversation", "narration" or "prologue" (the prologue and epilogue).</summary>
     public string Kind { get; }
+    /// <summary>Whether the game moves past this line by itself at once, so the player hardly sees it: its "Skip Read
+    /// Text" option, for a conversation line the player has read before. Only conversation lines: narrations and the
+    /// prologue move on by themselves after the reading time, and theirs is always false. A text-to-speech or
+    /// translation mod leaves these out.</summary>
+    public bool AutoAdvanced { get; }
 
-    internal Line(string speaker, string speakerName, string text, bool isPlayer, string id, string kind)
-    { Speaker = speaker ?? ""; SpeakerName = speakerName ?? ""; Text = text ?? ""; IsPlayer = isPlayer; Id = id ?? ""; Kind = kind ?? "conversation"; }
+    internal Line(string speaker, string speakerName, string text, bool isPlayer, string id, string kind, bool autoAdvanced = false)
+    { Speaker = speaker ?? ""; SpeakerName = speakerName ?? ""; Text = text ?? ""; IsPlayer = isPlayer; Id = id ?? ""; Kind = kind ?? "conversation"; AutoAdvanced = autoAdvanced; }
 
     /// <inheritdoc/>
     public override string ToString() => string.IsNullOrEmpty(Speaker) ? Text : $"{Speaker}: {Text}";

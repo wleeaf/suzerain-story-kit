@@ -10,6 +10,7 @@ public sealed class LoaderEntry : KitMod
     public override void OnInitialize() => Plugin.Initialize(new LoaderKitHost(this));
     public override void OnLateInitialize() => Plugin.LateInitialize();
     public override void OnUpdate() => Plugin.Update();
+    public override void OnQuit() => Plugin.Quit();
 }
 
 sealed class LoaderKitHost : IKitHost

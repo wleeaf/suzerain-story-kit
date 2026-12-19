@@ -83,13 +83,21 @@ static class CodeHooks
         return new Decision(data?.NameInDatabase, props?.Title, options, picked);
     }
 
+    // A conversation line the game moves past by itself: with its Skip Read Text option on, ConversationHandler's
+    // OnConversationLine calls OnContinue itself for a line read before (it is the only place OnContinue is called
+    // from inside a line; a player's Continue comes from the button, between lines). So OnContinue while a line is
+    // being handled marks that line. Narrations and the prologue call their OnContinue from the line too, but for every
+    // line (they move on after the reading time), so theirs isn't marked.
+    internal static bool InLine, AutoAdvanced;
+
     internal static void Line(DialogueLine line, string kind)
     {
+        bool auto = kind == "conversation" && AutoAdvanced;
         if (!Active || !Story.WantsLines) return;
         string text = line.Text;
         try { text = StringExtensions.ToVariableFormatted(text); } catch { }
         var (speaker, shown) = SpeakerOf(line.Speaker);
-        Story.FireLineShown(new Line(speaker, shown, text, line.IsPlayerLine, line.NodeId, kind));
+        Story.FireLineShown(new Line(speaker, shown, text, line.IsPlayerLine, line.NodeId, kind, auto));
     }
 
     static readonly Dictionary<string, (string, string)> Speakers = new(StringComparer.Ordinal);
@@ -170,7 +178,17 @@ static class CodeOnBillFinished
 }
 
 [HarmonyPatch(typeof(ConversationHandler), nameof(ConversationHandler.OnConversationLine))]
-static class CodeLine1 { static void Postfix(DialogueLine line) { try { CodeHooks.Line(line, "conversation"); } catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); } } }
+static class CodeLine1
+{
+    static void Prefix() { CodeHooks.InLine = true; CodeHooks.AutoAdvanced = false; }
+    static void Postfix(DialogueLine line)
+    {
+        CodeHooks.InLine = false;
+        try { CodeHooks.Line(line, "conversation"); } catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
+    }
+}
+[HarmonyPatch(typeof(ConversationHandler), nameof(ConversationHandler.OnContinue))]
+static class CodeLineContinue { static void Prefix() { if (CodeHooks.InLine) CodeHooks.AutoAdvanced = true; } }
 [HarmonyPatch(typeof(NarrationConversationHandler), nameof(NarrationConversationHandler.OnConversationLine))]
 static class CodeLine2 { static void Postfix(DialogueLine line) { try { CodeHooks.Line(line, "narration"); } catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); } } }
 [HarmonyPatch(typeof(PrologueEpilogueConversationHandler), nameof(PrologueEpilogueConversationHandler.OnConversationLine))]
