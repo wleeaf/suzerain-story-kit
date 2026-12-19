@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>KitLoader: README header</title>
+<!-- The KitLoader repository's README banner, in the Story Kit's look: node render.mjs kitloader -->
+<link rel="stylesheet" href="kit.css">
+<style>
+  body { width: 1300px; height: 372px; }
+  .ground { width: 1300px; height: 372px; }
+  .bgart.r { left: -260px; top: -420px; }
+  .content { display: flex; align-items: center; height: 100%; padding: 0 64px 0 70px; gap: 40px; }
+  .icon { width: 230px; height: 230px; flex: none; border-radius: 44px; overflow: hidden; transform: rotate(-4deg);
+          box-shadow: 0 16px 28px rgba(0,0,0,.38); border: 3px solid rgba(243,234,208,.85); }
+  .icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .text { flex: 1; min-width: 0; }
+  .kicker { font-size: 15px; color: #bfe3dd; margin: 0 0 10px; }
+  h1 { white-space: nowrap; font-size: 66px; line-height: .95; font-weight: 820; letter-spacing: -.03em; margin: 0; color: var(--cream); }
+  .sub { font-size: 20px; font-weight: 500; margin: 14px 0 0; color: #e8f4f2; line-height: 1.35; }
+  .tree { width: 330px; background: var(--cream-2); color: var(--text); border-radius: 6px; padding: 16px 20px 14px; transform: rotate(2deg);
+          box-shadow: 0 18px 34px rgba(0,0,0,.35); font-family: var(--script); font-size: 15px; line-height: 1.5; white-space: pre; }
+  .tree .cap { font-family: var(--body); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+               border-bottom: 1px solid var(--line); padding-bottom: 7px; margin-bottom: 8px; white-space: normal; }
+  .tree b { color: var(--accent); }
+  .tree i { color: var(--muted); font-style: normal; }
+</style></head>
+<body>
+<div class="ground">
+  <div class="bgart r" id="bg"></div>
+  <div class="content">
+    <div class="icon"><img src="kitloader-icon.png" alt=""></div>
+    <div class="text">
+      <p class="kicker">Open-source mod loader · Suzerain 4.0</p>
+      <h1>KitLoader</h1>
+      <p class="sub">Loads mods into Suzerain. 66 KB of C, never<br>online, and it ships none of the game.</p>
+    </div>
+    <div class="tree"><div class="cap">In the game folder</div>Suzerain/
+├─ <b>version.dll</b>      <i>66 KB</i>
+├─ <b>KitLoader/</b>
+│  ├─ core/  dotnet/
+│  ├─ Interop/      <i>yours</i>
+│  └─ <b>Mods/</b>
+└─ StoryMods/</div>
+  </div>
+</div>
+<script type="module">
+  import { rosette } from './kit.js';
+  document.getElementById('bg').innerHTML = rosette({ size: 1100, opacity: .07, width: .3 });
+  Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => document.body.dataset.ready = '1');
+</script>
+</body></html>

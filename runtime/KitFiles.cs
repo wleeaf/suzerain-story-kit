@@ -22,7 +22,7 @@ public sealed class KitBatch
 /// <summary>
 /// Kit files: StoryMods/&lt;mod&gt;/kit/&lt;Type&gt;.json, for what the game keeps in Unity assets rather than its database
 /// (the war board, objectives, unit types). Each is {"format": n, "items": [...]} in the kit's own documented, versioned shape
-/// (README, "Kit files"). They are read with the mod's data files, inside the same all-or-nothing load: a kit file that
+/// (docs/mod-format.md, "Kit files"). They are read with the mod's data files, inside the same all-or-nothing load: a kit file that
 /// is not JSON, is of an unknown type or is newer than this runtime leaves the whole mod out. Items with a problem are
 /// skipped one by one and reported. What loads is kept here for the bridges (WarBridge, ...) to build game objects from.
 /// Game-independent, so MergeTest runs it too.

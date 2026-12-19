@@ -1,5 +1,5 @@
 // Edits to the game's own conversations, as the runtime applies them (runtime/ConversationEdits.cs; the op format is
-// in the README). The editor compiles a "game conversation edit" into these ops, and runs them here on the outline from
+// in docs/mod-format.md). The editor compiles a "game conversation edit" into these ops, and runs them here on the outline from
 // the dialogue index: to show the conversation after the edits, to play it, and to find the edits the game no longer
 // fits, with the same reasons the runtime's load report gives. Keep this in step with ConversationEdits.cs.
 import type { FlowGraph, FlowNode } from './compile.ts';

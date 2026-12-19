@@ -33,6 +33,9 @@ const jobs = [
   ['thumbnail.html', 1920, 1080, 1, 'main-image-1920x1080', 'jpg'],
   ['header.html', 1300, 372, 2, 'header-2600x744', 'jpg'],
   ['header.html', 1300, 372, 1, 'header-1300x372', 'jpg'],
+  ['kitloader-header.html', 1300, 372, 2, 'readme/kitloader-banner', 'jpg'],   // the KitLoader repository's README
+  ['social.html?r=kit', 1280, 640, 1, 'readme/social-story-kit', 'jpg'],       // GitHub social previews
+  ['social.html?r=loader', 1280, 640, 1, 'readme/social-kitloader', 'jpg'],
   ...gallery.map(g => [`gallery.html?id=${g.id}`, 1920, 1080, 1, `gallery/${g.id}`, 'jpg']),
   ...sections.map(s => [`section.html?id=${s.id}`, 900, 110, 2, `sections/${s.id}`, 'png']),
 ].filter(j => !only.length || only.some(w => j[4].includes(w)));

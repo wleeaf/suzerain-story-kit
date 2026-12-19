@@ -227,7 +227,7 @@ export function boardProblems(w: WarIndex, b: Board): { level: 'error' | 'warnin
   return out;
 }
 
-/** The board in the runtime's kit format (README, "WarOperation"), lists left out when they are the template's. */
+/** The board in the runtime's kit format (docs/mod-format.md, "WarOperation"), lists left out when they are the template's. */
 export function boardToKit(w: WarIndex | null, b: Board): Omit<KitOp, 'operation'> {
   const out: Omit<KitOp, 'operation'> = { template: b.template };
   if (b.tiles) out.tiles = [...b.tiles];

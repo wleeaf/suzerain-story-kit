@@ -15,7 +15,7 @@ Rebuild: `cd src && node render.mjs && python3 build-page.py` (Chrome, playwrigh
 
 The look is the website's own: its teal, its type (Libre Franklin, Courier Prime) and the kit's seal (the same
 guilloche as `editor/src/components/Seal.svelte`). No Torpor Games logos or key art are used as branding; the game
-appears only in the in-game screenshots. No image is AI-generated.
+appears only in the in-game screenshots. No image on the Nexus page is AI-generated. The KitLoader icon (`src/kitloader-icon.png`), used only in the KitLoader README banner and the GitHub social previews (`images/readme/`, rendered from `kitloader-header.html` and `social.html`), was made with an AI image model (Nano Banana, through Google Flow).
 
 Screenshots: the website's from https://storykit.wleeaf.dev (Playwright, a fresh browser profile, the game index of
 Suzerain 4.0.0.1.218 connected, the lesson examples added with "Try it"); the game's from headless runs of

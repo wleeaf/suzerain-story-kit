@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ModKit.Runtime;
 
 // The kit types besides war operations (WarKit.cs): objectives, unit types, map places and war maps. Each is read from
-// StoryMods/<mod>/kit/<Type>.json, {"format": 1, "items": [...]}, in the shape the README documents. Game-independent
+// StoryMods/<mod>/kit/<Type>.json, {"format": 1, "items": [...]}, in the shape docs/mod-format.md documents. Game-independent
 // (no Unity or game types), so MergeTest checks the parsing; the bridges (WarBridge, UnitBridge, MapPlaces, WarMaps)
 // turn the items into game objects.
 
