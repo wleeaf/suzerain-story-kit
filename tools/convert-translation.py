@@ -537,6 +537,8 @@ def scene_texts(pack_file, game_file, rtl_lang, ui, patterns, stats):
                 continue
             tb, ta = o.read_typetree(), a[o.path_id].read_typetree()
         except Exception:
+            # data.unity3d's objects carry no type information: their texts can't be read without the game's code
+            stats[f"changed scene objects not read (no type information): {os.path.basename(pack_file)}"] += 1
             continue
         for key in ("m_text", "locaId"):
             en, tr = ta.get(key), tb.get(key)
