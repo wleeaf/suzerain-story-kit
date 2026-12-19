@@ -1,0 +1,9 @@
+{
+  "id": "investigate-everyone",
+  "name": "Investigate Everyone",
+  "version": "1.0.0",
+  "format": 1,
+  "description": "Sordland: the investigations meeting in Turn 7 can send the Anti-Corruption Police or the Secret State Service after the Old Guard, the Oligarchs and the opposition at once; Turn 8 reports on all of them and Turn 9's briefing goes through all three results. A Story Kit port of Arbitality's Suzerain Investigate Everyone (MIT).",
+  "madeWith": "modkit-editor",
+  "requiresKit": "0.1.0"
+}

@@ -1,0 +1,396 @@
+{
+ "items": [
+  {
+   "id": "InvestigateEveryone_Turn07/1",
+   "op": "addOption",
+   "conversation": "Turn07_A_ResultsMeeting",
+   "anchor": "0x0100000300050859",
+   "expect": "4fdcb3d5",
+   "to": {
+    "id": "0x0100000300051699",
+    "expect": "e812c650"
+   },
+   "after": true,
+   "also": [
+    {
+     "id": "0x0100000300050867",
+     "expect": "a4fe7544"
+    },
+    {
+     "id": "0x010000030005094B",
+     "expect": "d4179f29"
+    },
+    {
+     "id": "0x010000030005096B",
+     "expect": "fe38d225"
+    },
+    {
+     "id": "0x0100000300050982",
+     "expect": "fe38d225"
+    }
+   ],
+   "entry": "0xE1C76DC728C3551B",
+   "nodes": [
+    {
+     "$type": "FlowInstruction",
+     "Id": "0xE1C769ACDEFA7707",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$to"
+       ]
+      }
+     ],
+     "DisplayName": "BaseGame.Turn07_Investigate_Dropped = fa",
+     "Expression": "BaseGame.Turn07_Investigate_Dropped = false;\nBaseGame.Turn07_Investigate_OldGuard = true;\nBaseGame.Turn07_Investigate_Oligarchs = true;\nBaseGame.Turn07_Investigate_Opposition = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOldGuard_ACP = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOligarchs_ACP = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOpposition_ACP = true;"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0xE1C7793442A3878C",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C769ACDEFA7707"
+       ]
+      }
+     ],
+     "Text": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+     "MenuText": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+     "StageDirections": "",
+     "Speaker": "$player",
+     "$option": true
+    },
+    {
+     "$type": "FlowCondition",
+     "Id": "0xE1C76DC728C3551B",
+     "Position": {
+      "x": 320,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C7793442A3878C"
+       ]
+      },
+      {
+       "NextNodeIds": []
+      }
+     ],
+     "DisplayName": "BaseGame.Turn05_SnO_LE_Policy_AntiCorrup",
+     "Expression": "BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false"
+    }
+   ]
+  },
+  {
+   "id": "InvestigateEveryone_Turn07/2",
+   "op": "addOption",
+   "conversation": "Turn07_A_ResultsMeeting",
+   "anchor": "0x0100000300050859",
+   "expect": "4fdcb3d5",
+   "to": {
+    "id": "0x0100000300051699",
+    "expect": "e812c650"
+   },
+   "after": true,
+   "also": [
+    {
+     "id": "0x0100000300050867",
+     "expect": "a4fe7544"
+    },
+    {
+     "id": "0x010000030005094B",
+     "expect": "d4179f29"
+    },
+    {
+     "id": "0x010000030005096B",
+     "expect": "fe38d225"
+    },
+    {
+     "id": "0x0100000300050982",
+     "expect": "fe38d225"
+    }
+   ],
+   "entry": "0xE1C7C09721689767",
+   "nodes": [
+    {
+     "$type": "FlowInstruction",
+     "Id": "0xE1C7B08A3C458B65",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$to"
+       ]
+      }
+     ],
+     "DisplayName": "BaseGame.Turn07_Investigate_Dropped = fa",
+     "Expression": "BaseGame.Turn07_Investigate_Dropped = false;\nBaseGame.Turn07_Investigate_OldGuard = true;\nBaseGame.Turn07_Investigate_Oligarchs = true;\nBaseGame.Turn07_Investigate_Opposition = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOldGuard = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOligarchs = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOpposition = true;"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0xE1C7B243E03EE2CE",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C7B08A3C458B65"
+       ]
+      }
+     ],
+     "Text": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+     "MenuText": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+     "StageDirections": "",
+     "Speaker": "$player",
+     "$option": true
+    },
+    {
+     "$type": "FlowCondition",
+     "Id": "0xE1C7C09721689767",
+     "Position": {
+      "x": 320,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C7B243E03EE2CE"
+       ]
+      },
+      {
+       "NextNodeIds": []
+      }
+     ],
+     "DisplayName": "BaseGame.Turn05_SnO_LE_Policy_SecretStat",
+     "Expression": "BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false"
+    }
+   ]
+  },
+  {
+   "id": "InvestigateEveryone_Turn08/1",
+   "op": "insertAfter",
+   "conversation": "Turn08_SnO_GendarmerieDispute",
+   "anchor": "0x01000006000A8D4F",
+   "expect": "e8769857",
+   "entry": "0xE1C72A6C7D412BB7",
+   "nodes": [
+    {
+     "$type": "FlowInstruction",
+     "Id": "0xE1C749A1C5BEC623",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "DisplayName": "BaseGameSupport.Report_Turn08_ACP_Invest",
+     "Expression": "BaseGameSupport.Report_Turn08_ACP_Investigated_OldGuard = true;\nBaseGameSupport.Report_Turn08_ACP_Investigated_Oligarchs = true;"
+    },
+    {
+     "$type": "FlowCondition",
+     "Id": "0xE1C72A6C7D412BB7",
+     "Position": {
+      "x": 0,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C749A1C5BEC623"
+       ]
+      },
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "DisplayName": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorr",
+     "Expression": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false) || (BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false)) && BaseGame.Turn07_Investigate_OldGuard == true && BaseGame.Turn07_Investigate_Oligarchs == true && BaseGame.Turn07_Investigate_Opposition == true"
+    }
+   ]
+  },
+  {
+   "id": "InvestigateEveryone_Turn08/2",
+   "op": "insertAfter",
+   "conversation": "Turn08_SnO_GendarmerieDispute",
+   "anchor": "0x01000006000A8E04",
+   "expect": "31835e70",
+   "entry": "0xE1C7A14399454087",
+   "nodes": [
+    {
+     "$type": "FlowInstruction",
+     "Id": "0xE1C76911EF6C3A24",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "DisplayName": "BaseGameSupport.Report_Turn08_SSP_Invest",
+     "Expression": "BaseGameSupport.Report_Turn08_SSP_Investigated_OldGuard = true;\nBaseGameSupport.Report_Turn08_SSP_Investigated_Oligarchs = true;"
+    },
+    {
+     "$type": "FlowCondition",
+     "Id": "0xE1C7A14399454087",
+     "Position": {
+      "x": 0,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C76911EF6C3A24"
+       ]
+      },
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "DisplayName": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorr",
+     "Expression": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false) || (BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false)) && BaseGame.Turn07_Investigate_OldGuard == true && BaseGame.Turn07_Investigate_Oligarchs == true && BaseGame.Turn07_Investigate_Opposition == true"
+    }
+   ]
+  },
+  {
+   "id": "InvestigateEveryone_Turn09/1",
+   "op": "gate",
+   "conversation": "Turn09_A_CampaignAndInvestigations",
+   "anchor": "0x0100001700001081",
+   "expect": "3073cd09",
+   "entry": "0xE1C73E09BBBC23F2",
+   "links": [
+    {
+     "id": "0x0100000E00009BF8",
+     "expect": "60759eb9"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0xE1C7D6E4C8FC707C",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000E00009BF8"
+       ]
+      }
+     ],
+     "Text": "Another matter was already waiting.",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000000097D"
+    },
+    {
+     "$type": "FlowCondition",
+     "Id": "0xE1C73E09BBBC23F2",
+     "Position": {
+      "x": 0,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C7D6E4C8FC707C"
+       ]
+      },
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "DisplayName": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorr",
+     "Expression": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false) || (BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false)) && BaseGame.Turn07_Investigate_OldGuard == true && BaseGame.Turn07_Investigate_Oligarchs == true && BaseGame.Turn07_Investigate_Opposition == true"
+    }
+   ]
+  },
+  {
+   "id": "InvestigateEveryone_Turn09/2",
+   "op": "gate",
+   "conversation": "Turn09_A_CampaignAndInvestigations",
+   "anchor": "0x0100001700001086",
+   "expect": "3073cd09",
+   "entry": "0xE1C78CB72D3FDA22",
+   "links": [
+    {
+     "id": "0x0100000E00009BFF",
+     "expect": "6371fcbc"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0xE1C70CD5F7D0402C",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000E00009BFF"
+       ]
+      }
+     ],
+     "Text": "Another matter was already waiting.",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000000097D"
+    },
+    {
+     "$type": "FlowCondition",
+     "Id": "0xE1C78CB72D3FDA22",
+     "Position": {
+      "x": 0,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0xE1C70CD5F7D0402C"
+       ]
+      },
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "DisplayName": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorr",
+     "Expression": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false) || (BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false)) && BaseGame.Turn07_Investigate_OldGuard == true && BaseGame.Turn07_Investigate_Oligarchs == true && BaseGame.Turn07_Investigate_Opposition == true"
+    }
+   ]
+  }
+ ]
+}

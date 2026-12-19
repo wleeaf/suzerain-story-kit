@@ -1,0 +1,281 @@
+{
+ "format": 1,
+ "id": "investigate-everyone",
+ "name": "Investigate Everyone",
+ "version": "1.0.0",
+ "description": "Sordland: the investigations meeting in Turn 7 can send the Anti-Corruption Police or the Secret State Service after the Old Guard, the Oligarchs and the opposition at once; Turn 8 reports on all of them and Turn 9's briefing goes through all three results. A Story Kit port of Arbitality's Suzerain Investigate Everyone (MIT).",
+ "pack": "StoryPack_Main",
+ "idSeed": "E1C7",
+ "variables": [],
+ "conversations": [],
+ "items": [
+  {
+   "id": "p3bdc7b92a939",
+   "type": "convedit",
+   "key": "InvestigateEveryone_Turn07",
+   "autoKey": false,
+   "title": "Turn 7: investigate all of them",
+   "conversation": "Turn07_A_ResultsMeeting",
+   "edits": [
+    {
+     "id": "p24fa6e6fe9cd",
+     "op": "menuoption",
+     "anchor": "0x0100000300050859",
+     "expect": "4fdcb3d5",
+     "anchorKind": "line",
+     "pin": 0,
+     "rule": "",
+     "body": [],
+     "option": {
+      "id": "pc240a8d24810",
+      "menu": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+      "text": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+      "cond": "BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false",
+      "effects": "BaseGame.Turn07_Investigate_Dropped = false;\nBaseGame.Turn07_Investigate_OldGuard = true;\nBaseGame.Turn07_Investigate_Oligarchs = true;\nBaseGame.Turn07_Investigate_Opposition = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOldGuard_ACP = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOligarchs_ACP = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOpposition_ACP = true;\n",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "goto",
+     "target": "0x0100000300051699",
+     "targetExpect": "e812c650",
+     "sections": [],
+     "also": [
+      {
+       "id": "0x0100000300050867",
+       "expect": "a4fe7544"
+      },
+      {
+       "id": "0x010000030005094B",
+       "expect": "d4179f29"
+      },
+      {
+       "id": "0x010000030005096B",
+       "expect": "fe38d225"
+      },
+      {
+       "id": "0x0100000300050982",
+       "expect": "fe38d225"
+      }
+     ],
+     "from": ""
+    },
+    {
+     "id": "p96e7360e4782",
+     "op": "menuoption",
+     "anchor": "0x0100000300050859",
+     "expect": "4fdcb3d5",
+     "anchorKind": "line",
+     "pin": 0,
+     "rule": "",
+     "body": [],
+     "option": {
+      "id": "p9d2d978c6d2c",
+      "menu": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+      "text": "\"Actually, we need to do more. Investigate the Old Guard, the Oligarchs, and the opposition. Bring me the details later, that will be all.\"",
+      "cond": "BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false",
+      "effects": "BaseGame.Turn07_Investigate_Dropped = false;\nBaseGame.Turn07_Investigate_OldGuard = true;\nBaseGame.Turn07_Investigate_Oligarchs = true;\nBaseGame.Turn07_Investigate_Opposition = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOldGuard = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOligarchs = true;\nBaseGameSupport.Journal_Turn07_Results_InvestigateOpposition = true;\n",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "goto",
+     "target": "0x0100000300051699",
+     "targetExpect": "e812c650",
+     "sections": [],
+     "also": [
+      {
+       "id": "0x0100000300050867",
+       "expect": "a4fe7544"
+      },
+      {
+       "id": "0x010000030005094B",
+       "expect": "d4179f29"
+      },
+      {
+       "id": "0x010000030005096B",
+       "expect": "fe38d225"
+      },
+      {
+       "id": "0x0100000300050982",
+       "expect": "fe38d225"
+      }
+     ],
+     "from": ""
+    }
+   ],
+   "only": ""
+  },
+  {
+   "id": "p6a4e45a35a76",
+   "type": "convedit",
+   "key": "InvestigateEveryone_Turn08",
+   "autoKey": false,
+   "title": "Turn 8: a report on every investigation",
+   "conversation": "Turn08_SnO_GendarmerieDispute",
+   "edits": [
+    {
+     "id": "p6fa1199f7133",
+     "op": "after",
+     "anchor": "0x01000006000A8D4F",
+     "expect": "e8769857",
+     "anchorKind": "condition",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "set",
+       "id": "pd7287a7db41d",
+       "code": "BaseGameSupport.Report_Turn08_ACP_Investigated_OldGuard = true;\nBaseGameSupport.Report_Turn08_ACP_Investigated_Oligarchs = true;"
+      }
+     ],
+     "option": {
+      "id": "p4df66a4ed3ae",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "p0c3024cc8c73",
+     "op": "after",
+     "anchor": "0x01000006000A8E04",
+     "expect": "31835e70",
+     "anchorKind": "condition",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "set",
+       "id": "pea44cae4539a",
+       "code": "BaseGameSupport.Report_Turn08_SSP_Investigated_OldGuard = true;\nBaseGameSupport.Report_Turn08_SSP_Investigated_Oligarchs = true;"
+      }
+     ],
+     "option": {
+      "id": "p9305e9004ba9",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    }
+   ],
+   "only": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false) || (BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false)) && BaseGame.Turn07_Investigate_OldGuard == true && BaseGame.Turn07_Investigate_Oligarchs == true && BaseGame.Turn07_Investigate_Opposition == true"
+  },
+  {
+   "id": "p733dd3190b81",
+   "type": "convedit",
+   "key": "InvestigateEveryone_Turn09",
+   "autoKey": false,
+   "title": "Turn 9: every result in the briefing",
+   "conversation": "Turn09_A_CampaignAndInvestigations",
+   "edits": [
+    {
+     "id": "p2207939d6935",
+     "op": "before",
+     "anchor": "0x0100001700001081",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pb6c4e14997bf",
+       "speaker": "Narrator",
+       "text": "Another matter was already waiting."
+      },
+      {
+       "t": "goto",
+       "id": "p7dfb159fdb53",
+       "to": "0x0100000E00009BF8",
+       "expect": "60759eb9"
+      }
+     ],
+     "option": {
+      "id": "p187441521c00",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "p6a8608b3e418",
+     "op": "before",
+     "anchor": "0x0100001700001086",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pf2ae78af636d",
+       "speaker": "Narrator",
+       "text": "Another matter was already waiting."
+      },
+      {
+       "t": "goto",
+       "id": "pee979d3420e5",
+       "to": "0x0100000E00009BFF",
+       "expect": "6371fcbc"
+      }
+     ],
+     "option": {
+      "id": "pf3c019a153d8",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    }
+   ],
+   "only": "((BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == true && BaseGame.Turn05_SnO_LE_Policy_SecretStateService == false) || (BaseGame.Turn05_SnO_LE_Policy_SecretStateService == true && BaseGame.Turn05_SnO_LE_Policy_AntiCorruptionPolice == false)) && BaseGame.Turn07_Investigate_OldGuard == true && BaseGame.Turn07_Investigate_Oligarchs == true && BaseGame.Turn07_Investigate_Opposition == true"
+  }
+ ],
+ "images": []
+}
