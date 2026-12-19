@@ -3,11 +3,13 @@
   // (with what each answer changes), "only if" tests and their branches, changes, "continue at" and endings. Steps inside
   // an answer or a branch sit under it, indented. Clicking a row selects it; the inspector edits it (on a narrow screen
   // it opens under the row: `inline`). The arrow keys move through the rows. Each list ends with a row to add steps;
-  // inside an answer or a branch, that row shows while it (or something in it) is selected.
+  // inside an answer or a branch, that row shows while it (or something in it) is selected. With a step copied or cut in
+  // the inspector, it can be pasted there too.
   import Self from './LineTable.svelte';
   import type { Snippet } from 'svelte';
   import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto } from '../../lib/model.ts';
-  import { LETTER, changeText, flat, holds, ruleText, speakerBefore, speakerLabel, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { LETTER, changeText, flat, holds, ruleText, speakerBefore, speakerLabel, stepLabel, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { clip, take } from '../../lib/clip.svelte.ts';
   import { splitHeading } from '../../lib/kinds.ts';
 
   let { blocks = $bindable(), depth = 0, prefix = '', inherit = '', active = true, sel, speakers, sections, headings = undefined, inline = undefined, empty = '', game = undefined }: {
@@ -32,6 +34,13 @@
     blocks.push(b);
     sel.id = b.id; sel.opt = ''; sel.focus++;
   }
+  /** The step copied or cut (in the inspector), at the end of this list. */
+  function paste() {
+    const b = take();
+    if (!b) return;
+    blocks.push(b);
+    sel.id = b.id; sel.opt = '';
+  }
   const sectionName = (id: string) => sections.find(s => s.id === id)?.name || (id ? 'A section that is gone' : 'No section picked');
   const optActive = (bid: string, oid: string, body: Block[]) => (sel.id === bid && sel.opt === oid) || holds(body, sel.id);
   const ifActive = (b: Extract<Block, { t: 'if' }>) => sel.id === b.id || holds(b.then, sel.id) || holds(b.else, sel.id);
@@ -39,7 +48,7 @@
   // the arrow keys move the selection through the rows (the whole table, from its top list)
   let root = $state<HTMLDivElement>();
   function key(e: KeyboardEvent) {
-    if (depth > 0 || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    if (depth > 0 || e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     if (!(e.target as HTMLElement)?.matches?.('[data-row]')) return;
     e.preventDefault();
     const rows = flat(blocks);
@@ -106,6 +115,7 @@
       <button onclick={() => add('set')}>+ Change memory</button>
       {#if sections.length || depth === 0 || game}<button onclick={() => add('goto')}>+ Continue at</button>{/if}
       {#if depth > 0}<button onclick={() => add('end')}>+ End here</button>{/if}
+      {#if clip.b}<button class="paste" onclick={paste}>Paste {stepLabel(clip.b)}</button>{/if}
     </div>
   {/if}
 </div>
@@ -140,6 +150,7 @@
   .addrow.inner { padding: 2px 24px 6px calc(56px + var(--d) * 18px + 8px); }
   .addrow button { min-height: 0; height: 26px; padding: 0 8px; border: none; background: transparent; color: var(--muted); font-weight: 400; border-radius: 5px; }
   .addrow button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .addrow button.paste { color: var(--accent-2); }
   .inl { margin: 0 12px 8px 12px; border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 0 0 6px 6px; background: var(--surface); }
   @media (max-width: 700px) {
     .l, .l.opt { grid-template-columns: 40px minmax(0, 1fr); padding-right: 12px; }

@@ -19,6 +19,7 @@
   import { audioOptions } from '../lib/audio.ts';
   import { conversationKinds, isNarration, joinHeading, kindLabel, splitHeading } from '../lib/kinds.ts';
   import { locate, speakerOptions, type Sel } from '../lib/convtable.ts';
+  import { ALT } from '../lib/clip.svelte.ts';
 
   let { conv = $bindable(), index = -1 }: { conv: Conversation; index?: number } = $props();
 
@@ -233,7 +234,7 @@
         </div>
         {#if side === 'sel'}
           {#if found}{@render inspector()}
-          {:else}<p class="none">Click a line or a choice in the table to edit it here. <b>↑</b> and <b>↓</b> move through the rows.</p>{/if}
+          {:else}<p class="none">Click a line or a choice in the table to edit it here. <b>↑</b> and <b>↓</b> move through the rows; <b>{ALT}↑</b> and <b>{ALT}↓</b> move the selected step up and down.</p>{/if}
         {:else}
           {@render tryIt()}
         {/if}

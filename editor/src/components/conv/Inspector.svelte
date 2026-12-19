@@ -12,7 +12,8 @@
   import RuleEditor from '../RuleEditor.svelte';
   import ChangeEditor from '../ChangeEditor.svelte';
   import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../../lib/model.ts';
-  import { KIND_NAMES, LETTER, changeText, speakerBefore, type Found, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { KIND_NAMES, LETTER, canMove, changeText, copyStep, moveOption, moveStep, speakerBefore, stepLabel, type Found, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { ALT, CMD, clearClip, clip, keep, mac, take } from '../../lib/clip.svelte.ts';
   import { joinHeading, splitHeading } from '../../lib/kinds.ts';
 
   let { f, sel, sections, speakers, headings = undefined, inline = false, game = undefined }: {
@@ -35,21 +36,67 @@
       ?? box?.querySelector<HTMLElement>('input:not([type=checkbox]), textarea, select'))?.focus())); }
   });
 
-  function move(d: number) {
-    // One splice, from a list and index read first: `f` is found again from the selection, so a swap in two
-    // assignments lost it halfway (the selected step was briefly not in the list) and left a step in twice.
-    const list = f.list, i = f.i, j = i + d;
-    if (j < 0 || j >= list.length) return;
-    const lo = Math.min(i, j);
-    list.splice(lo, 2, list[lo + 1], list[lo]);
+  /** The selected row in the table (a step, or an option of a choice). */
+  const rowKey = () => (sel.opt ? `${sel.id}:${sel.opt}` : sel.id);
+  /** After a step moved or came in: its row is scrolled into view, and given the keyboard when it had it. */
+  function reveal(focus: boolean) {
+    const want = rowKey();
+    tick().then(() => {
+      const row = document.querySelector<HTMLElement>(`[data-row="${want}"]`);
+      row?.scrollIntoView({ block: 'nearest' });
+      if (focus) row?.focus();
+    });
   }
-  function remove() {
+  function move(d: number, focus = false) {
+    // moveStep reads the list and the place first: `f` is found again from the selection as the lists change
+    const moved = o && b.t === 'choice' ? moveOption(b, k, d) : moveStep(f, d);
+    if (moved) reveal(focus);
+  }
+  function remove(ask = true) {
     const big = (b.t === 'choice' && b.options.some(x => x.body.length || x.menu)) || (b.t === 'if' && (b.then.length || b.else.length));
-    if (big && !confirm('Delete this step and everything inside it? Undo brings it back.')) return;
+    if (ask && big && !confirm('Delete this step and everything inside it? Undo brings it back.')) return;
     const list = f.list, i = f.i;
     list.splice(i, 1);
     const next = list[i] ?? list[i - 1];
     sel.id = next?.id ?? ''; sel.opt = '';
+  }
+  /** A copy of the step right under it, selected. */
+  function duplicate() {
+    const list = f.list, i = f.i, c = copyStep(b);
+    list.splice(i + 1, 0, c);
+    sel.id = c.id; sel.opt = '';
+    reveal(false);
+  }
+  function cut() { keep(b, true); remove(false); }
+  /** The step kept puts in at a place of a list (by default, under the selected step; in an option, at its end). */
+  function paste(list?: Block[], at?: number, focus = false) {
+    if (!list) { if (o) { list = o.body; at = o.body.length; } else { list = f.list; at = f.i + 1; } }
+    const c = take();
+    if (!c) return;
+    list.splice(at ?? list.length, 0, c);
+    sel.id = c.id; sel.opt = '';
+    reveal(focus);
+  }
+  // the shortcuts on the selected row of the table: Alt+↑ and Alt+↓ move it, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
+  // paste (under it), Delete deletes (two inspectors may be open: the first to answer takes the key)
+  function keys(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
+    const row = (e.target as HTMLElement | null)?.closest?.('[data-row]');
+    if (!row || row.getAttribute('data-row') !== rowKey()) return;
+    const cmd = mac ? e.metaKey : e.ctrlKey, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (e.altKey && !cmd && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) { e.preventDefault(); move(key === 'ArrowUp' ? -1 : 1, true); }
+    else if (cmd && !e.altKey && !e.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
+      if (!getSelection()?.isCollapsed) return;   // text selected on the page: the browser copies it
+      if (key === 'v') { if (clip.b) { e.preventDefault(); paste(undefined, undefined, true); } return; }
+      if (o) return;
+      e.preventDefault();
+      if (key === 'c') keep(b, false); else { cut(); reveal(true); }
+    }
+    else if (key === 'Delete' && !cmd && !e.altKey) {
+      e.preventDefault();
+      if (o) removeOption(k); else remove();
+      reveal(true);
+    }
   }
   function removeOption(at: number) {
     if (b.t !== 'choice') return;
@@ -87,14 +134,21 @@
     <button onclick={() => addTo(list, 'if', here)}>+ Only if</button>
     <button onclick={() => addTo(list, 'set', here)}>+ Change memory</button>
     <button onclick={() => addTo(list, 'end', here)}>+ End here</button>
+    {#if clip.b}<button onclick={() => paste(list, list.length)}>Paste {stepLabel(clip.b)}</button>{/if}
   </div>
 {/snippet}
+
+<svelte:window onkeydown={keys} />
 
 <div class="insp" class:inline bind:this={box}>
   {#if o && b.t === 'choice'}
     <div class="ih"><b>Option {LETTER(k)}</b><span class="num">choice {f.num}</span>
       <span class="tools"><button class="tb" onclick={() => (sel.opt = '')}>All options</button>
-        <button class="tb del" onclick={() => removeOption(k)}>Delete</button></span></div>
+        <button class="tb del" title="Delete this option (Delete on its row)" onclick={() => removeOption(k)}>Delete</button></span></div>
+    <div class="bar" role="toolbar" aria-label="This option">
+      <button class="tb" title="Move this option up in the menu ({ALT}↑ on its row)" aria-label="Move up" onclick={() => move(-1)} disabled={k === 0}>↑ Up</button>
+      <button class="tb" title="Move this option down in the menu ({ALT}↓ on its row)" aria-label="Move down" onclick={() => move(1)} disabled={k === b.options.length - 1}>↓ Down</button>
+    </div>
     <label class="f"><span>What the player can choose</span><input bind:value={o.menu} placeholder="e.g. “Freeze the pensions for one year.”" /></label>
     <div class="f"><span>When picked, change memory</span><ChangeEditor bind:value={o.effects} /></div>
     <details class="more-options" open={untrack(() => !!(o.text || o.cond || o.action || o.once || o.leave))}>
@@ -109,10 +163,15 @@
     <p class="note">What follows this option is in the table, under it. {b.repeat ? 'After it, the player comes back to the menu.' : 'After it, the conversation goes on with the steps below the choice.'}</p>
   {:else}
     <div class="ih"><b>{KIND_NAMES[b.t]}</b><span class="num">{f.num}</span>
-      <span class="tools">
-        <button class="tb" title="Move up" aria-label="Move up" onclick={() => move(-1)} disabled={f.i === 0}>↑</button>
-        <button class="tb" title="Move down" aria-label="Move down" onclick={() => move(1)} disabled={f.i === f.list.length - 1}>↓</button>
-        <button class="tb del" onclick={remove}>Delete</button></span></div>
+      <span class="tools"><button class="tb del" title="Delete this step (Delete on its row)" onclick={() => remove()}>Delete</button></span></div>
+    <div class="bar" role="toolbar" aria-label="This step">
+      <button class="tb" title={f.i === 0 && f.outer?.length ? `Move up, out of what holds it (${ALT}↑ on its row)` : `Move up (${ALT}↑ on its row)`} aria-label="Move up" onclick={() => move(-1)} disabled={!canMove(f, -1)}>↑ Up</button>
+      <button class="tb" title={f.i === f.list.length - 1 && f.outer?.length ? `Move down, out of what holds it (${ALT}↓ on its row)` : `Move down (${ALT}↓ on its row)`} aria-label="Move down" onclick={() => move(1)} disabled={!canMove(f, 1)}>↓ Down</button>
+      <button class="tb" title="Put a copy of this step under it" onclick={duplicate}>Duplicate</button>
+      <button class="tb" title="Copy, to paste somewhere else ({CMD}C on its row)" onclick={() => keep(b, false)}>Copy</button>
+      <button class="tb" title="Take it out, to paste where it should go ({CMD}X on its row)" onclick={cut}>Cut</button>
+    </div>
+    {#if clip.b}<p class="clip">Ready to paste: {stepLabel(clip.b)}. Use <b>Paste</b> where steps are added, or {CMD}V on a row to put it under that row. <button class="tb" onclick={clearClip}>Forget it</button></p>{/if}
 
     {#if b.t === 'line'}
       <div class="f"><span>Who speaks</span><Typeahead bind:value={b.speaker} options={speakers} placeholder="Who speaks?" /></div>
@@ -135,7 +194,7 @@
         {@const fx = changeText(opt.effects)}
         <div class="optblk">
           <div class="oh"><span>Option {LETTER(at)}</span>
-            <span><button class="tb" onclick={() => (sel.opt = opt.id)}>More</button><button class="tb x" aria-label="Delete option {LETTER(at)}" title="Delete this option" onclick={() => removeOption(at)}>×</button></span></div>
+            <span><button class="tb" aria-label="Move option {LETTER(at)} up" title="Move this option up in the menu" disabled={at === 0} onclick={() => moveOption(b, at, -1)}>↑</button><button class="tb" aria-label="Move option {LETTER(at)} down" title="Move this option down in the menu" disabled={at === b.options.length - 1} onclick={() => moveOption(b, at, 1)}>↓</button><button class="tb" onclick={() => (sel.opt = opt.id)}>More</button><button class="tb x" aria-label="Delete option {LETTER(at)}" title="Delete this option" onclick={() => removeOption(at)}>×</button></span></div>
           <input bind:value={opt.menu} placeholder="What the player can choose" aria-label="Option {LETTER(at)}" />
           {#if fx}<p class="fxl">{fx}</p>{/if}
         </div>
@@ -185,6 +244,11 @@
   .ih b { font-weight: 600; }
   .num { color: var(--muted); font-variant-numeric: tabular-nums; }
   .tools { margin-left: auto; display: flex; gap: 2px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 3px; margin-top: -6px; }
+  .bar .tb { border: 1px solid var(--line); color: var(--text-2); padding: 0 6px; }
+  .bar .tb:disabled { color: var(--faint); border-color: var(--line-2); }
+  .clip { margin: -4px 0 0; font-size: .9rem; color: var(--muted); }
+  .clip .tb { height: 22px; padding: 0 6px; text-decoration: underline; }
   .tb { min-height: 0; height: 24px; padding: 0 7px; border: none; background: transparent; color: var(--muted); font-weight: 400; border-radius: 5px; }
   .tb:hover:not(:disabled) { background: var(--hover); color: var(--text); }
   .tb.del:hover:not(:disabled), .tb.x:hover:not(:disabled) { background: var(--bad-soft); color: var(--bad); }

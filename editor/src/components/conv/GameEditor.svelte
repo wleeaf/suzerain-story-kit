@@ -329,7 +329,7 @@
   // the arrow keys move through every row of the table (the game's, the edits', the steps they add)
   let table = $state<HTMLDivElement>();
   function key(ev: KeyboardEvent) {
-    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+    if (ev.altKey || (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp')) return;
     const at = ev.target as HTMLElement;
     if (!at?.matches?.('button[data-row]')) return;
     ev.preventDefault();
