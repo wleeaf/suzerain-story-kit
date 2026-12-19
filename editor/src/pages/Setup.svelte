@@ -96,6 +96,7 @@
           <ul>{#each r.players as t}<li>{t}</li>{/each}</ul>
           <h3>For writers, in this editor</h3>
           <ul>{#each r.writers as t}<li>{t}</li>{/each}</ul>
+          {#each r.links ?? [] as l}<p class="rlink"><a href={l.href} target="_blank" rel="noopener">{l.text}</a></p>{/each}
         </details>
       {/each}
     </div>
@@ -401,4 +402,5 @@
   .update:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .news h3 { font-size: .95rem; margin: .6rem 0 .1rem; }
   .news li { margin: .2rem 0; }
+  .news .rlink { margin: .5rem 0 .2rem; }
 </style>

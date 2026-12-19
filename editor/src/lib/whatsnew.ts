@@ -2,10 +2,26 @@
 // Add an entry for every release, newest first, in plain words for players and writers. CHANGELOG.md has the full list.
 
 import { compareVersions, KIT_VERSION } from './kitversion.ts';
+import { CODE_GUIDE } from './code.ts';
 
-export interface Release { version: string; players: string[]; writers: string[] }
+/** `links`: further reading, shown under the writers' list. */
+export interface Release { version: string; players: string[]; writers: string[]; links?: { text: string; href: string }[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.4.0',
+    players: [
+      'Story mods can carry code: the kit compiles it when the game starts, so mods can do what their rules alone can’t, like a loan that grows every turn or a key that opens a panel.',
+      'A mod with code can ask you for settings (a number, an on or off switch). They are kept per player in StoryMods/.settings, and a mod update never overwrites them.',
+      'A mod’s code is fenced: if it goes wrong, the kit switches that mod’s code off for the session and the game and other mods go on. Code that doesn’t compile is listed in the main menu’s load report.',
+      'Mods made for 0.3.0 and 0.1.0 load as before.',
+    ],
+    writers: [
+      'A Code page for your mod’s C#: add files from a template, edit them with indentation that keeps up, and see missing braces before you start the game. The download carries the code; opening a mod’s folder again reads it back.',
+      'The Story Kit API at a glance on the Code page: the story’s events, variables, the game’s script, saved data, settings and keys.',
+    ],
+    links: [{ text: 'The guide to code in a story mod', href: CODE_GUIDE }],
+  },
   {
     version: '0.3.0',
     players: [

@@ -14,7 +14,7 @@ import { migrateMod, newMod, type Mod } from '../src/lib/model.ts';
 import { checkRx, fieldLabel, fieldsOf, kindOf, pattern, referencesTo, rxEntry, rxFiles, rxRecord, valueAt, type RxFile } from '../src/lib/records.ts';
 import { makeChange, RECORD_OPS, refreshChanges, staleChanges, type RecChange } from '../src/lib/types/recordedit.ts';
 import { newItem, typeById } from '../src/lib/types/index.ts';
-import { KIT_VERSION } from '../src/lib/kitversion.ts';
+import { KIT_VERSION, compareVersions } from '../src/lib/kitversion.ts';
 import { kindOptions } from '../src/lib/luafns.ts';
 import { modCharacters, characterShown } from '../src/lib/ids.ts';
 import { describeChanges } from '../src/lib/rules.ts';
@@ -169,7 +169,7 @@ const ch = (file: string, name: string, c: RecChange) => makeChange(rxRecord(rx,
   ok(panel.some((p: any) => p.AssignmentPanelProperties?.$insert?.Entries?.at === 1) && panel.some((p: any) => p.$removeFrom?.['AssignmentPanelProperties.Entries']?.values?.[0] === 'Desk_B'), 'a name put into a list, one taken out');
   const j = out.files.JournalEntryData.items[0];
   ok(j.$clone === JOURNAL.NameInDatabase && j.NameInDatabase === 'RecTest_Journal_Angry' && j.JournalEntryProperties.IsEnabledVariable === 'RecTest.Journal_Angry', 'a new journal entry');
-  ok(out.manifest.requiresKit === '0.3.0' && out.uses?.includes(RECORD_OPS) && KIT_VERSION === '0.3.0', 'needs Story Kit 0.3.0: ' + out.manifest.requiresKit);
+  ok(out.manifest.requiresKit === '0.3.0' && out.uses?.includes(RECORD_OPS) && compareVersions(KIT_VERSION, '0.3.0') >= 0, 'needs Story Kit 0.3.0: ' + out.manifest.requiresKit);
   ok(out.warnings.some(w => w.includes('name “Desk_B”')), 'removing a record others name is warned about: ' + out.warnings.join(' / '));
 
   // Only changes the first Story Kit's merge can make: no 0.3.0 needed.
