@@ -18,8 +18,11 @@ their conversation and decision code can't be carried over line for line, but wh
 | `OnUpdate`, a MonoBehaviour's `Update` | `Update()`: every frame |
 | `MelonLogger`, `ManualLogSource` | `Log.Info` / `Warn` / `Error` |
 | `MelonPreferences`, BepInEx `ConfigFile.Bind` | `Settings.Bool` / `Int` / `Number` / `Text` (key, default, label): `StoryMods/.settings/<mod>.json` |
+| a config entry of an enum, or a key (`ConfigEntry<KeyCode>`) | `Settings.Choice("mode", Mode.Muted, label)`, `Settings.Key("skipKey", "LeftCtrl", label)`: checked by the kit |
+| `OnApplicationFocus`, `OnApplicationQuit` | `Game.FocusChanged`, `Game.Focused`, `Game.Quitting` |
+| a MonoBehaviour's `OnGUI` for a short message | `Ui.Notice("Done.", seconds)` |
 | `[MelonInfo]`, `[BepInPlugin]` | `mod.json`: `id`, `name`, `version`, `description`, `"api": 1`, `"requiresKit": "0.4.0"` |
-| Harmony: `HarmonyInstance`, `Harmony.PatchAll` | the same: `new HarmonyLib.Harmony(Mod.Id).PatchAll(typeof(MyMod).Assembly)` in `Start` |
+| Harmony: `HarmonyInstance`, `Harmony.PatchAll` | the same: `new HarmonyLib.Harmony(Mod.Id).PatchAll(typeof(MyMod).Assembly)` in `Start`; the kit fences each patch, so no `try`/`catch` in them |
 | `using Il2Cpp;` and the game's types | the same names: the kit's interop uses MelonLoader's naming |
 | Input System / `Input.GetKeyDown` | `Keys.Pressed("F8")`, `Keys.Held`, `Keys.Released` |
 | A library DLL next to the mod | `code/<library>.dll` |
@@ -41,11 +44,26 @@ their conversation and decision code can't be carried over line for line, but wh
 | `PatchConversation`, `RegisterConversation` | game conversation edits and new conversations in the editor |
 | saved mod data (`moddingkit/<save>.json`) | `Saved.Get` / `Set`: kept in the game's own saves |
 
+## Portrait packs and other asset mods
+
+Mods that replace pictures by overwriting the game's asset bundles stop working when the game updates its bundles
+(4.0's have new names). Convert them into a story mod that replaces the same pictures by name, so they survive updates
+and uninstall by deleting a folder:
+
+```
+python3 tools/convert-asset-mod.py <the pack's zip or folder> --out "<game>/StoryMods/<id>" --game "<game>" --name "<name>"
+```
+
+The pack's sprites become `images/game/<name>.png` (see Images in the [mod format](mod-format.md)); `--game` leaves out
+every picture that is the same as the game's own, so the mod holds only what the pack changed. Pictures the game
+draws from its scenes rather than loading by name (some interface art) can't be replaced this way; the converter
+can't tell, so check the converted pack in the game.
+
 ## When the API has no word for it
 
 Use the game's code directly (see "Past the API" in [code.md](code.md)), as [more-decree-slots](../examples/more-decree-slots)
-does, and wrap the body of each Harmony patch in `try`/`catch`: an exception inside a patch can't be caught by the
-kit's fence. A game update can break such code; the API's calls are kept working by the kit. If a story mod would
+does. The kit fences Harmony patches as it compiles them (an exception in one counts as the mod's error and lets the
+game's code run), so they need no `try`/`catch`. A game update can break such code; the API's calls are kept working by the kit. If a story mod would
 often need it, open an issue: it belongs in the API.
 
 ## What can't be ported
