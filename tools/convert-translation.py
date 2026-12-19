@@ -110,12 +110,12 @@ def visual_order(s):
     return visual > logical
 
 
-ATOM = re.compile(r"<[A-Za-z/#][^<>\n]*>|\{\d+(?:[,:][^{}]*)?\}")
+ATOM = re.compile(r"<[A-Za-z/#][^<>\n]*>|\{\d+(?:[,:][^{}]*)?\}|\$\d+")
 
 
 def to_logical(s):
-    """A visual-order text as TextMeshPro's right-to-left layout wants it: the whole text turned round, with tags and
-    format items ({0}) kept whole and each tag pair still opening before it closes."""
+    """A visual-order text as TextMeshPro's right-to-left layout wants it: the whole text turned round, with tags,
+    format items ({0}) and a pattern's groups ($1) kept whole and each tag pair still opening before it closes."""
     toks, pos = [], 0
     for m in ATOM.finditer(s):
         if m.start() > pos:
