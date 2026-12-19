@@ -115,7 +115,12 @@ export class History {
     const s = this.pending ?? this.undo.at(-1);
     return !!s && s.field === field && !s.mixed;
   }
-  redoTyping(field: string): boolean { const s = this.redo.at(-1); return !this.pending && !!s && s.field === field && !s.mixed; }
+  /** Whether the next step to redo is typing in this field (the browser's own redo in it then brings back the same).
+   *  Typing still open in that field doesn't stand in the way: it is what the browser's undo left (nativeUndo). */
+  redoTyping(field: string): boolean {
+    const s = this.redo.at(-1);
+    return (!this.pending || (this.pending.field === field && !this.pending.mixed && !this.pending.lists.size)) && !!s && s.field === field && !s.mixed;
+  }
 
   private shadow(part: Part): unknown { return typeof part === 'string' ? this.named.get(part) : this.els.get(part); }
   private setShadow(part: Part, v: unknown) { if (typeof part === 'string') this.named.set(part, v); else this.els.set(part, v); }
@@ -200,24 +205,45 @@ export class History {
       if (equal(state, value)) { this.redo.push(...this.undo.splice(i).reverse()); this.setShadow(part, value); return true; }
     }
     if (last < 0) return false;
-    // back to somewhere inside those steps: they become one, open again from where the first of them started
+    // back to somewhere inside those steps: they become one, open again from where the first of them started, and
+    // what the browser took back is a step to redo (its own redo brings it back: nativeRedo)
     this.undo.splice(last);
-    this.redo = [];
+    this.pushRedo(this.typingStep(part, ctx.field!, value, this.shadow(part)));
     this.pending = { tick: ctx.tick, field: ctx.field, at: this.now(), bases: new Map([[part, base]]), lists: new Map() };
     this.setShadow(part, value);
     return true;
   }
+  /** A step of typing in a field: one part, from one value to another. */
+  private typingStep(part: Part, field: string, from: unknown, to: unknown): Step {
+    const fwd = diff(from, to), back = diff(to, from);
+    return { content: fwd.length ? [{ part, fwd, back }] : [], lists: [], field, size: 64 + sizeOf(fwd) + sizeOf(back) };
+  }
+  private pushRedo(step: Step) { if (step.content.length) this.redo.push(step); }
   /** The browser's own redo in a text field: when it brings back what the next steps to redo hold, they are redone. */
   private nativeRedo(part: Part, value: unknown, field: string): boolean {
-    if (this.pending) return false;
+    const typing = (s: Step | undefined): s is Step => !!s && s.field === field && !s.mixed && !s.project && !s.lists.length && s.content.length === 1 && s.content[0].part === part;
+    if (!typing(this.redo.at(-1))) return false;
+    // typing left open in the field (what the browser's undo left): a step of its own, below what is redone
+    if (this.pending) {
+      if (this.pending.field !== field || this.pending.mixed || this.pending.lists.size || [...this.pending.bases.keys()].some(k => k !== part)) return false;
+      this.commit();
+    }
     let state = clone(this.shadow(part));
     for (let i = this.redo.length - 1; i >= 0; i--) {
       const s = this.redo[i];
-      if (s.field !== field || s.mixed || s.project || s.lists.length || s.content.length !== 1 || s.content[0].part !== part) break;
+      if (!typing(s)) break;
       for (const e of s.content[0].fwd) applyOp(state, clone(e));
       if (equal(state, value)) { this.undo.push(...this.redo.splice(i).reverse()); this.setShadow(part, value); return true; }
     }
-    return false;
+    // the browser brought back part of a step (its own groups differ from the history's): that part is done, the rest
+    // stays to redo
+    const top = this.redo.pop()!;
+    const target = clone(this.shadow(part));
+    for (const e of top.content[0].fwd) applyOp(target, clone(e));
+    this.undo.push(this.typingStep(part, field, this.shadow(part), value));
+    this.pushRedo(this.typingStep(part, field, value, target));
+    this.setShadow(part, value);
+    return true;
   }
 
   /** Closes the open step (a pause, another action, or before undo): what changed in it, if anything did. */

@@ -249,6 +249,43 @@ function project() {
   ok(c.title === 'The Visitor' && mod.name === 'Mine', 'which undo then takes back to where it started: ' + c.title);
 }
 
+// --- the browser's own undo and redo, its groups not the history's (typing, Enter, more typing: one burst) ---
+{
+  let now = 0;
+  const h = new History({ now: () => now });
+  const { mod, c } = project();
+  const pg = new Page(h, mod);
+  pg.act(() => { mod.name = 'Mine'; }, { field: 'name' });
+  now += 3000;
+  for (const s of ['T', 'Th', 'The', 'The\n', 'The\nd', 'The\nde', 'The\ndef']) { now += 30; pg.act(() => { c.title = s; }, { field: 'title' }); }
+  // the browser takes back only "ef" (inside the one step the history has)
+  now += 100; pg.act(() => { c.title = 'The\nd'; }, { field: 'title', native: 'undo' });
+  ok(h.redoTyping('title') && h.redo.length === 1, 'what the browser took back is there to redo: ' + h.redo.length);
+  ok(!h.redoTyping('name'), '...in that field only');
+  // its own redo brings it back: redone, not new typing (nothing is lost for redo, the undo stack is right)
+  now += 100; pg.act(() => { c.title = 'The\ndef'; }, { field: 'title', native: 'redo' });
+  ok(c.title === 'The\ndef' && h.redo.length === 0, 'the browser’s redo brings it back: ' + JSON.stringify(c.title) + ' ' + h.redo.length);
+  pg.undo();
+  ok(c.title === 'The\nd', 'undo then takes back the redone part: ' + JSON.stringify(c.title));
+  pg.undo();
+  ok(c.title === 'The Visitor' && mod.name === 'Mine', 'and then the rest of the typing: ' + JSON.stringify(c.title));
+  pg.undo();
+  ok(mod.name === 'History test', 'and then what came before');
+  pg.redo(); pg.redo(); pg.redo();
+  ok(c.title === 'The\ndef' && mod.name === 'Mine', 'the history’s own redo brings it all back: ' + JSON.stringify(c.title));
+  // the browser's redo in parts: the first part is done, the rest stays to redo
+  now += 100; pg.act(() => { c.title = 'The'; }, { field: 'title', native: 'undo' });
+  ok(h.redoTyping('title'), 'undone to "The"');
+  now += 100; pg.act(() => { c.title = 'The\nd'; }, { field: 'title', native: 'redo' });
+  ok(h.redoTyping('title') && c.title === 'The\nd', 'a redo of part of it leaves the rest to redo');
+  now += 100; pg.act(() => { c.title = 'The\ndef'; }, { field: 'title', native: 'redo' });
+  ok(!h.canRedo && c.title === 'The\ndef', 'and the next brings the rest');
+  // new typing after the browser's undo: nothing to redo any more (as in any editor)
+  now += 100; pg.act(() => { c.title = 'The\nde'; }, { field: 'title', native: 'undo' });
+  now += 30; pg.act(() => { c.title = 'The\ndeX'; }, { field: 'title' });
+  ok(!h.canRedo && !h.redoTyping('title'), 'typing after an undo clears what was to redo');
+}
+
 // --- a project opened in place of another ---
 {
   const h = new History();

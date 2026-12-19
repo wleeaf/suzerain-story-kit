@@ -109,11 +109,20 @@ with sync_playwright() as p:
     caret_to(5, len('        Log.Info("hi");'))
     pg.keyboard.press('Enter'); pg.keyboard.type('if (Story.InGame) {}'); pg.keyboard.press('ArrowLeft'); pg.keyboard.press('Enter'); pg.keyboard.type('Vars.Add("MyMod.Debt", 50);')
     ok('        if (Story.InGame) {\n            Vars.Add("MyMod.Debt", 50);\n        }\n' in value(), 'Enter between { and } opens a line inside:\n' + value())
-    # undo takes the typing back (the browser's own undo has what Tab and Enter typed). (Redo of typing isn't checked:
-    # in the editor's other text boxes too, Ctrl+Shift+Z after the browser's own undo doesn't bring the typing back.)
+    # undo takes the typing back (the browser's own undo has what Tab and Enter typed), redo brings it again
     before_undo = value()
     pg.keyboard.press(f'{MOD}+z'); pg.wait_for_timeout(300)
-    ok(value() != before_undo and len(value()) < len(before_undo), 'Ctrl+Z takes the last typing back')
+    after_undo = value()
+    ok(after_undo != before_undo and len(after_undo) < len(before_undo), 'Ctrl+Z takes the last typing back')
+    pg.keyboard.press(f'{MOD}+Shift+z'); pg.wait_for_timeout(300)
+    ok(value() == before_undo, 'Ctrl+Shift+Z brings it back: ' + repr(value()[-60:]))
+    pg.keyboard.press(f'{MOD}+z'); pg.wait_for_timeout(300)
+    ok(value() == after_undo, 'Ctrl+Z again takes the same back')
+    if MOD == 'Control':
+        pg.keyboard.press('Control+y'); pg.wait_for_timeout(300)
+        ok(value() == before_undo, 'Ctrl+Y brings it back too')
+    else:
+        pg.keyboard.press(f'{MOD}+Shift+z'); pg.wait_for_timeout(300)
     # Ctrl+S: nothing harmful, a word that the work is kept
     pg.keyboard.press(f'{MOD}+s'); pg.wait_for_timeout(200)
     ok(pg.locator('.status .note').count() == 1 and 'Saved' in pg.locator('.status .note').inner_text(), 'Ctrl+S says the code is kept')
@@ -216,6 +225,32 @@ with sync_playwright() as p:
     no_sideways('opened again'); shot('6-reopened'); bottom()
     pg.get_by_role('button', name='Forget this note').click(); pg.wait_for_timeout(300)
     ok(pg.locator('.callout.warn').filter(has_text='library DLL').count() == 0, 'the note can be dismissed')
+
+    # typing, undo and redo in the editor's other text boxes: the mod's description (lines) and its name (one line).
+    # The browser's undo may take back less than the editor's step (Chrome: only what came after the last Enter); its
+    # redo still brings that back, and the next undo goes on from there
+    pg.goto(BASE + '#/write'); pg.wait_for_timeout(600)
+    if pg.get_by_role('button', name=re.compile('^Show the whole page')).count(): pg.get_by_role('button', name=re.compile('^Show the whole page')).click(); pg.wait_for_timeout(300)
+    for what, box, keys in [('the description', pg.locator('textarea').first, ['abc', 'Enter', 'def']), ('the name', pg.locator('label.box').filter(has=pg.locator('span', has_text=re.compile('^Name$'))).locator('input').first, [' plus', ' more'])]:
+        box.click(); pg.keyboard.press('Control+End' if MOD == 'Control' else 'Meta+ArrowDown')
+        start = box.input_value()
+        for k in keys:
+            pg.keyboard.press(k) if k == 'Enter' else pg.keyboard.type(k)
+        typed = box.input_value()
+        pg.keyboard.press(f'{MOD}+z'); pg.wait_for_timeout(300)
+        undone = box.input_value()
+        ok(undone != typed and len(undone) < len(typed), f'{what}: Ctrl+Z takes typing back: {undone!r}')
+        pg.keyboard.press(f'{MOD}+Shift+z'); pg.wait_for_timeout(300)
+        ok(box.input_value() == typed, f'{what}: Ctrl+Shift+Z brings it back: {box.input_value()!r}')
+        for _ in range(4):
+            if box.input_value() == start: break
+            pg.keyboard.press(f'{MOD}+z'); pg.wait_for_timeout(300)
+        ok(box.input_value() == start, f'{what}: undo goes back to the text before the typing: {box.input_value()!r}')
+        for _ in range(4):
+            if box.input_value() == typed: break
+            pg.keyboard.press('Control+y' if MOD == 'Control' else f'{MOD}+Shift+z'); pg.wait_for_timeout(300)
+        ok(box.input_value() == typed, f'{what}: redo brings all of it back: {box.input_value()!r}')
+        saved(lambda m, typed=typed, what=what: (m['description'] if what == 'the description' else m['name']) == typed, f'{what}: what redo brought back is saved')
 
     # a mod made without the editor (mod.json and code/, no project file): a project with its code
     ex = os.environ.get('EXAMPLES_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'examples')
