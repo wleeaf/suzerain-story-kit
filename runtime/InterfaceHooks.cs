@@ -212,5 +212,5 @@ static class InterfaceOnParse
 [HarmonyPatch(typeof(TMP_Text), nameof(TMP_Text.SetText), new[] { typeof(string), typeof(bool) })]
 static class InterfaceOnSetText
 {
-    static void Prefix(TMP_Text __instance, ref string sourceText) => InterfaceHooks.OnSetText(__instance, ref sourceText);
+    static void Prefix(TMP_Text __instance, ref string __0) => InterfaceHooks.OnSetText(__instance, ref __0);
 }
