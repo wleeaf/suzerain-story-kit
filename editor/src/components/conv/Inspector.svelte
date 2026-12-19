@@ -67,6 +67,14 @@
     sel.id = c.id; sel.opt = '';
     reveal(false);
   }
+  /** A new line right under the selected step (in an option: at the top of what follows it), the cursor in it. */
+  function lineBelow() {
+    const [list, at] = o ? [o.body, 0] : [f.list, f.i + 1];
+    const nb = newLine(speakerBefore(list, at, o ? here : f.inherit));
+    list.splice(at, 0, nb);
+    sel.id = nb.id; sel.opt = ''; sel.focus++;
+    reveal(false);
+  }
   function cut() { keep(b, true); remove(false); }
   /** The step kept puts in at a place of a list (by default, under the selected step; in an option, at its end). */
   function paste(list?: Block[], at?: number, focus = false) {
@@ -81,6 +89,14 @@
   // paste (under it), Delete deletes (two inspectors may be open: the first to answer takes the key)
   function keys(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
+    // Ctrl+Enter in the inspector, or on the selected row: a new line right under the step (in an option: at its top)
+    const inBox = !!box && box.contains(e.target as Node);
+    if (e.key === 'Enter' && (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey
+        && (inBox || (e.target as HTMLElement | null)?.closest?.('[data-row]')?.getAttribute('data-row') === rowKey())) {
+      e.preventDefault();
+      lineBelow();
+      return;
+    }
     const row = (e.target as HTMLElement | null)?.closest?.('[data-row]');
     if (!row || row.getAttribute('data-row') !== rowKey()) return;
     const cmd = mac ? e.metaKey : e.ctrlKey, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -176,7 +192,8 @@
     {#if b.t === 'line'}
       <div class="f"><span>Who speaks</span><Typeahead bind:value={b.speaker} options={speakers} placeholder="Who speaks?" /></div>
       <label class="f"><span>{headings !== undefined ? 'What happens, told as prose' : 'What they say'}</span>
-        <textarea bind:value={b.text} rows={Math.max(3, Math.ceil(b.text.length / 42))} placeholder={headings !== undefined ? 'What happens, told as prose' : 'What do they say?'}></textarea></label>
+        <textarea bind:value={b.text} rows={Math.max(3, Math.ceil(b.text.length / 42))} placeholder={headings !== undefined ? 'What happens, told as prose' : 'What do they say?'}></textarea>
+        <small class="keys">{CMD}Enter: a new line under this one</small></label>
       {#if headings !== undefined && b.speaker !== mine}
         {@const [hp, hs] = splitHeading(b.menu ?? '')}
         {@const [dp, ds] = splitHeading(headings)}
@@ -255,6 +272,8 @@
   .f { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
   .f > span { color: var(--muted); font-size: .9rem; }
   .f > small { color: var(--muted); font-size: .9rem; }
+  label.f > small { font-size: .85rem; }
+  @media (pointer: coarse) { .keys { display: none; } }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .chk { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); cursor: pointer; line-height: 1.4; }
   .chk input { margin-top: 2px; }

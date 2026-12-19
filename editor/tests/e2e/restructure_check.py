@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Restructuring a conversation in a real browser: Alt+Up and Alt+Down move the selected row (a step, or an option in
 its menu), Move up at the top of an option takes a step out of it, Duplicate, Copy, Cut and Paste (into an option),
-the Delete key, a new line taking the cursor in "What they say", a quick click after typing being a step of its own;
+the Delete key, Ctrl+Enter for a new line under the selected one, a new line taking the cursor in "What they say", a quick click after typing being a step of its own;
 undo after each, a reload keeps the result, and no page
 error (a step twice in a list is one) happens on the way.
 
@@ -117,6 +117,12 @@ with sync_playwright() as p:
     pg.locator('input.title').fill('A Loan Refused'); pg.get_by_role('tab', name='Lines').click(); pg.wait_for_timeout(800)
     ok(conv()['key'] != key0, f'the internal name follows the title: {conv()["key"]}')
     undo(); until(lambda: (conv()['title'], conv()['key']), ('A Loan from the Family', key0), 'one undo takes back the title and its name')
+
+    # Ctrl+Enter in "What they say": a new line right under this one, by the same speaker, the cursor in it
+    pick('Hugo was waiting'); pg.locator('main textarea, aside textarea').first.click()
+    key(f'{MOD}+Enter'); pg.keyboard.type('Inserted here.'); pg.wait_for_timeout(800)
+    until(lambda: top()[1], 'Inserted h', 'Ctrl+Enter put a new line under the selected one, typed in')
+    ok(conv()['body'][1]['speaker'] == conv()['body'][0]['speaker'], 'by the same speaker')
 
     now = conv(); pg.reload(); pg.wait_for_timeout(2500)
     ok(conv()['body'] == now['body'], 'a reload keeps it all')
