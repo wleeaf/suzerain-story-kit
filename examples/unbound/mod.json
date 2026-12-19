@@ -1,0 +1,9 @@
+{
+ "id": "unbound",
+ "name": "Suzerain Unbound",
+ "version": "1.0.0",
+ "format": 1,
+ "api": 1,
+ "requiresKit": "0.4.0",
+ "description": "Quality of life, accessibility and (switched off by default) cheats: instant text and a hold-to-skip key, mark all reports or news read with a key, run in the background (muted), no \"Are you sure?\" popups, a better map camera, colour-blind palettes, a text hook for translators, Discord status and the Strange counters. Every feature can be switched in the settings. A Story Kit port of OneHalf's Suzerain Unbound (MIT)."
+}
