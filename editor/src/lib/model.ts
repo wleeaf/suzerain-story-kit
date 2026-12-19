@@ -131,6 +131,9 @@ export interface Mod {
   /** The library DLLs (code/*.dll) the mod's folder or zip had when it was opened here: the editor doesn't carry them,
    *  so the Code page reminds the writer to keep them in the game folder. */
   codeDlls?: string[];
+  /** Files of a mod made without the editor (opened from its mod.json, no project file) that the editor can't turn back
+   *  into what it edits, such as data/ written by hand: they stay in the game folder; the download doesn't hold them. */
+  handFiles?: string[];
 }
 
 export interface ModImage { name: string; w: number; h: number; /** the PNG file, base64 */ data: string }
@@ -306,6 +309,7 @@ export function migrateMod(m: any): Mod {
       .map((f: any) => ({ path: cleanCodePath(f.path), text: typeof f.text === 'string' ? f.text : '' }));
   }
   if (m.codeDlls != null) m.codeDlls = list(m, 'codeDlls').filter((d: any) => typeof d === 'string' && d);
+  if (m.handFiles != null) m.handFiles = list(m, 'handFiles').filter((d: any) => typeof d === 'string' && d);
   // Entries that aren't objects (a null a hand edit left, say) are dropped: everything after reads their fields.
   const objects = (o: any, k: string) => (o[k] = list(o, k).filter((x: any) => x && typeof x === 'object' && !Array.isArray(x)));
   for (const v of objects(m, 'variables')) {

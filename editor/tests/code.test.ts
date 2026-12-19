@@ -5,7 +5,7 @@ import { compile } from '../src/lib/compile.ts';
 import { modFiles } from '../src/lib/exporter.ts';
 import { normalizeIndex, type GameIndex } from '../src/lib/gameindex.ts';
 import { migrateMod, newConversation, newMod, uid, folderTies, type Mod } from '../src/lib/model.ts';
-import { modFromFiles, readZip } from '../src/lib/openmod.ts';
+import { modFromFiles, readZip, OpenError } from '../src/lib/openmod.ts';
 import { zip } from '../src/lib/zip.ts';
 import { checkCode, classFor, classesIn, cleanCodePath, codeSourcePath, codeTemplate, isCodeDll, newCodePath, pathProblem, renameClass, scanCs } from '../src/lib/code.ts';
 import '../src/lib/types/index.ts';
@@ -167,6 +167,44 @@ const enc = (s: string) => new TextEncoder().encode(s);
   ok(newCodePath(m) === 'EarlyLoan2.cs', 'then numbered');
   ok(codeSourcePath('code/a/B.cs') === 'a/B.cs' && codeSourcePath('code/obj/B.cs') === null && codeSourcePath('data/B.cs') === null && codeSourcePath('code/B.CS') === 'B.CS', 'codeSourcePath');
   ok(isCodeDll('code/A.dll') && !isCodeDll('code/sub/A.dll') && !isCodeDll('code/.A.dll'), 'isCodeDll');
+}
+
+// --- a mod made without the editor: mod.json and code/, no project file ---
+{
+  const at = (prefix: string, f: Record<string, string | Uint8Array>) => Object.entries(f).map(([path, v]) => ({ path: prefix + path, read: async () => typeof v === 'string' ? enc(v) : v }));
+  const manifest = JSON.stringify({ id: 'more-decree-slots', name: 'More Decree Slots', version: '1.2.0', format: 1, api: 1, requiresKit: '0.4.0', description: 'More slots.' });
+  const slots = 'public class MoreDecreeSlots : StoryCode { public override void Start() {} }\n';
+  const m = await modFromFiles(at('more-decree-slots/', { 'mod.json': '\uFEFF' + manifest, 'code/MoreDecreeSlots.cs': slots, 'code/Lib.dll': new Uint8Array([77, 90]), 'README.md': '# hi' }), 'folder', 'StoryPack_Main');
+  ok(m.id === 'more-decree-slots' && m.name === 'More Decree Slots' && m.version === '1.2.0' && m.description === 'More slots.', 'mod.json: id, name, version, description: ' + JSON.stringify([m.id, m.name, m.version]));
+  ok(m.pack === 'StoryPack_Main', 'without a pack in its files, the story the editor would pick: ' + m.pack);
+  ok(m.code?.length === 1 && m.code[0].text === slots && JSON.stringify(m.codeDlls) === '["Lib.dll"]', 'its code and the DLL note');
+  ok(m.handFiles === undefined && m.conversations.length === 0 && m.items.length === 0 && /^[0-9A-F]{4}$/.test(m.idSeed), 'nothing hand-written to note; a fresh project otherwise');
+  // a zip, with data/ written by hand: the story from its _StoryPacks.json, the data noted
+  const loanFiles = { 'mod.json': JSON.stringify({ id: 'early-loan', name: 'Early Loan', version: '1.0.0', format: 1 }), 'code/EarlyLoan.cs': LOAN,
+    'data/_StoryPacks.json': JSON.stringify({ items: [{ NameInDatabase: 'StoryPack_Main', $patch: true }] }), 'data/DecisionData.json': '{"items":[]}', 'data/_Variables.json': '{"items":[]}' };
+  const loan = await modFromFiles(await readZip(await zipBytes(under('early-loan/', loanFiles))), 'zip', 'StoryPack_Rizia');
+  ok(loan.pack === 'StoryPack_Main', 'the story its data adds to: ' + loan.pack);
+  ok(JSON.stringify(loan.handFiles) === '["data/DecisionData.json","data/_StoryPacks.json","data/_Variables.json"]', 'its hand-written data is noted: ' + JSON.stringify(loan.handFiles));
+  // the download holds none of it, and says when it would replace a hand-written file
+  loan.pack = PACK;   // (the test's game index has Rizia only)
+  const out = compile(loan, ix);
+  const files = modFiles(loan, out);
+  ok(!Object.keys(files).some(k => k.startsWith('data/')) && files['code/EarlyLoan.cs'] === LOAN, 'the download carries the code and none of the hand-written data');
+  ok(!out.errors.some(e => /written by hand/.test(e)), 'no clash while the editor writes no data');
+  loan.variables.push({ name: 'EarlyLoan.Taken', type: 'Boolean', value: 'False', description: '' });
+  const clash = compile(loan, ix);
+  ok(clash.errors.some(e => /data\/_Variables\.json/.test(e) && /written by hand/.test(e)), 'a download that would replace a hand-written file is an error: ' + clash.errors.join(' / '));
+  ok(JSON.parse(modFiles(loan, out)['project.modkit.json'] as string).handFiles.length === 3, 'the project file keeps the note');
+  ok(migrateMod(JSON.parse(JSON.stringify({ ...loan, handFiles: ['data/a.json', 4] }))).handFiles!.length === 1, 'migration keeps the note\'s names');
+  // neither a project file nor a mod.json: the error as before; a mod.json that isn't JSON: said so
+  try { await modFromFiles(at('x/', { 'code/A.cs': 'class A {}' }), 'folder'); ok(false, 'no mod.json: an error'); }
+  catch (e: any) { ok(e instanceof OpenError && /no project\.modkit\.json/.test(e.message), 'neither file: the old error: ' + e?.message); }
+  try { await modFromFiles(at('x/', { 'mod.json': '{ nope' }), 'folder'); ok(false, 'bad mod.json: an error'); }
+  catch (e: any) { ok(e instanceof OpenError && /isn’t JSON/.test(e.message), 'a broken mod.json: ' + e?.message); }
+  // a project file wins over mod.json
+  const proj = project(); proj.code = [{ path: 'Loan.cs', text: LOAN }];
+  const both = await modFromFiles(at('early-loan/', modFiles(proj, compile(proj, ix))), 'folder');
+  ok(both.conversations.length === 1 && both.handFiles === undefined, 'with a project file, the project opens as before');
 }
 
 console.log(`code: ${passes} passed, ${fails} failed`);

@@ -19,6 +19,7 @@
   import Translations from '../components/Translations.svelte';
   import AudioLibrary from '../components/AudioLibrary.svelte';
   import CodeFiles from '../components/CodeFiles.svelte';
+  import HandFiles from '../components/HandFiles.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
   import { osPath } from '../lib/paths.ts';
@@ -139,6 +140,7 @@
       <section class="overview">
         <h1>Your mod</h1>
         <p class="lead">Name your mod and choose which story it adds to. Then add conversations, news, decrees, decisions and more: start a task on the <a href="#/">start screen</a>, or pick it under <b>Make something</b> in the left menu. When you are done, click <b>Download</b> in the top bar or at the bottom of this page.</p>
+        <HandFiles />
         {#if !app.index}
           <div class="callout warn"><b>Your game isn’t connected yet.</b> The editor needs it to know the characters, places and turns. <a href="#/setup">Finish setting up</a> (step 3).</div>
         {/if}

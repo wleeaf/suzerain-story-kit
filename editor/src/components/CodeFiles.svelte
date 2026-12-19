@@ -13,6 +13,7 @@
   import { CODE_GUIDE, CODE_KIT, CODE_API, checkCode, cleanCodePath, codeTemplate, newCodePath, pathProblem, renameClass, type CodeCheck } from '../lib/code.ts';
   import { osPath } from '../lib/paths.ts';
   import DocHead from './DocHead.svelte';
+  import HandFiles from './HandFiles.svelte';
   import { tick } from 'svelte';
 
   const INDENT = '    ';
@@ -201,7 +202,7 @@
     ] },
     { name: 'Vars', what: 'the story’s variables, saved with the game', rows: [
       ['Vars.Bool / Int / Number / Text(name, fallback)', 'Reads a variable: the game’s or your mod’s memory items.'],
-      ['Vars.Set(name, value), Vars.Add(name, n), Vars.Has(name)', 'Writes one, adds to a number, asks if there is one. Only in a game.'],
+      ['Vars.Set(name, value), Vars.Add(name, n), Vars.Has(name)', 'Writes one, adds to a number, asks if there is one. Only in a game. Saves keep only declared variables: declare yours in Story memory.'],
     ] },
     { name: 'Script', what: 'the game’s own script language', rows: [
       ['Script.Run("…"), Script.Check("…"), Script.Eval("…")', 'Runs an instruction, checks a condition, works out a value.'],
@@ -233,6 +234,7 @@
     <li>Players need Story Kit {CODE_KIT} or newer; your <code>mod.json</code> says <code>"api": {CODE_API}</code>. <a href={CODE_GUIDE} target="_blank" rel="noopener">Read the guide to code in a story mod</a>.</li>
   </ul>
 
+  <HandFiles />
   {#if dlls.length}
     <div class="callout warn" role="note">
       <b>This mod also has {dlls.length} library DLL{dlls.length === 1 ? '' : 's'} in <code>code/</code> that the editor doesn’t carry</b>

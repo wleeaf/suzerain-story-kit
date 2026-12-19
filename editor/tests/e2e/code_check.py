@@ -217,6 +217,48 @@ with sync_playwright() as p:
     pg.get_by_role('button', name='Forget this note').click(); pg.wait_for_timeout(300)
     ok(pg.locator('.callout.warn').filter(has_text='library DLL').count() == 0, 'the note can be dismissed')
 
+    # a mod made without the editor (mod.json and code/, no project file): a project with its code
+    ex = os.environ.get('EXAMPLES_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'examples')
+    ex = os.path.join(ex, 'more-decree-slots')
+    if not os.path.isfile(os.path.join(ex, 'mod.json')):
+        print('     skipped: no examples/more-decree-slots to open')
+    else:
+        want = json.load(open(os.path.join(ex, 'mod.json'), encoding='utf-8-sig'))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
+            for root, _, fs in os.walk(ex):
+                for f in fs:
+                    full = os.path.join(root, f)
+                    out.write(full, 'more-decree-slots/' + os.path.relpath(full, ex).replace(os.sep, '/'))
+        exzip = os.path.join(SHOTS, f'{TAG}-more-decree-slots.zip'); open(exzip, 'wb').write(buf.getvalue())
+        pg.goto(BASE + '#/write'); pg.wait_for_timeout(600)
+        if pg.get_by_role('button', name=re.compile('^Show the whole page')).count(): pg.get_by_role('button', name=re.compile('^Show the whole page')).click(); pg.wait_for_timeout(300)
+        pg.locator('input[type=file][accept*=".zip"]').first.set_input_files(exzip); pg.wait_for_timeout(1500)
+        ok(pg.get_by_text(re.compile('1 code file.*opened from its mod\\.json')).count() >= 1, 'opening says it came from its mod.json, with its code')
+        pg.goto(BASE + '#/write/code'); pg.wait_for_timeout(700)
+        names = sorted(os.path.relpath(os.path.join(r, f), os.path.join(ex, 'code')).replace(os.sep, '/') for r, _, fs in os.walk(os.path.join(ex, 'code')) for f in fs if f.endswith('.cs'))
+        ok(pg.locator('.files .fname').all_inner_texts() == names, f'its code files: {pg.locator(".files .fname").all_inner_texts()} == {names}')
+        saved(lambda m: m['id'] == want['id'] and m['name'] == want['name'] and m['version'] == want['version'] and len(m['code']) == len(names), 'the project takes its id, name and version from mod.json')
+        no_sideways('a mod of code alone'); shot('7-example'); bottom()
+    # one with data/ written by hand as well: it says the data stays in the game folder
+    loan = os.path.join(os.path.dirname(ex), 'early-loan')
+    if os.path.isdir(os.path.join(loan, 'data')):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
+            for root, _, fs in os.walk(loan):
+                for f in fs:
+                    full = os.path.join(root, f)
+                    out.write(full, 'early-loan/' + os.path.relpath(full, loan).replace(os.sep, '/'))
+        lzip = os.path.join(SHOTS, f'{TAG}-early-loan.zip'); open(lzip, 'wb').write(buf.getvalue())
+        pg.goto(BASE + '#/write'); pg.wait_for_timeout(600)
+        if pg.get_by_role('button', name=re.compile('^Show the whole page')).count(): pg.get_by_role('button', name=re.compile('^Show the whole page')).click(); pg.wait_for_timeout(300)
+        pg.locator('input[type=file][accept*=".zip"]').first.set_input_files(lzip); pg.wait_for_timeout(1500)
+        ok(pg.get_by_text(re.compile('opened from its mod\\.json; the 3 files it has that were written by hand')).count() >= 1, 'opening says the hand-written data stays in the game folder')
+        note = pg.locator('.callout.hand')
+        ok(note.count() == 1 and 'written by hand' in note.inner_text() and 'game folder' in note.inner_text(), 'hand-written data: the note says it stays in the game folder')
+        no_sideways('the hand-written note'); note.scroll_into_view_if_needed(); shot('8-handwritten')
+        note.get_by_role('button', name='Forget this note').click(); pg.wait_for_timeout(300)
+        ok(pg.locator('.callout.hand').count() == 0, 'the note can be dismissed')
     br.close()
 print('code check:', 'FAILED' if fails else 'passed', f'({ENGINE}, {WIDTH}px, {BASE}); screenshots in {SHOTS}')
 sys.exit(1 if fails else 0)

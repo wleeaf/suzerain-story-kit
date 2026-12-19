@@ -58,9 +58,12 @@ export class OpenError extends Error {}
 
 const NOT_A_PROJECT = 'That isn’t a Story Kit project. Pick your mod’s zip as you downloaded it, its folder (in StoryMods in the game folder), or the project.modkit.json inside them.';
 
-/** The project among the files of a zip or a folder: the project file nearest the top, its pictures filled in. */
-export async function modFromFiles(files: Picked[], what: 'zip' | 'folder'): Promise<Mod> {
+/** The project among the files of a zip or a folder: the project file nearest the top, its pictures filled in. A mod
+ *  without one (a mod.json and code written by hand) becomes a new project with its code (modFromManifest); `pack` is
+ *  the story such a project gets when its files don't say. */
+export async function modFromFiles(files: Picked[], what: 'zip' | 'folder', pack?: string): Promise<Mod> {
   const projects = files.filter(f => f.path === PROJECT_FILE || f.path.endsWith('/' + PROJECT_FILE));
+  if (!projects.length && files.some(isManifest)) return modFromManifest(files, what, pack);
   if (!projects.length) throw new OpenError(what === 'zip'
     ? 'That zip has no project.modkit.json, so it isn’t a mod made with the Story Kit. Pick the zip you downloaded from Write, or your mod’s folder in StoryMods.'
     : 'That folder has no project.modkit.json. Pick your mod’s own folder (for example StoryMods/my-mod), not the folder around it.');
@@ -111,6 +114,55 @@ async function readCode(mod: Mod, files: { rel: string; f: Picked }[]) {
   if (dlls.length) mod.codeDlls = dlls;
 }
 
+const isManifest = (f: Picked) => f.path === 'mod.json' || f.path.endsWith('/mod.json');
+
+/**
+ * A mod made without the editor: its mod.json (and code/, and maybe data/ written by hand), no project file. It opens
+ * as a new project named as its mod.json says, with its code (and the note of its library DLLs). The files the editor
+ * can't turn back into what it edits (data/, kit/, lang/, images/, audio/) are noted on the project (Mod.handFiles):
+ * they stay in the game folder, the editor says so, and the download doesn't hold them.
+ */
+async function modFromManifest(files: Picked[], what: 'zip' | 'folder', pack?: string): Promise<Mod> {
+  const depth = (p: string) => p.split('/').length;
+  const all = files.filter(isManifest);
+  const top = Math.min(...all.map(f => depth(f.path)));
+  const atTop = all.filter(f => depth(f.path) === top);
+  if (atTop.length > 1) {
+    const names = atTop.map(f => f.path.split('/').slice(-2, -1)[0] || f.path).join(', ');
+    throw new OpenError(`That ${what} holds several mods (${names}). Pick the folder of the one you want.`);
+  }
+  const mf = atTop[0], dir = mf.path.slice(0, mf.path.length - 'mod.json'.length);
+  let j: any;
+  try { j = JSON.parse(new TextDecoder().decode(await mf.read()).replace(/^\uFEFF/, '')); } catch { j = null; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new OpenError(`That ${what}’s mod.json can’t be read: it isn’t JSON. Fix it in a text editor, or pick another mod.`);
+  const mine = files.filter(f => f.path.startsWith(dir)).map(f => ({ rel: f.path.slice(dir.length), f }));
+  // the story: mod.json's "pack", else the one story its data adds to, else the editor's
+  let story = typeof j.pack === 'string' && /^StoryPack_/.test(j.pack) ? j.pack : '';
+  const packsFile = mine.find(x => x.rel === 'data/_StoryPacks.json');
+  if (!story && packsFile) {
+    try {
+      const names = [...new Set((JSON.parse(new TextDecoder().decode(await packsFile.f.read())).items ?? []).map((i: any) => i?.NameInDatabase).filter((n: any) => typeof n === 'string'))];
+      if (names.length === 1) story = names[0] as string;
+    } catch { /* not readable: the editor's story */ }
+  }
+  const m = newMod(story || pack);
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const folder = dir.split('/').filter(Boolean).pop() ?? '';
+  m.id = (str(j.id) || folder || m.id).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'my-mod';
+  m.name = str(j.name) || m.id;
+  m.version = str(j.version) || m.version;
+  m.description = str(j.description);
+  await readCode(m, mine);
+  const hand = mine.map(x => x.rel).filter(r => /^(data|kit|lang|images|audio)\//.test(r) && !r.split('/').some(s => s.startsWith('.'))).sort();
+  if (hand.length) m.handFiles = hand;
+  const out = migrateMod(m);
+  madeFromManifest.add(out);
+  return out;
+}
+
+/** The mods opened from a mod.json alone (modFromManifest), for the message that says so. */
+export const madeFromManifest = new WeakSet<Mod>();
+
 /** A project from the text of its project file. */
 export function parseProject(text: string): Mod {
   let m: any;
@@ -121,12 +173,14 @@ export function parseProject(text: string): Mod {
 
 const bytesOf = async (f: Blob) => new Uint8Array(await f.arrayBuffer());
 /** The project from what the writer picked: a zip, a project file, or the files of a folder (webkitdirectory). */
-export async function modFromPick(list: File[]): Promise<Mod> {
+export async function modFromPick(list: File[], pack?: string): Promise<Mod> {
   if (!list.length) throw new OpenError(NOT_A_PROJECT);
   const folder = list.length > 1 || !!(list[0] as any).webkitRelativePath;
-  if (folder) return modFromFiles(list.map(f => ({ path: ((f as any).webkitRelativePath || f.name).replace(/\\/g, '/'), read: () => bytesOf(f) })), 'folder');
+  if (folder) return modFromFiles(list.map(f => ({ path: ((f as any).webkitRelativePath || f.name).replace(/\\/g, '/'), read: () => bytesOf(f) })), 'folder', pack);
+  // a mod.json on its own: a project from it (a mod made without the editor)
+  if (list[0].name === 'mod.json') return modFromManifest([{ path: 'mod.json', read: () => bytesOf(list[0]) }], 'folder', pack);
   const f = list[0], head = await bytesOf(f.slice(0, 4));
-  if (head[0] === 0x50 && head[1] === 0x4b) return modFromFiles(await readZip(await bytesOf(f)), 'zip');
+  if (head[0] === 0x50 && head[1] === 0x4b) return modFromFiles(await readZip(await bytesOf(f)), 'zip', pack);
   return parseProject(await f.text());
 }
 

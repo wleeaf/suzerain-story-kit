@@ -267,6 +267,14 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       warn(`${en.length} ${languageName(l)} translation${en.length === 1 ? ' is' : 's are'} of a text your mod no longer has (its English was changed or removed), so ${en.length === 1 ? 'it isn’t' : 'they aren’t'} used: “${en[0].slice(0, 60)}”${en.length > 1 ? ' and more' : ''}. See Translations.`);
     // the mod's C# (lib/code.ts): what can be seen without the game's compiler
     for (const c of checkCode(mod.code ?? [], mod.codeDlls)) problems.push({ level: c.level, text: c.text, code: c.path ?? '' });
+    // a mod made without the editor: files written by hand stay in the game folder; the download must not replace one
+    if (mod.handFiles?.length) {
+      const made = new Set([...Object.keys(files).map(n => `data/${n}.json`), ...Object.keys(kit).map(n => `kit/${n}.json`),
+        ...Object.keys(images).map(n => `images/${n}.png`), ...Object.entries(audioFiles ?? {}).map(([n, a]) => `audio/${n}.${a.ext}`), ...Object.keys(tr?.files ?? {}).map(n => `lang/${n}.json`)]
+        .map(p => p.toLowerCase()));
+      const clash = mod.handFiles.filter(h => made.has(h.toLowerCase()));
+      if (clash.length) err(`Your download has ${clash.join(', ')}, and so does this mod’s folder, written by hand: putting the download in the game folder would replace ${clash.length === 1 ? 'that file' : 'those files'}. Keep what you make here in files of other names (for example, the memory items in Story memory make data/_Variables.json: declare them in the hand-written one instead), or move the hand-written data into the editor.`);
+    }
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item + p.code; if (seen.has(k)) return false; seen.add(k); return true; });
     const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
