@@ -288,7 +288,37 @@ public static class Localisation
             }
             catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { }
         }
-        return null;
+        return depth == 0 ? Pieces(info, english) : null;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex TagRx = new(@"<[A-Za-z/#][^<>\n]*>|\n", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>A text the game put together from rich text tags around its own words ("&lt;uppercase&gt;You&lt;/uppercase&gt; :"):
+    /// each piece between the tags and line breaks that is an interface text of its own is translated; null when none is.</summary>
+    static string Pieces(LanguageInfo info, string english)
+    {
+        if (english.IndexOf('<') < 0 && english.IndexOf('\n') < 0) return null;
+        var sb = new System.Text.StringBuilder(english.Length + 16);
+        int pos = 0; bool any = false;
+        foreach (System.Text.RegularExpressions.Match m in TagRx.Matches(english))
+        {
+            any |= Piece(info, english, pos, m.Index, sb);
+            sb.Append(m.Value);
+            pos = m.Index + m.Length;
+        }
+        if (pos == 0) return null;
+        any |= Piece(info, english, pos, english.Length, sb);
+        return any ? sb.ToString() : null;
+    }
+
+    static bool Piece(LanguageInfo info, string s, int from, int to, System.Text.StringBuilder sb)
+    {
+        var piece = s[from..to];
+        bool letters = false;
+        foreach (var c in piece) if (char.IsLetter(c)) { letters = true; break; }
+        var t = letters ? Lookup(info, piece, 2) : null; // no patterns: a piece is a word or a phrase of the game's own
+        sb.Append(t ?? piece);
+        return t != null;
     }
 
     /// <summary>At the end of the merge: the ids of the records lang/ entries name by file and name
