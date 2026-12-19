@@ -27,9 +27,32 @@ public static class LocalisationHooks
     /// <summary>Research: the game translation texts to put in, by language (done once each).</summary>
     static readonly Dictionary<int, List<(string key, string text)>> _inject = new();
 
+    /// <summary>The player's kit settings: StoryMods/.kit-settings.json (a name no mod folder can take).</summary>
+    public const string SettingsFile = ".kit-settings.json";
+
+    /// <summary>"language" in StoryMods/.kit-settings.json, or null.</summary>
+    static string LanguageSetting(string modsDir)
+    {
+        var path = Path.Combine(modsDir, SettingsFile);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path), StoryMod.JsonOptions);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("language", out var v) &&
+                   v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+        }
+        catch (Exception e) { Plugin.Log.Warning($"Translations: {SettingsFile} is not valid JSON ({e.Message}); ignored."); return null; }
+    }
+
     public static void Install(string modsDir)
     {
         if (_installed) return;
+        var said = Localisation.Choose(LanguageSetting(modsDir));
+        if (said != null)
+        {
+            Plugin.Log.Msg("Translations: " + said);
+            if (said.StartsWith(".kit-settings", StringComparison.Ordinal)) Plugin.Problems.Add(new("ModKit Runtime", SettingsFile, said));
+        }
         var flag = Path.Combine(modsDir, ".localisation-keys");
         bool research = File.Exists(flag) && DateTime.Now - File.GetLastWriteTime(flag) < TimeSpan.FromHours(1);
         if (!research && !Localisation.Active) return;
@@ -51,8 +74,10 @@ public static class LocalisationHooks
             catch (Exception e) { Plugin.Log.Warning("Translations: cannot write localisation-keys.txt: " + e.Message); }
         }
         Plugin.PatchLocalisation();
+        try { InterfaceHooks.Install(); } catch (Exception e) { Plugin.Log.Warning("Translations: interface texts: " + e.Message); }
+        if (Localisation.KitLanguage >= 0) InterfaceHooks.DescribeFallbacks();
         Plugin.Log.Msg($"Translations: hooked ({Localisation.ChangedCount} game record(s) and line(s) with texts the mods changed; mods' translations: " +
-            string.Join(", ", Enumerable.Range(1, Localisation.Languages.Length - 1).Select(l => $"{Localisation.Languages[l]} {Localisation.TranslationCount(l)}")) +
+            string.Join(", ", Enumerable.Range(1, Localisation.LanguageCount - 1).Select(l => $"{Localisation.Name(l)} {Localisation.TranslationCount(l)}")) +
             (research ? $"; writing localisation-keys.txt{(_noFix ? "; nofix: the game's choice is left as it is" : "")}{(_inject.Count > 0 ? $"; {_inject.Values.Sum(v => v.Count)} game translation text(s) to put in" : "")}" : "") + ").");
     }
 
@@ -81,12 +106,13 @@ public static class LocalisationHooks
     {
         try
         {
-            int lang = Language();
+            int lang = Localisation.Effective(Language());
             if (lang != _said)
             {
                 _said = lang;
-                var name = lang >= 0 && lang < Localisation.Languages.Length ? Localisation.Languages[lang] : lang.ToString();
-                Plugin.Log.Msg(lang <= 0 ? $"Translations: game language {name}." :
+                var name = Localisation.Name(lang);
+                Plugin.Log.Msg(lang <= 0 ? $"Translations: game language {name}." : lang >= Localisation.FirstKitLanguage ?
+                    $"Translations: showing {name}, a language of the mods: {Localisation.TranslationCount(lang)} story text(s)." :
                     $"Translations: game language {name}: {GameCount(lang)} texts of the game's own translation (-1: none loaded), " +
                     $"{Localisation.TranslationCount(lang)} of the mods'.");
             }

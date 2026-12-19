@@ -74,6 +74,7 @@ public static class Plugin
 
     /// <summary>The translation hooks: put in after the merge, and only when a mod needs them (LocalisationHooks.Install).</summary>
     internal static void PatchLocalisation() => Patch(typeof(LocalizeText), typeof(LocalizeKey), typeof(LocalizeDynamic));
+    internal static void PatchInterface() => Patch(typeof(InterfaceOnParse), typeof(InterfaceOnSetText));
 
     static void Patch(params Type[] patches)
     {

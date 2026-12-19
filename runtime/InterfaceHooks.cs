@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using HarmonyLib;
+using Il2CppTMPro;
+
+namespace ModKit.Runtime;
+
+/// <summary>
+/// The game's side of a kit language (<see cref="Localisation.KitLanguage"/>) on screen, through TextMeshPro, which
+/// draws every text of the game:
+/// <list type="bullet">
+/// <item>Interface texts: a text set by the game's code or written in a scene (a button, a label, a menu) is looked up by
+/// its English (<see cref="Localisation.Interface"/>) as TextMeshPro takes it in: TMP_Text.ParseInputText, which reads
+/// the component's text whenever it changed (set from code, or as the scene had it), and TMP_Text.SetText(string, bool).
+/// The translation is put in the component's text, so the game reads it back as its text.</item>
+/// <item>Right to left: when the language is written so, a text with right-to-left letters turns on the component's
+/// isRightToLeftText, aligns it to the right instead of the left and drops its letter spacing (which would break joined
+/// letters), and is shaped (<see cref="RightToLeft.Prepare"/>) unless the mod's texts come prepared. A component that
+/// later shows a text without such letters gets its own settings back.</item>
+/// <item>Fonts: the mods' fonts/*.ttf|otf become TextMeshPro font assets of their own (dynamic: glyphs are drawn as
+/// needed) and are put first in the fallbacks of every font asset the game uses, so a letter the game's font lacks is
+/// taken from them before the game's own fallbacks.</item>
+/// </list>
+/// Hooked only when a kit language is shown. Its cost is counted and written to the log once a minute while texts
+/// change (texts looked at, translated, time spent).
+/// </summary>
+public static class InterfaceHooks
+{
+    static bool _installed;
+    static int _lang = -1;
+    static LanguageInfo _info;
+    static bool _rtl, _shape;
+    /// <summary>Components turned right to left by the kit: their own alignment and letter spacing.</summary>
+    static readonly Dictionary<IntPtr, (HorizontalAlignmentOptions align, float spacing)> _turned = new();
+    static readonly Dictionary<string, string> _shaped = new(StringComparer.Ordinal);
+    static readonly HashSet<IntPtr> _fontsSeen = new();
+    static readonly List<TMP_FontAsset> _modFonts = new();
+    static bool _fontsMade;
+    static long _seen, _translated, _ticks, _lastSay = Stopwatch.GetTimestamp();
+
+    public static void Install()
+    {
+        if (_installed || Localisation.KitLanguage < 0) return;
+        _lang = Localisation.KitLanguage;
+        _info = Localisation.InfoOf(_lang);
+        _rtl = _info?.RightToLeft == true;
+        _shape = _rtl && _info.KitShapes;
+        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && Localisation.FontFiles.Count == 0) return;
+        _installed = true;
+        Plugin.PatchInterface();
+        Plugin.Log.Msg($"Translations: {Localisation.Name(_lang)} on screen: {Localisation.InterfaceCount(_lang)} interface text(s)" +
+            (_rtl ? $", right to left ({(_shape ? "shaped by the kit" : "prepared by the mod")})" : "") +
+            (Localisation.FontFiles.Count > 0 ? $", {Localisation.FontFiles.Count} font(s) of the mods" : "") + ".");
+    }
+
+    /// <summary>TMP_Text.ParseInputText: the component's text (when it came from its text field) translated and prepared.</summary>
+    internal static void OnParse(TMP_Text t)
+    {
+        long at = Stopwatch.GetTimestamp();
+        try
+        {
+            Fonts(t);
+            var src = t.m_inputSource;
+            if (src != TMP_Text.TextInputSources.TextString && src != TMP_Text.TextInputSources.TextInputBox) return;
+            var text = t.m_text;
+            var shown = Text(text);
+            if (!ReferenceEquals(shown, text) && shown != text) t.m_text = shown;
+            Direction(t, shown);
+        }
+        catch (Exception e) { Once("parse", e); }
+        finally { Count(at); }
+    }
+
+    /// <summary>TMP_Text.SetText(string, bool): the text translated and prepared before the component takes it.</summary>
+    internal static void OnSetText(TMP_Text t, ref string text)
+    {
+        long at = Stopwatch.GetTimestamp();
+        try
+        {
+            var shown = Text(text);
+            text = shown;
+            Direction(t, shown);
+        }
+        catch (Exception e) { Once("set", e); }
+        finally { Count(at); }
+    }
+
+    /// <summary>What to show for an English (or already translated) text.</summary>
+    static string Text(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        _seen++;
+        var ui = Localisation.Interface(_lang, text);
+        if (ui != null) { _translated++; text = ui; }
+        if (_shape && RightToLeft.Has(text))
+        {
+            if (!_shaped.TryGetValue(text, out var s))
+            {
+                s = RightToLeft.Prepare(text);
+                if (_shaped.Count > 20000) _shaped.Clear();
+                _shaped[text] = s;
+                _shaped[s] = s; // shaped once: a component that parses the same text again leaves it
+            }
+            text = s;
+        }
+        return text;
+    }
+
+    static void Direction(TMP_Text t, string text)
+    {
+        if (!_rtl) return;
+        bool rtl = RightToLeft.Has(text);
+        var ptr = t.Pointer;
+        if (rtl)
+        {
+            if (t.m_isRightToLeft) return;
+            _turned[ptr] = (t.m_HorizontalAlignment, t.m_characterSpacing);
+            t.m_isRightToLeft = true;
+            if (t.m_HorizontalAlignment == HorizontalAlignmentOptions.Left) t.m_HorizontalAlignment = HorizontalAlignmentOptions.Right;
+            t.m_characterSpacing = 0;
+        }
+        else if (t.m_isRightToLeft && _turned.Remove(ptr, out var was))
+        {
+            t.m_isRightToLeft = false;
+            t.m_HorizontalAlignment = was.align;
+            t.m_characterSpacing = was.spacing;
+        }
+    }
+
+    /// <summary>The mods' fonts, made once, put first in the fallbacks of each font asset the first time a text uses it.</summary>
+    static void Fonts(TMP_Text t)
+    {
+        var font = t.font;
+        if (font == null || !_fontsSeen.Add(font.Pointer)) return;
+        if (_fontsSeen.Count <= 25) Describe(font);
+        if (Localisation.FontFiles.Count == 0) return;
+        if (!_fontsMade)
+        {
+            _fontsMade = true;
+            foreach (var path in Localisation.FontFiles)
+            {
+                try
+                {
+                    var fa = TMP_FontAsset.CreateFontAsset(path, 0, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
+                    if (fa == null) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be read; not used."); continue; }
+                    fa.name = "StoryKit " + Path.GetFileNameWithoutExtension(path);
+                    UnityEngine.Object.DontDestroyOnLoad(fa);
+                    _modFonts.Add(fa);
+                    Plugin.Log.Msg($"Translations: font {Path.GetFileName(path)} ready ({fa.faceInfo.familyName}).");
+                }
+                catch (Exception e) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be made: {e.Message}"); }
+            }
+        }
+        if (_modFonts.Count == 0 || _modFonts.Any(m => m.Pointer == font.Pointer)) return;
+        var table = font.fallbackFontAssetTable;
+        if (table == null) { table = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>(); font.fallbackFontAssetTable = table; }
+        for (int i = _modFonts.Count - 1; i >= 0; i--) table.Insert(0, _modFonts[i]);
+        if (_fontsSeen.Count <= 25) Plugin.Log.Msg($"Translations: the mods' fonts put first in the fallbacks of {font.name} (now {table.Count}).");
+    }
+
+    /// <summary>For the log: a font asset the game draws with, and what it falls back to.</summary>
+    static void Describe(TMP_FontAsset font)
+    {
+        try
+        {
+            var names = new List<string>();
+            var table = font.fallbackFontAssetTable;
+            if (table != null) foreach (var f in table) names.Add(f == null ? "null" : f.name);
+            Plugin.Log.Msg($"Translations: font {font.name} ({font.atlasPopulationMode}) falls back to {(names.Count == 0 ? "nothing of its own" : string.Join(", ", names))}.");
+        }
+        catch (Exception e) { Once("font", e); }
+    }
+
+    static void Count(long at)
+    {
+        long now = Stopwatch.GetTimestamp();
+        _ticks += now - at;
+        if (now - _lastSay < Stopwatch.Frequency * 60) return;
+        _lastSay = now;
+        Plugin.Log.Msg($"Translations: interface texts so far: {_seen} looked at, {_translated} translated, {_ticks * 1000.0 / Stopwatch.Frequency:0.0} ms in all " +
+            $"({(_seen > 0 ? _ticks * 1e6 / Stopwatch.Frequency / _seen : 0):0.0} µs each).");
+    }
+
+    /// <summary>For the playtest transcript: the counts so far.</summary>
+    public static string Summary() => _installed ? $"{_seen} interface text(s) looked at, {_translated} translated, {_ticks * 1000.0 / Stopwatch.Frequency:0.0} ms" : null;
+
+    static readonly HashSet<string> _said = new();
+    static void Once(string where, Exception e)
+    {
+        if (_said.Add(where)) Plugin.Log.Warning($"Translations ({where}): {e.Message}");
+    }
+
+    /// <summary>A diagnostic line about the fonts the game falls back to (TMP_Settings), for the log once.</summary>
+    public static void DescribeFallbacks()
+    {
+        try
+        {
+            var list = TMP_Settings.fallbackFontAssets;
+            var names = new List<string>();
+            if (list != null) foreach (var f in list) names.Add(f == null ? "null" : $"{f.name} ({f.atlasPopulationMode})");
+            Plugin.Log.Msg($"Translations: TextMeshPro's global fallbacks: {(names.Count == 0 ? "none" : string.Join(", ", names))}; default font {TMP_Settings.defaultFontAsset?.name}.");
+        }
+        catch (Exception e) { Plugin.Log.Warning("Translations: cannot read TextMeshPro's settings: " + e.Message); }
+    }
+}
+
+[HarmonyPatch(typeof(TMP_Text), "ParseInputText")]
+static class InterfaceOnParse
+{
+    static void Prefix(TMP_Text __instance) => InterfaceHooks.OnParse(__instance);
+}
+
+[HarmonyPatch(typeof(TMP_Text), nameof(TMP_Text.SetText), new[] { typeof(string), typeof(bool) })]
+static class InterfaceOnSetText
+{
+    static void Prefix(TMP_Text __instance, ref string sourceText) => InterfaceHooks.OnSetText(__instance, ref sourceText);
+}

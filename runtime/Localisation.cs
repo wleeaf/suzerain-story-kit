@@ -19,7 +19,12 @@ namespace ModKit.Runtime;
 /// (<see cref="NoteChanges"/>, worked out once, at the end of the merge).</item>
 /// <item>Else what the game shows.</item>
 /// </list>
-/// lang/&lt;Language&gt;.json (Chinese, Japanese, Czech or BrazilianPortuguese, the game's names for its languages):
+/// A language the game doesn't have (Italian, Arabic, ...: a kit language) is shown whatever Options says, through the
+/// same hook: the game is left in English and the kit puts in the translation (<see cref="Choose"/> picks which kit
+/// language when several are installed). Its interface texts (menus, buttons, labels the game's code or scenes set)
+/// are matched on their English by <see cref="Interface"/>, through hooks on TextMeshPro (<see cref="InterfaceHooks"/>).
+/// lang/&lt;Language&gt;.json (Chinese, Japanese, Czech or BrazilianPortuguese, the game's names for its languages, or a
+/// kit language's name):
 /// <code>{"texts": [{"id": "0x…", "expect": "fingerprint of the English", "text": "the translation"},
 ///                  {"file": "DecisionData", "name": "NameInDatabase", "source": "the English", "text": "…"}]}</code>
 /// Each entry names the record or dialogue node (its "id", or a record's "file" and "name") and the English text it
@@ -33,13 +38,27 @@ public static class Localisation
     /// <summary>The game's languages (LocalizationHelper.Language), by number; the file names of lang/.</summary>
     public static readonly string[] Languages = { "English", "Chinese", "Japanese", "Czech", "BrazilianPortuguese" };
     public const string Folder = "lang";
+    /// <summary>The first number of a language the game doesn't have (a kit language: Italian, Arabic, ...).</summary>
+    public const int FirstKitLanguage = 5;
+
+    /// <summary>Every language by number: the game's, then the kit languages mods' lang/ files named, in the order found.
+    /// Numbers stay the same for the whole session.</summary>
+    static readonly List<string> Names = new(Languages);
+    public static string Name(int lang) => lang >= 0 && lang < Names.Count ? Names[lang] : lang.ToString();
+    public static int LanguageCount => Names.Count;
 
     /// <summary>For each language: id → fingerprint of the English text → the translation.</summary>
-    static readonly Dictionary<string, Dictionary<string, string>>[] Texts = new Dictionary<string, Dictionary<string, string>>[5];
+    static readonly List<Dictionary<string, Dictionary<string, string>>> Texts = new();
+    /// <summary>For each language: its interface texts and how it is written.</summary>
+    static readonly List<LanguageInfo> Info = new();
     /// <summary>Records and nodes a mod changed a text of: id → every text the game's own record had.</summary>
     static readonly Dictionary<string, HashSet<string>> Changed = new(StringComparer.Ordinal);
     /// <summary>Entries that name a record by file and name, until the end of the merge finds its id.</summary>
     static readonly List<(int lang, string file, string name, string expect, string text, MergeRecord rec)> ByName = new();
+
+    /// <summary>The kit language shown (a number from <see cref="FirstKitLanguage"/>), or -1: the game's language
+    /// (Options) decides, as without kit languages. Set by <see cref="Choose"/>.</summary>
+    public static int KitLanguage { get; private set; } = -1;
 
     /// <summary>Whether the merge notes the game texts mods changed (<see cref="NoteChanges"/>, about a second when a mod edits
     /// the game's lines, for the 137 MB dialogue file). The plugin turns it off when the game starts in English, which
@@ -48,23 +67,53 @@ public static class Localisation
     public static bool NoteGameChanges = true;
 
     /// <summary>Whether there is anything to do: when not, the hooks are not even put in.</summary>
-    public static bool Active => Changed.Count > 0 || Texts.Any(t => t != null && t.Count > 0);
-    public static int TranslationCount(int lang) => Texts[lang]?.Values.Sum(v => v.Count) ?? 0;
+    public static bool Active => Changed.Count > 0 || Texts.Any(t => t != null && t.Count > 0) || KitLanguage >= 0;
+    public static int TranslationCount(int lang) => lang >= 0 && lang < Texts.Count ? Texts[lang]?.Values.Sum(v => v.Count) ?? 0 : 0;
+    public static int InterfaceCount(int lang) => lang >= 0 && lang < Info.Count && Info[lang] is { } i ? i.Ui.Count + i.Patterns.Count : 0;
     public static int ChangedCount => Changed.Count;
+    /// <summary>How the language is written (right to left, shaped by the kit), or null when no mod said.</summary>
+    public static LanguageInfo InfoOf(int lang) => lang >= 0 && lang < Info.Count ? Info[lang] : null;
+
+    /// <summary>The loaded mods' fonts (fonts/*.ttf|otf), in mod order.</summary>
+    public static readonly List<string> FontFiles = new();
 
     public static void Clear()
     {
-        Array.Clear(Texts);
+        FontFiles.Clear();
+        Texts.Clear();
+        Info.Clear();
         Changed.Clear();
         ByName.Clear();
+        KitLanguage = -1;
     }
 
-    /// <summary>The language a lang/ file is for, by its name ("Chinese.json"), or -1. English needs none.</summary>
+    /// <summary>The language a lang/ file is for, by its name ("Chinese.json", "Italian.json"), or -1. The game's four
+    /// other languages keep their numbers; any other name of 2 to 40 letters (spaces and - allowed inside) is a kit
+    /// language and gets the next free number. English needs none.</summary>
     public static int LanguageOf(string fileName)
     {
-        var n = Path.GetFileNameWithoutExtension(fileName ?? "");
-        for (int i = 1; i < Languages.Length; i++) if (string.Equals(n, Languages[i], StringComparison.OrdinalIgnoreCase)) return i;
-        return -1;
+        var n = Path.GetFileNameWithoutExtension(fileName ?? "").Trim();
+        for (int i = 1; i < Names.Count; i++) if (string.Equals(n, Names[i], StringComparison.OrdinalIgnoreCase)) return i;
+        if (!KitLanguageNameOk(n)) return -1;
+        Names.Add(n);
+        return Names.Count - 1;
+    }
+
+    /// <summary>A kit language's name: 2 to 40 letters, with spaces or - between them; not English.</summary>
+    public static bool KitLanguageNameOk(string n) =>
+        n != null && n.Length is >= 2 and <= 40 && char.IsLetter(n[0]) && char.IsLetter(n[^1]) &&
+        n.All(c => char.IsLetter(c) || c == ' ' || c == '-') && !n.Equals("English", StringComparison.OrdinalIgnoreCase);
+
+    static Dictionary<string, Dictionary<string, string>> TextsOf(int lang)
+    {
+        while (Texts.Count <= lang) Texts.Add(null);
+        return Texts[lang] ??= new(StringComparer.Ordinal);
+    }
+
+    static LanguageInfo InfoFor(int lang)
+    {
+        while (Info.Count <= lang) Info.Add(null);
+        return Info[lang] ??= new LanguageInfo();
     }
 
     /// <summary>Reads a mod's lang/&lt;Language&gt;.json into the translations, over earlier mods' of the same texts. A bad
@@ -72,7 +121,7 @@ public static class Localisation
     public static void Read(string language, string json, MergeRecord rec)
     {
         int lang = LanguageOf(language);
-        if (lang < 0) { rec.Problems.Add($"lang/{language}.json: the game has no language '{language}' (it has {string.Join(", ", Languages.Skip(1))}); not read"); return; }
+        if (lang < 0) { rec.Problems.Add($"lang/{language}.json: '{language}' is not a language name (the game's {string.Join(", ", Languages.Skip(1))}, or a name of letters such as Italian); not read"); return; }
         JsonDocument doc;
         try { doc = JsonDocument.Parse(json, StoryMod.JsonOptions); }
         catch (Exception e) { rec.Problems.Add($"lang/{language}.json is not valid JSON ({e.Message}); not read"); return; }
@@ -81,6 +130,20 @@ public static class Localisation
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("texts", out var list) || list.ValueKind != JsonValueKind.Array)
             { rec.Problems.Add($"lang/{language}.json must be {{\"texts\": [...]}}; not read"); return; }
+            string Top(string k) => root.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            var dir = Top("direction"); var shaping = Top("shaping");
+            if (dir != null || shaping != null)
+            {
+                if (lang < FirstKitLanguage) rec.Problems.Add($"lang/{language}.json: \"direction\" and \"shaping\" are for languages the game doesn't have; ignored");
+                else
+                {
+                    var info = InfoFor(lang);
+                    if (dir is "rtl" or "ltr") info.RightToLeft = dir == "rtl";
+                    else if (dir != null) rec.Problems.Add($"lang/{language}.json: \"direction\" is \"ltr\" or \"rtl\", not \"{dir}\"; ignored");
+                    if (shaping is "kit" or "prepared") info.KitShapes = shaping == "kit";
+                    else if (shaping != null) rec.Problems.Add($"lang/{language}.json: \"shaping\" is \"kit\" or \"prepared\", not \"{shaping}\"; ignored");
+                }
+            }
             int n = 0, i = 0;
             foreach (var e in list.EnumerateArray())
             {
@@ -96,15 +159,129 @@ public static class Localisation
                 else { rec.Problems.Add($"{where} names no record (\"id\", or \"file\" and \"name\"); skipped"); continue; }
                 n++;
             }
-            rec.Notes.Add($"lang/{language}.json: {n} translated text(s)");
+            int ui = 0, pat = 0;
+            if (root.TryGetProperty("interface", out var uiList))
+            {
+                if (uiList.ValueKind != JsonValueKind.Array) rec.Problems.Add($"lang/{language}.json: \"interface\" must be a list; not read");
+                else
+                {
+                    i = 0;
+                    foreach (var e in uiList.EnumerateArray())
+                    {
+                        i++;
+                        string S(string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                        var (source, text, match) = (S("source"), S("text"), S("match"));
+                        var where = $"lang/{language}.json interface text {i}";
+                        if (text == null) { rec.Problems.Add($"{where} has no \"text\"; skipped"); continue; }
+                        if (source != null)
+                        {
+                            if (source.Trim().Length == 0) { rec.Problems.Add($"{where}: an empty \"source\"; skipped"); continue; }
+                            InfoFor(lang).Ui[source] = text; ui++;
+                        }
+                        else if (match != null)
+                        {
+                            try
+                            {
+                                bool split = e.TryGetProperty("split", out var sp) && sp.ValueKind == JsonValueKind.True;
+                                InfoFor(lang).Patterns.Add(new UiPattern(new System.Text.RegularExpressions.Regex(match,
+                                    System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(20)), text, split));
+                                pat++;
+                            }
+                            catch (ArgumentException ex) { rec.Problems.Add($"{where}: \"match\" is not a regular expression ({ex.Message}); skipped"); }
+                        }
+                        else rec.Problems.Add($"{where} says neither \"source\" (the English) nor \"match\" (a pattern); skipped");
+                    }
+                }
+            }
+            if (ui + pat > 0) InfoFor(lang).Cache.Clear();
+            rec.Notes.Add($"lang/{language}.json: {n} translated text(s)" + (ui + pat > 0 ? $", {ui} interface text(s)" + (pat > 0 ? $" and {pat} pattern(s)" : "") : "") +
+                (InfoOf(lang) is { RightToLeft: true } li ? $"; right to left, {(li.KitShapes ? "shaped by the kit" : "prepared by the mod")}" : ""));
         }
     }
 
     static void Add(int lang, string id, string expect, string text)
     {
-        var byId = Texts[lang] ??= new(StringComparer.Ordinal);
+        var byId = TextsOf(lang);
         if (!byId.TryGetValue(id, out var byFp)) byId[id] = byFp = new(StringComparer.Ordinal);
         byFp[expect] = text;
+    }
+
+    /// <summary>At the end of the merge, which kit language is shown. <paramref name="setting"/> is the player's choice
+    /// ("language" in StoryMods/.kit-settings.json), or null: a kit language a mod translates into, or "English" for none
+    /// (the game's language in Options then decides, as without kit languages). Without a setting, the one kit language
+    /// installed; with several, the first by name. Returns what to tell the player, or null.</summary>
+    public static string Choose(string setting)
+    {
+        KitLanguage = -1;
+        var installed = Enumerable.Range(FirstKitLanguage, Math.Max(0, Names.Count - FirstKitLanguage))
+            .Where(l => TranslationCount(l) > 0 || InterfaceCount(l) > 0).OrderBy(l => Names[l], StringComparer.OrdinalIgnoreCase).ToList();
+        if (!string.IsNullOrWhiteSpace(setting))
+        {
+            setting = setting.Trim();
+            if (setting.Equals("English", StringComparison.OrdinalIgnoreCase)) return installed.Count > 0 ? $"Language: English, as set in .kit-settings.json ({string.Join(", ", installed.Select(Name))} installed)." : null;
+            var pick = installed.FirstOrDefault(l => Names[l].Equals(setting, StringComparison.OrdinalIgnoreCase), -1);
+            if (pick >= 0) { KitLanguage = pick; return $"Language: {Names[pick]}, as set in .kit-settings.json."; }
+            if (installed.Count == 0) return $".kit-settings.json asks for {setting}, but no mod translates into it; the game's language is shown.";
+            KitLanguage = installed[0];
+            return $".kit-settings.json asks for {setting}, which no mod translates into (installed: {string.Join(", ", installed.Select(Name))}); showing {Names[KitLanguage]}.";
+        }
+        if (installed.Count == 0) return null;
+        KitLanguage = installed[0];
+        return installed.Count == 1 ? $"Language: {Names[KitLanguage]} (a translation mod; set \"language\": \"English\" in StoryMods/.kit-settings.json to play in English)."
+            : $"Language: {Names[KitLanguage]}; also installed: {string.Join(", ", installed.Skip(1).Select(Name))}. Pick one with \"language\" in StoryMods/.kit-settings.json.";
+    }
+
+    /// <summary>The language texts are shown in: the kit language when one is chosen, else the game's (Options).</summary>
+    public static int Effective(int gameLanguage) => KitLanguage >= 0 ? KitLanguage : gameLanguage;
+
+    /// <summary>An interface text (a menu, a button, a label set by the game's code) in <paramref name="lang"/>, by its
+    /// English, or null. Exact first, then without the spaces around it (kept around the translation), then the
+    /// patterns in order (a "split" pattern's groups are looked up as interface texts before they go in). Results,
+    /// misses included, are kept for the next time.</summary>
+    public static string Interface(int lang, string english)
+    {
+        if (string.IsNullOrEmpty(english) || InfoOf(lang) is not { } info || info.Ui.Count + info.Patterns.Count == 0) return null;
+        if (info.Cache.TryGetValue(english, out var hit)) return hit;
+        var r = Lookup(info, english, 0);
+        if (info.Cache.Count > 20000) info.Cache.Clear();
+        info.Cache[english] = r;
+        return r;
+    }
+
+    static string Lookup(LanguageInfo info, string english, int depth)
+    {
+        if (info.Ui.TryGetValue(english, out var t)) return t;
+        int s = 0, e = english.Length;
+        while (s < e && char.IsWhiteSpace(english[s])) s++;
+        while (e > s && char.IsWhiteSpace(english[e - 1])) e--;
+        if (s == e) return null;
+        var core = s > 0 || e < english.Length ? english[s..e] : english;
+        if (!ReferenceEquals(core, english) && info.Ui.TryGetValue(core, out t)) return english[..s] + t + english[e..];
+        if (depth > 1) return null;
+        foreach (var p in info.Patterns)
+        {
+            try
+            {
+                var m = p.Match.Match(core);
+                if (!m.Success || m.Index != 0 || m.Length != core.Length) continue;
+                string res;
+                if (!p.Split) res = m.Result(p.Text);
+                else
+                {
+                    // the groups' own translations go in: $1 → the translation of what group 1 matched, if there is one
+                    res = System.Text.RegularExpressions.Regex.Replace(p.Text, @"\$(\d+)", g =>
+                    {
+                        int k = int.Parse(g.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        if (k >= m.Groups.Count) return g.Value;
+                        var part = m.Groups[k].Value;
+                        return Lookup(info, part, depth + 1) ?? part;
+                    });
+                }
+                return english[..s] + res + english[e..];
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { }
+        }
+        return null;
     }
 
     /// <summary>At the end of the merge: the ids of the records lang/ entries name by file and name
@@ -115,7 +292,7 @@ public static class Localisation
         {
             string id = null;
             try { id = idOf(file, name); } catch { }
-            if (id == null) rec.Problems.Add($"lang/{Languages[lang]}.json: {file} has no record {name}; its translation is not used");
+            if (id == null) rec.Problems.Add($"lang/{Name(lang)}.json: {file} has no record {name}; its translation is not used");
             else Add(lang, id, expect, text);
         }
         ByName.Clear();
@@ -163,9 +340,9 @@ public static class Localisation
     /// <paramref name="stale"/>: false leaves the game's translations of changed texts (research: as without the kit).</summary>
     public static string Pick(int lang, string id, string text, string shown, bool stale = true)
     {
-        if (lang <= 0 || lang >= Languages.Length || id == null || text == null) return shown;
-        if (Texts[lang] is { } byId && byId.TryGetValue(id, out var byFp) && byFp.TryGetValue(Fingerprint.Text(text), out var mine)) return mine;
-        if (stale && shown != text && Changed.TryGetValue(id, out var game) && !game.Contains(text)) return text;
+        if (lang <= 0 || id == null || text == null) return shown;
+        if (lang < Texts.Count && Texts[lang] is { } byId && byId.TryGetValue(id, out var byFp) && byFp.TryGetValue(Fingerprint.Text(text), out var mine)) return mine;
+        if (stale && lang < FirstKitLanguage && shown != text && Changed.TryGetValue(id, out var game) && !game.Contains(text)) return text;
         return shown;
     }
 
@@ -177,3 +354,22 @@ public static class Localisation
         return dot > 0 ? key[..dot] : null;
     }
 }
+
+/// <summary>How a language is written, and its interface texts (lang/&lt;Language&gt;.json's "direction", "shaping",
+/// "interface"), the later mod's word winning.</summary>
+public sealed class LanguageInfo
+{
+    /// <summary>Right to left (Arabic, Hebrew, Persian, Urdu): the kit turns on TextMeshPro's right-to-left layout for
+    /// texts with letters of those scripts.</summary>
+    public bool RightToLeft;
+    /// <summary>Whether the kit shapes the texts (joins Arabic letters, puts runs of numbers and Latin letters the right
+    /// way round, mirrors brackets); otherwise the mod's texts come prepared for TextMeshPro's right-to-left layout.</summary>
+    public bool KitShapes = true;
+    /// <summary>English → translation.</summary>
+    public readonly Dictionary<string, string> Ui = new(StringComparer.Ordinal);
+    public readonly List<UiPattern> Patterns = new();
+    /// <summary>Lookups done (misses too: null).</summary>
+    public readonly Dictionary<string, string> Cache = new(StringComparer.Ordinal);
+}
+
+public sealed record UiPattern(System.Text.RegularExpressions.Regex Match, string Text, bool Split);

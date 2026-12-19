@@ -2857,11 +2857,14 @@ static class SelfTest
             Lang(dir, "Chinese", """{"texts": []}""");
             Lang(dir, "czech", """{"texts": []}""");
             Lang(dir, "Klingon", """{"texts": []}""");
+            Lang(dir, "English", """{"texts": []}""");
+            Lang(dir, "x1", """{"texts": []}""");
             File.WriteAllText(Path.Combine(dir, "lang", "notes.txt"), "x");
             var problems = new List<ModProblem>(); var said = new List<string>();
             var mods = StoryMod.Discover(sm, problems, said.Add);
-            Ok(mods.Count == 1 && mods[0].LangFiles.Keys.OrderBy(k => k).SequenceEqual(new[] { "Chinese", "Czech" }), "Chinese and Czech (any case): " + string.Join(",", mods.FirstOrDefault()?.LangFiles.Keys.ToList() ?? new List<string>()));
-            Ok(said.Count(x => x.Contains("lang/Klingon.json") || x.Contains("lang/notes.txt")) == 2, "the others are named as ignored: " + string.Join(" | ", said));
+            Ok(mods.Count == 1 && mods[0].LangFiles.Keys.OrderBy(k => k).SequenceEqual(new[] { "Chinese", "Czech", "Klingon" }), "Chinese and Czech (any case), and Klingon, a kit language: " + string.Join(",", mods.FirstOrDefault()?.LangFiles.Keys.ToList() ?? new List<string>()));
+            Ok(said.Count(x => x.Contains("lang/English.json") || x.Contains("lang/x1.json") || x.Contains("lang/notes.txt")) == 3, "the others are named as ignored: " + string.Join(" | ", said));
+            Ok(Localisation.LanguageOf("Klingon.json") >= Localisation.FirstKitLanguage && Localisation.LanguageOf("klingon") == Localisation.LanguageOf("Klingon"), "Klingon keeps its number, any case");
             Ok(problems.Count == 0, "no \"changes nothing\" problem: " + string.Join(" | ", problems.Select(p => p.Message)));
         }
 
@@ -2958,6 +2961,91 @@ static class SelfTest
             Lang(a, "Chinese", """{"texts": [{"id": "0x01", "source": "A", "text": "甲"}]}""");
             Load(sm, db);
             Ok(Localisation.TranslationCount(zh) == 0 && !Localisation.Active, "none: " + Localisation.TranslationCount(zh));
+        }
+
+        Case("kit languages: a language the game doesn't have is shown whatever Options says, matched on the English as the game's are");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-kit");
+            var dir = Mod(sm, "it", M("it"));
+            Lang(dir, "Italian", """
+                {"texts": [{"id": "0xF1", "source": "hi", "text": "ciao"}, {"file": "ConversationData", "name": "Conv_A", "source": "A", "text": "A in italiano"}],
+                 "interface": [{"source": "Resolution", "text": "Risoluzione"}, {"source": "Options", "text": "Opzioni"},
+                               {"match": "^(\\d+) Billion$", "text": "$1 miliardi"},
+                               {"match": "^Campaign: (.+)$", "text": "Campagna: $1", "split": true},
+                               {"match": "([", "text": "bad"}, {"text": "no source"}]}
+                """);
+            var (_, recs, _) = Load(sm, db);
+            int it = Localisation.LanguageOf("Italian");
+            var lrec = recs.First(r => r.File == "lang/Italian");
+            Ok(lrec.Notes.Any(n => n.Contains("2 translated") && n.Contains("2 interface") && n.Contains("2 pattern")), "read: " + lrec);
+            Ok(lrec.Problems.Count == 2, "a bad pattern and an entry without source or match: " + string.Join(" | ", lrec.Problems));
+            Ok(Localisation.KitLanguage == -1, "not chosen before the end of the merge");
+            var said = Localisation.Choose(null);
+            Ok(Localisation.KitLanguage == it && said.Contains("Italian"), "the one installed is shown: " + said);
+            Ok(Localisation.Effective(0) == it && Localisation.Effective(1) == it, "whatever the game's language");
+            Ok(Localisation.Pick(Localisation.Effective(0), "0xF1", "hi", "hi") == "ciao", "a line, by id and English");
+            Ok(Localisation.Pick(it, "0x01", "A", "A") == "A in italiano", "a record, by file and name");
+            Ok(Localisation.Pick(it, "0xF1", "hi there", "hi there") == "hi there", "another English: not used");
+            Ok(Localisation.Interface(it, "Resolution") == "Risoluzione", "an interface text");
+            Ok(Localisation.Interface(it, "  Options\n") == "  Opzioni\n", "spaces around it are kept");
+            Ok(Localisation.Interface(it, "12 Billion") == "12 miliardi", "a pattern");
+            Ok(Localisation.Interface(it, "Campaign: Options") == "Campagna: Opzioni", "a split pattern translates its groups");
+            Ok(Localisation.Interface(it, "Campaign: Mine") == "Campagna: Mine", "... or keeps them");
+            Ok(Localisation.Interface(it, "Unknown") == null && Localisation.Interface(it, "Unknown") == null, "a miss (twice: cached)");
+            Ok(Localisation.Interface(1, "Resolution") == null, "another language has none");
+            said = Localisation.Choose("English");
+            Ok(Localisation.KitLanguage == -1 && Localisation.Effective(1) == 1 && said.Contains("English"), "English in the settings: the game's language again: " + said);
+            said = Localisation.Choose("Arabic");
+            Ok(Localisation.KitLanguage == it && said.Contains("no mod translates"), "a language not installed: the installed one, and the player is told: " + said);
+        }
+
+        Case("kit languages: several installed: the settings pick, else the first by name; right to left and shaping are read");
+        {
+            var db = Game();
+            var sm = NewStoryMods("lang-kit2");
+            var a = Mod(sm, "a", M("a"));
+            Lang(a, "Italian", """{"texts": [{"id": "0xF1", "source": "hi", "text": "ciao"}]}""");
+            var b = Mod(sm, "b", M("b"));
+            Lang(b, "Arabic", """{"direction": "rtl", "shaping": "prepared", "texts": [{"id": "0xF1", "source": "hi", "text": "x"}]}""");
+            Lang(b, "Chinese", """{"direction": "rtl", "texts": []}""");
+            Lang(b, "Hebrew", """{"direction": "sideways", "shaping": "maybe", "texts": [], "interface": [{"source": "Yes", "text": "כן"}]}""");
+            var (_, recs, _) = Load(sm, db);
+            int ar = Localisation.LanguageOf("Arabic"), he = Localisation.LanguageOf("Hebrew");
+            Ok(Localisation.InfoOf(ar) is { RightToLeft: true, KitShapes: false }, "Arabic: right to left, prepared");
+            Ok(recs.First(r => r.File == "lang/Chinese").Problems.Any(p => p.Contains("languages the game doesn't have")), "not for the game's languages");
+            Ok(recs.First(r => r.File == "lang/Hebrew").Problems.Count == 2, "bad values reported: " + string.Join(" | ", recs.First(r => r.File == "lang/Hebrew").Problems));
+            var said = Localisation.Choose(null);
+            Ok(Localisation.KitLanguage == ar && said.Contains("also installed") && said.Contains("Hebrew") && said.Contains("Italian"), "Arabic first by name: " + said);
+            Localisation.Choose("hebrew");
+            Ok(Localisation.KitLanguage == he, "the settings pick (any case)");
+        }
+
+        Case("right to left: Arabic letters joined (initial, medial, final, isolated, lam-alef), numbers and brackets turned for TextMeshPro");
+        {
+            static string U(params int[] cs) => new string(cs.Select(c => (char)c).ToArray());
+            // بيت: beh initial, yeh medial, teh final
+            Ok(RightToLeft.Shape("بيت") == U(0xFE91, 0xFEF4, 0xFE96), "bayt");
+            // سلام: seen initial, lam + alef as one final ligature, meem isolated (alef doesn't join on)
+            Ok(RightToLeft.Shape("سلام") == U(0xFEB3, 0xFEFC, 0xFEE1), "salam: " + string.Join(" ", RightToLeft.Shape("سلام").Select(c => ((int)c).ToString("X4"))));
+            Ok(RightToLeft.Shape("لا") == U(0xFEFB), "la alone: the isolated ligature");
+            Ok(RightToLeft.Shape("لأ") == U(0xFEF7), "lam + alef with hamza above");
+            // دار: dal isolated (doesn't join on), alef isolated, reh isolated
+            Ok(RightToLeft.Shape("دار") == U(0xFEA9, 0xFE8D, 0xFEAD), "dar: letters that join only backwards");
+            // a mark between letters doesn't break the joining: بَت
+            Ok(RightToLeft.Shape("بَت") == U(0xFE91, 0x064E, 0xFE96), "a haraka is transparent");
+            Ok(RightToLeft.Shape("ب ب") == U(0xFE8F, ' ', 0xFE8F), "a space breaks words");
+            Ok(RightToLeft.Shape("<b>بت</b>") == "<b>" + U(0xFE91, 0xFE96) + "</b>", "tags are kept");
+            Ok(RightToLeft.Shape("ﺑﺖ") == "ﺑﺖ" && RightToLeft.Shape("Budget") == "Budget", "already shaped, or Latin: unchanged");
+            // [-3 ميزانية]: the number with its sign turned round, brackets mirrored
+            var t = RightToLeft.Prepare("[-3 بت]");
+            Ok(t == "]3- " + U(0xFE91, 0xFE96) + "[", "a number in an Arabic text: " + t);
+            Ok(RightToLeft.ForTmp("ب 50% ب") == "ب %05 ب", "a percentage");
+            Ok(RightToLeft.ForTmp("ب Grand Wiseman ب") == "ب namesiW dnarG ب", "a Latin name (two words) is one run");
+            Ok(RightToLeft.ForTmp("ب <color=#fff>12</color>") == "ب <color=#fff>21</color>", "tags are not turned");
+            Ok(RightToLeft.ForTmp("ab\ncd ب") == "ba\ndc ب", "runs end at a line break");
+            Ok(RightToLeft.Prepare("Options (2)") == "Options (2)", "a text without right-to-left letters is left alone");
+            Ok(RightToLeft.Has("xﻻ") && !RightToLeft.Has("Résolution"), "which texts have right-to-left letters");
         }
 
         Case("translations: a key's id (Localize(text, \"id.path\"))");

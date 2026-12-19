@@ -37,6 +37,8 @@ public class StoryMod
     public Dictionary<string, string> Audio = new(StringComparer.Ordinal);
     /// <summary>lang/&lt;Language&gt;.json: the mod's translations (<see cref="Localisation"/>), language → path.</summary>
     public Dictionary<string, string> LangFiles = new(StringComparer.Ordinal);
+    /// <summary>fonts/*.ttf|otf: fonts for the mod's translations, used where the game's fonts lack a letter; full paths.</summary>
+    public List<string> Fonts = new();
     /// <summary>code/**/*.cs: the mod's C# source, compiled by the kit (<see cref="CodeMods"/>); full paths, in order.</summary>
     public List<string> CodeSources = new();
     /// <summary>code/*.dll: libraries and prebuilt code the mod ships; full paths, in order.</summary>
@@ -188,8 +190,18 @@ public class StoryMod
                         var name = Path.GetFileName(file);
                         if (name.StartsWith(".", StringComparison.Ordinal)) continue;
                         int l = Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase) ? Localisation.LanguageOf(name) : -1;
-                        if (l < 0) { info?.Invoke($"{m.Id}: lang/{name} is not a translation (lang/<Language>.json, one of {string.Join(", ", Localisation.Languages.Skip(1))}); ignored."); continue; }
-                        m.LangFiles[Localisation.Languages[l]] = file;
+                        if (l < 0) { info?.Invoke($"{m.Id}: lang/{name} is not a translation (lang/<Language>.json: one of {string.Join(", ", Localisation.Languages.Skip(1))}, or a language the game doesn't have, named in letters, such as Italian.json); ignored."); continue; }
+                        m.LangFiles[Localisation.Name(l)] = file;
+                    }
+                var fonts = Path.Combine(dir, "fonts");
+                if (Directory.Exists(fonts))
+                    foreach (var file in Directory.GetFiles(fonts).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        var ext = Path.GetExtension(file).ToLowerInvariant();
+                        if (ext is ".ttf" or ".otf") m.Fonts.Add(file);
+                        else if (ext is not ".txt" and not ".md") info?.Invoke($"{m.Id}: fonts/{name} is not a .ttf or .otf font; ignored.");
                     }
                 var code = Path.Combine(dir, CodeFolder);
                 if (Directory.Exists(code))
@@ -200,7 +212,7 @@ public class StoryMod
                     foreach (var file in Directory.GetFiles(code, "*.dll").OrderBy(p => p, StringComparer.Ordinal))
                         if (!Path.GetFileName(file).StartsWith(".", StringComparison.Ordinal)) m.CodeLibraries.Add(file);
                 }
-                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.GameImages.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0 && m.CodeSources.Count == 0 && m.CodeLibraries.Count == 0)
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.GameImages.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0 && m.Fonts.Count == 0 && m.CodeSources.Count == 0 && m.CodeLibraries.Count == 0)
                     problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json, kit/*.json or code/*.cs files, so the mod changes nothing."));
                 mods.Add(m);
             }

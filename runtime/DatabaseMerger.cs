@@ -142,6 +142,7 @@ public static class DatabaseMerger
                 }
                 loaded.Add(mod);
                 // Translations: a bad file is reported, the mod still loads.
+                Localisation.FontFiles.AddRange(mod.Fonts);
                 foreach (var (language, path) in mod.LangFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
                     var lrec = new MergeRecord { ModId = mod.Id, File = $"{Localisation.Folder}/{language}" };
