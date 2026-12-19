@@ -44,6 +44,20 @@ their conversation and decision code can't be carried over line for line, but wh
 | `PatchConversation`, `RegisterConversation` | game conversation edits and new conversations in the editor |
 | saved mod data (`moddingkit/<save>.json`) | `Saved.Get` / `Set`: kept in the game's own saves |
 
+### SMK conversation hooks
+
+SMK hooks a game conversation at a node by its articy id. 4.0 keeps the 3.1 articy ids as its node ids, so every
+place an SMK mod names is still there, and the editor's game conversation edits reach it by the same id:
+
+| SMK hook | Story Kit game conversation edit |
+| --- | --- |
+| `HookMode.Override` (drop the node's other links, go to the hooked lines) | "add lines before" the node's jump, or "add lines after" a line, ending in a jump back to the game's own lines (or its failure branch) |
+| `HookMode.ConditionGated`, priority High (the hooked lines win while their condition holds) | the same edit with a rule: an option's rule for one answer, or the item's "these edits apply only while" for every edit of it |
+
+[reason-about-reforms](../examples/reason-about-reforms) and [investigate-everyone](../examples/investigate-everyone)
+are SMK mods ported this way, with no code. A mod without code has no settings: an SMK mod's switches become items the
+player keeps or deletes in the editor, or a few lines of code reading `Settings`.
+
 ## Portrait packs and other asset mods
 
 Mods that replace pictures by overwriting the game's asset bundles stop working when the game updates its bundles
