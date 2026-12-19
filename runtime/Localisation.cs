@@ -69,7 +69,7 @@ public static class Localisation
     /// <summary>Whether there is anything to do: when not, the hooks are not even put in.</summary>
     public static bool Active => Changed.Count > 0 || Texts.Any(t => t != null && t.Count > 0) || KitLanguage >= 0;
     public static int TranslationCount(int lang) => lang >= 0 && lang < Texts.Count ? Texts[lang]?.Values.Sum(v => v.Count) ?? 0 : 0;
-    public static int InterfaceCount(int lang) => lang >= 0 && lang < Info.Count && Info[lang] is { } i ? i.Ui.Count + i.Patterns.Count : 0;
+    public static int InterfaceCount(int lang) => lang >= 0 && lang < Info.Count && Info[lang] is { } i ? i.Ui.Count + i.UiByPrint.Count + i.Patterns.Count : 0;
     public static int ChangedCount => Changed.Count;
     /// <summary>How the language is written (right to left, shaped by the kit), or null when no mod said.</summary>
     public static LanguageInfo InfoOf(int lang) => lang >= 0 && lang < Info.Count ? Info[lang] : null;
@@ -170,13 +170,18 @@ public static class Localisation
                     {
                         i++;
                         string S(string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-                        var (source, text, match) = (S("source"), S("text"), S("match"));
+                        var (source, expect, text, match) = (S("source"), S("expect"), S("text"), S("match"));
                         var where = $"lang/{language}.json interface text {i}";
                         if (text == null) { rec.Problems.Add($"{where} has no \"text\"; skipped"); continue; }
                         if (source != null)
                         {
                             if (source.Trim().Length == 0) { rec.Problems.Add($"{where}: an empty \"source\"; skipped"); continue; }
                             InfoFor(lang).Ui[source] = text; ui++;
+                        }
+                        else if (expect != null)
+                        {
+                            if (expect.Length != 8) { rec.Problems.Add($"{where}: \"expect\" is not a fingerprint (8 hex digits); skipped"); continue; }
+                            InfoFor(lang).UiByPrint[expect.ToLowerInvariant()] = text; ui++;
                         }
                         else if (match != null)
                         {
@@ -189,7 +194,7 @@ public static class Localisation
                             }
                             catch (ArgumentException ex) { rec.Problems.Add($"{where}: \"match\" is not a regular expression ({ex.Message}); skipped"); }
                         }
-                        else rec.Problems.Add($"{where} says neither \"source\" (the English) nor \"match\" (a pattern); skipped");
+                        else rec.Problems.Add($"{where} says neither \"source\" (the English), \"expect\" (its fingerprint) nor \"match\" (a pattern); skipped");
                     }
                 }
             }
@@ -235,12 +240,13 @@ public static class Localisation
     public static int Effective(int gameLanguage) => KitLanguage >= 0 ? KitLanguage : gameLanguage;
 
     /// <summary>An interface text (a menu, a button, a label set by the game's code) in <paramref name="lang"/>, by its
-    /// English, or null. Exact first, then without the spaces around it (kept around the translation), then the
+    /// English, or null. Exact first, then without the spaces around it (kept around the translation), then by the
+    /// fingerprint of that ("expect" entries), then the
     /// patterns in order (a "split" pattern's groups are looked up as interface texts before they go in). Results,
     /// misses included, are kept for the next time.</summary>
     public static string Interface(int lang, string english)
     {
-        if (string.IsNullOrEmpty(english) || InfoOf(lang) is not { } info || info.Ui.Count + info.Patterns.Count == 0) return null;
+        if (string.IsNullOrEmpty(english) || InfoOf(lang) is not { } info || info.Ui.Count + info.UiByPrint.Count + info.Patterns.Count == 0) return null;
         if (info.Cache.TryGetValue(english, out var hit)) return hit;
         var r = Lookup(info, english, 0);
         if (info.Cache.Count > 20000) info.Cache.Clear();
@@ -257,6 +263,7 @@ public static class Localisation
         if (s == e) return null;
         var core = s > 0 || e < english.Length ? english[s..e] : english;
         if (!ReferenceEquals(core, english) && info.Ui.TryGetValue(core, out t)) return english[..s] + t + english[e..];
+        if (info.UiByPrint.Count > 0 && info.UiByPrint.TryGetValue(Fingerprint.Text(core), out t)) return english[..s] + t + english[e..];
         if (depth > 1) return null;
         foreach (var p in info.Patterns)
         {
@@ -367,6 +374,9 @@ public sealed class LanguageInfo
     public bool KitShapes = true;
     /// <summary>English → translation.</summary>
     public readonly Dictionary<string, string> Ui = new(StringComparer.Ordinal);
+    /// <summary>Fingerprint of the English (<see cref="Fingerprint.Text"/>) → translation: a mod that doesn't copy the
+    /// game's English.</summary>
+    public readonly Dictionary<string, string> UiByPrint = new(StringComparer.Ordinal);
     public readonly List<UiPattern> Patterns = new();
     /// <summary>Lookups done (misses too: null).</summary>
     public readonly Dictionary<string, string> Cache = new(StringComparer.Ordinal);

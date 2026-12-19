@@ -2968,9 +2968,9 @@ static class SelfTest
             var db = Game();
             var sm = NewStoryMods("lang-kit");
             var dir = Mod(sm, "it", M("it"));
-            Lang(dir, "Italian", """
+            Lang(dir, "Italian", $$"""
                 {"texts": [{"id": "0xF1", "source": "hi", "text": "ciao"}, {"file": "ConversationData", "name": "Conv_A", "source": "A", "text": "A in italiano"}],
-                 "interface": [{"source": "Resolution", "text": "Risoluzione"}, {"source": "Options", "text": "Opzioni"},
+                 "interface": [{"source": "Resolution", "text": "Risoluzione"}, {"source": "Options", "text": "Opzioni"}, {"expect": "{{Fingerprint.Text("Load Game")}}", "text": "Carica partita"},
                                {"match": "^(\\d+) Billion$", "text": "$1 miliardi"},
                                {"match": "^Campaign: (.+)$", "text": "Campagna: $1", "split": true},
                                {"match": "([", "text": "bad"}, {"text": "no source"}]}
@@ -2978,7 +2978,7 @@ static class SelfTest
             var (_, recs, _) = Load(sm, db);
             int it = Localisation.LanguageOf("Italian");
             var lrec = recs.First(r => r.File == "lang/Italian");
-            Ok(lrec.Notes.Any(n => n.Contains("2 translated") && n.Contains("2 interface") && n.Contains("2 pattern")), "read: " + lrec);
+            Ok(lrec.Notes.Any(n => n.Contains("2 translated") && n.Contains("3 interface") && n.Contains("2 pattern")), "read: " + lrec);
             Ok(lrec.Problems.Count == 2, "a bad pattern and an entry without source or match: " + string.Join(" | ", lrec.Problems));
             Ok(Localisation.KitLanguage == -1, "not chosen before the end of the merge");
             var said = Localisation.Choose(null);
@@ -2990,6 +2990,7 @@ static class SelfTest
             Ok(Localisation.Interface(it, "Resolution") == "Risoluzione", "an interface text");
             Ok(Localisation.Interface(it, "  Options\n") == "  Opzioni\n", "spaces around it are kept");
             Ok(Localisation.Interface(it, "12 Billion") == "12 miliardi", "a pattern");
+            Ok(Localisation.Interface(it, "Load Game ") == "Carica partita ", "by the English's fingerprint");
             Ok(Localisation.Interface(it, "Campaign: Options") == "Campagna: Opzioni", "a split pattern translates its groups");
             Ok(Localisation.Interface(it, "Campaign: Mine") == "Campagna: Mine", "... or keeps them");
             Ok(Localisation.Interface(it, "Unknown") == null && Localisation.Interface(it, "Unknown") == null, "a miss (twice: cached)");
