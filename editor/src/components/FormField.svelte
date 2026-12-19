@@ -76,7 +76,8 @@
   function move(list: any[], i: number, d: number) {
     const j = i + d;
     if (j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
+    const lo = Math.min(i, j);
+    list.splice(lo, 2, list[lo + 1], list[lo]);   // one change, never the same item twice in the list
   }
   /** The field's help, behind the "?" beside its caption (its title shows it on hover too). */
   let help = $state(false);

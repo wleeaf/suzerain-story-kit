@@ -34,9 +34,12 @@
   });
 
   function move(d: number) {
-    const j = f.i + d;
-    if (j < 0 || j >= f.list.length) return;
-    [f.list[f.i], f.list[j]] = [f.list[j], f.list[f.i]];
+    // One splice, from a list and index read first: `f` is found again from the selection, so a swap in two
+    // assignments lost it halfway (the selected step was briefly not in the list) and left a step in twice.
+    const list = f.list, i = f.i, j = i + d;
+    if (j < 0 || j >= list.length) return;
+    const lo = Math.min(i, j);
+    list.splice(lo, 2, list[lo + 1], list[lo]);
   }
   function remove() {
     const big = (b.t === 'choice' && b.options.some(x => x.body.length || x.menu)) || (b.t === 'if' && (b.then.length || b.else.length));
