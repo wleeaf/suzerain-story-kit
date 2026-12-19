@@ -8,7 +8,11 @@ need no game:
 ```
 cd editor && npm ci && npm test && npm run build   # the editor's tests and the static site (editor/dist); npm run dev for a local server
 cd tests/MergeTest && dotnet run -- --selftest      # the runtime's merge, edit and kit-file logic, on made-up data
+cd tests/CodeTest && dotnet run -c Release           # mods' code: compile, cache, errors, every API call, the fence
 ```
+
+With the game: `cd tests/CodeTest && dotnet run -c Release -- examples <game>/KitLoader` compiles every mod in
+`examples/` against the game's code, as the game would.
 
 Everything else needs Suzerain 4.0 with KitLoader installed in the game folder: building the runtime (it compiles
 against the interop assemblies KitLoader generates from the game; see [The runtime](#the-runtime)), the editor tests that compile
