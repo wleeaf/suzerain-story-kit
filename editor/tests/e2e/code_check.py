@@ -121,6 +121,10 @@ with sync_playwright() as p:
     saved(lambda m: m['code'][0]['text'] == typed, 'the typed code is saved')
     ok(pg.locator('.checks').count() == 0, 'good code shows no checks')
     no_sideways('editing'); shot('2-editing')
+    # the text keeps clear of the margin, even scrolled sideways
+    gap = pg.evaluate("() => { const t = document.querySelector('.ed textarea'), g = document.querySelector('.gut'); t.scrollLeft = 40; return t.getBoundingClientRect().left - g.getBoundingClientRect().right; }")
+    ok(gap >= 8, f'the text starts {gap:.0f}px right of the line numbers, scrolled or not')
+    pg.evaluate("() => { document.querySelector('.ed textarea').scrollLeft = 0; }")
 
     # a check: a brace too many is marked on its line
     pg.keyboard.press(f'{MOD}+End'); pg.keyboard.press('Enter'); pg.keyboard.type('}'); pg.wait_for_timeout(300)
@@ -212,6 +216,7 @@ with sync_playwright() as p:
     no_sideways('opened again'); shot('6-reopened'); bottom()
     pg.get_by_role('button', name='Forget this note').click(); pg.wait_for_timeout(300)
     ok(pg.locator('.callout.warn').filter(has_text='library DLL').count() == 0, 'the note can be dismissed')
+
     br.close()
 print('code check:', 'FAILED' if fails else 'passed', f'({ENGINE}, {WIDTH}px, {BASE}); screenshots in {SHOTS}')
 sys.exit(1 if fails else 0)

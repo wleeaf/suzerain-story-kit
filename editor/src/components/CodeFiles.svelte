@@ -309,8 +309,10 @@
                 <span class:cur={caret.ln === i + 1} class:err={m?.level === 'error'} class:warn={m?.level === 'warning'}>{i + 1}</span>
               {/each}
             </div>
+            <div class="txt">
             <textarea bind:this={ta} bind:value={current.text} {rows} wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off"
               aria-label="The C# of code/{current.path}" onkeydown={keys} onkeyup={track} onclick={track} onselect={track} oninput={track} onfocus={track}></textarea>
+            </div>
           </div>
           <div class="status" aria-live="polite">
             <span>Ln {caret.ln}, Col {caret.col}</span><span>{lines} line{lines === 1 ? '' : 's'}</span><span>C#</span><span class="wide-only">Spaces: 4</span>
@@ -411,9 +413,12 @@
   .gut .err { background: var(--bad); }
   .gut .warn { background: var(--warn-mark); }
   .ed textarea { display: block; width: 100%; min-height: 0; resize: none; border: none; border-radius: 0; box-shadow: none; margin: 0;
-                 padding: .6rem .8rem; font: 400 var(--fs)/var(--lh) var(--cf); color: var(--text); background: transparent; tab-size: 4; -moz-tab-size: 4;
+                 padding: .6rem .8rem .6rem 0; font: 400 var(--fs)/var(--lh) var(--cf); color: var(--text); background: transparent; tab-size: 4; -moz-tab-size: 4;
                  white-space: pre; overflow-x: auto; overflow-y: hidden; caret-color: var(--accent); font-variant-ligatures: none; }
-  .ed textarea:focus { box-shadow: inset 2px 0 0 var(--accent); }
+  /* the gap between the margin and the text is outside the textarea, so text scrolled sideways never slides into it */
+  .txt { min-width: 0; padding-left: .8rem; }
+  .txt:focus-within { box-shadow: inset 2px 0 0 var(--accent); }
+  .ed textarea:focus { box-shadow: none; }
   .status { display: flex; flex-wrap: wrap; gap: .2rem 1.1rem; align-items: center; min-height: 1.8rem; padding: .2rem .8rem; border-top: 1px solid var(--line);
             background: var(--bg); color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; border-radius: 0 0 6px 0; }
   .status .note { color: var(--good); }
@@ -455,7 +460,7 @@
     .code { --fs: 16px; --lh: 22px; }
     .wide-only { display: none; }
     .gut { min-width: 2.4rem; padding: .6rem .4rem; }
-    .ed textarea { padding: .6rem .5rem; }
+    .txt { padding-left: .6rem; }
     .acts { margin-left: 0; }
   }
 </style>
