@@ -56,6 +56,22 @@ with sync_playwright() as p:
     ok(pg.evaluate("() => document.fonts.ready.then(() => [...document.fonts].some(f => f.family.includes('Libre Franklin') && f.status === 'loaded'))"), 'Libre Franklin is loaded')
     fam = pg.evaluate("() => getComputedStyle(document.body).fontFamily")
     print('     body font:', fam)
+    # tabular figures (the editor's Libre Franklin has them added, scripts/fonts/build_franklin.py): in the status bar
+    # every digit is as wide as every other; in body text they stay proportional
+    widths = pg.evaluate('''() => { const out = {};
+      for (const [where, el] of [['status', document.querySelector('footer.status')], ['body', document.querySelector('main') || document.body]]) {
+        const w = []; for (const d of '0123456789') { const s = document.createElement('span'); s.textContent = d.repeat(10); s.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+          el.appendChild(s); w.push(Math.round(s.getBoundingClientRect().width * 100) / 100); s.remove(); }
+        out[where] = w; }
+      return out; }''')
+    ok(len(set(widths['status'])) == 1, f'status bar digits line up (tabular): {widths["status"]}')
+    ok(len(set(widths['body'])) > 1, f'body text digits stay proportional: {widths["body"]}')
+    pg.locator('footer.status').screenshot(path=os.path.join(SHOTS, f'{ENGINE}-{WIDTH}-statusbar.png'))
+    pg.evaluate('''() => { const s = document.querySelector('footer.status'); const d = document.createElement('div'); d.id = 'tnumdemo';
+      d.style.cssText = 'position:fixed;left:8px;bottom:40px;z-index:999;background:var(--bg);padding:6px 10px;border:1px solid var(--line);font-size:.9rem;line-height:1.35;font-variant-numeric:tabular-nums;color:var(--muted)';
+      d.innerHTML = 'Saved 11:11 PM<br>Saved 10:48 PM<br>4.0.0.1.218 · 0.4.0<br>1 111 111<br>9 876 540'; document.body.appendChild(d); }''')
+    pg.locator('#tnumdemo').screenshot(path=os.path.join(SHOTS, f'{ENGINE}-{WIDTH}-tabular.png'))
+    pg.evaluate("() => document.getElementById('tnumdemo').remove()")
 
     # something in the mod: the first lesson's conversation and a decision
     pg.goto(BASE + '#/learn/first'); pg.wait_for_timeout(600)
