@@ -86,21 +86,26 @@ _FORMS = [(0xFE80, 1), (0xFE81, 2), (0xFE83, 2), (0xFE85, 2), (0xFE87, 2), (0xFE
           (0xFEB1, 4), (0xFEB5, 4), (0xFEB9, 4), (0xFEBD, 4), (0xFEC1, 4), (0xFEC5, 4), (0xFEC9, 4), (0xFECD, 4), (0xFED1, 4),
           (0xFED5, 4), (0xFED9, 4), (0xFEDD, 4), (0xFEE1, 4), (0xFEE5, 4), (0xFEE9, 4), (0xFEED, 2), (0xFEEF, 2), (0xFEF1, 4),
           (0xFEF5, 2), (0xFEF7, 2), (0xFEF9, 2), (0xFEFB, 2)]
-INITIAL, FINAL = set(), set()
+INITIAL, FINAL, MEDIAL = set(), set(), set()
 for start, n in _FORMS:
     if n >= 2:
         FINAL.add(chr(start + 1))
     if n == 4:
         INITIAL.add(chr(start + 2))
+        MEDIAL.add(chr(start + 3))
 
 def visual_order(s):
-    """Whether shaped Arabic is stored in visual order (written for a left-to-right component: words start with a final
-    form and end with an initial one) rather than logical order."""
+    """Whether shaped Arabic is stored in visual order (written for a left-to-right component) rather than logical
+    order. Read from neighbouring letters: in reading order a letter that joins the next one (an initial or medial
+    form) is followed by one joined to it (a medial or final form); in visual order the two come the other way round.
+    A word with no joined pair (a single word of letters that don't join) gives no sign either way: logical."""
     logical = visual = 0
-    for w in re.findall(r"[\uFE70-\uFEFF\uFB50-\uFDFF]{2,}", s):
-        if w[0] in INITIAL or w[-1] in FINAL:
+    for a, b in zip(s, s[1:]):
+        if a in MEDIAL and b in MEDIAL:
+            continue
+        if a in INITIAL | MEDIAL and b in MEDIAL | FINAL:
             logical += 1
-        if w[0] in FINAL or w[-1] in INITIAL:
+        elif a in MEDIAL | FINAL and b in INITIAL | MEDIAL:
             visual += 1
     return visual > logical
 
