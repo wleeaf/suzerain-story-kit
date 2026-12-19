@@ -1,4 +1,4 @@
-SUZERAIN: THE ZILLE WAR (WLEEAF EDITION) 2.0.1
+SUZERAIN: THE ZILLE WAR (WLEEAF EDITION) 2.0.2
 A story mod for Suzerain: Kingdom of Rizia (game version 4.0).
 
 On Turn 4 King Romus can declare war on Wehlen and take Zille back by force:
@@ -49,6 +49,17 @@ DECLARING THE WAR
 - If you don't declare at the session, the evening after Konstantium brings
   a talk with Laurento, Lucita and Hugo at Palas Rezna. Keep to the talks, or
   prepare a declaration and give it in a speech from the palace balcony.
+
+WHAT'S NEW IN 2.0.2
+- The Turn 5 security meeting no longer ends just as Lucita starts on her
+  investigation: her files, the Palesian lead and the rest of the meeting
+  play again.
+- The Ramiro file can be used on Alvarez only once. After you have used it in
+  the war (or for Pales leverage), his Turn 8 visit no longer offers it again.
+- A dozen lines that 2.0 placed on the wrong side of a condition now play
+  where 1.x played them: among them the Turn 5 question about the bombing that
+  repeated itself, Hegel's Caleqabiz offer under a Lespian lease, the Turn 8
+  Alliance of Nations leverage options, and several Turn 10 lines.
 
 WHAT'S NEW IN 2.0.1
 - A won war now returns Zille to Rizia: the national map shows Zille as a
