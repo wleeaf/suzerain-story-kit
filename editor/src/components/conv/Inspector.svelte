@@ -30,7 +30,9 @@
   let box = $state<HTMLDivElement>();
   $effect(() => {
     const want = sel.focus;
-    if (want > answered) { answered = want; tick().then(() => untrack(() => box?.querySelector<HTMLElement>('input:not([type=checkbox]), textarea, select')?.focus())); }
+    // a new line whose speaker is known (the one above it) starts with what they say; else the first field
+    if (want > answered) { answered = want; tick().then(() => untrack(() => ((b.t === 'line' && b.speaker ? box?.querySelector<HTMLElement>('textarea') : null)
+      ?? box?.querySelector<HTMLElement>('input:not([type=checkbox]), textarea, select'))?.focus())); }
   });
 
   function move(d: number) {
