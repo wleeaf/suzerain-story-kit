@@ -9,6 +9,19 @@ export interface Release { version: string; players: string[]; writers: string[]
 
 export const RELEASES: Release[] = [
   {
+    version: '0.5.0',
+    players: [
+      'Translations into any language: a translation mod can put the game into a language it doesn’t have, such as Italian or Arabic, with its story, records and menus. Install it and the game shows it.',
+      'Arabic and other right-to-left languages are laid out from the right, with their letters joined.',
+      'A text the game has rewritten since a translation was made shows in English rather than as a translation of the old words.',
+      'Translations and portrait packs made by overwriting the game’s files can be turned into story mods that survive game updates.',
+      'Mods made for 0.4.0 and older load as before.',
+    ],
+    writers: [
+      'A story mod can translate the game’s menus by their English words, and bring its own font for a script the game lacks.',
+    ],
+  },
+  {
     version: '0.4.0',
     players: [
       'Story mods can carry code: the kit compiles it when the game starts, so mods can do what their rules alone can’t, like a loan that grows every turn or a key that opens a panel.',
