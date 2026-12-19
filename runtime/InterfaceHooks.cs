@@ -50,6 +50,32 @@ public static class InterfaceHooks
         Plugin.Log.Msg($"Translations: {Localisation.Name(_lang)} on screen: {Localisation.InterfaceCount(_lang)} interface text(s)" +
             (_rtl ? $", right to left ({(_shape ? "shaped by the kit" : "prepared by the mod")})" : "") +
             (Localisation.FontFiles.Count > 0 ? $", {Localisation.FontFiles.Count} font(s) of the mods" : "") + ".");
+        Sweep();
+    }
+
+    /// <summary>The texts already on screen when the hook came (the main menu is drawn before the mods load), and
+    /// those of hidden parts of the scene parsed before: put through the same lookup once, as if they were set now.</summary>
+    static void Sweep()
+    {
+        int n = 0, changed = 0;
+        try
+        {
+            foreach (var t in UnityEngine.Resources.FindObjectsOfTypeAll<TMP_Text>())
+            {
+                if (t == null || !t.gameObject.scene.IsValid()) continue;
+                n++;
+                Fonts(t);
+                if (t.m_inputSource != TMP_Text.TextInputSources.TextString && t.m_inputSource != TMP_Text.TextInputSources.TextInputBox) continue;
+                var text = t.m_text;
+                var shown = Text(text);
+                bool turned = t.m_isRightToLeft;
+                Direction(t, shown);
+                if (shown != text) { t.text = shown; changed++; }
+                else if (turned != t.m_isRightToLeft) { t.SetAllDirty(); changed++; }
+            }
+            Plugin.Log.Msg($"Translations: {changed} of the {n} text(s) already in the scene changed.");
+        }
+        catch (Exception e) { Once("sweep", e); }
     }
 
     /// <summary>TMP_Text.ParseInputText: the component's text (when it came from its text field) translated and prepared.</summary>
