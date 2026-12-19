@@ -19,8 +19,10 @@
     <!-- What the game puts in scope for every mod. -->
     <Using Include="System" />
     <Using Include="System.Collections.Generic" />
+    <Using Include="System.IO" />
     <Using Include="System.Linq" />
     <Using Include="System.Text" />
+    <Using Include="System.Threading.Tasks" />
     <Using Include="StoryKit" />
     <Reference Include="$(GameDir)/KitLoader/Mods/libs/StoryKit.Api.dll" Private="false" />
     <!-- Past the API: the game's own code and Harmony. -->

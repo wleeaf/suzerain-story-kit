@@ -17,11 +17,11 @@ namespace ModKit.Runtime;
 public static class CodeCompiler
 {
     /// <summary>Raised when the way code is compiled changes, so every cached DLL is compiled again.</summary>
-    public const int Scheme = 1;
+    public const int Scheme = 2;   // 2: Harmony patches fenced (CodeFence), System.IO and System.Threading.Tasks in scope
 
     /// <summary>What every mod file gets without writing it: the usual namespaces and the API.</summary>
     public const string GlobalUsings =
-        "global using System;\nglobal using System.Collections.Generic;\nglobal using System.Linq;\nglobal using System.Text;\nglobal using StoryKit;\n";
+        "global using System;\nglobal using System.Collections.Generic;\nglobal using System.IO;\nglobal using System.Linq;\nglobal using System.Text;\nglobal using System.Threading.Tasks;\nglobal using StoryKit;\n";
 
     public sealed class Result
     {
@@ -32,6 +32,10 @@ public static class CodeCompiler
         /// <summary>Errors as "code/File.cs(12,5): CS0103: The name 'x' does not exist in the current context".</summary>
         public List<string> Errors = new();
         public List<string> Warnings = new();
+        /// <summary>Things the author may want to know that aren't problems with the code (a fence that couldn't be put in).</summary>
+        public List<string> Notes = new();
+        /// <summary>The Harmony patches the kit wrapped in its fence (<see cref="CodeFence"/>), as "Class.Method".</summary>
+        public List<string> Fenced = new();
     }
 
     /// <summary>The DLL of a mod's code: from the cache when nothing changed, else compiled now.</summary>
@@ -50,7 +54,7 @@ public static class CodeCompiler
         Directory.CreateDirectory(cacheDir);
         var dll = Path.Combine(cacheDir, $"{SafeFile(modId)}.{hash}.dll");
         r.Dll = dll;
-        if (File.Exists(dll)) { r.Ok = true; r.FromCache = true; r.Milliseconds = sw.ElapsedMilliseconds; return r; }
+        if (File.Exists(dll)) { r.Ok = true; r.FromCache = true; ReadInfo(r, dll); r.Milliseconds = sw.ElapsedMilliseconds; return r; }
         Compile(r, asmName, texts.Select(t => (t.rel, t.text)).ToList(), libraries, references, cacheDir, modId, dll);
         r.Milliseconds = sw.ElapsedMilliseconds;
         return r;
@@ -83,23 +87,68 @@ public static class CodeCompiler
             // The interop assemblies are built for the game's own mscorlib; their version mismatches are harmless.
             .WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic> { ["CS1701"] = ReportDiagnostic.Suppress, ["CS1702"] = ReportDiagnostic.Suppress });
         var comp = CSharpCompilation.Create(asmName, trees, refs, options);
+        // The author's sources are checked first, so errors and warnings name their own lines; then the Harmony patches
+        // are fenced (CodeFence) and the wrapped sources are what's emitted. Wrapped sources that don't compile (a shape
+        // the fence didn't foresee) fall back to the original, with a note.
+        Report(r, comp.GetDiagnostics());
+        if (r.Errors.Count > 0) { r.Ok = false; return; }
+        var emitting = comp;
+        try
+        {
+            var fence = CodeFence.Wrap(comp, parse);
+            if (fence.Compilation != null)
+            {
+                var broken = fence.Compilation.GetDiagnostics().FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+                if (broken == null) { emitting = fence.Compilation; r.Fenced = fence.Fenced; }
+                else r.Notes.Add($"its Harmony patches run without the kit's fence (the wrapped code doesn't compile: {Describe(broken)}); an exception in one of them goes into the game's code.");
+            }
+        }
+        catch (Exception x) { r.Notes.Add($"its Harmony patches run without the kit's fence ({x.GetType().Name}: {x.Message})."); }
         var tmp = dll + ".tmp";
         Microsoft.CodeAnalysis.Emit.EmitResult emit;
-        using (var fs = File.Create(tmp)) emit = comp.Emit(fs);
-        foreach (var d in emit.Diagnostics.OrderBy(d => d.Location.SourceTree?.FilePath ?? "").ThenBy(d => d.Location.SourceSpan.Start))
-        {
-            if (d.Severity == DiagnosticSeverity.Error) r.Errors.Add(Describe(d));
-            else if (d.Severity == DiagnosticSeverity.Warning && r.Warnings.Count < 20) r.Warnings.Add(Describe(d));
-        }
+        using (var fs = File.Create(tmp)) emit = emitting.Emit(fs);
+        if (!emit.Success) Report(r, emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
         r.Ok = emit.Success;
         if (r.Ok)
         {
             // Older builds of this mod go; the new one takes their place.
             foreach (var old in Directory.GetFiles(cacheDir, SafeFile(modId) + ".*.dll"))
-                if (!string.Equals(old, dll, StringComparison.Ordinal)) try { File.Delete(old); } catch { }
+                if (!string.Equals(old, dll, StringComparison.Ordinal)) try { File.Delete(old); File.Delete(old + ".info"); } catch { }
+            WriteInfo(r, dll);
             File.Move(tmp, dll, true);
         }
         else try { File.Delete(tmp); } catch { }
+    }
+
+    // What a build found besides the DLL (the fenced patches, the notes), kept next to it so a start from the cache
+    // says the same: lines "fenced Class.Method" and "note ...".
+    static void WriteInfo(Result r, string dll)
+    {
+        try { File.WriteAllLines(dll + ".info", r.Fenced.Select(f => "fenced " + f).Concat(r.Notes.Select(n => "note " + n.Replace('\n', ' ')))); }
+        catch { }
+    }
+
+    static void ReadInfo(Result r, string dll)
+    {
+        try
+        {
+            if (!File.Exists(dll + ".info")) return;
+            foreach (var line in File.ReadAllLines(dll + ".info"))
+            {
+                if (line.StartsWith("fenced ", StringComparison.Ordinal)) r.Fenced.Add(line[7..]);
+                else if (line.StartsWith("note ", StringComparison.Ordinal)) r.Notes.Add(line[5..]);
+            }
+        }
+        catch { }
+    }
+
+    static void Report(Result r, IEnumerable<Diagnostic> diagnostics)
+    {
+        foreach (var d in diagnostics.OrderBy(d => d.Location.SourceTree?.FilePath ?? "").ThenBy(d => d.Location.SourceSpan.Start))
+        {
+            if (d.Severity == DiagnosticSeverity.Error) r.Errors.Add(Describe(d));
+            else if (d.Severity == DiagnosticSeverity.Warning && r.Warnings.Count < 20) r.Warnings.Add(Describe(d));
+        }
     }
 
     static string Describe(Diagnostic d)

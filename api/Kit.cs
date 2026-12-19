@@ -42,11 +42,12 @@ internal sealed class Owner
 
     /// <summary>An exception from the mod's code: logged with where it happened; the mod is switched off after
     /// <see cref="MaxErrors"/>, or at once when <paramref name="fatal"/>.</summary>
-    public void Fail(Exception e, string where, bool fatal = false)
+    /// <param name="quiet">Counted, not logged (a Harmony patch that failed before: said once).</param>
+    public void Fail(Exception e, string where, bool fatal = false, bool quiet = false)
     {
         if (e is TargetInvocationException t && t.InnerException != null) e = t.InnerException;
         Errors++;
-        Log.Error($"{where}: {e.GetType().Name}: {e.Message}\n{KitCore.Trim(e.StackTrace)}");
+        if (!quiet) Log.Error($"{where}: {e.GetType().Name}: {e.Message}\n{KitCore.Trim(e.StackTrace)}");
         if (!Disabled && (fatal || Errors >= MaxErrors))
         {
             Disabled = true;
