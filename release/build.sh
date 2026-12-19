@@ -48,7 +48,7 @@ max() { printf '%s\n' "$@" | sort -n | tail -1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-git -C "$KIT" archive "$KIT_REF" LICENSE runtime editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
+git -C "$KIT" archive "$KIT_REF" LICENSE api runtime editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
 mkdir -p "$DIST"
 
 # 0. The game indexes the mod is compiled against: the two the runtime writes at every start, and the war index made here
@@ -85,12 +85,23 @@ K="$DIST/Suzerain-Story-Kit-$KIT_VER"
 rm -rf "$K" "$K.zip" && mkdir -p "$K/StoryMods"
 cp "$LPKG/version.dll" "$K/"
 cp -r "$LPKG/KitLoader" "$K/"
-mkdir -p "$K/KitLoader/Mods" && cp "$RUNTIME" "$K/KitLoader/Mods/"
+mkdir -p "$K/KitLoader/Mods/libs" && cp "$RUNTIME" "$K/KitLoader/Mods/"
+# Story mods' code: the API they compile against (with its documentation) and the C# compiler (Roslyn, unmodified,
+# from its NuGet package, which the runtime's build restored).
+RBIN="$(dirname "$RUNTIME")"
+cp "$RBIN/StoryKit.Api.dll" "$RBIN/StoryKit.Api.xml" "$K/KitLoader/Mods/libs/"
+NUGET="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
+for p in common/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.dll csharp/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.CSharp.dll; do
+  f="$NUGET/microsoft.codeanalysis.$p"; [ -f "$f" ] || die "Missing $f (the runtime's build should have restored it)."
+  cp "$f" "$K/KitLoader/Mods/libs/"
+done
+cp "$WORK/runtime/ThirdParty/Roslyn/LICENSE.txt" "$K/KitLoader/licenses/Roslyn-LICENSE.txt"
+cp "$NUGET/microsoft.codeanalysis.common/4.4.0/ThirdPartyNotices.rtf" "$K/KitLoader/licenses/Roslyn-ThirdPartyNotices.rtf"
 cp "$WORK/LICENSE" "$K/KitLoader/licenses/ModKit-LICENSE.txt"
 cp "$WORK/runtime/ThirdParty/NVorbis/LICENSE" "$K/KitLoader/licenses/NVorbis-LICENSE.txt"   # compiled into the runtime (mod audio)
 cp "$WORK/release/README-kit.txt" "$K/README - Suzerain Story Kit.txt"
 cp "$WORK/release/README-StoryMods.txt" "$K/StoryMods/README.txt"
-SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE runtime release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
+SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE api runtime release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
   python3 "$LOADER/tools/zip_reproducible.py" "$K" "$K.zip"
 
 # 4. The Zille War: compile the editor project as the editor does, then zip.

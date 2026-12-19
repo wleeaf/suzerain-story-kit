@@ -1,0 +1,246 @@
+using System.Globalization;
+using Il2Cpp;
+using Il2CppInterop.Runtime;
+using Il2CppMoonSharp.Interpreter;
+using StoryKit;
+
+namespace ModKit.Runtime;
+
+/// <summary>
+/// The game behind the Story Kit API (api/): what StoryKit.Vars, Script, Story and Keys do, in the game's terms. The API
+/// holds no game types, so this file is where a game update lands; mods don't change.
+/// </summary>
+sealed class GameBridge : IGame, IFragments, IInput
+{
+    public static readonly GameBridge Instance = new();
+
+    /// <summary>Set when a campaign is started or loaded, cleared at the main menu.</summary>
+    internal static bool Playing;
+
+    public bool InGame => Playing && VeinsRuntimeManager.Lua != null;
+    public int Turn { get { try { return GameFlow.CurrentTurnNo; } catch { return 0; } } }
+    public int StepNo { get { try { return GameFlow.CurrentStepNo; } catch { return 0; } } }
+
+    public string Pack
+    {
+        get
+        {
+            try { return StoryPackManager.GetDefinitionOfDetails(StoryPackManager.CurrentStoryPackDetails?.NameInDatabase)?.NameInDatabase ?? ""; }
+            catch { return ""; }
+        }
+    }
+
+    // ---- Variables ----
+
+    public bool HasVar(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        try { var r = VeinsLuaHelper.GetVariable(name); return r != null && !r.IsNil; } catch { return false; }
+    }
+
+    public object GetVar(string name)
+    {
+        var r = VeinsLuaHelper.GetVariable(name);
+        if (r == null || r.IsNil) return null;
+        // LuaResult knows its value only through its As... views: a bool is a bool, a number a number, else text.
+        var text = r.AsString;
+        if (text == "true") return true;
+        if (text == "false") return false;
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
+        return text ?? "";
+    }
+
+    public void SetVar(string name, object value)
+    {
+        // As the game's own VeinsLuaHelper.SetVariable writes one (see HudSlots): a Lua literal into the variable table.
+        var literal = value switch
+        {
+            bool b => b ? "true" : "false",
+            double d => double.IsFinite(d) ? d.ToString("R", CultureInfo.InvariantCulture) : throw new ArgumentException($"{name}: {d} is not a number a variable can hold"),
+            string s => SaveText.Literal(s),
+            _ => throw new ArgumentException($"{value?.GetType().Name} can't be a variable"),
+        };
+        var lua = VeinsRuntimeManager.Lua ?? throw new InvalidOperationException("the game's script is not running");
+        lua.ExecuteRaw($"Variable[{SaveText.Literal(name)}] = {literal}");
+    }
+
+    // ---- Script ----
+
+    public void Run(string code) => VeinsLuaHelper.RunInstant(code);
+    public bool Check(string rule) => VeinsLuaHelper.IsTrue(rule);
+
+    public object Eval(string expression)
+    {
+        if (!VeinsRuntimeManager.Lua.TryEval(expression, out var result) || result == null) return null;
+        var t = result.GetIl2CppType().FullName;
+        return t switch
+        {
+            "System.Boolean" => result.Unbox<bool>(),
+            "System.Double" => result.Unbox<double>(),
+            "System.Single" => (double)result.Unbox<float>(),
+            "System.Int32" => (double)result.Unbox<int>(),
+            "System.Int64" => (double)result.Unbox<long>(),
+            "System.String" => IL2CPP.Il2CppStringToManaged(result.Pointer),
+            _ => result.ToString(),
+        };
+    }
+
+    // ---- Functions mods give the game's script ----
+
+    sealed class Fn { public string Name; public Func<object[], object> Call; public Owner Owner; }
+    static readonly Dictionary<string, Fn> Functions = new(StringComparer.Ordinal);
+    static IntPtr _installedIn;
+    // The callbacks the game holds: kept alive here, or the GC would free a delegate Lua still calls.
+    static readonly List<object> KeepAlive = new();
+
+    public void AddFunction(string name, Func<object[], object> fn, Owner owner)
+    {
+        if (Functions.TryGetValue(name, out var had) && had.Owner != owner)
+            throw new InvalidOperationException($"Script.Function: {name} is already a function of {had.Owner?.Mod.Name ?? "another mod"}.");
+        Functions[name] = new Fn { Name = name, Call = fn, Owner = owner };
+        _installedIn = IntPtr.Zero;   // put in again at the next chance
+        Install();
+    }
+
+    /// <summary>Puts the mods' functions into the game's Lua, once per Lua state (a new game or a load may make a new one).</summary>
+    internal static void Install()
+    {
+        if (Functions.Count == 0) return;
+        var engine = VeinsRuntimeManager.Lua;
+        if (engine == null) return;
+        Il2CppMoonSharp.Interpreter.Script lua;
+        try { lua = engine._lua; } catch { return; }
+        if (lua == null || lua.Pointer == _installedIn) return;
+        foreach (var f in Functions.Values)
+        {
+            try
+            {
+                var parts = f.Name.Split('.');
+                var globals = lua.Globals;
+                Table table = globals;
+                if (parts.Length == 2)
+                {
+                    var existing = globals.Get(parts[0]);
+                    if (existing != null && existing.Type == DataType.Table) table = existing.Table;
+                    else { table = new Table(lua); globals.Set(parts[0], DynValue.NewTable(table)); }
+                }
+                var fn = f;
+                Func<ScriptExecutionContext, CallbackArguments, DynValue> managed = (_, args) => CallFunction(fn, args);
+                var il2cpp = DelegateSupport.ConvertDelegate<Il2CppSystem.Func<ScriptExecutionContext, CallbackArguments, DynValue>>(managed);
+                KeepAlive.Add(managed); KeepAlive.Add(il2cpp);
+                table.Set(parts[^1], DynValue.NewCallback(new CallbackFunction(il2cpp, f.Name)));
+            }
+            catch (Exception e) { Plugin.Log.Error($"Script.Function {f.Name}: cannot give it to the game's script: {e.Message}"); }
+        }
+        _installedIn = lua.Pointer;
+        Plugin.Log.Msg($"Story code: {Functions.Count} function(s) in the game's script ({string.Join(", ", Functions.Keys)}).");
+    }
+
+    static DynValue CallFunction(Fn f, CallbackArguments args)
+    {
+        if (f.Owner != null && f.Owner.Disabled) return DynValue.Nil;
+        object result = null;
+        try
+        {
+            var a = new object[args.Count];
+            for (int i = 0; i < a.Length; i++) a[i] = FromLua(args[i]);
+            result = f.Call(a);
+        }
+        catch (Exception e)
+        {
+            if (f.Owner != null) f.Owner.Fail(e, $"the script function {f.Name}");
+            else Plugin.Log.Error($"{f.Name}: {e.Message}");
+            return DynValue.Nil;
+        }
+        return result switch
+        {
+            null => DynValue.Nil,
+            bool b => DynValue.NewBoolean(b),
+            string s => DynValue.NewString(s),
+            sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal => DynValue.NewNumber(Convert.ToDouble(result, CultureInfo.InvariantCulture)),
+            _ => DynValue.NewString(result.ToString()),
+        };
+    }
+
+    static object FromLua(DynValue v)
+    {
+        if (v == null) return null;
+        return v.Type switch
+        {
+            DataType.Boolean => v.Boolean,
+            DataType.Number => v.Number,
+            DataType.String => v.String,
+            _ => null,
+        };
+    }
+
+    // ---- Saved data: one text variable per mod, declared when the database is merged (CodeMods.DeclareSaveSlots) ----
+
+    public static string SlotOf(string modId) => "StoryKit_Saved." + CodeMods.SlotName(modId);
+
+    public string SaveSlot(Owner owner)
+    {
+        var name = SlotOf(owner.Mod.Id);
+        if (!HasVar(name)) return "";
+        var text = GetVar(name) as string ?? "";
+        if (text.Length == 0) return "";
+        try { return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(text)); }
+        catch { owner.Log.Warn("The saved data in this game is damaged; starting empty."); return ""; }
+    }
+
+    public void SetSaveSlot(Owner owner, string json)
+    {
+        // Base64: a save keeps a text as a Lua literal, and JSON's quotes and backslashes would need the game to escape them.
+        SetVar(SlotOf(owner.Mod.Id), Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json ?? "")));
+    }
+
+    public string SettingsPath(Owner owner) => Path.Combine(Plugin.ModsDir, ".settings", CodeMods.SlotName(owner.Mod.Id) + ".json");
+
+    // ---- Story fragments ----
+
+    public bool Enable(string name)
+    {
+        // The game's own Enable... for the kind of fragment the name is.
+        var e = VeinsRuntimeManager.Entities;
+        if (e == null) return false;
+        if (e.Get("DecisionData", name) != null) { GameFlow.EnableDecision(name); return true; }
+        if (e.Get("ConversationData", name) != null) { GameFlow.EnableConversation(name); return true; }
+        if (e.Get("BillData", name) != null) { GameFlow.EnableBill(name); return true; }
+        if (e.Get("NarrationData", name) != null) { GameFlow.EnableNarration(name); return true; }
+        if (e.Get("ReportData", name) != null) { GameFlow.EnableReport(name); return true; }
+        if (e.Get("WarFragmentData", name) != null) { GameFlow.EnableWarFragment(name); return true; }
+        return false;
+    }
+
+    public bool IsDone(string name) { try { return GameFlow.DoneStoryFragmentsNames.Contains(name); } catch { return false; } }
+    public bool IsWaiting(string name) { try { return GameFlow.EnabledNotDoneStoryFragmentsNames.Contains(name); } catch { return false; } }
+
+    // ---- Keys ----
+
+    static readonly Dictionary<string, UnityEngine.InputSystem.Key?> KeyNames = new(StringComparer.OrdinalIgnoreCase);
+
+    static UnityEngine.InputSystem.Key? KeyOf(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (KeyNames.TryGetValue(name, out var k)) return k;
+        var n = name.Trim().Replace(" ", "");
+        // A few names people write: Ctrl, Shift, Alt, Enter, Esc, 0-9.
+        n = n.ToLowerInvariant() switch { "ctrl" or "control" => "LeftCtrl", "shift" => "LeftShift", "alt" => "LeftAlt", "esc" => "Escape", "return" => "Enter", _ => n };
+        if (n.Length == 1 && char.IsDigit(n[0])) n = "Digit" + n;
+        k = Enum.TryParse<UnityEngine.InputSystem.Key>(n, true, out var key) && key != UnityEngine.InputSystem.Key.None ? key : null;
+        KeyNames[name] = k;
+        return k;
+    }
+
+    public bool Exists(string key) => KeyOf(key) != null;
+
+    public bool State(string key, int what)
+    {
+        var k = KeyOf(key);
+        if (k == null) return false;
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb == null) return false;
+        var c = kb[k.Value];
+        return what switch { 1 => c.wasPressedThisFrame, 2 => c.wasReleasedThisFrame, _ => c.isPressed };
+    }
+}

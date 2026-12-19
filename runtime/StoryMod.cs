@@ -22,6 +22,8 @@ public class StoryMod
     /// null: none, or not a version (reported, see <see cref="RequiresKitOf"/>).</summary>
     public string RequiresKit;
     public int Format;
+    /// <summary>mod.json's "api": the Story Kit API major version the mod's code is written for (1 when not given).</summary>
+    public int Api = 1;
     public bool Enabled = true;
     /// <summary>Game file name (without .json) → path of the mod's file for it.</summary>
     public Dictionary<string, string> DataFiles = new(StringComparer.Ordinal);
@@ -33,8 +35,14 @@ public class StoryMod
     public Dictionary<string, string> Audio = new(StringComparer.Ordinal);
     /// <summary>lang/&lt;Language&gt;.json: the mod's translations (<see cref="Localisation"/>), language → path.</summary>
     public Dictionary<string, string> LangFiles = new(StringComparer.Ordinal);
+    /// <summary>code/**/*.cs: the mod's C# source, compiled by the kit (<see cref="CodeMods"/>); full paths, in order.</summary>
+    public List<string> CodeSources = new();
+    /// <summary>code/*.dll: libraries and prebuilt code the mod ships; full paths, in order.</summary>
+    public List<string> CodeLibraries = new();
 
     public const int SupportedFormat = 1;
+    /// <summary>The folder of a mod's C# code.</summary>
+    public const string CodeFolder = "code";
 
     /// <summary>How mod JSON is read: comments and trailing commas are forgiven (hand-written files have them).</summary>
     public static readonly JsonDocumentOptions JsonOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -89,6 +97,7 @@ public class StoryMod
                     Format = r.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out var fi) ? fi : 1,
                     Enabled = !r.TryGetProperty("enabled", out var en) || en.ValueKind != JsonValueKind.False,
                     RequiresKit = RequiresKitOf(r, out var badKit),
+                    Api = r.TryGetProperty("api", out var ap) && ap.ValueKind == JsonValueKind.Number && ap.TryGetInt32(out var api) ? api : 1,
                 };
                 if (!m.Enabled) { info?.Invoke($"{m.Id}: disabled in mod.json, skipped."); continue; }
                 // A requiresKit that isn't a version: the mod loads as one without the field would (a typo shouldn't
@@ -169,8 +178,17 @@ public class StoryMod
                         if (l < 0) { info?.Invoke($"{m.Id}: lang/{name} is not a translation (lang/<Language>.json, one of {string.Join(", ", Localisation.Languages.Skip(1))}); ignored."); continue; }
                         m.LangFiles[Localisation.Languages[l]] = file;
                     }
-                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0)
-                    problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json or kit/*.json files, so the mod changes nothing."));
+                var code = Path.Combine(dir, CodeFolder);
+                if (Directory.Exists(code))
+                {
+                    foreach (var file in Directory.GetFiles(code, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
+                        if (!Path.GetRelativePath(code, file).Split(Path.DirectorySeparatorChar).Any(part => part.StartsWith(".", StringComparison.Ordinal) || part is "bin" or "obj"))
+                            m.CodeSources.Add(file);
+                    foreach (var file in Directory.GetFiles(code, "*.dll").OrderBy(p => p, StringComparer.Ordinal))
+                        if (!Path.GetFileName(file).StartsWith(".", StringComparison.Ordinal)) m.CodeLibraries.Add(file);
+                }
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0 && m.CodeSources.Count == 0 && m.CodeLibraries.Count == 0)
+                    problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json, kit/*.json or code/*.cs files, so the mod changes nothing."));
                 mods.Add(m);
             }
             catch (Exception e) { problems.Add(new(folder, "mod.json", $"cannot read StoryMods/{folder}: {e.Message}. Not loaded.")); }

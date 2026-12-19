@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Story mods' code without the game: compiles sample mods with the runtime's CodeCompiler and runs them on the
+       Story Kit API against a stand-in for the game (FakeGame). Run: dotnet run, with keep as an argument to leave the files. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>CodeTest</AssemblyName>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../runtime/JsonMerge.cs" />
+    <Compile Include="../../runtime/GameFlowOps.cs" />
+    <Compile Include="../../runtime/StoryMod.cs" />
+    <Compile Include="../../runtime/DatabaseMerger.cs" />
+    <Compile Include="../../runtime/FlowData.cs" />
+    <Compile Include="../../runtime/DialogueIndex.cs" />
+    <Compile Include="../../runtime/RecordsIndex.cs" />
+    <Compile Include="../../runtime/ConversationEdits.cs" />
+    <Compile Include="../../runtime/WarKit.cs" />
+    <Compile Include="../../runtime/WarSettleKit.cs" />
+    <Compile Include="../../runtime/WarMapKit.cs" />
+    <Compile Include="../../runtime/KitFiles.cs" />
+    <Compile Include="../../runtime/WarIndex.cs" />
+    <Compile Include="../../runtime/KitTypes.cs" />
+    <Compile Include="../../runtime/MapPaintKit.cs" />
+    <Compile Include="../../runtime/CreditsKit.cs" />
+    <Compile Include="../../runtime/MainMenuLookKit.cs" />
+    <Compile Include="../../runtime/SaveImportKit.cs" />
+    <Compile Include="../../runtime/MenuMarkerText.cs" />
+    <Compile Include="../../runtime/PanelTitles.cs" />
+    <Compile Include="../../runtime/UnitTypeAttempts.cs" />
+    <Compile Include="../../runtime/HudSlotsKit.cs" />
+    <Compile Include="../../runtime/KeepsakeShape.cs" />
+    <Compile Include="../../runtime/Localisation.cs" />
+    <Compile Include="../../runtime/AudioKit.cs" />
+    <Compile Include="../../runtime/CodeCompiler.cs" />
+    <Compile Include="../../runtime/ThirdParty/NVorbis/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../api/StoryKit.Api.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
+  </ItemGroup>
+</Project>

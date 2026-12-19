@@ -1,0 +1,246 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text;
+using StoryKit;
+
+namespace ModKit.Runtime;
+
+/// <summary>
+/// Story mods' C# (StoryMods/&lt;mod&gt;/code/): compiled while the game loads (<see cref="CodeCompiler"/>, in the
+/// background), loaded when the database is ready, and run behind the fence: every call into a mod's code is caught,
+/// logged with the mod's name, and after a few errors that mod's code is switched off while its data keeps playing.
+/// </summary>
+static class CodeMods
+{
+    sealed class Entry
+    {
+        public StoryMod Mod;
+        public Owner Owner;
+        public CodeCompiler.Result Build;
+        public readonly List<Assembly> Assemblies = new();
+        public readonly List<StoryCode> Codes = new();
+        public readonly List<StoryCode> Updating = new();
+    }
+
+    static readonly List<Entry> Entries = new();
+    static Task _building;
+    static bool _started;
+
+    /// <summary>Mods with code (for the save slots the merge declares).</summary>
+    internal static IEnumerable<StoryMod> WithCode => Entries.Select(e => e.Mod);
+
+    /// <summary>From Plugin.Initialize: starts compiling the mods' code on a background thread.</summary>
+    public static void Begin(List<StoryMod> mods)
+    {
+        foreach (var m in mods.Where(m => m.CodeSources.Count > 0 || m.CodeLibraries.Count > 0))
+            Entries.Add(new Entry { Mod = m });
+        if (Entries.Count == 0) return;
+        StoryKit.KitCore.Game = GameBridge.Instance;
+        Story.Fragments = GameBridge.Instance;
+        Keys.Input = GameBridge.Instance;
+        StoryKit.KitCore.RuntimeError = s => Plugin.Log.Error("Story code: " + s);
+        StoryKit.KitCore.OnDisabled = (o, where, msg) => Plugin.Problems.Add(new(o.Mod.Id, "code", $"its code was switched off in this session: it failed in {where} ({msg})."));
+        AssemblyLoadContext.Default.Resolving += ResolveFromCode;
+        var refs = References();
+        var stamp = Stamp();
+        var cache = Path.Combine(Plugin.ModsDir, ".code");
+        _building = Task.Run(() =>
+        {
+            foreach (var e in Entries)
+            {
+                if (e.Mod.CodeSources.Count == 0) continue;
+                try { e.Build = CodeCompiler.Build(e.Mod.Id, e.Mod.Dir, e.Mod.CodeSources, e.Mod.CodeLibraries, refs, cache, stamp); }
+                catch (Exception x) { e.Build = new CodeCompiler.Result { Ok = false, Errors = { "the compiler failed: " + x.Message } }; }
+            }
+        });
+    }
+
+    /// <summary>What a mod's code may use: the API, .NET, the game's code (KitLoader's interop assemblies) and the
+    /// libraries the game's code needs (Il2CppInterop, Harmony), for mods that reach past the API.</summary>
+    static List<string> References()
+    {
+        var list = new List<string> { typeof(StoryCode).Assembly.Location };
+        var tpa = (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        list.AddRange(tpa.Where(p => !Path.GetFileName(p).StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase)));
+        var interop = Path.Combine(Plugin.Host.GameRoot, "KitLoader", "Interop");
+        if (Directory.Exists(interop)) list.AddRange(Directory.GetFiles(interop, "*.dll").OrderBy(p => p, StringComparer.Ordinal));
+        var core = Path.GetDirectoryName(typeof(HarmonyLib.Harmony).Assembly.Location);
+        foreach (var n in new[] { "0Harmony", "Il2CppInterop.Runtime", "Il2CppInterop.Common", "KitLoader.Api" })
+        {
+            var p = Path.Combine(core, n + ".dll");
+            if (File.Exists(p)) list.Add(p);
+        }
+        return list;
+    }
+
+    static string Stamp()
+    {
+        var game = Path.Combine(Plugin.Host.GameRoot, "KitLoader", "Interop", "Assembly-CSharp.dll");
+        return $"runtime {Plugin.Version}\napi {CodeCompiler.ModuleIdOf(typeof(StoryCode).Assembly.Location)}\ngame {CodeCompiler.ModuleIdOf(game)}";
+    }
+
+    static Assembly ResolveFromCode(AssemblyLoadContext ctx, AssemblyName name)
+    {
+        foreach (var e in Entries)
+            foreach (var lib in e.Mod.CodeLibraries)
+                if (string.Equals(Path.GetFileNameWithoutExtension(lib), name.Name, StringComparison.OrdinalIgnoreCase))
+                    return ctx.LoadFromAssemblyPath(lib);
+        return null;
+    }
+
+    /// <summary>From the database's load (before the load report): waits for the compiler, loads each mod's code and
+    /// calls its Start.</summary>
+    public static void Start()
+    {
+        if (_started || Entries.Count == 0) return;
+        _started = true;
+        try
+        {
+            if (_building != null && !_building.Wait(TimeSpan.FromMinutes(3)))
+                Plugin.Log.Error("Story code: compiling the mods' code took over 3 minutes; mods whose code isn't ready run without it.");
+        }
+        catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
+        foreach (var e in Entries) Load(e);
+        HooksFor(Entries.Count > 0);
+    }
+
+    static void Load(Entry e)
+    {
+        var m = e.Mod;
+        var info = new ModInfo(m.Id, m.Name, m.Version, m.Dir);
+        var log = new Log((level, text) =>
+        {
+            var line = $"[{m.Id}] {text}";
+            if (level == 2) Plugin.Log.Error(line); else if (level == 1) Plugin.Log.Warning(line); else Plugin.Log.Msg(line);
+        });
+        e.Owner = new Owner(info, log);
+        if (m.Api > StoryKit.Api.Major)
+        {
+            Plugin.Problems.Add(new(m.Id, "mod.json", $"its code is written for Story Kit API {m.Api}, and this Story Kit has API {StoryKit.Api.Major}. Update the Story Kit to run it; the mod's data still loads."));
+            return;
+        }
+        var b = e.Build;
+        if (b != null)
+        {
+            if (!b.Ok)
+            {
+                var shown = b.Errors.Take(8).ToList();
+                var more = b.Errors.Count > shown.Count ? $" (and {b.Errors.Count - shown.Count} more)" : "";
+                Plugin.Problems.Add(new(m.Id, "code", $"its code doesn't compile, so it runs without it{more}:\n" + string.Join("\n", shown)));
+                Plugin.Log.Error($"{m.Id}: code doesn't compile:\n  " + string.Join("\n  ", b.Errors));
+                return;
+            }
+            Plugin.Log.Msg($"{m.Id}: code {(b.FromCache ? "from the cache" : $"compiled in {b.Milliseconds} ms")} ({m.CodeSources.Count} file(s)).");
+            foreach (var w in b.Warnings.Take(5)) Plugin.Log.Warning($"{m.Id}: {w}");
+        }
+        var files = new List<string>();
+        files.AddRange(m.CodeLibraries);
+        if (b != null) files.Add(b.Dll);
+        foreach (var f in files)
+        {
+            try
+            {
+                var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(f);
+                e.Assemblies.Add(asm);
+                StoryKit.KitCore.Owners[asm] = e.Owner;
+            }
+            catch (Exception x)
+            {
+                Plugin.Problems.Add(new(m.Id, "code", $"{Path.GetFileName(f)} can't be loaded: {x.Message}"));
+                Plugin.Log.Error($"{m.Id}: {Path.GetFileName(f)} can't be loaded: {x}");
+            }
+        }
+        foreach (var asm in e.Assemblies)
+        {
+            Type[] types;
+            try { types = asm.GetTypes(); }
+            catch (ReflectionTypeLoadException x)
+            {
+                types = x.Types.Where(t => t != null).ToArray();
+                var why = x.LoaderExceptions.FirstOrDefault()?.Message ?? x.Message;
+                Plugin.Problems.Add(new(m.Id, "code", $"part of its code can't be loaded ({why}); it may have been written for another game version."));
+            }
+            foreach (var t in types.Where(t => t.IsClass && !t.IsAbstract && typeof(StoryCode).IsAssignableFrom(t)).OrderBy(t => t.FullName, StringComparer.Ordinal))
+            {
+                StoryCode code = null;
+                StoryKit.KitCore.Guard(e.Owner, $"{t.Name} (making it)", () =>
+                {
+                    if (t.GetConstructor(Type.EmptyTypes) == null) throw new MissingMethodException($"{t.Name} needs a constructor without parameters.");
+                    code = (StoryCode)Activator.CreateInstance(t);
+                });
+                if (code == null) continue;
+                code.Mod = info;
+                code.Log = log;
+                e.Codes.Add(code);
+                if (t.GetMethod(nameof(StoryCode.Update), Type.EmptyTypes)?.DeclaringType != typeof(StoryCode)) e.Updating.Add(code);
+            }
+        }
+        if (e.Codes.Count == 0 && e.Assemblies.Count > 0 && b != null)
+            Plugin.Log.Warning($"{m.Id}: its code has no class that derives from StoryCode, so none of it runs on its own.");
+        foreach (var c in e.Codes)
+        {
+            if (e.Owner.Disabled) break;
+            // A Start that throws leaves the mod half set up: its code goes off at once.
+            try { c.Start(); }
+            catch (Exception x) { e.Owner.Fail(x, $"{c.GetType().Name}.Start", fatal: true); }
+        }
+        if (e.Owner.Disabled) return;
+        Plugin.Log.Msg($"{m.Id}: {e.Codes.Count} code class(es) started: {string.Join(", ", e.Codes.Select(c => c.GetType().Name))}.");
+    }
+
+    /// <summary>Every frame (Plugin.Update).</summary>
+    public static void Update()
+    {
+        if (!_started) return;
+        for (int i = 0; i < Entries.Count; i++)
+        {
+            var e = Entries[i];
+            if (e.Owner == null || e.Owner.Disabled || e.Updating.Count == 0) continue;
+            foreach (var c in e.Updating) StoryKit.KitCore.Guard(e.Owner, $"{c.GetType().Name}.Update", c.Update);
+        }
+    }
+
+    static void HooksFor(bool any)
+    {
+        if (!any) return;
+        CodeHooks.Active = true;
+    }
+
+    // ---- Saved data: a text variable per mod, declared in the database so the game saves and loads it ----
+
+    /// <summary>The part of a variable name made from a mod id (letters, digits and _).</summary>
+    public static string SlotName(string modId) => new string((modId ?? "").Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
+
+    /// <summary>From the merge: declares StoryKit_Saved.&lt;mod&gt; (a text) for every mod with code, so the game keeps it in
+    /// saves. Written into the merged _Variables text without parsing it (it holds some 17,000 variables).</summary>
+    public static void DeclareSaveSlots(IDatabaseTexts db)
+    {
+        if (Entries.Count == 0 || !db.Has("_Variables")) return;
+        var json = db.Get("_Variables");
+        int end = json.LastIndexOf(']');
+        if (end < 0) { Plugin.Log.Error("Story code: the game's variable list has no items list; saved data won't be kept."); return; }
+        var sb = new StringBuilder();
+        foreach (var e in Entries)
+        {
+            var name = GameBridge.SlotOf(e.Mod.Id);
+            if (json.Contains("\"" + name + "\"", StringComparison.Ordinal)) continue;
+            sb.Append(",{\"id\":\"").Append(SlotId(e.Mod.Id)).Append("\",\"name\":\"").Append(name)
+              .Append("\",\"type\":\"String\",\"enumName\":\"\",\"value\":\"\",\"description\":\"Saved data of the story mod ").Append(SlotName(e.Mod.Id)).Append("'s code.\"}");
+        }
+        if (sb.Length == 0) return;
+        // After the last item (or as the first, when the list is empty).
+        int before = end - 1;
+        while (before >= 0 && char.IsWhiteSpace(json[before])) before--;
+        var insert = before >= 0 && json[before] == '[' ? sb.ToString(1, sb.Length - 1) : sb.ToString();
+        db.Set("_Variables", json.Substring(0, end) + insert + json.Substring(end));
+        Plugin.Log.Msg($"Story code: saved-data variables declared for {Entries.Count} mod(s).");
+    }
+
+    /// <summary>A fixed id for a mod's saved-data variable (the game's variables have GUIDs).</summary>
+    static string SlotId(string modId)
+    {
+        using var md5 = System.Security.Cryptography.MD5.Create();
+        var h = md5.ComputeHash(Encoding.UTF8.GetBytes("storykit-saved:" + modId));
+        return new Guid(h).ToString();
+    }
+}

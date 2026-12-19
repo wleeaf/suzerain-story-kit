@@ -32,7 +32,17 @@
     <EnableSourceLink>false</EnableSourceLink>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <OutputPath>bin/$(Configuration)/</OutputPath>
+    <!-- Roslyn's messages in English only: no satellite resource folders. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- Story mods' code: the API they compile against (in KitLoader/Mods/libs), and the C# compiler that compiles them
+       in the game. Roslyn 4.4 is the last that needs nothing newer than .NET 6's own System.Collections.Immutable and
+       System.Reflection.Metadata, so its two DLLs are all it adds (C# 11). -->
+  <ItemGroup>
+    <ProjectReference Include="../api/StoryKit.Api.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="Assembly-CSharp"><HintPath>$(Il2CppDir)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
@@ -68,9 +78,18 @@
     <Error Condition="!Exists('$(KitLoaderDir)/KitLoader.Api.dll')" Text="No KitLoader.Api.dll in $(KitLoaderDir). Install the Suzerain Story Kit (or KitLoader) in the game folder, or pass -p:KitLoaderDir=(KitLoader package)/KitLoader/core." />
   </Target>
 
+  <!-- The libraries the runtime ships in KitLoader/Mods/libs: the API and the compiler. -->
+  <ItemGroup>
+    <RuntimeLibs Include="$(OutputPath)StoryKit.Api.dll;$(OutputPath)StoryKit.Api.xml" />
+    <!-- A library project doesn't copy its packages to its output: the compiler's DLLs come from the package itself. -->
+    <RuntimeLibs Include="$(NuGetPackageRoot)microsoft.codeanalysis.common/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.dll" />
+    <RuntimeLibs Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.CSharp.dll" />
+  </ItemGroup>
+
   <!-- Close the game first, then: dotnet build -c Release -t:Deploy (into KitLoader/Mods/) -->
   <Target Name="Deploy" DependsOnTargets="Build">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePath)/KitLoader/Mods" />
+    <Copy SourceFiles="@(RuntimeLibs)" DestinationFolder="$(GamePath)/KitLoader/Mods/libs" />
     <Message Importance="high" Text="Deployed $(TargetFileName) to $(GamePath)/KitLoader/Mods" />
   </Target>
 </Project>

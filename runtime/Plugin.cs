@@ -38,6 +38,8 @@ public static class Plugin
         // A playtest may ask for the game without the kit's hooks ("bare") or without mods ("noMods"), to time against.
         try { Playtest.Arm(ModsDir); } catch (Exception e) { Log.Error("Playtest: " + e.Message); }
         if (Playtest.NoMods) { Mods = new(); Log.Msg($"Playtest: no story mods loaded{(Playtest.Bare ? ", and none of the kit's hooks but the playtest's" : "")}."); }
+        // Story mods' C#: compiled in the background while the game loads, started when the database is ready.
+        if (!Playtest.Bare) { try { CodeMods.Begin(Mods); } catch (Exception e) { Log.Error("Story code: " + e); } }
         if (!Playtest.Bare) PatchKit();
         if (Playtest.Armed) PtPatches();
     }
@@ -59,6 +61,9 @@ public static class Plugin
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
         Patch(typeof(KeepsakeCardOnInspect));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
+        if (CodeMods.WithCode.Any())
+            Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
+                typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLine2), typeof(CodeLine3));
     }
 
     static void PtPatches()
@@ -103,6 +108,7 @@ public static class Plugin
         if (Playtest.Bare) { if (Playtest.Armed) Playtest.Update(); return; }
         AudioBridge.Update();
         ForcedDecisions.Update();
+        CodeMods.Update();
         MapPaintBridge.Update();
         WarMapPrep.Update();
         WarIndexStart.Update();
@@ -137,6 +143,7 @@ static class MergeBeforeParse
             try { Localisation.NoteGameChanges = LocalPlayerSettings.GetInt("CurrentLanguage", 0) != 0; } catch { Localisation.NoteGameChanges = true; }
             var sw = System.Diagnostics.Stopwatch.StartNew();
             Plugin.LastMerge = DatabaseMerger.Apply(new GameDatabaseTexts(db), Plugin.Mods, s => Plugin.Log.Msg(s), s => Plugin.Log.Warning(s));
+            try { CodeMods.DeclareSaveSlots(new GameDatabaseTexts(db)); } catch (Exception e) { Plugin.Log.Error("Story code: saved data: " + e.Message); }
             Plugin.Log.Msg($"Merged {Plugin.LastMerge.Count(r => r.Error == null)} of {Plugin.LastMerge.Count} mod file(s) into the database in {sw.ElapsedMilliseconds} ms.");
             // Translations: hooked only when a mod ships one or changed a game text (or for research, see LocalisationHooks).
             try { LocalisationHooks.Install(Plugin.ModsDir); } catch (Exception e) { Plugin.Log.Warning("Translations: " + e.Message); }
@@ -157,6 +164,7 @@ static class ReportAfterLoad
     {
         try { GameIndex.Finish(Plugin.Log); }
         catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
+        try { CodeMods.Start(); } catch (Exception e) { Plugin.Log.Error("Story code: " + e); }
         try { LoadReport.Write(Plugin.Mods, Plugin.LastMerge, Plugin.Problems, Plugin.ModsDir, Plugin.Log); }
         catch (Exception e)
         {

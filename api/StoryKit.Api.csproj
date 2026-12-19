@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Story Kit's API for mod code (StoryMods/<mod>/code/*.cs). Mods see only this assembly (and, as an escape hatch,
+       the game's own code). It holds no game types: the runtime (ModKit.Runtime) plugs the game in behind it, so a game
+       update changes the runtime, never the mods. Version 1.x keeps every public member binary compatible. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>StoryKit.Api</AssemblyName>
+    <RootNamespace>StoryKit</RootNamespace>
+    <!-- The assembly version stays 1.0.0.0 for all of API 1, so a mod built against 1.0 binds to 1.4. -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <OutputPath>bin/$(Configuration)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModKit.Runtime" />
+    <InternalsVisibleTo Include="CodeTest" />
+  </ItemGroup>
+</Project>
