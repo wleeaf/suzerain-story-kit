@@ -35,7 +35,11 @@ Start the game; the line appears in `KitLoader.log` in the game folder. `System`
 
 ## Writing it in a code editor
 
-Any text editor works: save the file and start the game. For completion as you type and error checks without starting
+The Story Kit editor has a Code page: it keeps a mod's `.cs` files with the rest of the project and writes them to
+`code/` in the download. It doesn't carry DLLs (keep those in the game folder), and when a mod is opened again from its
+folder or zip, the files there win over the project's copy, so code changed in another editor isn't lost.
+
+Any text editor works too: save the file and start the game. For completion as you type and error checks without starting
 the game, copy [templates/code-mod](../templates/code-mod) to `StoryMods/<your mod>/` in the game folder and open
 that folder in VS Code (with the C# Dev Kit), Visual Studio or Rider. Its `MyMod.csproj` points at the Story Kit API and
 the game's code in the game folder; `dotnet build` there checks the code the way the game will compile it. The game

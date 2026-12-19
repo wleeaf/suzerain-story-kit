@@ -11,7 +11,8 @@
 </p>
 
 Story mods for **Suzerain 4.0**: new conversations, decisions, news, decrees, wars and endings that the game plays as
-its own. Players install the kit once; writers make mods in a free website, with no code.
+its own. Players install the kit once; writers make mods in a free website, with no code. When a story needs logic the
+editor's rules can't say, a mod can carry C# that the game compiles itself.
 
 ## Start here
 
@@ -19,6 +20,8 @@ its own. Players install the kit once; writers make mods in a free website, with
 | --- | --- |
 | **Play story mods** | **[Suzerain Story Kit on Nexus Mods](https://www.nexusmods.com/suzerain/mods/22)**: the download and the install steps |
 | **Make a story mod** | **[storykit.wleeaf.dev](https://storykit.wleeaf.dev)**: the editor, with its Set up page and lessons |
+| **Add code to a mod** | **[Code in a story mod](docs/code.md)**, the [examples](examples) and the [template](templates/code-mod) |
+| **Port a MelonLoader, SMK or BepInEx mod** | **[Porting guide](docs/porting.md)** |
 | **Work on the kit** | this repository |
 
 ## What's inside
@@ -26,13 +29,16 @@ its own. Players install the kit once; writers make mods in a free website, with
 | Path | What it is |
 | --- | --- |
 | [`runtime/`](runtime) | **ModKit Runtime**: loads each mod in `StoryMods/` into the game's own story database. A mod for [KitLoader](https://github.com/wleeaf/suzerain-kitloader), the kit's loader. |
+| [`api/`](api) | **The Story Kit API** (`StoryKit.Api.dll`): what a mod's code calls. Documented in [docs/code.md](docs/code.md). |
 | [`editor/`](editor) | **The editor website**: forms, wizards and lessons that write mods. It runs in the browser; nothing is uploaded. |
+| [`examples/`](examples) | Story mods with code: community mods ported to the kit. [`templates/code-mod`](templates/code-mod): a mod to start from. |
 | [`tools/`](tools) | The war index, the importer that ported The Zille War, and test helpers. |
 | [`release/`](release) | The player zip, its READMEs and the site deploy. |
 
 ## Documentation
 
 - [The story mod format](docs/mod-format.md): every file a mod holds, for reading or writing mods by hand
+- [Code in a story mod](docs/code.md): the API, how code is compiled and run · [Porting guide](docs/porting.md)
 - [Building, testing and playtests](docs/building.md)
 - [The editor](editor/README.md): how it is built, and its wizards
 - [Changelog](CHANGELOG.md) · [Release checklist](docs/release.md)
