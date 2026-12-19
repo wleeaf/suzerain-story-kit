@@ -85,6 +85,7 @@ var code = (StoryCode)Activator.CreateInstance(type);
 code.Mod = info; code.Log = log;
 game.SettingsDir = Path.Combine(root, ".settings");
 KitCore.Guard(owner, "Start", code.Start);
+Settings.FlushAll();   // as the runtime does after every mod's Start
 var seen = (List<string>)type.GetField("Seen").GetValue(null);
 Check(seen.Contains("start True"), "Start ran and read a setting's default");
 Check(File.Exists(Path.Combine(game.SettingsDir, "loan-mod.json")) && File.ReadAllText(Path.Combine(game.SettingsDir, "loan-mod.json")).Contains("Announce the loan"), "the settings file is written with its label");
@@ -153,6 +154,186 @@ catch (ArgumentException e) { Check(e.Message.Contains("not a function name"), "
 try { Vars.Set("A.B", new object()); Check(false, "an object can't be a variable"); }
 catch (ArgumentException e) { Check(e.Message.Contains("can't be a variable"), "Vars.Set with an object says why"); }
 
+// ---- 6. Harmony patches are fenced ----
+var fenceSrc = Mod("fence-mod", ("Fence.cs", """
+    using System.Runtime.CompilerServices;
+    using HarmonyLib;
+
+    public static class Target
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)] public static int Run(int x) => x * 2;
+        [MethodImpl(MethodImplOptions.NoInlining)] public static void Act(List<string> seen) => seen.Add("act");
+    }
+
+    [HarmonyPatch(typeof(Target), nameof(Target.Run))]
+    static class RunPatch
+    {
+        public static int Mode;
+        static bool Prefix(ref int __result)
+        {
+            if (Mode == 1) throw new InvalidOperationException("prefix boom");
+            if (Mode == 2) { __result = -1; return false; }
+            return true;
+        }
+        static void Postfix() { if (Mode == 3) throw new InvalidOperationException("postfix boom"); }
+    }
+
+    // Applied by hand, so marked: the fence finds it by its attribute. Its out parameter gets its default.
+    static class ByHand
+    {
+        [HarmonyPrefix] static void Before(List<string> seen, out int __state) { __state = 1; if (seen.Count > 0) throw new InvalidOperationException("by hand boom"); }
+        // A pass-through postfix: a shape the fence leaves as written.
+        [HarmonyPostfix] static int PassThrough(int __result) => __result;
+    }
+
+    public class FenceMod : StoryCode
+    {
+        public static Harmony H;
+        public override void Start()
+        {
+            H = new Harmony("fence-mod");
+            H.CreateClassProcessor(typeof(RunPatch)).Patch();
+            H.Patch(AccessTools.Method(typeof(Target), nameof(Target.Act)), prefix: new HarmonyMethod(AccessTools.Method(typeof(ByHand), "Before")));
+        }
+    }
+    """));
+var rf = CodeCompiler.Build("fence-mod", fenceSrc, Sources(fenceSrc), new List<string>(), refs, cache, "stamp 1");
+Check(rf.Ok, "the patch mod compiles: " + string.Join("; ", rf.Errors.Concat(rf.Notes)));
+Check(rf.Fenced.OrderBy(x => x).SequenceEqual(new[] { "ByHand.Before", "RunPatch.Postfix", "RunPatch.Prefix" }), "the fence wraps the prefix, the postfix and the marked method, not the pass-through: " + string.Join(", ", rf.Fenced));
+var rfCached = CodeCompiler.Build("fence-mod", fenceSrc, Sources(fenceSrc), new List<string>(), refs, cache, "stamp 1");
+Check(rfCached.FromCache && rfCached.Fenced.Count == 3, "a build from the cache knows what was fenced");
+// Harmony (MonoMod 22, as KitLoader ships) patches on .NET 6, the game's runtime; a newer one is skipped.
+if (Environment.Version.Major != 6) Console.WriteLine($"skip the patch run: .NET {Environment.Version} (Harmony needs .NET 6, the game's)");
+else
+{
+    var fasm = AssemblyLoadContext.Default.LoadFromAssemblyPath(rf.Dll);
+    var flog = new List<string>();
+    var fowner = new Owner(new ModInfo("fence-mod", "Fence Mod", "1", fenceSrc), new ModLog((l, s) => flog.Add(s)));
+    KitCore.Owners[fasm] = fowner;
+    KitCore.Guard(fowner, "Start", ((StoryCode)Activator.CreateInstance(fasm.GetType("FenceMod"))).Start);
+    var run = fasm.GetType("Target").GetMethod("Run");
+    var act = fasm.GetType("Target").GetMethod("Act");
+    var mode = fasm.GetType("RunPatch").GetField("Mode");
+    int Run(int m) { mode.SetValue(null, m); return (int)run.Invoke(null, new object[] { 3 }); }
+    Check(Run(0) == 6 && Run(2) == -1, "the patches work through the fence (a prefix can still skip the original)");
+    Check(Run(1) == 6 && fowner.Errors == 1, "a prefix that throws: the game's method runs, and the error counts");
+    Check(Run(1) == 6 && fowner.Errors == 2 && flog.Count(l => l.Contains("the Harmony patch RunPatch.Prefix")) == 1, "the same patch failing again counts, and is named once: " + string.Join(" | ", flog));
+    Check(Run(3) == 6 && fowner.Errors == 3 && flog.Any(l => l.Contains("RunPatch.Postfix") && l.Contains("postfix boom")), "a postfix that throws doesn't reach the caller");
+    var actSeen = new List<string> { "x" };
+    act.Invoke(null, new object[] { actSeen });
+    Check(actSeen.Contains("act") && fowner.Errors == 4 && flog.Any(l => l.Contains("ByHand.Before")), "a marked patch applied by hand is fenced (its out parameter is set)");
+    Run(1);
+    Check(fowner.Disabled, $"patch errors count toward the limit of {Owner.MaxErrors}: the mod is switched off");
+    Check(Run(2) == 6, "once the mod is off, its patches step aside");
+    ((HarmonyLib.Harmony)fasm.GetType("FenceMod").GetField("H").GetValue(null)).UnpatchSelf();
+}
+
+// A shape the fence can't wrap: compiled as written, with a note; and an error keeps the author's line.
+var oddSrc = Mod("odd-patch", ("Odd.cs", """
+    using HarmonyLib;
+    [HarmonyPatch(typeof(string), nameof(string.Trim), new Type[0])]
+    static class OddPatch
+    {
+        static bool Prefix() => throw new InvalidOperationException("no");
+    }
+    """));
+var ro = CodeCompiler.Build("odd-patch", oddSrc, Sources(oddSrc), new List<string>(), refs, cache, "stamp 1");
+Check(ro.Ok && ro.Fenced.Count == 0 && ro.Notes.Any(n => n.Contains("without the kit's fence")), "wrapped code that doesn't compile falls back to the original, with a note: " + string.Join("; ", ro.Notes));
+var badPatch = Mod("bad-patch", ("Bad.cs", "using HarmonyLib;\n[HarmonyPatch(typeof(string), \"Trim\", new Type[0])]\nstatic class P\n{\n    static void Postfix() { int x = \"text\"; }\n}\n"));
+var rbp = CodeCompiler.Build("bad-patch", badPatch, Sources(badPatch), new List<string>(), refs, cache, "stamp 1");
+Check(!rbp.Ok && rbp.Errors.Count == 1 && rbp.Errors[0].StartsWith("code/Bad.cs(5,"), "an error in a patch names the author's line: " + string.Join("; ", rbp.Errors));
+
+// ---- 7. Settings: choices, keys, and writes batched ----
+var input = new FakeInput();
+Keys.Input = input;
+var setSrc = Mod("set-mod", ("Set.cs", """
+    public enum Mode { off, unmuted, muted }
+    public class SetMod : StoryCode
+    {
+        public static List<string> Got = new();
+        public override void Start()
+        {
+            Got.Add(Settings.Choice("mode", "muted", new[] { "off", "unmuted", "muted" }, "Mode"));
+            Got.Add(Settings.Choice("mode2", Mode.muted, "Mode two").ToString());
+            Got.Add(Settings.Key("key", "F8", "A key"));
+            Got.Add(Settings.Key("key2", "F8", "Another key"));
+            Got.Add(Settings.Choice("fresh", "on", new[] { "off", "on" }, "Not in the file yet"));
+        }
+        public static void Count(int n) { for (int i = 1; i <= n; i++) Settings.Set("count", i); }
+    }
+    """));
+var rs = CodeCompiler.Build("set-mod", setSrc, Sources(setSrc), new List<string>(), refs, cache, "stamp 1");
+Check(rs.Ok, "the settings mod compiles: " + string.Join("; ", rs.Errors));
+var setFile = Path.Combine(game.SettingsDir, "set-mod.json");
+File.WriteAllText(setFile, "{ \"settings\": { \"mode\": \"UNMUTED\", \"mode2\": \"loud\", \"key\": \"NoSuchKey\", \"key2\": \"f1\" } }");
+var sasm = AssemblyLoadContext.Default.LoadFromAssemblyPath(rs.Dll);
+var slog = new List<string>();
+var sowner = new Owner(new ModInfo("set-mod", "Set Mod", "1", setSrc), new ModLog((l, s) => slog.Add(s)));
+KitCore.Owners[sasm] = sowner;
+var sType = sasm.GetType("SetMod");
+KitCore.Guard(sowner, "Start", ((StoryCode)Activator.CreateInstance(sType)).Start);
+var got = (List<string>)sType.GetField("Got").GetValue(null);
+Check(got.SequenceEqual(new[] { "unmuted", "muted", "F8", "f1", "on" }), "a choice matches in any case and comes back as written; a bad choice or key falls back: " + string.Join(", ", got));
+Check(slog.Any(l => l.Contains("\"mode2\"") && l.Contains("off, unmuted, muted")) && slog.Any(l => l.Contains("no key \"NoSuchKey\"")), "a value that doesn't fit is noted with the options: " + string.Join(" | ", slog));
+Check(!File.ReadAllText(setFile).Contains("\"fresh\""), "settings asked for in Start aren't written one by one");
+Settings.FlushAll();
+var setJson = File.ReadAllText(setFile);
+Check(setJson.Contains("\"options\"") && setJson.Contains("\"unmuted\",") && setJson.Contains("Input System names") && setJson.Contains("\"fresh\": \"on\""), "the file lists each choice's options and what a key may be");
+Check(setJson.Contains("\"mode2\": \"loud\""), "the player's value stays in the file even when it doesn't fit");
+Settings.WriteDelayMs = 200;
+var before = File.GetLastWriteTimeUtc(setFile);
+sType.GetMethod("Count").Invoke(null, new object[] { 500 });
+Check(!File.ReadAllText(setFile).Contains("\"count\""), "Settings.Set doesn't write the file at once");
+Thread.Sleep(800);
+Check(File.ReadAllText(setFile).Contains("\"count\": 500"), "a moment after the last change the file has the last value");
+sType.GetMethod("Count").Invoke(null, new object[] { 7 });
+Settings.FlushAll();   // what the runtime does when the game closes
+Check(File.ReadAllText(setFile).Contains("\"count\": 7"), "pending changes are written when the game closes");
+
+// ---- 8. Game, Ui, lines, the log from threads ----
+var window = new FakeWindow { IsFocused = false };
+Game.Window = window;
+var ui = new FakeUi();
+Ui.View = ui;
+var gameSrc = Mod("game-mod", ("GameMod.cs", """
+    public class GameMod : StoryCode
+    {
+        public static List<string> Seen = new();
+        public override void Start()
+        {
+            Seen.Add("focused " + Game.Focused);
+            Game.FocusChanged += f => Seen.Add("focus " + f);
+            Game.Quitting += () => { Seen.Add("quitting"); throw new InvalidOperationException("quit boom"); };
+            Story.LineShown += l => Seen.Add($"line {l.Text} {l.AutoAdvanced}");
+            Ui.Notice("Marked 3 reports as read.");
+            Ui.Notice("long", 999);
+            // System.IO and System.Threading.Tasks need no using.
+            Seen.Add(Path.GetFileName("a/b.txt") + " " + Task.CompletedTask.IsCompleted);
+            var tasks = Enumerable.Range(0, 8).Select(i => Task.Run(() => { for (int j = 0; j < 500; j++) Log.Info("t" + i); })).ToArray();
+            Task.WaitAll(tasks);
+        }
+    }
+    """));
+var rg = CodeCompiler.Build("game-mod", gameSrc, Sources(gameSrc), new List<string>(), refs, cache, "stamp 1");
+Check(rg.Ok, "the game mod compiles (System.IO and Tasks in scope): " + string.Join("; ", rg.Errors));
+var gasm = AssemblyLoadContext.Default.LoadFromAssemblyPath(rg.Dll);
+var glog = new List<string>();   // not thread-safe on purpose: ModLog writes one line at a time
+var gowner = new Owner(new ModInfo("game-mod", "Game Mod", "1", gameSrc), new ModLog((l, s) => glog.Add(s)));
+KitCore.Owners[gasm] = gowner;
+var gcode = (StoryCode)Activator.CreateInstance(gasm.GetType("GameMod"));
+gcode.Mod = gowner.Mod; gcode.Log = gowner.Log;
+KitCore.Guard(gowner, "Start", gcode.Start);
+var gseen = (List<string>)gasm.GetType("GameMod").GetField("Seen").GetValue(null);
+Check(gseen.Contains("focused False") && gseen.Contains("b.txt True"), "Game.Focused reads the window");
+Check(glog.Count(l => l.StartsWith("t")) == 4000, $"ModLog from 8 threads at once keeps every line ({glog.Count(l => l.StartsWith("t"))} of 4000)");
+Check(ui.Shown.SequenceEqual(new[] { "Marked 3 reports as read. 3", "long 30" }), "Ui.Notice reaches the screen, its time kept within 0.5-30 s: " + string.Join(", ", ui.Shown));
+Game.FireFocusChanged(true);
+Check(gseen.Contains("focus True") && Game.WantsFocus, "Game.FocusChanged reaches the handler");
+Game.FireQuitting();
+Check(gseen.Contains("quitting") && gowner.Errors == 1, "Game.Quitting runs behind the fence");
+Story.FireLineShown(new Line("Anton", "Anton Kruger", "Again.", false, "0x1", "conversation", autoAdvanced: true));
+Check(gseen.Contains("line Again. True"), "Line.AutoAdvanced reaches the handler");
+
 if (!args.Contains("keep")) try { Directory.Delete(root, true); } catch { }
 Console.WriteLine(failures == 0 ? $"All {checks} checks passed." : $"{failures} of {checks} checks FAILED.");
 return failures == 0 ? 0 : 1;
@@ -187,6 +368,21 @@ sealed class FakeGame : IGame, IFragments
     public bool IsWaiting(string name) => false;
 }
 
+sealed class FakeInput : IInput
+{
+    static readonly HashSet<string> Known = new(StringComparer.OrdinalIgnoreCase) { "F1", "F2", "F8", "LeftCtrl" };
+    public bool State(string key, int what) => false;
+    public bool Exists(string key) => Known.Contains(key);
+}
+
+sealed class FakeWindow : IWindow { public bool IsFocused; public bool Focused => IsFocused; }
+
+sealed class FakeUi : IUi
+{
+    public readonly List<string> Shown = new();
+    public void Notice(string text, double seconds) => Shown.Add($"{text} {seconds}");
+}
+
 static class Examples
 {
     public static int Run(string kitLoader)
@@ -208,7 +404,10 @@ static class Examples
             if (!Directory.Exists(code)) continue;
             var sources = Directory.GetFiles(code, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal).ToList();
             var r = CodeCompiler.Build(Path.GetFileName(mod), mod, sources, new List<string>(), refs, cache, "examples");
-            Console.WriteLine($"{(r.Ok ? "ok  " : "FAIL")} {Path.GetFileName(mod)} ({sources.Count} file(s), {r.Milliseconds} ms)");
+            var fenced = r.Fenced.Count > 0 ? $", {r.Fenced.Count} patch(es) fenced" : "";
+            Console.WriteLine($"{(r.Ok ? "ok  " : "FAIL")} {Path.GetFileName(mod)} ({sources.Count} file(s), {r.Milliseconds} ms{fenced})");
+            foreach (var n in r.Notes) Console.WriteLine("     note " + n);
+            if (Environment.GetEnvironmentVariable("FENCED") == "1") foreach (var f in r.Fenced) Console.WriteLine("     fenced " + f);
             foreach (var e in r.Errors) Console.WriteLine("     " + e);
             foreach (var w in r.Warnings) Console.WriteLine("     warning " + w);
             if (!r.Ok) bad++;

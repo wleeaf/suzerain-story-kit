@@ -4,7 +4,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net6.0</TargetFramework>
-    <RollForward>LatestMajor</RollForward>
+    <!-- .NET 6 (the game's) when installed, else the next: Harmony's patch test needs 6. -->
+    <RollForward>Major</RollForward>
     <LangVersion>12.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -40,10 +41,13 @@
     <Compile Include="../../runtime/Localisation.cs" />
     <Compile Include="../../runtime/AudioKit.cs" />
     <Compile Include="../../runtime/CodeCompiler.cs" />
+    <Compile Include="../../runtime/CodeFence.cs" />
     <Compile Include="../../runtime/ThirdParty/NVorbis/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../api/StoryKit.Api.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
+    <!-- The fence test patches a mod's method with real Harmony (KitLoader ships HarmonyX 2.10.2). -->
+    <PackageReference Include="HarmonyX" Version="2.10.2" />
   </ItemGroup>
 </Project>
