@@ -19,8 +19,15 @@ static class ImageBridge
     {
         AssetHook.Handlers.Add((path, method) =>
         {
-            if (!path.StartsWith(ImageKit.Prefix, StringComparison.Ordinal)) return IntPtr.Zero;
-            var s = Sprite(path);
+            string key = path;
+            if (!path.StartsWith(ImageKit.Prefix, StringComparison.Ordinal))
+            {
+                // a game picture a mod replaces (images/game/<name>.png), by the last part of its path
+                if (!Kit.AnyGameImages) return IntPtr.Zero;
+                key = ImageKit.GameKey(ImageKit.GameNameOf(path));
+                if (!Kit.Images.ContainsKey(key)) return IntPtr.Zero;
+            }
+            var s = Sprite(key);
             if (s == null) return IntPtr.Zero;
             if (method != IntPtr.Zero && method == AssetHook.TextureMethod) return s.texture.Pointer;
             return s.Pointer;

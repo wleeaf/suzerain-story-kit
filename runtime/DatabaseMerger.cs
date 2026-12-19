@@ -126,7 +126,7 @@ public static class DatabaseMerger
             }
             else
             {
-                if (mod.Images.Count > 0)
+                if (mod.Images.Count > 0 || mod.GameImages.Count > 0)
                 {
                     var irec = new MergeRecord { ModId = mod.Id, File = "kit/images" };
                     records.Add(irec);

@@ -12,6 +12,7 @@ StoryMods/<mod>/
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
+  images/game/<name>.png   replacements for the game's own pictures, by name (see Images)
   audio/<name>.ogg|.wav    music and sounds of the mod, played as "mod:<mod id>/<name>" (see Music and sounds)
   lang/<Language>.json     the mod's texts in one of the game's other languages (see Translations)
 ```
@@ -456,6 +457,14 @@ digits, `_` and `-`; at most 4096 pixels a side and 16 MB). Any image field of t
 would name a game image key: a news article's picture (`NewsPicture`), a newspaper's logo and buttons
 (`NewsCategoryData`), a map place's picture (`MapTokenData` `ImagePath`), a unit type's picture and icon, a war map.
 Other files in `images/` are ignored with a note in the report; a mod may hold only pictures.
+
+**Replacing the game's pictures.** A PNG in `images/game/` replaces the game's own picture of the same name, wherever
+the game loads it by path: `images/game/p_albin.png` replaces `Portraits/p_albin` (Albin Clavin's portrait), the name
+being the last part of the path (the game's data names the path, as `CharacterData`'s `PortraitImagePath`). Nothing
+else is needed: no data file names it. When two mods replace the same picture, the one loaded first is used and the
+other's load report says so. Pictures the game doesn't load through its asset loader (some interface art built into
+its scenes) can't be replaced this way. This is what portrait packs become: [tools/convert-asset-mod.py](../tools/convert-asset-mod.py)
+turns an asset-bundle portrait mod into such a folder.
 
 **How it runs.** The game loads every picture through one generic method, `AssetLoader.LoadAsset<T>(key, extension)`,
 which IL2CPP shares between all `T`; the runtime hooks that shared body natively and, for a key that starts with `mod:`,

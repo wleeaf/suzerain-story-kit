@@ -196,6 +196,22 @@ public static class ImageKit
     /// <summary>The key a mod's picture is used by: "mod:&lt;mod id&gt;/&lt;name&gt;".</summary>
     public static string Key(string modId, string name) => $"{Prefix}{modId}/{name}";
 
+    /// <summary>images/game/: pictures that replace the game's own, each named as the game's picture is (the last part
+    /// of the path the game loads it by: Portraits/p_albin is replaced by images/game/p_albin.png).</summary>
+    public const string GameFolder = "game";
+    public const string GamePrefix = "game:";
+    static readonly System.Text.RegularExpressions.Regex GameNameRx = new(@"^[A-Za-z0-9_ .()\-]+$");
+    public static bool GameNameOk(string name) => GameNameRx.IsMatch(name ?? "") && !name.StartsWith(".", StringComparison.Ordinal);
+    /// <summary>The key a replacement for the game's picture of that name is kept under: "game:&lt;name&gt;".</summary>
+    public static string GameKey(string name) => GamePrefix + name;
+    /// <summary>The name a game picture's path is replaced by: its last part, without an extension.</summary>
+    public static string GameNameOf(string path)
+    {
+        var n = path.Substring(path.LastIndexOf('/') + 1);
+        int dot = n.LastIndexOf('.');
+        return dot > 0 && n.Length - dot <= 5 ? n.Substring(0, dot) : n;
+    }
+
     /// <summary>The size of a PNG file from its header, or why it can't be used.</summary>
     public static (int w, int h, string problem) Check(string path)
     {

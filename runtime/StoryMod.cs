@@ -31,6 +31,8 @@ public class StoryMod
     public Dictionary<string, string> KitFiles = new(StringComparer.Ordinal);
     /// <summary>Picture name (file name without .png) → path of the mod's images/&lt;name&gt;.png (see <see cref="ImageKit"/>).</summary>
     public Dictionary<string, string> Images = new(StringComparer.Ordinal);
+    /// <summary>images/game/*.png: replacements for the game's own pictures, by the game picture's name.</summary>
+    public Dictionary<string, string> GameImages = new(StringComparer.Ordinal);
     /// <summary>Track or sound name (file name without .ogg/.wav) → path of the mod's audio/&lt;name&gt; file (see <see cref="AudioKit"/>).</summary>
     public Dictionary<string, string> Audio = new(StringComparer.Ordinal);
     /// <summary>lang/&lt;Language&gt;.json: the mod's translations (<see cref="Localisation"/>), language → path.</summary>
@@ -156,6 +158,17 @@ public class StoryMod
                         if (!ImageKit.NameOk(key)) { info?.Invoke($"{m.Id}: images/{name}: a picture's name may only use letters, digits, _ and -; ignored."); continue; }
                         m.Images[key] = file;
                     }
+                var gameImages = Path.Combine(dir, ImageKit.Folder, ImageKit.GameFolder);
+                if (Directory.Exists(gameImages))
+                    foreach (var file in Directory.GetFiles(gameImages).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                        if (!Path.GetExtension(file).Equals(".png", StringComparison.OrdinalIgnoreCase)) { info?.Invoke($"{m.Id}: images/game/{name} is not a .png file; ignored."); continue; }
+                        var key = Path.GetFileNameWithoutExtension(file);
+                        if (!ImageKit.GameNameOk(key)) { info?.Invoke($"{m.Id}: images/game/{name}: the name can't be a game picture's; ignored."); continue; }
+                        m.GameImages[key] = file;
+                    }
                 var audio = Path.Combine(dir, AudioKit.Folder);
                 if (Directory.Exists(audio))
                     foreach (var file in Directory.GetFiles(audio).OrderBy(p => p, StringComparer.Ordinal))
@@ -187,7 +200,7 @@ public class StoryMod
                     foreach (var file in Directory.GetFiles(code, "*.dll").OrderBy(p => p, StringComparer.Ordinal))
                         if (!Path.GetFileName(file).StartsWith(".", StringComparison.Ordinal)) m.CodeLibraries.Add(file);
                 }
-                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0 && m.CodeSources.Count == 0 && m.CodeLibraries.Count == 0)
+                if (m.DataFiles.Count == 0 && m.KitFiles.Count == 0 && m.Images.Count == 0 && m.GameImages.Count == 0 && m.Audio.Count == 0 && m.LangFiles.Count == 0 && m.CodeSources.Count == 0 && m.CodeLibraries.Count == 0)
                     problems.Add(new(m.Id, "mod.json", $"StoryMods/{folder} has no data/*.json, kit/*.json or code/*.cs files, so the mod changes nothing."));
                 mods.Add(m);
             }

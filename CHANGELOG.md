@@ -13,6 +13,9 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   switched off after a few errors, and the rest of the game and the other mods go on.
 - **Settings for mods.** A mod with settings writes them to `StoryMods/.settings/<mod>.json`, with a line saying what
   each one does.
+- **Portrait packs as story mods.** A mod can replace the game's own pictures by name (`images/game/p_albin.png`
+  replaces Albin Clavin's portrait), so portrait packs no longer overwrite the game's files: they survive game updates
+  and are removed by deleting their folder. `tools/convert-asset-mod.py` turns an asset-bundle portrait pack into one.
 - **Compatibility.** Mods made for 0.3.0 and 0.1.0 load as before. KitLoader is unchanged (0.1.0). The kit now ships
   Microsoft's C# compiler (Roslyn 4.4, MIT licence) in `KitLoader/Mods/libs`; it still ships no executable files.
 
@@ -24,7 +27,7 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   settings, and the keyboard.
 - **Past the API:** the game's own code and HarmonyLib are referenced too, for what the API doesn't cover.
 - **[Examples](examples):** community mods ported to the kit (Early Loan, Better Call Beatrice, More Decree Slots,
-  Speech), and Variable Desk, a window over the game for browsing and changing the story's variables.
+  Speech, Suzerain Unbound), and Variable Desk, a window over the game for browsing and changing the story's variables.
 - **[A template](templates/code-mod)** with a project file, for completion and error checks in VS Code, Visual Studio
   or Rider, and a **[porting guide](docs/porting.md)** from MelonLoader, SMK and BepInEx.
 - **The editor's Code page** keeps a mod's `.cs` files with the project and writes them into the download.
