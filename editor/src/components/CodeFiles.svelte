@@ -198,7 +198,7 @@
       ['FragmentFinished(name)', 'The player finished a conversation, decision, bill…'],
       ['DecisionShown(d), DecisionFinished(d)', 'd.Name, d.Options, d.Chosen; d.Is("Name"), d.Chose(0), d.Chose("Text").'],
       ['BillFinished(b)', 'b.Name, b.Title, b.Signed'],
-      ['LineShown(line)', 'line.Speaker, line.SpeakerName, line.Text, line.IsPlayer, line.Kind'],
+      ['LineShown(line)', 'line.Speaker, line.SpeakerName, line.Text, line.IsPlayer, line.Kind, line.AutoAdvanced (skipped by the game at once)'],
     ] },
     { name: 'Vars', what: 'the story’s variables, saved with the game', rows: [
       ['Vars.Bool / Int / Number / Text(name, fallback)', 'Reads a variable: the game’s or your mod’s memory items.'],
@@ -213,7 +213,15 @@
       ['Saved.Has("key"), Saved.Remove("key")', ''],
     ] },
     { name: 'Settings', what: 'the player’s choices, kept across games', rows: [
-      ['Settings.Bool("key", default, "label")', 'Also Int, Number, Text, and Settings.Set. Listed in StoryMods/.settings/<mod>.json.'],
+      ['Settings.Bool("key", default, "label")', 'Also Int, Number, Text. Listed in StoryMods/.settings/<mod>.json.'],
+      ['Settings.Choice("mode", "muted", options, "label")', 'One of a few words (or an enum’s names); the file lists the options. A value that doesn’t fit falls back, with a note in the log.'],
+      ['Settings.Key("key", "F8", "label")', 'A key by Keys’ names, checked against the keyboard.'],
+      ['Settings.Set("key", value)', 'Changes one; written a moment after the last change and when the game closes.'],
+    ] },
+    { name: 'Game and Ui', what: 'the program around the story', rows: [
+      ['Game.Focused, Game.FocusChanged(focused)', 'Whether the window is the active one, and when that changes.'],
+      ['Game.Quitting', 'The game is closing: write a file, close a connection.'],
+      ['Ui.Notice("Done.", seconds)', 'A line at the top right for a few seconds.'],
     ] },
     { name: 'Keys', what: 'the keyboard, read in Update()', rows: [
       ['Keys.Pressed("F8"), Keys.Held("LeftCtrl"), Keys.Released(…)', 'Unity’s key names; Ctrl, Shift, Alt, Esc and 1…9 work too.'],

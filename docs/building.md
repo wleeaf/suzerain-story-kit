@@ -12,7 +12,8 @@ cd tests/CodeTest && dotnet run -c Release           # mods' code: compile, cach
 ```
 
 With the game: `cd tests/CodeTest && dotnet run -c Release -- examples <game>/KitLoader` compiles every mod in
-`examples/` against the game's code, as the game would.
+`examples/` against the game's code, as the game would. The code tests patch with Harmony (as the fence test does) only on .NET 6,
+the game's runtime; with a newer one only, that part says it is skipped.
 
 Everything else needs Suzerain 4.0 with KitLoader installed in the game folder: building the runtime (it compiles
 against the interop assemblies KitLoader generates from the game; see [The runtime](#the-runtime)), the editor tests that compile

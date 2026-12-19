@@ -31,7 +31,7 @@ public class Hello : StoryCode
 ```
 
 Start the game; the line appears in `KitLoader.log` in the game folder. `System`, `System.Collections.Generic`,
-`System.Linq`, `System.Text` and `StoryKit` are always in scope.
+`System.IO`, `System.Linq`, `System.Text`, `System.Threading.Tasks` and `StoryKit` are always in scope.
 
 ## Writing it in a code editor
 
@@ -54,7 +54,8 @@ ignores the project file and the `bin/` and `obj/` folders the build makes.
   in `KitLoader.log`, like `code/Loan.cs(12,9): CS0103: The name 'debt' does not exist in the current context`. The
   mod's data still loads.
 - **Fenced.** Every call into a mod's code is caught. An exception is logged with the mod's name and where it happened;
-  after 5, or one in `Start`, the mod's code is switched off for the session. The game and other mods go on.
+  after 5, or one in `Start`, the mod's code is switched off for the session. The game and other mods go on. The mod's
+  Harmony patches are fenced too (see [Past the API](#past-the-api)).
 - **Classes.** Every non-abstract class that derives from `StoryCode` (with a constructor without parameters) is made
   once, in file order, and gets `Start()` when the game has loaded its database, then `Update()` every frame.
 
@@ -71,7 +72,7 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 | `Start()` | Once, when the game's database (with every mod's data) is loaded. Subscribe to events here. |
 | `Update()` | Every frame from the main menu on. Keep it light. |
 | `Mod` | `Id`, `Name`, `Version`, `Folder`, `File("data/notes.txt")` |
-| `Log` (a `ModLog`) | `Info`, `Warn`, `Error`: lines in `KitLoader.log`, marked with the mod's id |
+| `Log` (a `ModLog`) | `Info`, `Warn`, `Error`: lines in `KitLoader.log`, marked with the mod's id. Safe from any thread (a background task, a timer, a network callback). |
 
 ### Story: where the player is, and what happens
 
@@ -87,7 +88,7 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 | `FragmentFinished(name)` | The player finished a conversation, decision, bill, ... |
 | `DecisionShown(d)`, `DecisionFinished(d)` | `d.Name`, `d.Title`, `d.Options` (`Index`, `Text`, `Condition`, `Instruction`), `d.Chosen`; `d.Is("Name")`, `d.Chose(0)`, `d.Chose("Text")`. Finished comes before the option's own instruction runs. |
 | `BillFinished(b)` | `b.Name`, `b.Title`, `b.Signed`. |
-| `LineShown(line)` | `line.Speaker` (name in the data), `line.SpeakerName` (as shown), `line.Text` (variables filled in), `line.IsPlayer`, `line.Id`, `line.Kind` (`conversation`, `narration`, `prologue`). |
+| `LineShown(line)` | `line.Speaker` (name in the data), `line.SpeakerName` (as shown), `line.Text` (variables filled in), `line.IsPlayer`, `line.Id`, `line.Kind` (`conversation`, `narration`, `prologue`), `line.AutoAdvanced` (the game moves past it by itself at once: its Skip Read Text option, for a conversation line read before; a speech or translation mod leaves these out). |
 
 ### Vars: the story's variables
 
@@ -115,9 +116,31 @@ editor's rules should see too, declare a variable in the editor and use `Vars`.
 
 ### Settings: the player's choices
 
-`Settings.Bool("key", default, "label")`, `Int`, `Number`, `Text`, and `Settings.Set`. Settings are per player, not per
-game: `StoryMods/.settings/<mod>.json` lists every setting the mod asked for with its label, and a mod update never
-overwrites it.
+| Member | |
+|---|---|
+| `Settings.Bool("key", default, "label")`, `Int`, `Number`, `Text` | A yes/no, a whole number, a number, a text. |
+| `Settings.Choice("mode", "muted", new[] { "off", "unmuted", "muted" }, "label")` | One of a few words: matched in any case, returned as written in the options. `Settings.Choice("mode", Mode.Muted, "label")` does the same with an enum's names. |
+| `Settings.Key("stopKey", "F8", "label")` | A key, by the names `Keys` takes; a name the keyboard doesn't have falls back. |
+| `Settings.Set("key", value)` | Changes one (a counter, a remembered choice). The file is written a moment after the last change and when the game closes, so it may change every frame. |
+
+Settings are per player, not per game: `StoryMods/.settings/<mod>.json` lists every setting the mod asked for with its
+label (and, under `options`, what a choice or a key may be), and a mod update never overwrites it. A value the player
+wrote that doesn't fit (a word for a number, a choice that isn't an option, a key that doesn't exist) is not used: the
+default is, with a line in the log that names the options. The file is read when the game starts.
+
+### Game: the program around the story
+
+| Member | |
+|---|---|
+| `Game.Focused` | Whether the game's window is the active one. The window's real state: a mod that patches the game's own focus check (to keep it running in the background) doesn't change it. |
+| `Game.FocusChanged(focused)` | The player Alt-Tabbed away (false) or came back (true). |
+| `Game.Quitting` | The game is closing: write a file, close a connection. Keep it short. |
+
+### Ui: a word on screen
+
+`Ui.Notice("Marked 3 reports as read.", seconds)` shows a line at the top right for a few seconds (3 by default, 0.5
+to 30), over the game; several stack up, newest on top. For a short confirmation of something the player did, such as
+a key pressed; the story belongs in the game's own panels. Safe from any thread.
 
 ### Keys
 
@@ -130,13 +153,37 @@ names are Unity's Input System names (`A`, `F8`, `Space`, `LeftCtrl`, `Digit1`, 
 A mod may use the game's own code (the interop assemblies KitLoader makes from the player's game, namespace `Il2Cpp`)
 and HarmonyLib to patch it: everything in `KitLoader/Interop` is referenced when a mod compiles. That is the escape
 hatch for what the API doesn't cover (the camera, panels the API has no word for): it works, but a game update can
-break it, and the fence can't catch an exception thrown inside a Harmony patch. If you need it for something a story
-mod would want, tell us: it belongs in the API.
+break it. If you need it for something a story mod would want, tell us: it belongs in the API.
 
 ```csharp
 public class Decrees : StoryCode
 {
     public override void Start() => new HarmonyLib.Harmony(Mod.Id).PatchAll(typeof(Decrees).Assembly);
+}
+```
+
+**Patches are fenced.** The game, not the kit, calls a Harmony patch, so the kit puts the fence into the patch itself:
+when it compiles a mod, it wraps the body of every patch method in a `try`/`catch`. An exception in a patch is then
+counted like any other of the mod's errors (after 5 the mod's code is switched off), and the log names the patch the
+first time it fails. A `bool` prefix that throws returns `true`, so the game's own code runs; a `void` patch just
+returns. Once the mod's code is switched off, its patches step aside. No `try`/`catch` is needed in a patch.
+
+The fence finds `Prefix`, `Postfix` and `Finalizer` by name in a `[HarmonyPatch]` class, and any method marked
+`[HarmonyPrefix]`, `[HarmonyPostfix]` or `[HarmonyFinalizer]`: mark a method you patch with by hand
+(`harmony.Patch(target, prefix: new HarmonyMethod(...))`) so it is fenced too. Other shapes (a postfix that passes a
+result through, a finalizer that returns an exception) are left as written. Compile errors always name your own
+lines. The load log says how many patches were fenced.
+
+**One feature's patches at a time.** `PatchAll` applies every patch class in the mod. To apply a feature's patches only
+when its setting is on, and to keep one that no longer fits the game from taking the others down, apply them class by
+class:
+
+```csharp
+var harmony = new HarmonyLib.Harmony(Mod.Id);
+if (Settings.Bool("zoom", true, "Zoom out further"))
+{
+    try { harmony.CreateClassProcessor(typeof(ZoomPatch)).Patch(); }
+    catch (Exception e) { Log.Warn($"Zoom: left out, the game changed ({e.Message})."); }
 }
 ```
 
