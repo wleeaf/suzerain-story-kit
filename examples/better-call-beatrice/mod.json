@@ -1,0 +1,9 @@
+{
+ "id": "better-call-beatrice",
+ "name": "Better Call Beatrice",
+ "version": "1.0.0",
+ "format": 1,
+ "api": 1,
+ "requiresKit": "0.4.0",
+ "description": "Sordland: Rumburg's reparations proposal is always on the table in Turn 9, and the Queen of Rumburg's phone call comes in Turn 10 unless war on Rumburg was declared. Each can be switched off in the settings. A Story Kit port of Arbitality's Better Call Beatrice (MIT)."
+}
