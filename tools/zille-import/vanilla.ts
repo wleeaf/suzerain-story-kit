@@ -99,7 +99,11 @@ export function portVanilla(c: VanillaCtx): VanillaStats {
     const e31 = es?.get(s.id);
     const parent = e31 && [...es!.values()].find(x => x.a === e31.a && x.o.includes(e31.id));
     if (!parent) return { ...g, at: 'before' };
-    return { ...g, at: /==\s*false\s*\)?\s*$/.test(e31!.c) || /^\s*not\b/.test(e31!.c) ? 1 : parent.o.indexOf(e31!.id) === 0 ? 0 : 1 };
+    // 3.1 lists the outcomes in pin order: [where it holds ("<test>"), where it fails ("(<test>) == false")]. The test's
+    // own words can't tell them apart: a test "X == false" holds in its first outcome (an earlier rule took every
+    // outcome ending in "== false" for the second, and put the war's lines there on the wrong pin).
+    const outcomes = parent.o.filter(o => es!.get(o)?.a === e31!.a);
+    return { ...g, at: outcomes.indexOf(e31!.id) === 1 ? 1 : 0 };
   };
   /** A link of ours into the game: its line, or the conversation's end (the 3.1 end pin, which has no node on 4.0). */
   const gameLink = (conv: string) => (s: Sel) => {
