@@ -210,7 +210,9 @@ sealed class GameBridge : IGame, IFragments, IInput
         SetVar(SlotOf(owner.Mod.Id), Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json ?? "")));
     }
 
-    public string SettingsPath(Owner owner) => Path.Combine(Plugin.ModsDir, ".settings", CodeMods.SlotName(owner.Mod.Id) + ".json");
+    // named by the mod's id, as the docs say (StoryMods/.settings/more-decree-slots.json); only characters a file name can't hold are replaced
+    public string SettingsPath(Owner owner) => Path.Combine(Plugin.ModsDir, ".settings",
+        new string((owner.Mod.Id ?? "").Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.' ? c : '_').ToArray()).TrimStart('.') + ".json");
 
     // ---- Story fragments ----
 
