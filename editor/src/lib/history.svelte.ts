@@ -53,6 +53,9 @@ addEventListener('input', e => {
 }, true);
 // a text field left or Enter pressed in it: what follows (a title's rename) goes with the typing in it
 addEventListener('change', e => { if (isTextField(e.target)) mark(fieldOf(e.target), null, true); }, true);
+// ...but not a click that comes next: leaving the field by clicking a button (Move up, Delete) is a step of its own,
+// even when the click comes in the same moment (a tap on a phone, a quick click)
+addEventListener('click', () => { ev = null; }, true);
 
 const ctx = (): Ctx => ({ tick: nowTick(), field: ev?.field ?? null, native: ev?.native ?? null, join: ev?.join ?? false });
 
