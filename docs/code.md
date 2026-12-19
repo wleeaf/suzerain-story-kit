@@ -43,7 +43,8 @@ Any text editor works too: save the file and start the game. For completion as y
 the game, copy [templates/code-mod](../templates/code-mod) to `StoryMods/<your mod>/` in the game folder and open
 that folder in VS Code (with the C# Dev Kit), Visual Studio or Rider. Its `MyMod.csproj` points at the Story Kit API and
 the game's code in the game folder; `dotnet build` there checks the code the way the game will compile it. The game
-ignores the project file and the `bin/` and `obj/` folders the build makes.
+ignores the project file and the `bin/` and `obj/` folders the build makes. To keep the project somewhere else, tell
+it where the game is: `dotnet build -p:GameDir="<the Suzerain folder>"`.
 
 ## How it runs
 
@@ -82,7 +83,7 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 | `Enable("Fragment")` | Makes a conversation, decision, bill, narration, report or war fragment available now, as the game's `Enable...` instructions do. Make the fragment in the editor; code decides when. |
 | `IsDone("Fragment")`, `IsWaiting("Fragment")` | Whether the player finished it in this game; whether it is available and not done. |
 | `NewGame`, `GameLoaded` | A campaign started (variables have their starting values) or a save was loaded. |
-| `TurnStarted(turn)`, `TurnEnded(turn)` | A turn began (also turn 1 of a new game; not the turn a save was loaded into) or ended. |
+| `TurnStarted(turn)`, `TurnEnded(turn)` | A turn began (also turn 1 of a new game; not the turn a save was loaded into) or ended. `TurnStarted` comes before the turn's first step is played, with the numbers the top bar shows as the turn opens; in a new game it comes after `NewGame`. |
 | `StepStarted` | Once per step, before its fragments are offered: the place to `Enable` a fragment or set the variables that gate one. |
 | `StepEvaluating` | Before every check of the step (the game checks again after each finished fragment). |
 | `FragmentFinished(name)` | The player finished a conversation, decision, bill, ... |
@@ -98,6 +99,12 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 They are the game's own variables (`BaseGame.GovernmentBudget`, `RiziaDLC.Resources_Budget`) and the ones the mod
 declares in the editor, and they are saved with the game. Only in a game: in the main menu there are none.
 
+**Finding a variable.** Every start with the kit writes `StoryMods/game-index.json` from your game; its `variables`
+list has each variable's `name`, `type` (Boolean, Integer, Number, String), starting `value` and `description`. Search
+it for a word (`Budget`), or list them from code with `Vars.Names("BaseGame.")`, or browse them in a running game with
+[Variable Desk](../examples/variable-desk). The stats in the top bar are numbers that can go below zero: in Sordland
+`BaseGame.GovernmentBudget` (the budget) and `BaseGame.Public_Opinion`, in Rizia `RiziaDLC.Resources_Budget`.
+
 ### Script: the game's own script language
 
 | Member | |
@@ -111,7 +118,9 @@ declares in the editor, and they are saved with the game. Only in a game: in the
 
 `Saved.Get("key", fallback)`, `Saved.Set("key", value)`, `Saved.Has`, `Saved.Remove`. Any value System.Text.Json can
 write: numbers, texts, lists, dictionaries, classes with public properties or fields. It is kept in the game's save, so
-it follows the save: a new game starts empty, loading an older save gives the older data. For a single flag the
+it follows the save: a new game starts empty (already when `NewGame` runs, before turn 1's `TurnStarted`), loading an
+older save gives the older data. `Get` turns the saved value back into the fallback's type (`Saved.Get("count", 0)`
+is an `int`). For a single flag the
 editor's rules should see too, declare a variable in the editor and use `Vars`.
 
 ### Settings: the player's choices
@@ -122,6 +131,9 @@ editor's rules should see too, declare a variable in the editor and use `Vars`.
 | `Settings.Choice("mode", "muted", new[] { "off", "unmuted", "muted" }, "label")` | One of a few words: matched in any case, returned as written in the options. `Settings.Choice("mode", Mode.Muted, "label")` does the same with an enum's names. |
 | `Settings.Key("stopKey", "F8", "label")` | A key, by the names `Keys` takes; a name the keyboard doesn't have falls back. |
 | `Settings.Set("key", value)` | Changes one (a counter, a remembered choice). The file is written a moment after the last change and when the game closes, so it may change every frame. |
+
+The player changes settings in the file while the game is closed: the file is read when the game starts, so a change
+made while it runs counts from the next start.
 
 Settings are per player, not per game: `StoryMods/.settings/<mod>.json` lists every setting the mod asked for with its
 label (and, under `options`, what a choice or a key may be), and a mod update never overwrites it. A value the player
@@ -138,7 +150,7 @@ default is, with a line in the log that names the options. The file is read when
 
 ### Ui: a word on screen
 
-`Ui.Notice("Marked 3 reports as read.", seconds)` shows a line at the top right for a few seconds (3 by default, 0.5
+`Ui.Notice(string text, double seconds = 3)`, as in `Ui.Notice("Marked 3 reports as read.")`, shows a line at the top right for a few seconds (3 by default, 0.5
 to 30), over the game; several stack up, newest on top. For a short confirmation of something the player did, such as
 a key pressed; the story belongs in the game's own panels. Safe from any thread.
 
