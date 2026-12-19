@@ -45,7 +45,7 @@ CUT = """() => {
 }"""
 
 with sync_playwright() as p:
-    br = getattr(p, ENGINE).launch(headless=True)
+    br = (p.chromium.launch(channel='chrome', headless=True) if ENGINE == 'chrome' else getattr(p, ENGINE).launch(headless=True))  # 'chrome': Google Chrome itself
     ctx = br.new_context(viewport={'width': WIDTH, 'height': 860 if not phone else 800}, device_scale_factor=1.35 if not phone else 2, has_touch=phone)
     pg = ctx.new_page()
     pg.on('dialog', lambda d: d.accept())

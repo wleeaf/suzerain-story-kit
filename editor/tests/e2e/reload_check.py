@@ -40,7 +40,7 @@ def problems(pg):
     return 'No problems found.' in t, t.count('+ Continue at') , t
 
 with sync_playwright() as p:
-    br = getattr(p, ENGINE).launch(headless=True)
+    br = (p.chromium.launch(channel='chrome', headless=True) if ENGINE == 'chrome' else getattr(p, ENGINE).launch(headless=True))  # 'chrome': Google Chrome itself
     def fresh():
         ctx = br.new_context(viewport={'width': 1366, 'height': 768})
         pg = ctx.new_page()

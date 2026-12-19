@@ -27,7 +27,7 @@ def ok(cond, what):
     if not cond: fails += 1
 
 with sync_playwright() as p:
-    br = getattr(p, ENGINE).launch(headless=True)
+    br = (p.chromium.launch(channel='chrome', headless=True) if ENGINE == 'chrome' else getattr(p, ENGINE).launch(headless=True))  # 'chrome': Google Chrome itself
     pg = br.new_context(viewport={'width': WIDTH, 'height': 690 if WIDTH > 700 else 800}, device_scale_factor=1.35).new_page()
     pg.on('dialog', lambda d: d.accept()); pg.on('pageerror', lambda e: ok(False, f'page error: {e}'))
     pg.goto(BASE + '#/setup'); pg.wait_for_timeout(800)

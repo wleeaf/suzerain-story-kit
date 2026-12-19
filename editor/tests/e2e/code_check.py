@@ -29,7 +29,7 @@ def ok(cond, what):
     if not cond: fails += 1
 
 with sync_playwright() as p:
-    br = getattr(p, ENGINE).launch(headless=True)
+    br = (p.chromium.launch(channel='chrome', headless=True) if ENGINE == 'chrome' else getattr(p, ENGINE).launch(headless=True))  # 'chrome': Google Chrome itself
     phone = WIDTH < 600
     ctx = br.new_context(viewport={'width': WIDTH, 'height': 860 if not phone else 800}, device_scale_factor=1.35 if not phone else 2,
                          accept_downloads=True, has_touch=phone)
