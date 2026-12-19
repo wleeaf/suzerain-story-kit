@@ -10,6 +10,7 @@ editor to read and change it.
 | [better-call-beatrice](better-call-beatrice) | Opening the game's own events by setting the variables that gate them, every time the step is checked (`Story.StepEvaluating`); `Settings` for switches. |
 | [more-decree-slots](more-decree-slots) | Reaching past the API: a Harmony patch on the game's own panel, as a MelonLoader mod writes it. |
 | [speech](speech) | `Story.LineShown` for every line with its speaker, `Keys` in `Update`, and Windows' own speech through COM. |
+| [reason-about-reforms](reason-about-reforms) | No code: game conversation edits that add lines and menus at the game's own failure points ("add lines before" a jump, "after" a line or a condition), continuing at the game's lines, ported from SMK hooks by articy id. |
 | [variable-desk](variable-desk) | A window over the game listing the story's variables to change (`Vars.Names`); past the API, a Unity component of its own drawing with Unity's immediate-mode GUI. Our own take on what the Bag of Tricks cheat menu does. |
 
 [hello](hello) is older and has no code: a conversation and a variable in data, the smallest story mod.

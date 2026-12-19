@@ -1,0 +1,1998 @@
+{
+ "items": [
+  {
+   "id": "ReasonAboutReforms_Gloria/1",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x01000003000265F7",
+   "expect": "3073cd09",
+   "entry": "0x970056A8957D3EB8",
+   "links": [
+    {
+     "id": "0x0100000300026B16",
+     "expect": "6ffea003"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700FFA7DB86A1B2",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"An attempt to trade one opposition for three smaller ones. That is the first sensible argument you've made for it.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700FA4131BDEB33",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700FFA7DB86A1B2"
+       ]
+      }
+     ],
+     "Text": "\"At ten percent they can all campaign against the system. At three, they will have to campaign against each other.\"",
+     "MenuText": "\"At ten percent they can all campaign against the system. At three, they will have to campaign against each other.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700BF0102E3DD15",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Careful, Mr. Rayne. If I admit the USP needs protection from the ballot, I have already conceded your point.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700168E9241D828",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700BF0102E3DD15"
+       ]
+      }
+     ],
+     "Text": "\"If a legal ballot destroys the USP, the threshold was only hiding the corpse. I don't believe our party is that weak. Do you?\"",
+     "MenuText": "\"If a legal ballot destroys the USP, the threshold was only hiding the corpse. I don't believe our party is that weak. Do you?\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700F8BE04465095",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"I won't. The threshold stays.\"",
+     "MenuText": "\"I won't. The threshold stays.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97004F8B2B2FAD7D",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Then save it without the conservatives, Mr. President.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970088B7E7F0F20D",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97004F8B2B2FAD7D"
+       ]
+      }
+     ],
+     "Text": "\"I was elected to lead this party, not ask your permission to save it from itself.\"",
+     "MenuText": "\"I was elected to lead this party, not ask your permission to save it from itself.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970056A8957D3EB8",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700FA4131BDEB33",
+        "0x9700168E9241D828",
+        "0x9700F8BE04465095",
+        "0x970088B7E7F0F20D"
+       ]
+      }
+     ],
+     "Text": "\"One last chance, Mr. President. Tell me how this does not hand the Assembly to Ricter and the communists.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/2",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x01000003000265FC",
+   "expect": "3073cd09",
+   "entry": "0x97003AA830E86259",
+   "links": [
+    {
+     "id": "0x0100000300026B16",
+     "expect": "6ffea003"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97002FB4B4195B3B",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Which means we are both more worried about failure than we care to admit...\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005FB1CB7E4DBA",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97002FB4B4195B3B"
+       ]
+      }
+     ],
+     "Text": "\"The fact that neither of us has left the room.\"",
+     "MenuText": "\"The fact that neither of us has left the room.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700AB912973201A",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"You speak as though they have already won. They have not. But no, I would not give them the satisfaction.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D505DF0B67E8",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700AB912973201A"
+       ]
+      }
+     ],
+     "Text": "\"You know the demand for change. When the opposition turns our failure into their victory next term, will your wing explain why the USP walked away?\"",
+     "MenuText": "\"You know the demand for change. When the opposition turns our failure into their victory next term, will your wing explain why the USP walked away?\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97001CBF69FAD18F",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Then ask for a different promise. One that does not rewrite the proposal.\"",
+     "MenuText": "\"Then ask for a different promise. One that does not rewrite the proposal.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970038C8F330FEC0",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Nothing. I will find the signatures without you.\"",
+     "MenuText": "\"Nothing. I will find the signatures without you.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D72BF9AE0CE2",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Then you have no need of me. Let us see how far that confidence carries you.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700B5A5DF6BE53C",
+     "Position": {
+      "x": 640,
+      "y": 880
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700D72BF9AE0CE2"
+       ]
+      }
+     ],
+     "Text": "\"Your wing will fall in line when the vote comes, with or without your blessing.\"",
+     "MenuText": "\"Your wing will fall in line when the vote comes, with or without your blessing.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97003AA830E86259",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97005FB1CB7E4DBA",
+        "0x9700D505DF0B67E8",
+        "0x97001CBF69FAD18F",
+        "0x970038C8F330FEC0",
+        "0x9700B5A5DF6BE53C"
+       ]
+      }
+     ],
+     "Text": "\"We have asked each other for concessions neither intends to give. What exactly is left to discuss?\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/3",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x010000030002675A",
+   "expect": "3073cd09",
+   "entry": "0x9700FFD7994AE421",
+   "links": [
+    {
+     "id": "0x0100000300026B16",
+     "expect": "6ffea003"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97000D373A655758",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Careful, Mr. President. I will not have you question my regard for the Colonel. His legacy is greater than any title you could abolish.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005D7CF45F8C82",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97000D373A655758"
+       ]
+      }
+     ],
+     "Text": "\"If Soll's place in history depends on a title no other Sord can claim, you think less of him than I do.\"",
+     "MenuText": "\"If Soll's place in history depends on a title no other Sord can claim, you think less of him than I do.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700710D207DC975",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Do not preach my own history against me, Mr. Rayne. I remember it well enough... Perhaps better now than I have allowed.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700523AFEFBE282",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700710D207DC975"
+       ]
+      }
+     ],
+     "Text": "\"You once took to the streets against a king. Since when did a title become more important than the republic beneath it?\"",
+     "MenuText": "\"You once took to the streets against a king. Since when did a title become more important than the republic beneath it?\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D5AB5DE3A553",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Call it a knife if you want. I am not removing the clause.\"",
+     "MenuText": "\"Call it a knife if you want. I am not removing the clause.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700CEB45B19A504",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"You have mistaken contempt for courage. The Assembly will not.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970034B0F3FC1DBA",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700CEB45B19A504"
+       ]
+      }
+     ],
+     "Text": "\"Soll is an old man hiding behind a title, and you are hiding behind him.\"",
+     "MenuText": "\"Soll is an old man hiding behind a title, and you are hiding behind him.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700FFD7994AE421",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97005D7CF45F8C82",
+        "0x9700523AFEFBE282",
+        "0x9700D5AB5DE3A553",
+        "0x970034B0F3FC1DBA"
+       ]
+      }
+     ],
+     "Text": "\"Every Sord who reads that clause will see a knife with Soll's name on it.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/4",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x0100000300026B9F",
+   "expect": "3073cd09",
+   "entry": "0x9700ACE78C91915F",
+   "links": [
+    {
+     "id": "0x0100000300026B16",
+     "expect": "6ffea003"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700553AC61D269E",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Extend my support in order to restrain you? That may be the first argument today that I would like to believe.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005FC8E4E74581",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700553AC61D269E"
+       ]
+      }
+     ],
+     "Text": "\"You know the demand for change. You know that I will pass this. And you know you must stay close enough to contain what follows. Walking away only removes your hand from the draft.\"",
+     "MenuText": "\"You know the demand for change. You know that I will pass this. And you know you must stay close enough to contain what follows. Walking away only removes your hand from the draft.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970027495F3D59D7",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Flattery from you always arrives with a bill attached. Mr. Rayne, you assume too much, but you do have a point.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700CAC985941975",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970027495F3D59D7"
+       ]
+      }
+     ],
+     "Text": "\"Half the Assembly will look to you before they look to me. Obstructing us now will lose the party the next election. Lead with me instead.\"",
+     "MenuText": "\"Half the Assembly will look to you before they look to me. Obstructing us now will lose the party the next election. Lead with me instead.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700C5254CB6DC1B",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"There was, Mr. President. But you signed it away with this egregious draft.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970007C0C202784E",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700C5254CB6DC1B"
+       ]
+      }
+     ],
+     "Text": "\"Mrs. Tory, without your wing this dies before it reaches the floor. Tell me there is still something I can do.\"",
+     "MenuText": "\"Mrs. Tory, without your wing this dies before it reaches the floor. Tell me there is still something I can do.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970069DFFC78431A",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"If you cannot separate the proposal from my government and my person, then there is nothing left to discuss.\"",
+     "MenuText": "\"If you cannot separate the proposal from my government and my person, then there is nothing left to discuss.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970095E6E66992BA",
+     "Position": {
+      "x": 1280,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"No. Only of the proposal you brought here. You have failed even at that.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700A53F1FBA273F",
+     "Position": {
+      "x": 640,
+      "y": 880
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970095E6E66992BA"
+       ]
+      }
+     ],
+     "Text": "\"I do not owe you a defense of every decision this government makes.\"",
+     "MenuText": "\"I do not owe you a defense of every decision this government makes.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700ACE78C91915F",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97005FC8E4E74581",
+        "0x9700CAC985941975",
+        "0x970007C0C202784E",
+        "0x970069DFFC78431A",
+        "0x9700A53F1FBA273F"
+       ]
+      }
+     ],
+     "Text": "\"You are asking my wing to overlook much more than a clause.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/5",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x0100000300026BF5",
+   "expect": "3073cd09",
+   "entry": "0x97009E7AAB30255E",
+   "links": [
+    {
+     "id": "0x0100000300026B65",
+     "expect": "1c401898"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D3665FB82554",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B65"
+       ]
+      }
+     ],
+     "Text": "\"A more honest answer than most men give in this building. Then we will leave my future out of this.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700C4B9EA5F43B3",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700D3665FB82554"
+       ]
+      }
+     ],
+     "Text": "\"No. You judged that correctly. You misjudged what I would pay for it.\"",
+     "MenuText": "\"No. You judged that correctly. You misjudged what I would pay for it.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005880A55A86C8",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B65"
+       ]
+      }
+     ],
+     "Text": "\"A semblance of integrity? You surprise me, Mr. Rayne.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D175430F3FD0",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97005880A55A86C8"
+       ]
+      }
+     ],
+     "Text": "\"If I put your name first today, every Justice will know what my word is worth tomorrow.\"",
+     "MenuText": "\"If I put your name first today, every Justice will know what my word is worth tomorrow.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700899838728AF1",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Then we have no agreement. I will find the votes elsewhere.\"",
+     "MenuText": "\"Then we have no agreement. I will find the votes elsewhere.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970030F2A26038E1",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"And sitting in the Maroon Palace does not make you entitled to them, Mr. Rayne.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005F0A512960AD",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970030F2A26038E1"
+       ]
+      }
+     ],
+     "Text": "\"I need your votes, not your ambition dressed up as public service.\"",
+     "MenuText": "\"I need your votes, not your ambition dressed up as public service.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97009E7AAB30255E",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700C4B9EA5F43B3",
+        "0x9700D175430F3FD0",
+        "0x9700899838728AF1",
+        "0x97005F0A512960AD"
+       ]
+      }
+     ],
+     "Text": "\"Do not pretend you can afford to leave this office without my support.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/6",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x010000030002C60C",
+   "expect": "3073cd09",
+   "entry": "0x97004C158EDF740D",
+   "links": [
+    {
+     "id": "0x0100000300026B16",
+     "expect": "6ffea003"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97003514BD3930AE",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"So the leash belongs to the USP, not the Constitution. A dangerous answer... but one my wing knows how to use.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700C9385B7736FE",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97003514BD3930AE"
+       ]
+      }
+     ],
+     "Text": "\"The party that puts him in office. I cannot pass a budget, a bill or a second term with a decree.\"",
+     "MenuText": "\"The party that puts him in office. I cannot pass a budget, a bill or a second term with a decree.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700DBCCEFA26FB2",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"No. For that you need us... and I need you to remember it.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700CE353993DB70",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700DBCCEFA26FB2"
+       ]
+      }
+     ],
+     "Text": "\"You do. I may write the decree, but I cannot manufacture votes in the Assembly.\"",
+     "MenuText": "\"You do. I may write the decree, but I cannot manufacture votes in the Assembly.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97004BD29D3C46E9",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"If you cannot trust me with this, there is nothing left to discuss.\"",
+     "MenuText": "\"If you cannot trust me with this, there is nothing left to discuss.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700C180CB3E9D57",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"And Sordland should not be ruled by a President who mistakes power for competence.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005B8970811F30",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700C180CB3E9D57"
+       ]
+      }
+     ],
+     "Text": "\"I will not be restrained by someone who mistakes obstruction for authority.\"",
+     "MenuText": "\"I will not be restrained by someone who mistakes obstruction for authority.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97004C158EDF740D",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700C9385B7736FE",
+        "0x9700CE353993DB70",
+        "0x97004BD29D3C46E9",
+        "0x97005B8970811F30"
+       ]
+      }
+     ],
+     "Text": "\"Unless you would actually answer a question of mine. What restrains the President in your proposal?\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/7",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x0100002C00000A17",
+   "expect": "3073cd09",
+   "entry": "0x97001638CA246C69",
+   "links": [
+    {
+     "id": "0x0100000300026B16",
+     "expect": "6ffea003"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700C4EF975770F2",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"You keep bringing Mr. Ricter into my office when he was not invited. Perhaps that is why I shouldn't leave you alone with him.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970065D6D8E9259C",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700C4EF975770F2"
+       ]
+      }
+     ],
+     "Text": "\"My hand is the vote. If I lose it, you get Ricter's constitution come next election, written without either of us.\"",
+     "MenuText": "\"My hand is the vote. If I lose it, you get Ricter's constitution come next election, written without either of us.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97000D2BE1BBA01A",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"You assume those are the only choices. Today... perhaps they are. Very well.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700E86D63924482",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97000D2BE1BBA01A"
+       ]
+      }
+     ],
+     "Text": "\"Then stop counting clauses. Which leaves the USP stronger on the morning after the vote: this draft, or none at all?\"",
+     "MenuText": "\"Then stop counting clauses. Which leaves the USP stronger on the morning after the vote: this draft, or none at all?\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97000C7D3B13EAA7",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x0100000300026B16"
+       ]
+      }
+     ],
+     "Text": "\"Then put something on the table that I can actually give you.\"",
+     "MenuText": "\"Then put something on the table that I can actually give you.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700799513689646",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Then there will be no trade. The proposal goes forward as it is.\"",
+     "MenuText": "\"Then there will be no trade. The proposal goes forward as it is.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97002CC1B441867F",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Threats will not improve your position, Mr. President.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97003253E6824E8C",
+     "Position": {
+      "x": 640,
+      "y": 880
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97002CC1B441867F"
+       ]
+      }
+     ],
+     "Text": "\"Keep your vote. I will pass this without it and remember who stood in the way.\"",
+     "MenuText": "\"Keep your vote. I will pass this without it and remember who stood in the way.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97001638CA246C69",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970065D6D8E9259C",
+        "0x9700E86D63924482",
+        "0x97000C7D3B13EAA7",
+        "0x9700799513689646",
+        "0x97003253E6824E8C"
+       ]
+      }
+     ],
+     "Text": "\"No, Mr. President. You are trying to trade with an empty hand.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Gloria/8",
+   "op": "gate",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "anchor": "0x0100002C00000A93",
+   "expect": "3073cd09",
+   "entry": "0x9700D965B6D07B17",
+   "links": [
+    {
+     "id": "0x01000006000B3585",
+     "expect": "d07db9b8"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970060EECF1E9197",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x01000006000B3585"
+       ]
+      }
+     ],
+     "Text": "\"Then you must know he will be furious. But Leste knows the difference between a personal slight and a threat to the party.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970081B09D91A46F",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970060EECF1E9197"
+       ]
+      }
+     ],
+     "Text": "\"Mayor Leste can survive losing one speech. The USP may not survive losing this amendment. Tell your wing which matters more.\"",
+     "MenuText": "\"Mayor Leste can survive losing one speech. The USP may not survive losing this amendment. Tell your wing which matters more.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700A9C43DC6BDDB",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x01000006000B3585"
+       ]
+      }
+     ],
+     "Text": "\"So will I, Mr. Rayne. But you understand what is at stake. Leave Leste to me; that may be enough.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700A5DDDC4C6BEF",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700A9C43DC6BDDB"
+       ]
+      }
+     ],
+     "Text": "\"The decision is mine. Tell Leste you fought me on it and lost. He can blame the President without blaming you or the conservative wing.\"",
+     "MenuText": "\"The decision is mine. Tell Leste you fought me on it and lost. He can blame the President without blaming you or the conservative wing.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D4C7D7A8721F",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Monica will speak. That is the only answer you are getting.\"",
+     "MenuText": "\"Monica will speak. That is the only answer you are getting.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700060E61ECD007",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$anchor"
+       ]
+      }
+     ],
+     "Text": "\"Then you have badly misjudged both my wing and me, Mr. President.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700CCD381B57C52",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700060E61ECD007"
+       ]
+      }
+     ],
+     "Text": "\"If your wing abandons this over a festival schedule, it was never serious to begin with.\"",
+     "MenuText": "\"If your wing abandons this over a festival schedule, it was never serious to begin with.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D965B6D07B17",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970081B09D91A46F",
+        "0x9700A5DDDC4C6BEF",
+        "0x9700D4C7D7A8721F",
+        "0x9700CCD381B57C52"
+       ]
+      }
+     ],
+     "Text": "\"If you insist on keeping her on that stage, give me a reason I can take back to the conservatives.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x0100000000003A26"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Albin/1",
+   "op": "insertAfter",
+   "conversation": "Turn04_A_ConvinceAlbin",
+   "anchor": "0x010000030002E162",
+   "expect": "529442bf",
+   "entry": "0x9700D53235084C08",
+   "links": [
+    {
+     "id": "0x010000030002E15B",
+     "expect": "118859fe"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97007CBA11CC7D8B",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"You would offer me such a generous version of events? And with our votes, it would not even be inaccurate. Very well.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970015CFFF7E313F",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97007CBA11CC7D8B"
+       ]
+      }
+     ],
+     "Text": "\"Then don't. Bring me the signatures and tell them you kept your leash on me, and won a seat at the table for the future of Sordland.\"",
+     "MenuText": "\"Then don't. Bring me the signatures and tell them you kept your leash on me, and won a seat at the table for the future of Sordland.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97005AB862AA1216",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"Much as I would like to see you try without me, I do prefer being in the room.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970057FAD883AF7E",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97005AB862AA1216"
+       ]
+      }
+     ],
+     "Text": "\"Why oppose me when you can make yourself a necessity in this Assembly? I thought you preferred the latter.\"",
+     "MenuText": "\"Why oppose me when you can make yourself a necessity in this Assembly? I thought you preferred the latter.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970087C38E28A607",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "Text": "\"And I would rather not bargain over the draft any further.\"",
+     "MenuText": "\"And I would rather not bargain over the draft any further.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700CCC5E5D28CF0",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"There's no need for that. Forget I said anything, this stays between us.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97004B6B3F932641",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700CCC5E5D28CF0"
+       ]
+      }
+     ],
+     "Text": "\"You listen to me, Albin. You don't hold any cards here, not after the nomination. Sit on the sidelines for this and having you replaced will have cost me nothing.\"",
+     "MenuText": "\"You listen to me, Albin. You don't hold any cards here, not after the nomination. Sit on the sidelines for this and having you replaced will have cost me nothing.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700D53235084C08",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970015CFFF7E313F",
+        "0x970057FAD883AF7E",
+        "0x970087C38E28A607",
+        "0x97004B6B3F932641"
+       ]
+      }
+     ],
+     "Text": "\"Still... I would rather not explain to my people why we left the room with nothing.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Albin/2",
+   "op": "insertAfter",
+   "conversation": "Turn04_A_ConvinceAlbin",
+   "anchor": "0x010000030002E4C2",
+   "expect": "16de3810",
+   "entry": "0x9700AA3A15E1648C",
+   "links": [
+    {
+     "id": "0x010000030002E15B",
+     "expect": "118859fe"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97001EC9D5F822DB",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"Indispensable... That is music to my ears.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97000E93DBD42927",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97001EC9D5F822DB"
+       ]
+      }
+     ],
+     "Text": "\"Deliver the vote and the party will know who carried the proposal. You don't need my promise if you can make yourself indispensable.\"",
+     "MenuText": "\"Deliver the vote and the party will know who carried the proposal. You don't need my promise if you can make yourself indispensable.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700BF34A4D75F13",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"Spare me the lecture, Mr. President... But no, you have made your point.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700A79DE614F540",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x9700BF34A4D75F13"
+       ]
+      }
+     ],
+     "Text": "\"You call yourself the face of a new generation, yet you trade your vote for a chair as if the Old Guard taught you. Is that the story you want whispered through these halls?\"",
+     "MenuText": "\"You call yourself the face of a new generation, yet you trade your vote for a chair as if the Old Guard taught you. Is that the story you want whispered through these halls?\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97008785BC45B6B2",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "Text": "\"There is no deal. The vice presidency is not for sale.\"",
+     "MenuText": "\"There is no deal. The vice presidency is not for sale.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970094756ECB44FB",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"Keep your voice down. Fine. We will not discuss this again.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700F7E145734666",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970094756ECB44FB"
+       ]
+      }
+     ],
+     "Text": "\"Walk out of this, and your base hears its leader priced the proposal at one chair. Back me, and that sentence never leaves this room.\"",
+     "MenuText": "\"Walk out of this, and your base hears its leader priced the proposal at one chair. Back me, and that sentence never leaves this room.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700AA3A15E1648C",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97000E93DBD42927",
+        "0x9700A79DE614F540",
+        "0x97008785BC45B6B2",
+        "0x9700F7E145734666"
+       ]
+      }
+     ],
+     "Text": "\"Then I misread the invitation. I thought you wanted my wing, not merely my applause.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Albin/3",
+   "op": "insertAfter",
+   "conversation": "Turn04_A_ConvinceAlbin",
+   "anchor": "0x010000030002E537",
+   "expect": "16de3810",
+   "entry": "0x9700B84795756670",
+   "links": [
+    {
+     "id": "0x010000030002E15B",
+     "expect": "118859fe"
+    }
+   ],
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97006BAC18F0BA47",
+     "Position": {
+      "x": 1280,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"Now that sounds like an investment. Very good, Mr. President.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970093DFCAACFE33",
+     "Position": {
+      "x": 640,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97006BAC18F0BA47"
+       ]
+      }
+     ],
+     "Text": "\"Not at all. Being the man who delivered these votes will pay you in political capital for years.\"",
+     "MenuText": "\"Not at all. Being the man who delivered these votes will pay you in political capital for years.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97001847A2BE5487",
+     "Position": {
+      "x": 1280,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"You are careful with your promises. But that one may be worth more. All right.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700827E3D3A6AF4",
+     "Position": {
+      "x": 640,
+      "y": 220
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x97001847A2BE5487"
+       ]
+      }
+     ],
+     "Text": "\"Take the money and you're useful once. Bring me your wing and you have my ear after the vote.\"",
+     "MenuText": "\"Take the money and you're useful once. Bring me your wing and you have my ear after the vote.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700DAE16E4416A9",
+     "Position": {
+      "x": 640,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "Text": "\"There is no deal. Not for you. I won't pay a ren for your vote.\"",
+     "MenuText": "\"There is no deal. Not for you. I won't pay a ren for your vote.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x970002BB7BEA8700",
+     "Position": {
+      "x": 1280,
+      "y": 440
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x010000030002E15B"
+       ]
+      }
+     ],
+     "Text": "\"You wouldn't do that... Fine. This conversation did not happen.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700ADECC6229E0D",
+     "Position": {
+      "x": 640,
+      "y": 660
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970002BB7BEA8700"
+       ]
+      }
+     ],
+     "Text": "\"You named your price, Albin. Support the draft, or the next people to utter your name will be the impeachment committee.\"",
+     "MenuText": "\"You named your price, Albin. Support the draft, or the next people to utter your name will be the impeachment committee.\"",
+     "StageDirections": "",
+     "Speaker": "0x0100000000000593"
+    },
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x9700B84795756670",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "0x970093DFCAACFE33",
+        "0x9700827E3D3A6AF4",
+        "0x9700DAE16E4416A9",
+        "0x9700ADECC6229E0D"
+       ]
+      }
+     ],
+     "Text": "\"Then put the cheque away. It seems we have mistaken each other.\"",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000007BBCB"
+    }
+   ]
+  },
+  {
+   "id": "ReasonAboutReforms_Isabel/1",
+   "op": "insertAfter",
+   "conversation": "Turn07_A_ConvinceIsabel",
+   "anchor": "0x010000030001BD17",
+   "expect": "32b005e0",
+   "to": {
+    "id": "0x0100000600097664",
+    "expect": "d1e08b91"
+   },
+   "pin": 1,
+   "entry": "0x97007CFDED18F771",
+   "nodes": [
+    {
+     "$type": "FlowDialogueFragment",
+     "Id": "0x97007CFDED18F771",
+     "Position": {
+      "x": 320,
+      "y": 0
+     },
+     "OutputPins": [
+      {
+       "NextNodeIds": [
+        "$next"
+       ]
+      }
+     ],
+     "Text": "After a brief pause, she continued.",
+     "MenuText": "",
+     "StageDirections": "",
+     "Speaker": "0x010000000000097D"
+    }
+   ]
+  }
+ ]
+}

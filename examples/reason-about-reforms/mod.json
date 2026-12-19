@@ -1,0 +1,9 @@
+{
+  "id": "reason-about-reforms",
+  "name": "Reason About Reforms",
+  "version": "1.0.0",
+  "format": 1,
+  "description": "Sordland: failed negotiations over the constitutional reform can be argued back. Gloria Tory (eight points) and Albin Clavin (three) answer persuasive arguments with the game's own way to their support, and Isabel Edmonds always ends up convinced. A Story Kit port of Arbitality's Suzerain Reason About Reforms (MIT).",
+  "madeWith": "modkit-editor",
+  "requiresKit": "0.1.0"
+}

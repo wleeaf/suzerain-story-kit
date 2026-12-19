@@ -1,0 +1,1299 @@
+{
+ "format": 1,
+ "id": "reason-about-reforms",
+ "name": "Reason About Reforms",
+ "version": "1.0.0",
+ "description": "Sordland: failed negotiations over the constitutional reform can be argued back. Gloria Tory (eight points) and Albin Clavin (three) answer persuasive arguments with the game's own way to their support, and Isabel Edmonds always ends up convinced. A Story Kit port of Arbitality's Suzerain Reason About Reforms (MIT).",
+ "pack": "StoryPack_Main",
+ "idSeed": "9700",
+ "variables": [],
+ "conversations": [],
+ "items": [
+  {
+   "id": "pe21b6528a88a",
+   "type": "convedit",
+   "key": "ReasonAboutReforms_Gloria",
+   "autoKey": false,
+   "title": "Gloria Tory: arguments at her refusals",
+   "conversation": "Turn04_A_ConvinceGloria",
+   "edits": [
+    {
+     "id": "p1572da4be844",
+     "op": "before",
+     "anchor": "0x01000003000265F7",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p285b10980f23",
+       "speaker": "Gloria Tory",
+       "text": "\"One last chance, Mr. President. Tell me how this does not hand the Assembly to Ricter and the communists.\""
+      },
+      {
+       "t": "choice",
+       "id": "p92d9bbadf0d9",
+       "options": [
+        {
+         "id": "pb1234a9a649e",
+         "menu": "\"At ten percent they can all campaign against the system. At three, they will have to campaign against each other.\"",
+         "text": "\"At ten percent they can all campaign against the system. At three, they will have to campaign against each other.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p970710310eeb",
+           "speaker": "Gloria Tory",
+           "text": "\"An attempt to trade one opposition for three smaller ones. That is the first sensible argument you've made for it.\""
+          },
+          {
+           "t": "goto",
+           "id": "p29a39092de4a",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "pe17a1fe66867",
+         "menu": "\"If a legal ballot destroys the USP, the threshold was only hiding the corpse. I don't believe our party is that weak. Do you?\"",
+         "text": "\"If a legal ballot destroys the USP, the threshold was only hiding the corpse. I don't believe our party is that weak. Do you?\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p890936703e6c",
+           "speaker": "Gloria Tory",
+           "text": "\"Careful, Mr. Rayne. If I admit the USP needs protection from the ballot, I have already conceded your point.\""
+          },
+          {
+           "t": "goto",
+           "id": "paca2f182e864",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p12ec013d79a2",
+         "menu": "\"I won't. The threshold stays.\"",
+         "text": "\"I won't. The threshold stays.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p305eb163ee49",
+         "menu": "\"I was elected to lead this party, not ask your permission to save it from itself.\"",
+         "text": "\"I was elected to lead this party, not ask your permission to save it from itself.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p1d67ae815d11",
+           "speaker": "Gloria Tory",
+           "text": "\"Then save it without the conservatives, Mr. President.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "p5607ff8fe22c",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "pdaded3140249",
+     "op": "before",
+     "anchor": "0x01000003000265FC",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p3b78271d7732",
+       "speaker": "Gloria Tory",
+       "text": "\"We have asked each other for concessions neither intends to give. What exactly is left to discuss?\""
+      },
+      {
+       "t": "choice",
+       "id": "p8243ca779027",
+       "options": [
+        {
+         "id": "pe5f900ebf9d4",
+         "menu": "\"The fact that neither of us has left the room.\"",
+         "text": "\"The fact that neither of us has left the room.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p8f8e84d2108f",
+           "speaker": "Gloria Tory",
+           "text": "\"Which means we are both more worried about failure than we care to admit...\""
+          },
+          {
+           "t": "goto",
+           "id": "p4f24c4870d6c",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "pea4a0fa33d35",
+         "menu": "\"You know the demand for change. When the opposition turns our failure into their victory next term, will your wing explain why the USP walked away?\"",
+         "text": "\"You know the demand for change. When the opposition turns our failure into their victory next term, will your wing explain why the USP walked away?\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pf91f51a853ea",
+           "speaker": "Gloria Tory",
+           "text": "\"You speak as though they have already won. They have not. But no, I would not give them the satisfaction.\""
+          },
+          {
+           "t": "goto",
+           "id": "pe08df2c25f7e",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p3a670c6d4e28",
+         "menu": "\"Then ask for a different promise. One that does not rewrite the proposal.\"",
+         "text": "\"Then ask for a different promise. One that does not rewrite the proposal.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "goto",
+           "id": "pab98da1014af",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p3b5bc60cbbe4",
+         "menu": "\"Nothing. I will find the signatures without you.\"",
+         "text": "\"Nothing. I will find the signatures without you.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p9a43555fd451",
+         "menu": "\"Your wing will fall in line when the vote comes, with or without your blessing.\"",
+         "text": "\"Your wing will fall in line when the vote comes, with or without your blessing.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p015e9e8650c7",
+           "speaker": "Gloria Tory",
+           "text": "\"Then you have no need of me. Let us see how far that confidence carries you.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "p6b788e51cf30",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "p9f675a91221a",
+     "op": "before",
+     "anchor": "0x010000030002675A",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p5b1134f8116f",
+       "speaker": "Gloria Tory",
+       "text": "\"Every Sord who reads that clause will see a knife with Soll's name on it.\""
+      },
+      {
+       "t": "choice",
+       "id": "p1aeeea639946",
+       "options": [
+        {
+         "id": "p82ac88556b76",
+         "menu": "\"If Soll's place in history depends on a title no other Sord can claim, you think less of him than I do.\"",
+         "text": "\"If Soll's place in history depends on a title no other Sord can claim, you think less of him than I do.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p78c71fd84def",
+           "speaker": "Gloria Tory",
+           "text": "\"Careful, Mr. President. I will not have you question my regard for the Colonel. His legacy is greater than any title you could abolish.\""
+          },
+          {
+           "t": "goto",
+           "id": "pbb1f40572c51",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p188877123510",
+         "menu": "\"You once took to the streets against a king. Since when did a title become more important than the republic beneath it?\"",
+         "text": "\"You once took to the streets against a king. Since when did a title become more important than the republic beneath it?\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p7961ce7087c3",
+           "speaker": "Gloria Tory",
+           "text": "\"Do not preach my own history against me, Mr. Rayne. I remember it well enough... Perhaps better now than I have allowed.\""
+          },
+          {
+           "t": "goto",
+           "id": "p2cf7b760d585",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p76123a4c7115",
+         "menu": "\"Call it a knife if you want. I am not removing the clause.\"",
+         "text": "\"Call it a knife if you want. I am not removing the clause.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p21bf8ff3b1a6",
+         "menu": "\"Soll is an old man hiding behind a title, and you are hiding behind him.\"",
+         "text": "\"Soll is an old man hiding behind a title, and you are hiding behind him.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pda12b9a41ec1",
+           "speaker": "Gloria Tory",
+           "text": "\"You have mistaken contempt for courage. The Assembly will not.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "pdc29c54f0757",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "p88697aebcdf6",
+     "op": "before",
+     "anchor": "0x0100000300026B9F",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pcd8f0489f11d",
+       "speaker": "Gloria Tory",
+       "text": "\"You are asking my wing to overlook much more than a clause.\""
+      },
+      {
+       "t": "choice",
+       "id": "pe63dba08d3da",
+       "options": [
+        {
+         "id": "p8932c7bab795",
+         "menu": "\"You know the demand for change. You know that I will pass this. And you know you must stay close enough to contain what follows. Walking away only removes your hand from the draft.\"",
+         "text": "\"You know the demand for change. You know that I will pass this. And you know you must stay close enough to contain what follows. Walking away only removes your hand from the draft.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p29f2ca6397d9",
+           "speaker": "Gloria Tory",
+           "text": "\"Extend my support in order to restrain you? That may be the first argument today that I would like to believe.\""
+          },
+          {
+           "t": "goto",
+           "id": "p73c4b081aa5b",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "pf7dd37beab17",
+         "menu": "\"Half the Assembly will look to you before they look to me. Obstructing us now will lose the party the next election. Lead with me instead.\"",
+         "text": "\"Half the Assembly will look to you before they look to me. Obstructing us now will lose the party the next election. Lead with me instead.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p45996c4aeba3",
+           "speaker": "Gloria Tory",
+           "text": "\"Flattery from you always arrives with a bill attached. Mr. Rayne, you assume too much, but you do have a point.\""
+          },
+          {
+           "t": "goto",
+           "id": "pbbbd5f010878",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p44dbacd0acc0",
+         "menu": "\"Mrs. Tory, without your wing this dies before it reaches the floor. Tell me there is still something I can do.\"",
+         "text": "\"Mrs. Tory, without your wing this dies before it reaches the floor. Tell me there is still something I can do.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pcae4baff9859",
+           "speaker": "Gloria Tory",
+           "text": "\"There was, Mr. President. But you signed it away with this egregious draft.\""
+          }
+         ]
+        },
+        {
+         "id": "p7e641e1ed4f9",
+         "menu": "\"If you cannot separate the proposal from my government and my person, then there is nothing left to discuss.\"",
+         "text": "\"If you cannot separate the proposal from my government and my person, then there is nothing left to discuss.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "pfce389f2dd29",
+         "menu": "\"I do not owe you a defense of every decision this government makes.\"",
+         "text": "\"I do not owe you a defense of every decision this government makes.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pdff6fc0232d2",
+           "speaker": "Gloria Tory",
+           "text": "\"No. Only of the proposal you brought here. You have failed even at that.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "pf87e7d278ac7",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "p7f8c5b3315ca",
+     "op": "before",
+     "anchor": "0x0100000300026BF5",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pa9850b0a249f",
+       "speaker": "Gloria Tory",
+       "text": "\"Do not pretend you can afford to leave this office without my support.\""
+      },
+      {
+       "t": "choice",
+       "id": "p7684ae10d7ab",
+       "options": [
+        {
+         "id": "pb66b19101dd5",
+         "menu": "\"No. You judged that correctly. You misjudged what I would pay for it.\"",
+         "text": "\"No. You judged that correctly. You misjudged what I would pay for it.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p80564eafd412",
+           "speaker": "Gloria Tory",
+           "text": "\"A more honest answer than most men give in this building. Then we will leave my future out of this.\""
+          },
+          {
+           "t": "goto",
+           "id": "p31693551df47",
+           "to": "0x0100000300026B65",
+           "expect": "1c401898"
+          }
+         ]
+        },
+        {
+         "id": "pd67c7353e79b",
+         "menu": "\"If I put your name first today, every Justice will know what my word is worth tomorrow.\"",
+         "text": "\"If I put your name first today, every Justice will know what my word is worth tomorrow.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pc8bed54323f5",
+           "speaker": "Gloria Tory",
+           "text": "\"A semblance of integrity? You surprise me, Mr. Rayne.\""
+          },
+          {
+           "t": "goto",
+           "id": "pc52567fc17ce",
+           "to": "0x0100000300026B65",
+           "expect": "1c401898"
+          }
+         ]
+        },
+        {
+         "id": "p126d0af00b1e",
+         "menu": "\"Then we have no agreement. I will find the votes elsewhere.\"",
+         "text": "\"Then we have no agreement. I will find the votes elsewhere.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p6960cac2cfca",
+         "menu": "\"I need your votes, not your ambition dressed up as public service.\"",
+         "text": "\"I need your votes, not your ambition dressed up as public service.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pa383e68a0427",
+           "speaker": "Gloria Tory",
+           "text": "\"And sitting in the Maroon Palace does not make you entitled to them, Mr. Rayne.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "pabb269f049a1",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "pf093f82e4c01",
+     "op": "before",
+     "anchor": "0x010000030002C60C",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p02a11127ae36",
+       "speaker": "Gloria Tory",
+       "text": "\"Unless you would actually answer a question of mine. What restrains the President in your proposal?\""
+      },
+      {
+       "t": "choice",
+       "id": "p6ba6cba6ff5f",
+       "options": [
+        {
+         "id": "pa3049a43b147",
+         "menu": "\"The party that puts him in office. I cannot pass a budget, a bill or a second term with a decree.\"",
+         "text": "\"The party that puts him in office. I cannot pass a budget, a bill or a second term with a decree.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p13004d703f89",
+           "speaker": "Gloria Tory",
+           "text": "\"So the leash belongs to the USP, not the Constitution. A dangerous answer... but one my wing knows how to use.\""
+          },
+          {
+           "t": "goto",
+           "id": "pcfdaab122745",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p0a9c287f21aa",
+         "menu": "\"You do. I may write the decree, but I cannot manufacture votes in the Assembly.\"",
+         "text": "\"You do. I may write the decree, but I cannot manufacture votes in the Assembly.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pf94698fdf75d",
+           "speaker": "Gloria Tory",
+           "text": "\"No. For that you need us... and I need you to remember it.\""
+          },
+          {
+           "t": "goto",
+           "id": "pa56693ac2974",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p712fbadb8a2b",
+         "menu": "\"If you cannot trust me with this, there is nothing left to discuss.\"",
+         "text": "\"If you cannot trust me with this, there is nothing left to discuss.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "pe02f8aa22288",
+         "menu": "\"I will not be restrained by someone who mistakes obstruction for authority.\"",
+         "text": "\"I will not be restrained by someone who mistakes obstruction for authority.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pafcad6c16728",
+           "speaker": "Gloria Tory",
+           "text": "\"And Sordland should not be ruled by a President who mistakes power for competence.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "pb112548e4044",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "pedcb13587be9",
+     "op": "before",
+     "anchor": "0x0100002C00000A17",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pf7ca5ab5e6b3",
+       "speaker": "Gloria Tory",
+       "text": "\"No, Mr. President. You are trying to trade with an empty hand.\""
+      },
+      {
+       "t": "choice",
+       "id": "pb2ea73652c1e",
+       "options": [
+        {
+         "id": "pf26646fb95e9",
+         "menu": "\"My hand is the vote. If I lose it, you get Ricter's constitution come next election, written without either of us.\"",
+         "text": "\"My hand is the vote. If I lose it, you get Ricter's constitution come next election, written without either of us.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p79dd8423910d",
+           "speaker": "Gloria Tory",
+           "text": "\"You keep bringing Mr. Ricter into my office when he was not invited. Perhaps that is why I shouldn't leave you alone with him.\""
+          },
+          {
+           "t": "goto",
+           "id": "pe36a184f1afb",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p78e6c86981bb",
+         "menu": "\"Then stop counting clauses. Which leaves the USP stronger on the morning after the vote: this draft, or none at all?\"",
+         "text": "\"Then stop counting clauses. Which leaves the USP stronger on the morning after the vote: this draft, or none at all?\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pc7c185b152c6",
+           "speaker": "Gloria Tory",
+           "text": "\"You assume those are the only choices. Today... perhaps they are. Very well.\""
+          },
+          {
+           "t": "goto",
+           "id": "p3d14c880681a",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "p1f500d13758b",
+         "menu": "\"Then put something on the table that I can actually give you.\"",
+         "text": "\"Then put something on the table that I can actually give you.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "goto",
+           "id": "p9342fa8a7e42",
+           "to": "0x0100000300026B16",
+           "expect": "6ffea003"
+          }
+         ]
+        },
+        {
+         "id": "pbc3ede62b241",
+         "menu": "\"Then there will be no trade. The proposal goes forward as it is.\"",
+         "text": "\"Then there will be no trade. The proposal goes forward as it is.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "pd04cb29eed52",
+         "menu": "\"Keep your vote. I will pass this without it and remember who stood in the way.\"",
+         "text": "\"Keep your vote. I will pass this without it and remember who stood in the way.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p74e655493684",
+           "speaker": "Gloria Tory",
+           "text": "\"Threats will not improve your position, Mr. President.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "pf588a78000d3",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "pf67b31087c27",
+     "op": "before",
+     "anchor": "0x0100002C00000A93",
+     "expect": "3073cd09",
+     "anchorKind": "jump",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p8c90be625d0f",
+       "speaker": "Gloria Tory",
+       "text": "\"If you insist on keeping her on that stage, give me a reason I can take back to the conservatives.\""
+      },
+      {
+       "t": "choice",
+       "id": "p138e76985b9b",
+       "options": [
+        {
+         "id": "p5a532e6b1447",
+         "menu": "\"Mayor Leste can survive losing one speech. The USP may not survive losing this amendment. Tell your wing which matters more.\"",
+         "text": "\"Mayor Leste can survive losing one speech. The USP may not survive losing this amendment. Tell your wing which matters more.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p35d9979bfa32",
+           "speaker": "Gloria Tory",
+           "text": "\"Then you must know he will be furious. But Leste knows the difference between a personal slight and a threat to the party.\""
+          },
+          {
+           "t": "goto",
+           "id": "p0171563a8449",
+           "to": "0x01000006000B3585",
+           "expect": "d07db9b8"
+          }
+         ]
+        },
+        {
+         "id": "p8f23dd2d7020",
+         "menu": "\"The decision is mine. Tell Leste you fought me on it and lost. He can blame the President without blaming you or the conservative wing.\"",
+         "text": "\"The decision is mine. Tell Leste you fought me on it and lost. He can blame the President without blaming you or the conservative wing.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p56602b72a86f",
+           "speaker": "Gloria Tory",
+           "text": "\"So will I, Mr. Rayne. But you understand what is at stake. Leave Leste to me; that may be enough.\""
+          },
+          {
+           "t": "goto",
+           "id": "pe808d7204e67",
+           "to": "0x01000006000B3585",
+           "expect": "d07db9b8"
+          }
+         ]
+        },
+        {
+         "id": "p30ba9481209c",
+         "menu": "\"Monica will speak. That is the only answer you are getting.\"",
+         "text": "\"Monica will speak. That is the only answer you are getting.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p1419c88f5a0a",
+         "menu": "\"If your wing abandons this over a festival schedule, it was never serious to begin with.\"",
+         "text": "\"If your wing abandons this over a festival schedule, it was never serious to begin with.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p9721cf3a56cf",
+           "speaker": "Gloria Tory",
+           "text": "\"Then you have badly misjudged both my wing and me, Mr. President.\""
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "p6924d6b6c047",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    }
+   ],
+   "only": ""
+  },
+  {
+   "id": "pd6200a85ecfe",
+   "type": "convedit",
+   "key": "ReasonAboutReforms_Albin",
+   "autoKey": false,
+   "title": "Albin Clavin: arguments when the deal falls through",
+   "conversation": "Turn04_A_ConvinceAlbin",
+   "edits": [
+    {
+     "id": "p5b31dbeec3d4",
+     "op": "after",
+     "anchor": "0x010000030002E162",
+     "expect": "529442bf",
+     "anchorKind": "line",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pb15215d48151",
+       "speaker": "Albin Clavin",
+       "text": "\"Still... I would rather not explain to my people why we left the room with nothing.\""
+      },
+      {
+       "t": "choice",
+       "id": "p917fa373ac72",
+       "options": [
+        {
+         "id": "pdca931ebf7c4",
+         "menu": "\"Then don't. Bring me the signatures and tell them you kept your leash on me, and won a seat at the table for the future of Sordland.\"",
+         "text": "\"Then don't. Bring me the signatures and tell them you kept your leash on me, and won a seat at the table for the future of Sordland.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p773aea87b183",
+           "speaker": "Albin Clavin",
+           "text": "\"You would offer me such a generous version of events? And with our votes, it would not even be inaccurate. Very well.\""
+          },
+          {
+           "t": "goto",
+           "id": "p99f85860cac8",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        },
+        {
+         "id": "p926b9f4935db",
+         "menu": "\"Why oppose me when you can make yourself a necessity in this Assembly? I thought you preferred the latter.\"",
+         "text": "\"Why oppose me when you can make yourself a necessity in this Assembly? I thought you preferred the latter.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "peddf3fa30673",
+           "speaker": "Albin Clavin",
+           "text": "\"Much as I would like to see you try without me, I do prefer being in the room.\""
+          },
+          {
+           "t": "goto",
+           "id": "pdf77f4d32be0",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        },
+        {
+         "id": "p87b87e99115d",
+         "menu": "\"And I would rather not bargain over the draft any further.\"",
+         "text": "\"And I would rather not bargain over the draft any further.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p0e91a8296f39",
+         "menu": "\"You listen to me, Albin. You don't hold any cards here, not after the nomination. Sit on the sidelines for this and having you replaced will have cost me nothing.\"",
+         "text": "\"You listen to me, Albin. You don't hold any cards here, not after the nomination. Sit on the sidelines for this and having you replaced will have cost me nothing.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p84e8b2cd6ac2",
+           "speaker": "Albin Clavin",
+           "text": "\"There's no need for that. Forget I said anything, this stays between us.\""
+          },
+          {
+           "t": "goto",
+           "id": "p6adbb958e677",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "pa1b3f93b1cd9",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "pa545008f16fd",
+     "op": "after",
+     "anchor": "0x010000030002E4C2",
+     "expect": "16de3810",
+     "anchorKind": "line",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "pfa5eba1c20f7",
+       "speaker": "Albin Clavin",
+       "text": "\"Then I misread the invitation. I thought you wanted my wing, not merely my applause.\""
+      },
+      {
+       "t": "choice",
+       "id": "pc501a5a904ee",
+       "options": [
+        {
+         "id": "p3e9c360db6ba",
+         "menu": "\"Deliver the vote and the party will know who carried the proposal. You don't need my promise if you can make yourself indispensable.\"",
+         "text": "\"Deliver the vote and the party will know who carried the proposal. You don't need my promise if you can make yourself indispensable.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p7eb2d3bfba52",
+           "speaker": "Albin Clavin",
+           "text": "\"Indispensable... That is music to my ears.\""
+          },
+          {
+           "t": "goto",
+           "id": "pc75d3f11e874",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        },
+        {
+         "id": "p59b4d0204ea4",
+         "menu": "\"You call yourself the face of a new generation, yet you trade your vote for a chair as if the Old Guard taught you. Is that the story you want whispered through these halls?\"",
+         "text": "\"You call yourself the face of a new generation, yet you trade your vote for a chair as if the Old Guard taught you. Is that the story you want whispered through these halls?\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p233d738bf914",
+           "speaker": "Albin Clavin",
+           "text": "\"Spare me the lecture, Mr. President... But no, you have made your point.\""
+          },
+          {
+           "t": "goto",
+           "id": "p9fcf5f2cacc6",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        },
+        {
+         "id": "p7358d9c7de62",
+         "menu": "\"There is no deal. The vice presidency is not for sale.\"",
+         "text": "\"There is no deal. The vice presidency is not for sale.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p0ae04a8646f8",
+         "menu": "\"Walk out of this, and your base hears its leader priced the proposal at one chair. Back me, and that sentence never leaves this room.\"",
+         "text": "\"Walk out of this, and your base hears its leader priced the proposal at one chair. Back me, and that sentence never leaves this room.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p573a41a04274",
+           "speaker": "Albin Clavin",
+           "text": "\"Keep your voice down. Fine. We will not discuss this again.\""
+          },
+          {
+           "t": "goto",
+           "id": "p9766b4c519ff",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "p94b6f0059a43",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    },
+    {
+     "id": "p6e37f0317aa7",
+     "op": "after",
+     "anchor": "0x010000030002E537",
+     "expect": "16de3810",
+     "anchorKind": "line",
+     "pin": 0,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p56022de7928d",
+       "speaker": "Albin Clavin",
+       "text": "\"Then put the cheque away. It seems we have mistaken each other.\""
+      },
+      {
+       "t": "choice",
+       "id": "p227e611a2d22",
+       "options": [
+        {
+         "id": "p5ead55bca732",
+         "menu": "\"Not at all. Being the man who delivered these votes will pay you in political capital for years.\"",
+         "text": "\"Not at all. Being the man who delivered these votes will pay you in political capital for years.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p936e96b76dff",
+           "speaker": "Albin Clavin",
+           "text": "\"Now that sounds like an investment. Very good, Mr. President.\""
+          },
+          {
+           "t": "goto",
+           "id": "p0d4fbc2d436d",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        },
+        {
+         "id": "pb76da1e7b462",
+         "menu": "\"Take the money and you're useful once. Bring me your wing and you have my ear after the vote.\"",
+         "text": "\"Take the money and you're useful once. Bring me your wing and you have my ear after the vote.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "p6f71001d33fb",
+           "speaker": "Albin Clavin",
+           "text": "\"You are careful with your promises. But that one may be worth more. All right.\""
+          },
+          {
+           "t": "goto",
+           "id": "p6f0af8466ea6",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        },
+        {
+         "id": "p353a668cfabc",
+         "menu": "\"There is no deal. Not for you. I won't pay a ren for your vote.\"",
+         "text": "\"There is no deal. Not for you. I won't pay a ren for your vote.\"",
+         "cond": "",
+         "effects": "",
+         "body": []
+        },
+        {
+         "id": "p8deb653c4115",
+         "menu": "\"You named your price, Albin. Support the draft, or the next people to utter your name will be the impeachment committee.\"",
+         "text": "\"You named your price, Albin. Support the draft, or the next people to utter your name will be the impeachment committee.\"",
+         "cond": "",
+         "effects": "",
+         "body": [
+          {
+           "t": "line",
+           "id": "pb95dae58be5d",
+           "speaker": "Albin Clavin",
+           "text": "\"You wouldn't do that... Fine. This conversation did not happen.\""
+          },
+          {
+           "t": "goto",
+           "id": "p3c188604c719",
+           "to": "0x010000030002E15B",
+           "expect": "118859fe"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "option": {
+      "id": "p606cab63babb",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "same",
+     "target": "",
+     "targetExpect": "",
+     "sections": [],
+     "also": [],
+     "from": ""
+    }
+   ],
+   "only": ""
+  },
+  {
+   "id": "paf5f7b039721",
+   "type": "convedit",
+   "key": "ReasonAboutReforms_Isabel",
+   "autoKey": false,
+   "title": "Isabel Edmonds: always convinced",
+   "conversation": "Turn07_A_ConvinceIsabel",
+   "edits": [
+    {
+     "id": "pe7ccfef6cf19",
+     "op": "after",
+     "anchor": "0x010000030001BD17",
+     "expect": "32b005e0",
+     "anchorKind": "condition",
+     "pin": 1,
+     "rule": "",
+     "body": [
+      {
+       "t": "line",
+       "id": "p66a6282d0463",
+       "speaker": "Narrator",
+       "text": "After a brief pause, she continued."
+      }
+     ],
+     "option": {
+      "id": "pedcd16a84549",
+      "menu": "",
+      "text": "",
+      "cond": "",
+      "effects": "",
+      "body": []
+     },
+     "text": "",
+     "menu": "",
+     "code": "",
+     "then": "goto",
+     "target": "0x0100000600097664",
+     "targetExpect": "d1e08b91",
+     "sections": [],
+     "also": [],
+     "from": ""
+    }
+   ],
+   "only": ""
+  }
+ ],
+ "images": []
+}
