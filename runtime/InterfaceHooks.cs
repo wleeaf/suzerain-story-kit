@@ -31,6 +31,7 @@ public static class InterfaceHooks
     static bool _rtl, _shape;
     /// <summary>Components turned right to left by the kit: their own alignment and letter spacing.</summary>
     static readonly Dictionary<IntPtr, (HorizontalAlignmentOptions align, float spacing)> _turned = new();
+    static readonly Dictionary<string, (HorizontalAlignmentOptions align, float spacing)> _turnedByName = new(StringComparer.Ordinal);
     static readonly Dictionary<string, string> _shaped = new(StringComparer.Ordinal);
     static readonly HashSet<IntPtr> _fontsSeen = new();
     static readonly List<TMP_FontAsset> _modFonts = new();
@@ -139,17 +140,31 @@ public static class InterfaceHooks
         if (rtl)
         {
             if (t.m_isRightToLeft) return;
-            _turned[ptr] = (t.m_HorizontalAlignment, t.m_characterSpacing);
+            var own = (t.m_HorizontalAlignment, t.m_characterSpacing);
+            _turned[ptr] = own;
+            _turnedByName[NameOf(t)] = own;
             t.m_isRightToLeft = true;
             if (t.m_HorizontalAlignment == HorizontalAlignmentOptions.Left) t.m_HorizontalAlignment = HorizontalAlignmentOptions.Right;
             t.m_characterSpacing = 0;
         }
-        else if (t.m_isRightToLeft && _turned.Remove(ptr, out var was))
+        else if (t.m_isRightToLeft)
         {
+            // The game writes nothing right to left, so a component that is turned was turned by the kit: itself, or
+            // the one it was copied from (a speaker's name, copied for each line, last showed an Arabic name). A copy's
+            // own settings are those of its original, by the object's name.
+            if (!_turned.Remove(ptr, out var was) && !_turnedByName.TryGetValue(NameOf(t), out was))
+                was = (t.m_HorizontalAlignment, t.m_characterSpacing);
             t.m_isRightToLeft = false;
             t.m_HorizontalAlignment = was.align;
             t.m_characterSpacing = was.spacing;
         }
+    }
+
+    /// <summary>A component's object name without Unity's " (Clone)" (the name its copies share).</summary>
+    static string NameOf(TMP_Text t)
+    {
+        try { return (t.gameObject.name ?? "").Replace("(Clone)", "").Trim(); }
+        catch { return ""; }
     }
 
     /// <summary>The mods' fonts, made once, put first in the fallbacks of each font asset the first time a text uses it.</summary>

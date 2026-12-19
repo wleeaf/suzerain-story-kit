@@ -116,24 +116,32 @@ public static class RightToLeft
         bool any = false;
         foreach (var c in s) if (Forms.ContainsKey(c)) { any = true; break; }
         if (!any) return s;
-        // the letters' positions, tags skipped (a tag breaks joining)
+        // characters inside tags: a tag in a word (a coloured name, "ال<color=#5ff>ريزي</color>ة") doesn't break
+        // the joining, so letters look past it to their neighbours
+        var inTag = new bool[s.Length];
+        for (int p = 0; p < s.Length;)
+        {
+            int e = TagEnd(s, p);
+            if (e < 0) { p++; continue; }
+            for (int q = p; q < e; q++) inTag[q] = true;
+            p = e;
+        }
         var sb = new StringBuilder(s.Length);
         int i = 0;
         while (i < s.Length)
         {
-            int t = TagEnd(s, i);
-            if (t > 0) { sb.Append(s, i, t - i); i = t; continue; }
             char c = s[i];
-            if (!Forms.TryGetValue(c, out var f)) { sb.Append(c); i++; continue; }
+            if (inTag[i] || !Forms.TryGetValue(c, out var f)) { sb.Append(c); i++; continue; }
             bool prevJoins = false;
             for (int k = i - 1; k >= 0; k--)
             {
-                if (Transparent(s[k])) continue;
+                if (inTag[k] || Transparent(s[k])) continue;
                 prevJoins = JoinsOn(s[k]);
                 break;
             }
             int next = i + 1;
-            while (next < s.Length && Transparent(s[next])) next++;
+            while (next < s.Length && (inTag[next] || Transparent(s[next]))) next++;
+            // lam-alef is one glyph: only when the two letters are written next to each other
             if (c == 'ل' && next == i + 1 && next < s.Length && LamAlef.TryGetValue(s[next], out var la))
             {
                 sb.Append(prevJoins ? la.fin : la.iso);

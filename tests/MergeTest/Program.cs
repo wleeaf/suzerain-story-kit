@@ -3037,6 +3037,11 @@ static class SelfTest
             Ok(RightToLeft.Shape("بَت") == U(0xFE91, 0x064E, 0xFE96), "a haraka is transparent");
             Ok(RightToLeft.Shape("ب ب") == U(0xFE8F, ' ', 0xFE8F), "a space breaks words");
             Ok(RightToLeft.Shape("<b>بت</b>") == "<b>" + U(0xFE91, 0xFE96) + "</b>", "tags are kept");
+            // ال<color>ريزي</color>ة: a tag inside a word: lam initial before it, yeh initial and teh marbuta final across it
+            var rz = RightToLeft.Shape("ال<color=#5ff>ريزي</color>ة");
+            Ok(rz == U(0xFE8D, 0xFEDF) + "<color=#5ff>" + U(0xFEAE, 0xFEF3, 0xFEB0, 0xFEF3) + "</color>" + U(0xFE94),
+               "a tag inside a word doesn't break the joining: " + string.Join(" ", rz.Select(c => ((int)c).ToString("X4"))));
+            Ok(RightToLeft.Shape("ل<b>ا</b>") == U(0xFEDF) + "<b>" + U(0xFE8E) + "</b>", "lam and alef apart (a tag between): no ligature, still joined");
             Ok(RightToLeft.Shape("ﺑﺖ") == "ﺑﺖ" && RightToLeft.Shape("Budget") == "Budget", "already shaped, or Latin: unchanged");
             // [-3 ميزانية]: the number with its sign turned round, brackets mirrored
             var t = RightToLeft.Prepare("[-3 بت]");
