@@ -101,6 +101,7 @@ game.Vars["BaseGame.GovernmentBudget"] = 10.0;
 Story.FireDecisionFinished(decision);
 Check(game.Vars.TryGetValue("MyMod.LoanTaken", out var lt) && lt is true, "Vars.Set from a decision handler");
 Check(game.Vars["BaseGame.GovernmentBudget"] is 12.0, "Vars.Add");
+Check(Vars.Names("BaseGame.").SequenceEqual(new[] { "BaseGame.GovernmentBudget" }) && Vars.Names().Contains("MyMod.LoanTaken"), "Vars.Names lists by prefix");
 Check(logLines.Count(l => l.StartsWith("1 Vars.Set(\"MyMod.LoanTaken\")") && l.Contains("saves won't keep it")) == 1
       && !logLines.Any(l => l.Contains("GovernmentBudget")), "setting an undeclared variable warns the mod once; a declared one doesn't");
 Check(game.Slots.TryGetValue("loan-mod", out var slot) && slot.Contains("[50]"), "Saved.Set writes the mod's slot: " + slot);
@@ -171,6 +172,7 @@ sealed class FakeGame : IGame, IFragments
     public bool HasVar(string name) => Vars.ContainsKey(name);
     public readonly HashSet<string> Declared = new() { "BaseGame.GovernmentBudget" };
     public bool IsDeclared(string name) => Declared.Contains(name);
+    public IEnumerable<string> VarNames() => Declared.Concat(Vars.Keys).Distinct();
     public object GetVar(string name) => Vars.TryGetValue(name, out var v) ? v : null;
     public void SetVar(string name, object value) => Vars[name] = value;
     public void Run(string code) { }

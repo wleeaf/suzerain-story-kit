@@ -15,6 +15,8 @@ internal interface IGame
     bool HasVar(string name);
     /// <summary>Whether the game's data declares the variable (saves keep only declared ones).</summary>
     bool IsDeclared(string name);
+    /// <summary>The names of every declared variable.</summary>
+    System.Collections.Generic.IEnumerable<string> VarNames();
     object GetVar(string name);
     void SetVar(string name, object value);
     void Run(string code);

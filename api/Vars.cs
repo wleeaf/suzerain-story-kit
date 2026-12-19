@@ -17,6 +17,17 @@ public static class Vars
     /// <summary>Whether the story has a variable of that name now.</summary>
     public static bool Has(string name) => KitCore.Game != null && KitCore.Game.InGame && KitCore.G.HasVar(name);
 
+    /// <summary>The names of the game's declared variables that start with <paramref name="prefix"/> (all of them when it
+    /// is empty), sorted; empty outside a game. <c>Vars.Names("BaseGame.")</c></summary>
+    public static System.Collections.Generic.IReadOnlyList<string> Names(string prefix = "")
+    {
+        if (!(KitCore.Game?.InGame ?? false)) return Array.Empty<string>();
+        var list = new System.Collections.Generic.List<string>();
+        foreach (var n in KitCore.G.VarNames()) if (n.StartsWith(prefix ?? "", StringComparison.Ordinal)) list.Add(n);
+        list.Sort(StringComparer.Ordinal);
+        return list;
+    }
+
     /// <summary>A variable's value: a bool, a double (every number), a string, or null when there is none.</summary>
     public static object Get(string name) => Has(name) ? KitCore.G.GetVar(name) : null;
 

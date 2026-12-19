@@ -34,6 +34,14 @@ sealed class GameBridge : IGame, IFragments, IInput
 
     public bool IsDeclared(string name) => Declared(name);
 
+    public IEnumerable<string> VarNames()
+    {
+        var vars = VeinsRuntimeManager.Variables;
+        var names = new List<string>();
+        if (vars != null) foreach (var kv in vars) names.Add(kv.Key);
+        return names;
+    }
+
     public bool HasVar(string name)
     {
         if (string.IsNullOrEmpty(name)) return false;

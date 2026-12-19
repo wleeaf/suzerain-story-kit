@@ -92,7 +92,8 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 ### Vars: the story's variables
 
 `Vars.Bool`, `Vars.Int`, `Vars.Number`, `Vars.Text` read a variable (with a fallback when there is none);
-`Vars.Set(name, value)` writes a bool, number or text; `Vars.Add(name, amount)` adds to a number; `Vars.Has(name)`.
+`Vars.Set(name, value)` writes a bool, number or text; `Vars.Add(name, amount)` adds to a number; `Vars.Has(name)`;
+`Vars.Names("BaseGame.")` lists the declared variables that start with a prefix.
 They are the game's own variables (`BaseGame.GovernmentBudget`, `RiziaDLC.Resources_Budget`) and the ones the mod
 declares in the editor, and they are saved with the game. Only in a game: in the main menu there are none.
 
