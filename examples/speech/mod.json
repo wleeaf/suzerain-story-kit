@@ -1,0 +1,9 @@
+{
+ "id": "speech",
+ "name": "Speech",
+ "version": "1.0.0",
+ "format": 1,
+ "api": 1,
+ "requiresKit": "0.4.0",
+ "description": "Reads conversations aloud with Windows' own voices: one for the narrator, one for women, one for men. F8 stops it. A Story Kit port of Arbitality's Suzerain Speech Mod (MIT)."
+}

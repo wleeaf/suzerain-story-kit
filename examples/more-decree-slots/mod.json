@@ -1,0 +1,9 @@
+{
+ "id": "more-decree-slots",
+ "name": "More Decree Slots",
+ "version": "1.0.0",
+ "format": 1,
+ "api": 1,
+ "requiresKit": "0.4.0",
+ "description": "Sordland: how many one-time decrees can be enacted, by decree power (weak 3, normal 3, strong 5 by default; 1 to 15 in the settings). A Story Kit port of Fluffyalien1422's More Decree Slots (ISC)."
+}
