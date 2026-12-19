@@ -1,0 +1,36 @@
+{
+ "items": [
+  {
+   "id": "0ea10000-0000-0000-0000-000000000001",
+   "name": "EarlyLoan.Taken",
+   "type": "Boolean",
+   "enumName": "",
+   "value": "False",
+   "description": "The player took the MFI loan in Turn 3."
+  },
+  {
+   "id": "0ea10000-0000-0000-0000-000000000002",
+   "name": "EarlyLoan.Declined",
+   "type": "Boolean",
+   "enumName": "",
+   "value": "False",
+   "description": "The player refused it."
+  },
+  {
+   "id": "0ea10000-0000-0000-0000-000000000003",
+   "name": "EarlyLoan.Repaid",
+   "type": "Boolean",
+   "enumName": "",
+   "value": "False",
+   "description": "The player repaid it in Turn 9."
+  },
+  {
+   "id": "0ea10000-0000-0000-0000-000000000004",
+   "name": "EarlyLoan.RepaymentDeclined",
+   "type": "Boolean",
+   "enumName": "",
+   "value": "False",
+   "description": "The player left it to the next administration."
+  }
+ ]
+}

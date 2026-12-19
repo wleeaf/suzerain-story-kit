@@ -1,0 +1,9 @@
+{
+ "id": "early-loan",
+ "name": "Early Loan",
+ "version": "1.0.0",
+ "format": 1,
+ "api": 1,
+ "requiresKit": "0.4.0",
+ "description": "Sordland: the MFI loan can be taken in Turn 3 (+2 budget, -2 Sollist, -3 public opinion unless the media is controlled), and repaid in Turn 9. A Story Kit port of Arbitality's Suzerain Early MFI Loan (MIT)."
+}

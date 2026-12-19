@@ -1,0 +1,84 @@
+{
+ "items": [
+  {
+   "Id": "0x0EA1000000000001",
+   "IsWIP": false,
+   "Notes": "Early Loan (Story Kit example)",
+   "StoryPacks": [
+    "StoryPack_Main"
+   ],
+   "NameInDatabase": "EarlyLoan_Turn03_MfiLoan",
+   "TagsProperties": {
+    "Tags": ""
+   },
+   "DecisionProperties": {
+    "Title": "International Loan from the MFI",
+    "Options": [
+     {
+      "Text": "Take the international loan [+2 Government Budget]",
+      "Condition": "",
+      "Instruction": "EarlyLoan.Taken = true;\nBaseGame.EconomyAction_InternationalLoan = true;\nBaseGameSupport.Journal_Turn09_EconomyAction_InternationalLoan = true;\nBaseGame.Situation_Economy_MFILoans = true;\nBaseGame.GovernmentBudget += 2;\nBaseGame.Sollist -= 2;"
+     },
+     {
+      "Text": "Don't take the international loan",
+      "Condition": "",
+      "Instruction": "EarlyLoan.Declined = true;"
+     }
+    ],
+    "HubTitle": "International Loan Proposal",
+    "Description": "The Ministry of Economy has put forward a proposal to secure an international loan from the MFI. The additional funds would provide immediate relief to the government budget, though accepting foreign financing could prove politically controversial.",
+    "HubDescription": "Decide whether Sordland should take an international loan"
+   },
+   "AssignedTokenProperties": {
+    "AssignedToken": "Sordland_City_Holsord"
+   },
+   "StoryFragmentProperties": {
+    "IsDone": false,
+    "StoryFragmentCondition": "",
+    "OnStoryFragmentEndInstruction": "",
+    "OnStoryFragmentBeginInstruction": ""
+   },
+   "Path": "Sordland/Decisions"
+  },
+  {
+   "Id": "0x0EA1000000000002",
+   "IsWIP": false,
+   "Notes": "Early Loan (Story Kit example)",
+   "StoryPacks": [
+    "StoryPack_Main"
+   ],
+   "NameInDatabase": "EarlyLoan_Turn09_MfiRepayment",
+   "TagsProperties": {
+    "Tags": ""
+   },
+   "DecisionProperties": {
+    "Title": "Repay the International Loan to MFI",
+    "Options": [
+     {
+      "Text": "Repay the international loan [-2 Government Budget]",
+      "Condition": "",
+      "Instruction": "EarlyLoan.Repaid = true;\nBaseGame.EconomyAction_InternationalLoan = false;\nBaseGameSupport.Journal_Turn09_EconomyAction_InternationalLoan = false;\nBaseGame.Situation_Economy_MFILoans = false;\nBaseGame.GovernmentBudget -= 2;\nBaseGame.Sollist += 1;\nBaseGame.Public_Opinion += 1;"
+     },
+     {
+      "Text": "Leave debt to future administration",
+      "Condition": "",
+      "Instruction": "EarlyLoan.RepaymentDeclined = true;"
+     }
+    ],
+    "HubTitle": "International Loan Repayment",
+    "Description": "The government can repay the international loan taken from the MFI earlier in the administration.",
+    "HubDescription": "Decide whether Sordland should repay its earlier international loan"
+   },
+   "AssignedTokenProperties": {
+    "AssignedToken": "Sordland_City_Holsord"
+   },
+   "StoryFragmentProperties": {
+    "IsDone": false,
+    "StoryFragmentCondition": "",
+    "OnStoryFragmentEndInstruction": "",
+    "OnStoryFragmentBeginInstruction": ""
+   },
+   "Path": "Sordland/Decisions"
+  }
+ ]
+}

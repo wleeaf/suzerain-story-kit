@@ -1,0 +1,18 @@
+# Examples
+
+Story mods with code, each a port of a community mod made for MelonLoader or BepInEx, so you can see how the same
+thing is done with the Story Kit. Copy a folder into `StoryMods` in your game folder to play it, or open it in the
+editor to read and change it.
+
+| Mod | What it shows |
+| --- | --- |
+| [early-loan](early-loan) | Decisions in data, and code that decides when they show (`Story.StepStarted`, `Story.Enable`) and adds an effect with a condition (`Story.DecisionFinished`, `Vars`). |
+| [better-call-beatrice](better-call-beatrice) | Opening the game's own events by setting the variables that gate them, every time the step is checked (`Story.StepEvaluating`); `Settings` for switches. |
+| [more-decree-slots](more-decree-slots) | Reaching past the API: a Harmony patch on the game's own panel, as a MelonLoader mod writes it. |
+| [speech](speech) | `Story.LineShown` for every line with its speaker, `Keys` in `Update`, and Windows' own speech through COM. |
+| [variable-desk](variable-desk) | A window over the game listing the story's variables to change (`Vars.Names`); past the API, a Unity component of its own drawing with Unity's immediate-mode GUI. Our own take on what the Bag of Tricks cheat menu does. |
+
+[hello](hello) is older and has no code: a conversation and a variable in data, the smallest story mod.
+
+Every example with code compiles against the game in the kit's tests (`tests/CodeTest`, `dotnet run -- examples <game>/KitLoader`)
+and was played in the game before release. The original mods' licences are in each folder's README.

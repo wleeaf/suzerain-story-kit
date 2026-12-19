@@ -3,6 +3,32 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## 0.4.0 (unreleased)
+
+### For players
+
+- **Mods can carry code.** A story mod can now bring C# in its `code/` folder. The kit compiles it on the first start
+  after a change (a few seconds, while the game loads) and keeps the result, so later starts are as quick as before.
+  Code that doesn't compile is shown in the load report with its file and line; code that fails while running is
+  switched off after a few errors, and the rest of the game and the other mods go on.
+- **Settings for mods.** A mod with settings writes them to `StoryMods/.settings/<mod>.json`, with a line saying what
+  each one does.
+- **Compatibility.** Mods made for 0.3.0 and 0.1.0 load as before. KitLoader is unchanged (0.1.0). The kit now ships
+  Microsoft's C# compiler (Roslyn 4.4, MIT licence) in `KitLoader/Mods/libs`; it still ships no executable files.
+
+### For mod makers
+
+- **The Story Kit API 1** (`StoryKit.Api.dll`, documented in [docs/code.md](docs/code.md)): the story's state and
+  events (new game, load, turn, step, finished fragments, decisions, bills, every line shown), the game's variables,
+  its script (run, check, evaluate, and new script functions written in C#), saved data kept in the game's own saves,
+  settings, and the keyboard.
+- **Past the API:** the game's own code and HarmonyLib are referenced too, for what the API doesn't cover.
+- **[Examples](examples):** community mods ported to the kit (Early Loan, Better Call Beatrice, More Decree Slots,
+  Speech), and Variable Desk, a window over the game for browsing and changing the story's variables.
+- **[A template](templates/code-mod)** with a project file, for completion and error checks in VS Code, Visual Studio
+  or Rider, and a **[porting guide](docs/porting.md)** from MelonLoader, SMK and BepInEx.
+- **The editor's Code page** keeps a mod's `.cs` files with the project and writes them into the download.
+
 ## 0.3.0 (2026-12-18)
 
 ### For players
