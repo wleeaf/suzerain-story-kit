@@ -6,6 +6,7 @@
   import { go } from '../lib/router.svelte.ts';
   import { LESSONS } from '../lib/lessons.ts';
   import { storyName } from '../lib/gameindex.ts';
+  import { NEXUS_KIT } from '../lib/kitversion.ts';
   import { recentEntries, whenText, problemCounts, openWizard, ui } from '../lib/workbench.svelte.ts';
   import { WIZARDS, wizardById, type WizardDef } from '../lib/wizards/index.ts';
 
@@ -53,6 +54,7 @@
   <div class="main">
     <h1>What do you want to do?</h1>
     <p class="sub">Each one asks a few questions, then opens what it made in the editor. Press its number or letter to start.</p>
+    <p class="players">Here to play story mods, not make them? You don’t need this website: <a href={NEXUS_KIT} target="_blank" rel="noopener">get the Story Kit on Nexus Mods</a>, with its install steps.</p>
     {#if !app.index}
       <div class="callout warn"><b>First, set up.</b> The editor needs your game connected to know its characters, places and turns. <a href="#/setup">Set up</a> takes about ten minutes, once.</div>
     {/if}
@@ -71,6 +73,7 @@
 
     <h2>Good to know</h2>
     <dl class="faq">
+      <dt>Only want to play mods?</dt><dd>Install the Story Kit with the steps on <a href={NEXUS_KIT} target="_blank" rel="noopener">its Nexus Mods page</a>, then each story mod from its own page. This website is for making them.</dd>
       <dt>Is it safe for my game?</dt><dd>Yes. Mods live in their own folder and none of the game’s files are changed. Delete the kit’s files and the game is exactly as before. Saves are never touched.</dd>
       <dt>Does it share my work?</dt><dd>No. Everything stays in this browser and on your computer until you decide to share your mod.</dd>
       <dt>What do I need?</dt><dd>Suzerain 4.0 on Steam, on Windows 10 or 11, Linux or Steam Deck. macOS isn’t supported. Mods can add to Sordland, Rizia or The Neutral Lens.</dd>
@@ -126,6 +129,7 @@
   .main h2.more { margin-top: 26px; }
   .srow:disabled { cursor: not-allowed; opacity: .6; }
   .srow:disabled:hover { background: none; }
+  .players { margin: -.2rem 0 1rem; font-size: .9rem; color: var(--muted); }
   .faq { display: grid; grid-template-columns: 11rem 1fr; gap: 0; margin: 0; border-top: 1px solid var(--line); }
   .faq dt, .faq dd { padding: 8px 0; border-bottom: 1px solid var(--line-2); }
   .faq dt { font-weight: 500; padding-right: 12px; }

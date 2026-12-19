@@ -5,7 +5,7 @@
   import { WAR_INDEX_FILE } from '../lib/warindex.ts';
   import { isDialogueIndex } from '../lib/dialogue.ts';
   import { PANEL_TEXTS_FORMAT, sameGame, stampFormat, storyName } from '../lib/gameindex.ts';
-  import { oldKit } from '../lib/kitversion.ts';
+  import { NEXUS_KIT, oldKit } from '../lib/kitversion.ts';
   import { newSince } from '../lib/whatsnew.ts';
   import { route } from '../lib/router.svelte.ts';
   import { tick as afterUpdate } from 'svelte';
@@ -66,7 +66,8 @@
 
 <div class="page">
   <h1>Set up</h1>
-  <p class="lead">Install the Suzerain Story Kit in the game folder, start the game once, then connect this editor. About ten minutes, once. After that you only need this website.</p>
+  <p class="lead">To make mods: install the Suzerain Story Kit in the game folder, start the game once, then connect this editor. About ten minutes, once. After that you only need this website.</p>
+  <p class="players">Only want to play story mods? You don’t need this page. Follow the install steps on <a href={NEXUS_KIT} target="_blank" rel="noopener">the Story Kit’s Nexus Mods page</a>, then install each mod from its own page.</p>
 
   {#if behind && os !== 'mac'}
     <div class="callout warn update" id="update" role="status" tabindex="-1" bind:this={updateBox}>
@@ -395,6 +396,7 @@
   .paths dt { font-weight: 650; margin-top: .9rem; }
   .paths dd { margin: 0; }
   .update p { margin: .3rem 0; }
+  .players { margin: -.4rem 0 1rem; font-size: .92rem; color: var(--muted); }
   .update { scroll-margin-top: calc(var(--topbar) + 12px); }
   .update:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .news h3 { font-size: .95rem; margin: .6rem 0 .1rem; }

@@ -24,6 +24,8 @@ export const stampKit = (stamp: string | undefined) => /\|runtime (\d+\.\d+\.\d+
 export const oldKit = (stamp: string | undefined) => { const v = stampKit(stamp); return v && compareVersions(v, KIT_VERSION) < 0 ? v : ''; };
 /** The first Story Kit; a mod using nothing newer needs this one. */
 export const FIRST_KIT = '0.1.0';
+/** Where players get the kit and its install steps: this site is for making mods (README, release notes and zip READMEs say the same). */
+export const NEXUS_KIT = 'https://www.nexusmods.com/suzerain/mods/22';
 
 export interface KitFeature {
   /** The first Story Kit with it. */

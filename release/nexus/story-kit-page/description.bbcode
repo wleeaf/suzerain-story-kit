@@ -37,29 +37,49 @@ The first images in the gallery come from [i]The Silent Bell[/i], a small showca
 [*][b]Forms, not code.[/b] Every kind of content above has its own form, with a preview of how the game shows it.
 [*][b]Pick from your own game.[/b] Once you start the game with the kit, the editor can read a list of your game's characters, places, turns and values. Every box that asks for one of them lets you browse or search the list.
 [*][b]Try it on the spot.[/b] Play a conversation in the browser and see each value it changes. A problems list shows what would stop the game from using a part of your mod.
-[*][b]Then play it in the game.[/b] Download your mod as a zip, or let the editor save it straight into [font=Courier New]StoryMods[/font] in browsers that allow it, such as Chrome and Edge. Any released mod opens in the editor again from its zip.
+[*][b]Then play it in the game.[/b] Download your mod as a zip and extract it into the game folder, like any story mod. Any released mod opens in the editor again from its zip.
 [*][b]Learn as you go.[/b] 50 short lessons take you from naming your mod to seeing it in the game. Most of them end with a finished example that is added to your mod.
 [/list]
+[b]To start making mods:[/b] install the kit (see Install below) and start the game once. Then open [url=https://storykit.wleeaf.dev]storykit.wleeaf.dev[/url]; its Set up page connects the editor to your game.
 When you publish a story mod, list the Suzerain Story Kit as a requirement.
 [center][img]{IMG:gallery-01-change-a-conversation}[/img][/center]
 
 [img]{IMG:header-install}[/img]
-[b]The easiest way is the step-by-step [url=https://storykit.wleeaf.dev/#/setup]Set up guide[/url] on the website.[/b] It covers Windows, Linux and Steam Deck, and checks each step with you. The short version:
+You install the kit once. After that, every story mod is a zip you extract into the same folder.
 
 [b]Windows[/b]
 [list=1]
-[*]Close the game. [b]If you have MelonLoader or Zille War 3.1 installed, remove them first.[/b] The README in the zip lists what to delete. Your Zille War 3.1 saves carry over.
-[*]In Steam, right-click Suzerain > Manage > Browse local files.
+[*]Download the Suzerain Story Kit from the Files tab.
+[*]Close the game. [b]If you have MelonLoader or The Zille War 1.5 installed, remove them first.[/b] The README in the zip lists what to delete. Your 1.5 saves carry over.
+[*]Open the game folder: in Steam, right-click Suzerain > Manage > Browse local files. It is usually:
+[code]C:\Program Files (x86)\Steam\steamapps\common\Suzerain[/code]
 [*]Extract everything in the zip into that folder. [font=Courier New]version.dll[/font] should end up next to [font=Courier New]Suzerain.exe[/font], with the [font=Courier New]KitLoader[/font] and [font=Courier New]StoryMods[/font] folders beside it.
-[*]Extract each story mod's zip into the same folder.
 [*]Start the game. The first start takes one to two minutes longer while KitLoader prepares itself from your own copy of the game. This happens once, and once more after a game update.
+[*]For each story mod, extract its zip into the same game folder.
 [/list]
+
 [b]Linux and Steam Deck (Proton)[/b]
-Do the same steps. Before you start the game, open Steam, right-click Suzerain > Properties > General > Launch Options, and enter:
+[list=1]
+[*]On Steam Deck, switch to Desktop Mode first.
+[*]Do the Windows steps above. The game folder is usually:
+[code]~/.local/share/Steam/steamapps/common/Suzerain[/code]
+In Steam, right-click Suzerain > Manage > Browse local files opens it.
+[*]Before you start the game, open Steam, right-click Suzerain > Properties > General > Launch Options, and enter:
 [code]WINEDLLOVERRIDES="version=n,b" %command%[/code]
-Without it, Proton ignores [font=Courier New]version.dll[/font] and the game starts without mods. On Steam Deck, install in Desktop Mode, then play in Game Mode.
+Without it, Proton ignores [font=Courier New]version.dll[/font] and the game starts without mods.
+[*]On Steam Deck, go back to Game Mode to play.
+[/list]
 
 [b]Is it working?[/b] The main menu shows [i]Suzerain Story Kit 0.3.0[/i] in the top-left corner. [font=Courier New]KitLoader.log[/font] in the game folder says "Mods are running.", and [font=Courier New]StoryMods\load-report.json[/font] says what each story mod loaded. If something goes wrong, KitLoader writes the reason to its log and the game starts without mods.
+
+[b]Updating the kit[/b]
+[list=1]
+[*]Close the game.
+[*]Download the new version from the Files tab.
+[*]Extract it into the game folder, as when you installed it. When you're asked about files that already exist, replace them.
+[*]Start the game once. The main menu shows the new version.
+[/list]
+Your story mods, your saves and the launch option stay as they are.
 
 [spoiler]
 [b]Uninstall[/b]
@@ -73,7 +93,7 @@ Close the game. Delete these from the game folder: [font=Courier New]version.dll
 [*][b]Not available on macOS[/b]: the Mac version of Suzerain can't load KitLoader. Consoles and mobile can't load mods.
 [*][b]Manual install only[/b] (no Vortex).
 [*][b]DLC:[/b] the kit doesn't need any, but a story mod might. For example, The Zille War needs Kingdom of Rizia.
-[*][b]Other mod loaders:[/b] remove MelonLoader and the old Zille War 3.1 first. The kit replaces both.
+[*][b]Other mod loaders:[/b] remove MelonLoader and The Zille War 1.5 first. The kit replaces both.
 [/list]
 
 [img]{IMG:header-safety}[/img]

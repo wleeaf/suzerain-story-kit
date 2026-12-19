@@ -6,13 +6,15 @@ Suzerain belongs to Torpor Games. This package contains none of the game's
 files, and it never touches the store, DLC ownership, purchases or ads. It is
 free: if anyone asks you to pay for it, it did not come from us.
 
-INSTALLING: START WITH THE WEBSITE
-The easiest way to install is the step-by-step guide on the kit's website:
-    https://storykit.wleeaf.dev  ->  Set up
-        (direct link: https://storykit.wleeaf.dev/#/setup)
-It walks you through each step with pictures and checks, on Windows, Linux
-and Steam Deck. The same site has the editor for making your own story mods.
-The short version is below, under "INSTALL", in case you can't open the site.
+PLAYING STORY MODS
+The install steps are below, under INSTALL. The same steps, and every new
+version of the kit, are on its Nexus Mods page:
+    https://www.nexusmods.com/suzerain/mods/22
+
+MAKING YOUR OWN STORY MODS
+Use the editor at https://storykit.wleeaf.dev. Install the kit first (it
+is how you test your mod in the game); the site's Set up page then connects
+the editor to your game.
 
 WHAT IS IN THIS ZIP
 - version.dll and the KitLoader folder: KitLoader 0.1.0, the kit's own small
@@ -47,9 +49,7 @@ REQUIREMENTS
 - Windows 10 or 11 (x64), or Linux / Steam Deck through Proton.
 - A story mod may need a DLC; The Zille War needs Kingdom of Rizia.
 
-INSTALL (WINDOWS), SHORT VERSION
-The website's Set up guide (see the top of this file) has the same steps in
-more detail.
+INSTALL (WINDOWS)
 1. Close the game. If you have MelonLoader or Zille War 3.1 installed, remove
    them first: see "IF YOU HAVE MELONLOADER OR ZILLE WAR 3.1" below.
 2. In Steam, right-click Suzerain > Manage > Browse local files.

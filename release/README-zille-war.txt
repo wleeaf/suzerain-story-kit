@@ -17,10 +17,11 @@ and it contains none of the game's files.
 
 REQUIREMENTS
 - Suzerain 4.0 on Steam, with the Kingdom of Rizia DLC.
-- The Suzerain Story Kit 0.1.0 (a separate download, required), installed in
-  the game folder. The Set up guide on its website walks you through it:
-  https://storykit.wleeaf.dev/#/setup (Windows, Linux and Steam Deck; its
-  README has the same steps in short).
+- The Suzerain Story Kit 0.1.0 or later (a separate download, required),
+  installed in the game folder. Get it, with its install steps for Windows,
+  Linux and Steam Deck, from its Nexus Mods page:
+  https://www.nexusmods.com/suzerain/mods/22
+  New versions of The Zille War are on https://www.nexusmods.com/suzerain/mods/20
 
 INSTALL
 1. If you have MelonLoader or Zille War 3.1 installed, remove them first (the
@@ -74,5 +75,6 @@ licence does not cover this mod.) Suzerain and its characters belong to
 Torpor Games.
 
 BUGS AND FEEDBACK
-Please report them with what happened, the turn, KitLoader.log and
-StoryMods\load-report.json.
+Please report them in the Bugs or Posts tab of
+https://www.nexusmods.com/suzerain/mods/20, with what happened, the turn,
+KitLoader.log and StoryMods\load-report.json.

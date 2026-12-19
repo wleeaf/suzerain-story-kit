@@ -1,7 +1,15 @@
 # Suzerain Story Kit
 
-An open modding kit for Suzerain 4.0 and later. Players install it once to play story mods; writers make mods in the
-editor at **https://storykit.wleeaf.dev**, which also has the player's setup guide and the download.
+An open modding kit for Suzerain 4.0 and later.
+
+| I want to… | Go to |
+| --- | --- |
+| **Play story mods** (install or update the kit) | **[Suzerain Story Kit on Nexus Mods](https://www.nexusmods.com/suzerain/mods/22)**: the download and the install steps for Windows, Linux and Steam Deck |
+| **Make a story mod** | **[storykit.wleeaf.dev](https://storykit.wleeaf.dev)**, the editor: its Set up page connects it to your game, and its lessons start from nothing |
+| Read or build the code | this repository (below) |
+
+This repository is for the code. It has no install guide of its own, so the steps never drift apart; the same zip is
+attached to each [release](https://github.com/wleeaf/suzerain-story-kit/releases) as a mirror.
 
 1. **Runtime** (`runtime/`): one code mod for [KitLoader](https://github.com/wleeaf/suzerain-kitloader) (our own loader; the two ship together as the Suzerain Story Kit), that loads data mods from `<game>/StoryMods` into the game's own
    database (Veins), so the game treats mod content as its own. No game files are shipped, and nothing touches the
