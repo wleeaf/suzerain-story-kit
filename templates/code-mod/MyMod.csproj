@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- For your code editor only: with this file, VS Code (C# Dev Kit), Visual Studio or Rider complete the Story Kit API
+       and the game's code as you type, and `dotnet build` checks the code without starting the game. The game ignores
+       this file: it compiles code/ itself. It expects the mod in StoryMods/<your mod>/ in the game folder, with the
+       Story Kit 0.4.0 or newer installed; anywhere else, set GameDir to the game folder. -->
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">$(MSBuildThisFileDirectory)../..</GameDir>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>11</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <NoWarn>$(NoWarn);CS1701;CS1702</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="code/**/*.cs" Exclude="code/bin/**;code/obj/**" />
+    <!-- What the game puts in scope for every mod. -->
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Text" />
+    <Using Include="StoryKit" />
+    <Reference Include="$(GameDir)/KitLoader/Mods/libs/StoryKit.Api.dll" Private="false" />
+    <!-- Past the API: the game's own code and Harmony. -->
+    <Reference Include="$(GameDir)/KitLoader/Interop/*.dll" Private="false" />
+    <Reference Include="$(GameDir)/KitLoader/core/0Harmony.dll" Private="false" />
+    <Reference Include="$(GameDir)/KitLoader/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GameDir)/KitLoader/core/Il2CppInterop.Common.dll" Private="false" />
+    <!-- Libraries the mod brings. -->
+    <Reference Include="code/*.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="StoryKitCheck" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(GameDir)/KitLoader/Mods/libs/StoryKit.Api.dll')">
+    <Error Text="The Story Kit isn't found in $(GameDir): put the mod in StoryMods/ in the game folder (with the Story Kit 0.4.0 or newer), or build with -p:GameDir=&quot;path to the game folder&quot;." />
+  </Target>
+</Project>

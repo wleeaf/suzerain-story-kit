@@ -25,7 +25,7 @@ public abstract class StoryCode
     public ModInfo Mod { get; internal set; }
 
     /// <summary>Writes to the game's log (KitLoader's log file), marked with the mod's name.</summary>
-    public Log Log { get; internal set; }
+    public ModLog Log { get; internal set; }
 
     /// <summary>Once, when the game has loaded its database (with every story mod's data in it), before the main menu.
     /// Subscribe to <see cref="Story"/>'s events and read <see cref="Settings"/> here.</summary>
@@ -57,10 +57,10 @@ public sealed class ModInfo
 }
 
 /// <summary>A mod's log: lines go to the game's log, marked with the mod's name.</summary>
-public sealed class Log
+public sealed class ModLog
 {
     readonly Action<int, string> _write;
-    internal Log(Action<int, string> write) => _write = write;
+    internal ModLog(Action<int, string> write) => _write = write;
 
     /// <summary>A line of information.</summary>
     public void Info(string message) => _write(0, message);

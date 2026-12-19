@@ -4,6 +4,8 @@ using ModKit.Runtime;
 using StoryKit;
 
 // Story mods' code without the game: compile, cache, load, the fence, and every API call against a stand-in game.
+// "examples <game>/KitLoader": compiles every mod in examples/ against the API, .NET and the game's code, as the game does.
+if (args.Length >= 1 && args[0] == "examples") return Examples.Run(args.Length > 1 ? args[1] : null);
 int failures = 0, checks = 0;
 void Check(bool ok, string what) { checks++; if (!ok) { failures++; Console.WriteLine("FAIL " + what); } else if (Environment.GetEnvironmentVariable("VERBOSE") == "1") Console.WriteLine("ok   " + what); }
 
@@ -75,7 +77,7 @@ Story.Fragments = game;
 var logLines = new List<string>();
 var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(restamped.Dll);
 var info = new ModInfo("loan-mod", "Loan Mod", "1.0.0", good);
-var log = new Log((l, s) => logLines.Add($"{l} {s}"));
+var log = new ModLog((l, s) => logLines.Add($"{l} {s}"));
 var owner = new Owner(info, log);
 KitCore.Owners[asm] = owner;
 var type = asm.GetType("Loan");
@@ -99,6 +101,8 @@ game.Vars["BaseGame.GovernmentBudget"] = 10.0;
 Story.FireDecisionFinished(decision);
 Check(game.Vars.TryGetValue("MyMod.LoanTaken", out var lt) && lt is true, "Vars.Set from a decision handler");
 Check(game.Vars["BaseGame.GovernmentBudget"] is 12.0, "Vars.Add");
+Check(logLines.Count(l => l.StartsWith("1 Vars.Set(\"MyMod.LoanTaken\")") && l.Contains("saves won't keep it")) == 1
+      && !logLines.Any(l => l.Contains("GovernmentBudget")), "setting an undeclared variable warns the mod once; a declared one doesn't");
 Check(game.Slots.TryGetValue("loan-mod", out var slot) && slot.Contains("[50]"), "Saved.Set writes the mod's slot: " + slot);
 Story.FireDecisionFinished(decision);
 Check(game.Slots["loan-mod"].Contains("[50,50]"), "Saved.Get reads it back and adds to it");
@@ -122,7 +126,7 @@ var rt = CodeCompiler.Build("throw-mod", thrower, Sources(thrower), new List<str
 Check(rt.Ok, "the throwing mod compiles");
 var tasm = AssemblyLoadContext.Default.LoadFromAssemblyPath(rt.Dll);
 var tlog = new List<string>();
-var towner = new Owner(new ModInfo("throw-mod", "Throw Mod", "1", thrower), new Log((l, s) => tlog.Add(s)));
+var towner = new Owner(new ModInfo("throw-mod", "Throw Mod", "1", thrower), new ModLog((l, s) => tlog.Add(s)));
 KitCore.Owners[tasm] = towner;
 string disabledWhy = null;
 KitCore.OnDisabled = (o, where, msg) => disabledWhy = $"{o.Mod.Id} {where}";
@@ -165,6 +169,8 @@ sealed class FakeGame : IGame, IFragments
     public int Turn => 3;
     public int StepNo => 1;
     public bool HasVar(string name) => Vars.ContainsKey(name);
+    public readonly HashSet<string> Declared = new() { "BaseGame.GovernmentBudget" };
+    public bool IsDeclared(string name) => Declared.Contains(name);
     public object GetVar(string name) => Vars.TryGetValue(name, out var v) ? v : null;
     public void SetVar(string name, object value) => Vars[name] = value;
     public void Run(string code) { }
@@ -177,4 +183,35 @@ sealed class FakeGame : IGame, IFragments
     public bool Enable(string name) { Enabled.Add(name); return true; }
     public bool IsDone(string name) => false;
     public bool IsWaiting(string name) => false;
+}
+
+static class Examples
+{
+    public static int Run(string kitLoader)
+    {
+        var refs = new List<string> { typeof(StoryCode).Assembly.Location };
+        refs.AddRange(((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator).Where(p => !Path.GetFileName(p).StartsWith("Microsoft.CodeAnalysis")));
+        if (kitLoader != null)
+        {
+            refs.AddRange(Directory.GetFiles(Path.Combine(kitLoader, "Interop"), "*.dll").OrderBy(p => p, StringComparer.Ordinal));
+            foreach (var n in new[] { "0Harmony", "Il2CppInterop.Runtime", "Il2CppInterop.Common", "KitLoader.Api" })
+                if (File.Exists(Path.Combine(kitLoader, "core", n + ".dll"))) refs.Add(Path.Combine(kitLoader, "core", n + ".dll"));
+        }
+        var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../examples"));
+        var cache = Path.Combine(Path.GetTempPath(), "storykit-examples-" + Environment.ProcessId);
+        int bad = 0;
+        foreach (var mod in Directory.GetDirectories(dir).OrderBy(d => d, StringComparer.Ordinal))
+        {
+            var code = Path.Combine(mod, "code");
+            if (!Directory.Exists(code)) continue;
+            var sources = Directory.GetFiles(code, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal).ToList();
+            var r = CodeCompiler.Build(Path.GetFileName(mod), mod, sources, new List<string>(), refs, cache, "examples");
+            Console.WriteLine($"{(r.Ok ? "ok  " : "FAIL")} {Path.GetFileName(mod)} ({sources.Count} file(s), {r.Milliseconds} ms)");
+            foreach (var e in r.Errors) Console.WriteLine("     " + e);
+            foreach (var w in r.Warnings) Console.WriteLine("     warning " + w);
+            if (!r.Ok) bad++;
+        }
+        try { Directory.Delete(cache, true); } catch { }
+        return bad == 0 ? 0 : 1;
+    }
 }

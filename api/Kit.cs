@@ -13,6 +13,8 @@ internal interface IGame
     int StepNo { get; }
     string Pack { get; }
     bool HasVar(string name);
+    /// <summary>Whether the game's data declares the variable (saves keep only declared ones).</summary>
+    bool IsDeclared(string name);
     object GetVar(string name);
     void SetVar(string name, object value);
     void Run(string code);
@@ -28,13 +30,13 @@ internal interface IGame
 internal sealed class Owner
 {
     public readonly ModInfo Mod;
-    public readonly Log Log;
+    public readonly ModLog Log;
     public int Errors;
     public bool Disabled;
     /// <summary>After this many exceptions the mod's code is switched off for the session.</summary>
     public const int MaxErrors = 5;
 
-    public Owner(ModInfo mod, Log log) { Mod = mod; Log = log; }
+    public Owner(ModInfo mod, ModLog log) { Mod = mod; Log = log; }
 
     /// <summary>An exception from the mod's code: logged with where it happened; the mod is switched off after
     /// <see cref="MaxErrors"/>, or at once when <paramref name="fatal"/>.</summary>

@@ -14,6 +14,8 @@ StoryMods/early-loan/
 Use the editor for the story (conversations, decisions, events, variables) and code for what the story's own rules
 can't say: logic across turns, numbers worked out, saved lists, keyboard shortcuts, reading lines as they appear.
 
+The [examples](../examples) are community mods ported to the kit, each showing one way of working.
+
 ## The smallest mod with code
 
 `code/Hello.cs`:
@@ -30,6 +32,14 @@ public class Hello : StoryCode
 
 Start the game; the line appears in `KitLoader.log` in the game folder. `System`, `System.Collections.Generic`,
 `System.Linq`, `System.Text` and `StoryKit` are always in scope.
+
+## Writing it in a code editor
+
+Any text editor works: save the file and start the game. For completion as you type and error checks without starting
+the game, copy [templates/code-mod](../templates/code-mod) to `StoryMods/<your mod>/` in the game folder and open
+that folder in VS Code (with the C# Dev Kit), Visual Studio or Rider. Its `MyMod.csproj` points at the Story Kit API and
+the game's code in the game folder; `dotnet build` there checks the code the way the game will compile it. The game
+ignores the project file and the `bin/` and `obj/` folders the build makes.
 
 ## How it runs
 
@@ -57,7 +67,7 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 | `Start()` | Once, when the game's database (with every mod's data) is loaded. Subscribe to events here. |
 | `Update()` | Every frame from the main menu on. Keep it light. |
 | `Mod` | `Id`, `Name`, `Version`, `Folder`, `File("data/notes.txt")` |
-| `Log` | `Info`, `Warn`, `Error`: lines in `KitLoader.log`, marked with the mod's id |
+| `Log` (a `ModLog`) | `Info`, `Warn`, `Error`: lines in `KitLoader.log`, marked with the mod's id |
 
 ### Story: where the player is, and what happens
 

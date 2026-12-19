@@ -59,7 +59,10 @@ public static class Vars
 
     /// <summary>Sets a variable (a bool, a number or a text), as an instruction in the game's script would. The game's
     /// rules that watch it are checked at the game's next step, as after any instruction.</summary>
-    public static void Set(string name, object value)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static void Set(string name, object value) => Write(System.Reflection.Assembly.GetCallingAssembly(), name, value);
+
+    static void Write(System.Reflection.Assembly caller, string name, object value)
     {
         if (string.IsNullOrEmpty(name)) throw new ArgumentException("a variable needs a name", nameof(name));
         if (!(KitCore.Game?.InGame ?? false)) throw new InvalidOperationException($"Vars.Set(\"{name}\"): there is no game running (variables exist only in a game).");
@@ -73,13 +76,23 @@ public static class Vars
             _ => throw new ArgumentException($"Vars.Set(\"{name}\"): a {value.GetType().Name} can't be a variable (use a bool, a number or a text).", nameof(value)),
         };
         KitCore.G.SetVar(name, v);
+        if (!KitCore.G.IsDeclared(name))
+        {
+            var owner = KitCore.OwnerOf(caller);
+            lock (Undeclared)
+                if (owner != null && Undeclared.Add(name))
+                    owner.Log.Warn($"Vars.Set(\"{name}\"): the game's data doesn't declare this variable, so saves won't keep it. Declare it in the editor (Variables), or keep the mod's own data with Saved.");
+        }
     }
 
+    static readonly System.Collections.Generic.HashSet<string> Undeclared = new();
+
     /// <summary>Adds to a number variable (<c>Vars.Add("BaseGame.Budget", -5)</c>) and gives the new value.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static double Add(string name, double amount)
     {
         var v = Number(name) + amount;
-        Set(name, v);
+        Write(System.Reflection.Assembly.GetCallingAssembly(), name, v);
         return v;
     }
 }

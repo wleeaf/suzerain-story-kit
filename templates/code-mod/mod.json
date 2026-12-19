@@ -1,0 +1,9 @@
+{
+ "id": "my-mod",
+ "name": "My Mod",
+ "version": "0.1.0",
+ "format": 1,
+ "api": 1,
+ "requiresKit": "0.4.0",
+ "description": "What the mod does, in a sentence or two."
+}

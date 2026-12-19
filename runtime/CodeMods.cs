@@ -102,13 +102,20 @@ static class CodeMods
         catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
         foreach (var e in Entries) Load(e);
         HooksFor(Entries.Count > 0);
+        // The saved-data variables the merge declared: the game keeps only declared variables in its saves.
+        try
+        {
+            var missing = Entries.Where(e => e.Owner != null && !e.Owner.Disabled).Select(e => GameBridge.SlotOf(e.Mod.Id)).Where(n => !GameBridge.Declared(n)).ToList();
+            if (missing.Count > 0) Plugin.Log.Error($"Story code: the game didn't take the saved-data variable(s) {string.Join(", ", missing)}; saved data lasts only until the game closes.");
+        }
+        catch (Exception x) { Plugin.Log.Warning("Story code: saved data check: " + x.Message); }
     }
 
     static void Load(Entry e)
     {
         var m = e.Mod;
         var info = new ModInfo(m.Id, m.Name, m.Version, m.Dir);
-        var log = new Log((level, text) =>
+        var log = new ModLog((level, text) =>
         {
             var line = $"[{m.Id}] {text}";
             if (level == 2) Plugin.Log.Error(line); else if (level == 1) Plugin.Log.Warning(line); else Plugin.Log.Msg(line);
@@ -233,7 +240,27 @@ static class CodeMods
         while (before >= 0 && char.IsWhiteSpace(json[before])) before--;
         var insert = before >= 0 && json[before] == '[' ? sb.ToString(1, sb.Length - 1) : sb.ToString();
         db.Set("_Variables", json.Substring(0, end) + insert + json.Substring(end));
+        // A save keeps only the variables of its story pack's variable sets: StoryKit_Saved joins every pack's.
+        if (!SaveSetInPacks(db)) { Plugin.Log.Error("Story code: the game's story packs couldn't be read; saved data won't be kept."); return; }
         Plugin.Log.Msg($"Story code: saved-data variables declared for {Entries.Count} mod(s).");
+    }
+
+    /// <summary>Adds StoryKit_Saved to every story pack's VariableSets (the variable families its saves keep).</summary>
+    internal static bool SaveSetInPacks(IDatabaseTexts db)
+    {
+        if (!db.Has("_StoryPacks")) return false;
+        if (System.Text.Json.Nodes.JsonNode.Parse(db.Get("_StoryPacks"))?["items"] is not System.Text.Json.Nodes.JsonArray packs) return false;
+        bool changed = false;
+        foreach (var p in packs)
+        {
+            if (p is not System.Text.Json.Nodes.JsonObject o) continue;
+            if (o["VariableSets"] is not System.Text.Json.Nodes.JsonArray sets) o["VariableSets"] = sets = new System.Text.Json.Nodes.JsonArray();
+            if (sets.Any(x => x?.GetValue<string>() == GameBridge.SavedSet)) continue;
+            sets.Add(GameBridge.SavedSet);
+            changed = true;
+        }
+        if (changed) db.Set("_StoryPacks", packs.Parent!.ToJsonString());
+        return true;
     }
 
     /// <summary>A fixed id for a mod's saved-data variable (the game's variables have GUIDs).</summary>

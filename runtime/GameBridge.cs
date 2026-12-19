@@ -32,6 +32,8 @@ sealed class GameBridge : IGame, IFragments, IInput
 
     // ---- Variables ----
 
+    public bool IsDeclared(string name) => Declared(name);
+
     public bool HasVar(string name)
     {
         if (string.IsNullOrEmpty(name)) return false;
@@ -176,7 +178,13 @@ sealed class GameBridge : IGame, IFragments, IInput
 
     // ---- Saved data: one text variable per mod, declared when the database is merged (CodeMods.DeclareSaveSlots) ----
 
-    public static string SlotOf(string modId) => "StoryKit_Saved." + CodeMods.SlotName(modId);
+    /// <summary>Whether the game's database declares a variable (only declared variables are kept in saves).</summary>
+    public static bool Declared(string name) { var vars = VeinsRuntimeManager.Variables; return vars != null && vars.ContainsKey(name); }
+
+    /// <summary>The variable set of the mods' saved data (added to every story pack's VariableSets).</summary>
+    public const string SavedSet = "StoryKit_Saved";
+
+    public static string SlotOf(string modId) => SavedSet + "." + CodeMods.SlotName(modId);
 
     public string SaveSlot(Owner owner)
     {
