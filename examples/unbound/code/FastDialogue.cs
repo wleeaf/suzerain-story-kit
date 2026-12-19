@@ -14,14 +14,10 @@ static class InstantTextPatch
     // switched off here too, as the text is about to show.
     static bool Prefix(ref float __result)
     {
-        try
-        {
-            __result = 0f;
-            TextAnimatorSettings.SetAppearancesActive(false);
-            if (!_logged) { _logged = true; Unbound.Logger.Info("Fast Dialogue: text shows at once, fade-ins are off."); }
-            return false;
-        }
-        catch (Exception e) { Unbound.Fail("Fast Dialogue", e); return true; }
+        __result = 0f;
+        TextAnimatorSettings.SetAppearancesActive(false);
+        if (!_logged) { _logged = true; Unbound.Logger.Info("Fast Dialogue: text shows at once, fade-ins are off."); }
+        return false;
     }
 }
 

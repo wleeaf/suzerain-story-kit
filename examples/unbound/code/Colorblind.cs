@@ -29,16 +29,12 @@ static class ColorblindSituationPatch
 {
     static void Prefix(SituationData situationData, ref Color textColor)
     {
-        try
+        textColor = ColorblindColors.Get(situationData.SituationSeverity switch
         {
-            textColor = ColorblindColors.Get(situationData.SituationSeverity switch
-            {
-                SituationData.SituationSeverityType.Low => ColorLevel.Good,
-                SituationData.SituationSeverityType.Medium => ColorLevel.Neutral,
-                _ => ColorLevel.Bad,
-            });
-        }
-        catch (Exception e) { Unbound.Fail("Colour-blind palette (situations)", e); }
+            SituationData.SituationSeverityType.Low => ColorLevel.Good,
+            SituationData.SituationSeverityType.Medium => ColorLevel.Neutral,
+            _ => ColorLevel.Bad,
+        });
     }
 }
 
@@ -49,17 +45,13 @@ static class ColorblindHUDTextStatPatch
 {
     static void Postfix(TemplateHUDTextStat __instance)
     {
-        try
-        {
-            var text = __instance.statValueText;
-            if (text == null) return;
-            var current = text.color;
-            if (current == __instance.red) text.color = ColorblindColors.Get(ColorLevel.Bad);
-            else if (current == __instance.yellow) text.color = ColorblindColors.Get(ColorLevel.Neutral);
-            else if (current == __instance.green) text.color = ColorblindColors.Get(ColorLevel.Good);
-            // black stays black
-        }
-        catch (Exception e) { Unbound.Fail("Colour-blind palette (top bar levels)", e); }
+        var text = __instance.statValueText;
+        if (text == null) return;
+        var current = text.color;
+        if (current == __instance.red) text.color = ColorblindColors.Get(ColorLevel.Bad);
+        else if (current == __instance.yellow) text.color = ColorblindColors.Get(ColorLevel.Neutral);
+        else if (current == __instance.green) text.color = ColorblindColors.Get(ColorLevel.Good);
+        // black stays black
     }
 }
 
@@ -70,19 +62,15 @@ static class ColorblindHUDStatPatch
 {
     static void Postfix(TemplateHUDStat __instance)
     {
-        try
-        {
-            var statText = __instance.statText;
-            if (statText == null) return;
-            // Only the stats the game colours with <color=#...> tags (the budget); the others (personal wealth) are left
-            // alone.
-            string text = statText.text;
-            if (text == null || !text.Contains("<color", StringComparison.OrdinalIgnoreCase)) return;
-            int value = __instance.GetCurrentValue();
-            var color = ColorblindColors.Get(value > 0 ? ColorLevel.Good : value < 0 ? ColorLevel.Bad : ColorLevel.Neutral);
-            statText.text = $"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{StripColorTags(text)}</color>";
-        }
-        catch (Exception e) { Unbound.Fail("Colour-blind palette (top bar amounts)", e); }
+        var statText = __instance.statText;
+        if (statText == null) return;
+        // Only the stats the game colours with <color=#...> tags (the budget); the others (personal wealth) are left
+        // alone.
+        string text = statText.text;
+        if (text == null || !text.Contains("<color", StringComparison.OrdinalIgnoreCase)) return;
+        int value = __instance.GetCurrentValue();
+        var color = ColorblindColors.Get(value > 0 ? ColorLevel.Good : value < 0 ? ColorLevel.Bad : ColorLevel.Neutral);
+        statText.text = $"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{StripColorTags(text)}</color>";
     }
 
     static string StripColorTags(string text)
@@ -105,12 +93,8 @@ static class ColorblindHUDPortraitStatPatch
 {
     static void Prefix(TemplateHUDPortraitStat __instance)
     {
-        try
-        {
-            __instance.positiveColor = ColorblindColors.Get(ColorLevel.Good);
-            __instance.zeroColor = ColorblindColors.Get(ColorLevel.Neutral);
-            __instance.negativeColor = ColorblindColors.Get(ColorLevel.Bad);
-        }
-        catch (Exception e) { Unbound.Fail("Colour-blind palette (portrait meter)", e); }
+        __instance.positiveColor = ColorblindColors.Get(ColorLevel.Good);
+        __instance.zeroColor = ColorblindColors.Get(ColorLevel.Neutral);
+        __instance.negativeColor = ColorblindColors.Get(ColorLevel.Bad);
     }
 }

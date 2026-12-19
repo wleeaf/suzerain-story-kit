@@ -20,18 +20,15 @@ static class CameraEdgePanPatch
 
     static void Prefix(MapScroller __instance)
     {
-        try
-        {
-            if (!_border.TryGetValue(__instance.Pointer, out float border)) _border[__instance.Pointer] = border = __instance.screenBorderPercentage;
-            __instance.screenBorderPercentage = Unbound.EdgePan == MapPanMode.disabled || OutOfWindow() ? -1f : border;
-        }
-        catch (Exception e) { Unbound.Fail("Fix Camera Edge Pan", e); }
+        if (!_border.TryGetValue(__instance.Pointer, out float border)) _border[__instance.Pointer] = border = __instance.screenBorderPercentage;
+        __instance.screenBorderPercentage = Unbound.EdgePan == MapPanMode.disabled || OutOfWindow() ? -1f : border;
     }
 
     static bool OutOfWindow()
     {
-        // Not the active window (Alt-Tab). The real focus: with Run In Background the game is told it always has it.
-        if (!Background.RealFocus()) return true;
+        // Not the active window (Alt-Tab). Game.Focused is the real state: with Run In Background the game is told it
+        // always has the focus.
+        if (!Game.Focused) return true;
         // On Windows (and Proton) the cursor can be on a second monitor without a click; Unity clamps the position it
         // reports to the window's edge, so ask Windows.
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || !GetCursorPos(out var p)) return false;
@@ -62,13 +59,9 @@ static class DotaCameraPressedPatch
 {
     static bool Prefix(ButtonControl __instance, ref bool __result)
     {
-        try
-        {
-            if (MiddleMouse.Right == IntPtr.Zero || __instance.Pointer != MiddleMouse.Right || MiddleMouse.Middle == null || !MiddleMouse.Middle.isPressed) return true;
-            __result = true;
-            return false;
-        }
-        catch (Exception e) { Unbound.Fail("Dota Camera", e); return true; }
+        if (MiddleMouse.Right == IntPtr.Zero || __instance.Pointer != MiddleMouse.Right || MiddleMouse.Middle == null || !MiddleMouse.Middle.isPressed) return true;
+        __result = true;
+        return false;
     }
 }
 
@@ -78,13 +71,9 @@ static class DotaCameraPressedThisFramePatch
 {
     static bool Prefix(ButtonControl __instance, ref bool __result)
     {
-        try
-        {
-            if (MiddleMouse.Right == IntPtr.Zero || __instance.Pointer != MiddleMouse.Right || MiddleMouse.Middle == null || !MiddleMouse.Middle.wasPressedThisFrame) return true;
-            __result = true;
-            return false;
-        }
-        catch (Exception e) { Unbound.Fail("Dota Camera", e); return true; }
+        if (MiddleMouse.Right == IntPtr.Zero || __instance.Pointer != MiddleMouse.Right || MiddleMouse.Middle == null || !MiddleMouse.Middle.wasPressedThisFrame) return true;
+        __result = true;
+        return false;
     }
 }
 
@@ -95,12 +84,8 @@ static class CameraZoomOutPatch
 {
     static void Prefix(ref float zoomMax)
     {
-        try
-        {
-            float was = zoomMax;
-            zoomMax *= Unbound.ZoomOutMultiplier;
-            Unbound.Logger.Info($"Wide Angle Lens: zoom out to {zoomMax:0.##} (the map's own {was:0.##}).");
-        }
-        catch (Exception e) { Unbound.Fail("Wide Angle Lens", e); }
+        float was = zoomMax;
+        zoomMax *= Unbound.ZoomOutMultiplier;
+        Unbound.Logger.Info($"Wide Angle Lens: zoom out to {zoomMax:0.##} (the map's own {was:0.##}).");
     }
 }

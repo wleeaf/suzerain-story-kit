@@ -8,6 +8,9 @@
 // The lambdas are found by name at run time, not called directly: their compiler-made names (_OnFinish_b__49_1) change
 // with any change to the game's code, and a name that is gone should cost only its popup (it is then shown as usual),
 // not the whole mod, as a compile error would.
+//
+// The prefixes are applied by hand (one per popup), so they are marked [HarmonyPrefix]: the kit fences marked methods
+// as it fences a [HarmonyPatch] class's, and an exception in one shows the popup as usual.
 using System.Reflection;
 using HarmonyLib;
 using Il2Cpp;
@@ -57,17 +60,14 @@ static class ConfirmSkip
         Unbound.Logger.Info($"Yes I'm Sure ({Unbound.YesImSure}): skips {string.Join(", ", done)}.");
     }
 
+    [HarmonyPrefix]
     static bool SkipPrefix(object __instance, MethodBase __originalMethod)
     {
-        try
-        {
-            if (!_byMethod.TryGetValue(__originalMethod, out var t)) return true;
-            if (!Confirm(__instance, t)) return true;   // the player is never stuck: the popup shows
-            Unbound.Logger.Info($"Yes I'm Sure: confirmed the {t.Label} popup.");
-            Counters.Add(Counters.Popups);
-            return false;
-        }
-        catch (Exception e) { Unbound.Fail("Yes I'm Sure", e); return true; }
+        if (!_byMethod.TryGetValue(__originalMethod, out var t)) return true;
+        if (!Confirm(__instance, t)) return true;   // the player is never stuck: the popup shows
+        Unbound.Logger.Info($"Yes I'm Sure: confirmed the {t.Label} popup.");
+        Counters.Add(Counters.Popups);
+        return false;
     }
 
     // The Yes lambda is an instance method of the panel, or (when it uses nothing of the panel, like Quit) a method of
@@ -127,25 +127,24 @@ static class DecreeSignSkip
         catch (Exception e) { Unbound.Logger.Warn($"Yes I'm Sure: the decree sign popup can't be patched ({e.Message}); it shows as usual."); return false; }
     }
 
+    [HarmonyPrefix]
     static void SignClickPrefix() => _inSignClick = true;
 
     // A finalizer, not a postfix, so the flag is cleared even if OnSignClick throws.
+    [HarmonyFinalizer]
     static Exception SignClickFinalizer(Exception __exception) { _inSignClick = false; return __exception; }
 
+    [HarmonyPrefix]
     static bool SetupPrefix(ConfirmationPanel.ConfirmationPanelData confirmationPanelData)
     {
         if (!_inSignClick) return true;   // another popup
-        try
-        {
-            var confirm = confirmationPanelData?.buttonAction_2;
-            var captured = confirm?.m_target?.TryCast<DecreeDetailsPage.__c__DisplayClass14_0>();
-            if (captured == null) { Unbound.Logger.Warn("Yes I'm Sure: the decree sign popup's counsel state can't be read; it shows."); return true; }
-            if (captured.hasDecreeCounselConversation) return true;
-            confirm.Invoke();
-            Unbound.Logger.Info("Yes I'm Sure: confirmed the Decree sign popup.");
-            Counters.Add(Counters.Popups);
-            return false;
-        }
-        catch (Exception e) { Unbound.Fail("Yes I'm Sure (decree sign)", e); return true; }
+        var confirm = confirmationPanelData?.buttonAction_2;
+        var captured = confirm?.m_target?.TryCast<DecreeDetailsPage.__c__DisplayClass14_0>();
+        if (captured == null) { Unbound.Logger.Warn("Yes I'm Sure: the decree sign popup's counsel state can't be read; it shows."); return true; }
+        if (captured.hasDecreeCounselConversation) return true;
+        confirm.Invoke();
+        Unbound.Logger.Info("Yes I'm Sure: confirmed the Decree sign popup.");
+        Counters.Add(Counters.Popups);
+        return false;
     }
 }

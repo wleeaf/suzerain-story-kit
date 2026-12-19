@@ -7,7 +7,6 @@
 // this port speaks it itself with .NET's own pipes and System.Text.Json, and the mod needs no library at all. All pipe
 // work is on a background thread; the game's thread only hands over the latest text.
 using System.Buffers.Binary;
-using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -26,9 +25,15 @@ static class DiscordPresence
     static readonly JsonSerializerOptions _json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     static string _details, _state;
     static bool _dirty = true;
+    static volatile bool _quitting;
     static NamedPipeClientStream _pipe;
 
-    internal static void Start() => new Thread(Run) { IsBackground = true, Name = "unbound-discord" }.Start();
+    internal static void Start()
+    {
+        new Thread(Run) { IsBackground = true, Name = "unbound-discord" }.Start();
+        // Closing the pipe clears the status at once (Discord would notice the game gone only later).
+        Game.Quitting += () => { _quitting = true; Close(); };
+    }
 
     /// <summary>From the game: its rich presence text, "what, where, where" joined with ", ".</summary>
     internal static void FromGame(string action)
@@ -45,7 +50,7 @@ static class DiscordPresence
     static void Run()
     {
         bool toldMissing = false;
-        while (true)
+        while (!_quitting)
         {
             try
             {
@@ -78,6 +83,7 @@ static class DiscordPresence
             }
             catch (Exception e)
             {
+                if (_quitting) return;   // the game closed the pipe
                 Unbound.Logger.Warn($"Discord Rich Presence: lost Discord ({e.Message}); looking again in 30 s.");
                 Close();
                 Thread.Sleep(30000);
@@ -187,15 +193,10 @@ static class RichPresencePatches
     [HarmonyPatch(typeof(SteamRichPresenceManager), nameof(SteamRichPresenceManager.SetRichPresence), new[] { typeof(string) })]
     static void OnSetRichPresence(string action)
     {
-        try { if (!string.IsNullOrEmpty(action)) DiscordPresence.FromGame(action); }
-        catch (Exception e) { Unbound.Fail("Discord Rich Presence", e); }
+        if (!string.IsNullOrEmpty(action)) DiscordPresence.FromGame(action);
     }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(SteamRichPresenceManager), nameof(SteamRichPresenceManager.ClearRichPresence))]
-    static void OnClearRichPresence()
-    {
-        try { DiscordPresence.FromGame("Playing Suzerain"); }
-        catch (Exception e) { Unbound.Fail("Discord Rich Presence", e); }
-    }
+    static void OnClearRichPresence() => DiscordPresence.FromGame("Playing Suzerain");
 }

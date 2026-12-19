@@ -1,14 +1,12 @@
 // Run In Background: the game keeps running at full speed when it isn't the active window, and (muted) its sound is
-// muted meanwhile. The original's BackgroundMuteController MonoBehaviour got OnApplicationFocus; here Update watches the
-// window's real focus instead, read past this mod's own patch.
+// muted meanwhile. The original's BackgroundMuteController MonoBehaviour got OnApplicationFocus; here Game.FocusChanged
+// says the same. Game.Focused is the window's real state, so this mod's own patch below (the game is always told it has
+// the focus) doesn't hide it.
 using HarmonyLib;
 using UnityEngine;
 
 static class Background
 {
-    /// <summary>Set while this mod reads the real focus, so AlwaysFocusedPatch lets the true answer through.</summary>
-    internal static bool Bypass;
-    static bool? _focused;
     static bool _mutedByUs;
     static float _volume = 1f;
 
@@ -16,24 +14,17 @@ static class Background
     {
         // The original set this once at start-up; Update keeps it set in case something turns it off.
         Application.runInBackground = true;
-        Unbound.Logger.Info($"Run In Background: the window is {(RealFocus() ? "" : "not ")}active, and the game sees it as {(Application.isFocused ? "active" : "not active")}.");
-    }
-
-    /// <summary>Whether the game's window really is the active one.</summary>
-    internal static bool RealFocus()
-    {
-        Bypass = true;
-        try { return Application.isFocused; }
-        finally { Bypass = false; }
+        if (Unbound.RunInBackground == BackgroundRunMode.muted) Game.FocusChanged += Mute;
+        Unbound.Logger.Info($"Run In Background: the window is {(Game.Focused ? "" : "not ")}active, and the game sees it as {(Application.isFocused ? "active" : "not active")}.");
     }
 
     internal static void Update()
     {
         if (!Application.runInBackground) Application.runInBackground = true;
-        bool focused = RealFocus();
-        if (_focused == focused) return;
-        _focused = focused;
-        if (Unbound.RunInBackground != BackgroundRunMode.muted) return;
+    }
+
+    static void Mute(bool focused)
+    {
         if (!focused && !_mutedByUs)
         {
             _volume = AudioListener.volume;
@@ -52,8 +43,5 @@ static class Background
 [HarmonyPatch(typeof(Application), nameof(Application.isFocused), MethodType.Getter)]
 static class AlwaysFocusedPatch
 {
-    static void Postfix(ref bool __result)
-    {
-        if (!Background.Bypass) __result = true;
-    }
+    static void Postfix(ref bool __result) => __result = true;
 }

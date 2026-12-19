@@ -1,6 +1,6 @@
 // The Strange counters: popups skipped, lines fast-forwarded, reports and articles marked read, each with a rank. They
-// live in the settings file, as they lived in the original's config file, and are written there at most every 5 s.
-using UnityEngine;
+// live in the settings file, as they lived in the original's config file; Settings.Set may change them every frame, as
+// the kit writes the file a moment after the last change.
 
 static class Counters
 {
@@ -14,8 +14,6 @@ static class Counters
         "Strange Counter: map reports and news articles marked read with Read All Reports",
     };
     static readonly int[] _n = new int[3];
-    static bool _dirty;
-    static float _nextWrite;
 
     internal static void Load()
     {
@@ -33,17 +31,9 @@ static class Counters
         if (by <= 0) return;
         string before = Rank(_n[which]);
         _n[which] += by;
-        _dirty = true;
+        Settings.Set(Keys_[which], _n[which]);
         string after = Rank(_n[which]);
         if (after != before && Unbound.ShowStrangeRanks) Unbound.Logger.Info($"Strange: your {Items[which]} has reached a new rank: {after}!");
-    }
-
-    internal static void Flush()
-    {
-        if (!_dirty || Time.unscaledTime < _nextWrite) return;
-        _dirty = false;
-        _nextWrite = Time.unscaledTime + 5f;
-        for (int i = 0; i < _n.Length; i++) Settings.Set(Keys_[i], _n[i]);
     }
 
     static string Rank(int count) => count switch

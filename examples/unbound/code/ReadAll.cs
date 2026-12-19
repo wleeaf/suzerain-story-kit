@@ -1,5 +1,5 @@
 // Read All Reports: one key marks every waiting map report as done, another marks this turn's news articles as read.
-// The original's ReadAllController MonoBehaviour: its Update is this class's, its on-screen message is Notice's.
+// The original's ReadAllController MonoBehaviour: its Update is this class's, its on-screen message (OnGUI) is Ui.Notice.
 using Il2Cpp;
 using UnityEngine;
 
@@ -31,14 +31,14 @@ static class ReadAll
             }
         }
         Counters.Add(Counters.Reports, count);
-        Notice.Show($"Read All Reports: marked {count} map report(s) as done.");
+        Say($"Read All Reports: marked {count} map report(s) as done.");
         UnityEngine.Object.FindObjectOfType<TokenIndicatorPanel>()?.Setup();
     }
 
     static void Articles()
     {
         var newsPanel = UnityEngine.Object.FindObjectOfType<NewsPanel>();
-        if (newsPanel != null && !newsPanel.IsNewsEnabled) { Notice.Show("Read All Reports: this story has no news articles."); return; }
+        if (newsPanel != null && !newsPanel.IsNewsEnabled) { Say("Read All Reports: this story has no news articles."); return; }
         var news = EntityDataManager.NewsData;
         if (news == null) return;
         int turn = Story.Turn, count = 0;
@@ -51,7 +51,13 @@ static class ReadAll
             }
         }
         Counters.Add(Counters.Reports, count);
-        Notice.Show($"Read All Reports: marked {count} news article(s) as read.");
+        Say($"Read All Reports: marked {count} news article(s) as read.");
         newsPanel?.Setup();
+    }
+
+    static void Say(string text)
+    {
+        Unbound.Logger.Info(text);
+        Ui.Notice(text);
     }
 }

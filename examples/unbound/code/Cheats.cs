@@ -10,15 +10,11 @@ static class FakeCampaignCompletionPatch
 {
     static void Postfix(StoryPackDetails storyPackData, ref bool __result)
     {
-        try
-        {
-            if (storyPackData == null || __result) return;
-            // Sordland is always owned; a story pack is owned when it is purchased or playable. An unowned one is left
-            // alone, as the game could crash on it.
-            if (!storyPackData.IsSordland && !StoryPackStore.IsPurchased(storyPackData) && !StoryPackStore.IsPlayable(storyPackData)) return;
-            __result = true;
-        }
-        catch (Exception e) { Unbound.Fail("Torpor Mode Unlock", e); }
+        if (storyPackData == null || __result) return;
+        // Sordland is always owned; a story pack is owned when it is purchased or playable. An unowned one is left
+        // alone, as the game could crash on it.
+        if (!storyPackData.IsSordland && !StoryPackStore.IsPurchased(storyPackData) && !StoryPackStore.IsPlayable(storyPackData)) return;
+        __result = true;
     }
 }
 
@@ -29,12 +25,8 @@ static class ForceAchievementPatch
 {
     static void Prefix(string achievementID)
     {
-        try
-        {
-            if (string.IsNullOrEmpty(achievementID)) return;
-            new Achievement(achievementID).Trigger(true);
-            Unbound.Logger.Info($"Force Achievements: unlocked {achievementID}.");
-        }
-        catch (Exception e) { Unbound.Logger.Warn($"Force Achievements: {achievementID} could not be unlocked ({e.Message})."); }
+        if (string.IsNullOrEmpty(achievementID)) return;
+        new Achievement(achievementID).Trigger(true);
+        Unbound.Logger.Info($"Force Achievements: unlocked {achievementID}.");
     }
 }
