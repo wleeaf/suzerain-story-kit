@@ -1,6 +1,7 @@
 // The authoring model: what a writer edits. Compiled into the game's own database records by compile.ts.
 
 import { MUSIC_KEEP, MUSIC_USUAL } from './music.ts';
+import { cleanCodePath, type CodeFile } from './code.ts';
 
 export type VarType = 'Boolean' | 'Integer' | 'String';
 
@@ -124,6 +125,12 @@ export interface Mod {
   lang?: Record<string, Record<string, string>>;
   /** Uploaded music and sounds (lib/audio.ts), played as "mod:<id>/<name>". A project without any has none. */
   audio?: ModAudio[];
+  /** C# the game compiles when it starts (lib/code.ts, docs/code.md): code/<path> in the mod folder. A project without
+   *  any has none. */
+  code?: CodeFile[];
+  /** The library DLLs (code/*.dll) the mod's folder or zip had when it was opened here: the editor doesn't carry them,
+   *  so the Code page reminds the writer to keep them in the game folder. */
+  codeDlls?: string[];
 }
 
 export interface ModImage { name: string; w: number; h: number; /** the PNG file, base64 */ data: string }
@@ -158,7 +165,7 @@ export function folderTies(mod: Mod): { memory: string[]; pictures: number; audi
     else if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
-  walk([mod.variables, mod.conversations, mod.items]);
+  walk([mod.variables, mod.conversations, mod.items, (mod.code ?? []).map(f => f.text)]);
   return { memory: [...memory].sort(), pictures: mod.images?.length ?? 0, audio: mod.audio?.length ?? 0 };
 }
 
@@ -294,6 +301,11 @@ export function migrateMod(m: any): Mod {
       .map((a: any) => ({ name: a.name, ext: a.ext === 'wav' ? 'wav' : 'ogg', channels: Number(a.channels) || 0, rate: Number(a.rate) || 0, secs: Number(a.secs) || 0,
         bytes: Number(a.bytes) || 0, data: typeof a.data === 'string' ? a.data : '' }));
   }
+  if (m.code != null) {
+    m.code = list(m, 'code').filter((f: any) => f && typeof f === 'object' && typeof f.path === 'string')
+      .map((f: any) => ({ path: cleanCodePath(f.path), text: typeof f.text === 'string' ? f.text : '' }));
+  }
+  if (m.codeDlls != null) m.codeDlls = list(m, 'codeDlls').filter((d: any) => typeof d === 'string' && d);
   // Entries that aren't objects (a null a hand edit left, say) are dropped: everything after reads their fields.
   const objects = (o: any, k: string) => (o[k] = list(o, k).filter((x: any) => x && typeof x === 'object' && !Array.isArray(x)));
   for (const v of objects(m, 'variables')) {

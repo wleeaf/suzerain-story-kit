@@ -15,6 +15,7 @@ import { RECORD_OPS } from './types/recordedit.ts';
 import { TURN_CODE_USE } from './types/turncode.ts';
 import { GAME_WAR_USE } from './types/gamewar.ts';
 import { AUDIO_USE } from './audio.ts';
+import { CODE_KIT } from './code.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
 export const KIT_VERSION = '0.3.0';
@@ -71,6 +72,9 @@ export const KIT_FEATURES: KitFeature[] = [
   { version: '0.3.0', what: 'translations into the game’s other languages', uses: (_mod, out) => !!out.lang && Object.keys(out.lang).length > 0 },
   // Runtime 0.3.0 (AudioBridge): audio/*.ogg and *.wav played by "mod:<id>/<name>"; older kits leave such a name silent.
   { version: '0.3.0', what: 'its own music and sounds', uses: (_mod, out) => !!out.uses?.includes(AUDIO_USE) || Object.keys(out.audio ?? {}).length > 0 },
+  // Runtime 0.4.0 (CodeMods, CodeCompiler): code/**/*.cs compiled in the game, the Story Kit API 1. Older kits ignore
+  // the code folder, so a mod with code needs this one.
+  { version: CODE_KIT, what: 'C# code', uses: mod => (mod.code?.length ?? 0) > 0 },
 ];
 
 /**

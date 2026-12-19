@@ -16,6 +16,8 @@ export function modFiles(mod: Mod, out: Compiled): Record<string, string | Uint8
   for (const [name, data] of Object.entries(out.images ?? {})) if (data) files[`images/${name}.png`] = fromBase64(data);
   for (const [lang, content] of Object.entries(out.lang ?? {})) files[`lang/${lang}.json`] = JSON.stringify(content, null, 1);
   for (const [name, a] of Object.entries(out.audio ?? {})) if (a.data) files[`audio/${name}.${a.ext}`] = fromBase64(a.data);
+  // its C#, compiled by the game (lib/code.ts); the project file keeps a copy, so the project alone has all of it
+  for (const f of mod.code ?? []) if (f.path) files[`code/${f.path}`] = f.text;
   return files;
 }
 

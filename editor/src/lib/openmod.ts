@@ -1,8 +1,10 @@
 // Opening a mod again from what the writer has of it: its zip as downloaded, its folder (in StoryMods, say), or the
 // project file inside them (project.modkit.json). The project file holds the whole project, pictures included; a
-// picture it lacks is taken from the mod's images folder, and its music and sounds from its audio folder.
+// picture it lacks is taken from the mod's images folder, and its music and sounds from its audio folder. Its C# is read
+// from its code folder: a file there wins over the project's copy (a developer may have changed it in another editor).
 import { migrateMod, newMod, type Mod } from './model.ts';
 import { toBase64 } from './images.ts';
+import { codeSourcePath, isCodeDll } from './code.ts';
 
 export const PROJECT_FILE = 'project.modkit.json';
 
@@ -84,7 +86,29 @@ export async function modFromFiles(files: Picked[], what: 'zip' | 'folder'): Pro
     const f = files.find(x => x.path === `${dir}audio/${a.name}.${a.ext}`);
     if (f) a.data = toBase64(await f.read());
   }
+  await readCode(mod, files.filter(f => f.path.startsWith(dir)).map(f => ({ rel: f.path.slice(dir.length), f })));
   return mod;
+}
+
+/**
+ * The mod's C# from its code folder (code/**\/*.cs, as the game reads it): a file there replaces the project's copy of
+ * it (paths compared without case, as on Windows), and files only in the project stay. Library DLLs (code/*.dll) can't
+ * be carried by the editor: their names are noted on the project (Mod.codeDlls) so the Code page can say so. A folder
+ * without any keeps the note the project had (the zip downloaded from here has none, the game folder still has them).
+ */
+async function readCode(mod: Mod, files: { rel: string; f: Picked }[]) {
+  const dec = new TextDecoder();
+  const dlls: string[] = [];
+  for (const { rel, f } of files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))) {
+    if (isCodeDll(rel)) { dlls.push(rel.slice(5)); continue; }
+    const path = codeSourcePath(rel);
+    if (path === null) continue;
+    const text = dec.decode(await f.read()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const code = (mod.code ??= []);
+    const i = code.findIndex(c => c.path.toLowerCase() === path.toLowerCase());
+    if (i >= 0) code[i] = { path, text }; else code.push({ path, text });
+  }
+  if (dlls.length) mod.codeDlls = dlls;
 }
 
 /** A project from the text of its project file. */

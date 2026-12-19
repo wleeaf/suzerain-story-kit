@@ -22,9 +22,11 @@ import { fileName } from './records.ts';
 export { entityId, modCharacters, withModCharacters } from './ids.ts';
 import { FORMATS, formatsUsed, partsFields, placeholders, variantFields, variantMemory, withVariants, type TextParts, type TextVariant } from './textvariants.ts';
 import { allOf } from './types/schema.ts';
+import { CODE_API, checkCode } from './code.ts';
 
-/** A problem; `conv` (a conversation's number) or `item` (an item's id) says what it is about. */
-export interface Problem { level: 'error' | 'warning'; text: string; conv?: number; item?: string }
+/** A problem; `conv` (a conversation's number), `item` (an item's id) or `code` (a code file's path, '' for the code
+ *  as a whole) says what it is about. */
+export interface Problem { level: 'error' | 'warning'; text: string; conv?: number; item?: string; code?: string }
 export interface Compiled {
   files: Record<string, { items: any[] }>;
   /** Kit files (kit/<Type>.json): what the game keeps outside its database, built by the runtime. */
@@ -263,8 +265,10 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const tr = mod.lang ? langFiles(mod, modTexts(mod, { files, graphs })) : null;
     for (const [l, en] of Object.entries(tr?.unused ?? {}))
       warn(`${en.length} ${languageName(l)} translation${en.length === 1 ? ' is' : 's are'} of a text your mod no longer has (its English was changed or removed), so ${en.length === 1 ? 'it isn’t' : 'they aren’t'} used: “${en[0].slice(0, 60)}”${en.length > 1 ? ' and more' : ''}. See Translations.`);
+    // the mod's C# (lib/code.ts): what can be seen without the game's compiler
+    for (const c of checkCode(mod.code ?? [], mod.codeDlls)) problems.push({ level: c.level, text: c.text, code: c.path ?? '' });
     const seen = new Set<string>();
-    const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item; if (seen.has(k)) return false; seen.add(k); return true; });
+    const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item + p.code; if (seen.has(k)) return false; seen.add(k); return true; });
     const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
       warnings: uniq.filter(p => p.level === 'warning').map(p => p.text), graphs, images, ...(audioFiles ? { audio: audioFiles } : {}), uses: [...uses],
       ...(tr && Object.keys(tr.files).length ? { lang: tr.files } : {}) };
@@ -312,7 +316,9 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   const id = (path: string) => '0x' + mod.idSeed + hash48(mod.id + '/' + path);
 
   const root = packRoot(ix, mod.pack);
-  const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor' };
+  const manifest = { id: mod.id, name: mod.name, version: mod.version, format: 1, description: mod.description, madeWith: 'modkit-editor',
+    // a mod with code says which Story Kit API it is written for (docs/code.md)
+    ...(mod.code?.length ? { api: CODE_API } : {}) };
   if (!root) { err(`Your game data has no story called ${mod.pack}. Pick another story on the Overview page.`); return finish(manifest); }
   // Any character may speak (the Narrator belongs to Sordland but speaks in every story), the mod's own too.
   const gameIx = ix;
