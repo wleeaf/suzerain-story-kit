@@ -346,7 +346,42 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     if (nodes.length) op.nodes = nodes;
     ops.push(op);
   });
-  return ops;
+  return beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); });
+}
+
+/** The edit's place in its item (op ids are "<item key>/<edit number>"). */
+export const editIndex = (op: EditOp) => Number(op.id.slice(op.id.lastIndexOf('/') + 1)) - 1;
+/** Ops that send the game's links to an anchor to their own nodes (the runtime's store.Relink). */
+const RELINKS = new Set(['gate', 'hide', 'replaceText']);
+/** Whether an op's new nodes, or its "to", lead to a node. */
+const leadsTo = (op: EditOp, id: string) => op.to?.id === id || (op.nodes ?? []).some((n: any) => (n.OutputPins ?? []).some((p: any) => (p.NextNodeIds ?? []).includes(id)));
+
+/**
+ * "Add lines before this" sends every link to the line through the added lines. The runtime applies edits in order and
+ * moves only the links there are when it applies one, so another edit of the item that goes on at that line ("Continue
+ * at") and comes later would skip the added lines (a conversation that ended where its added lines should have played,
+ * The Zille War 2.0.1). Each such "before" edit is applied after the last edit that goes on at its line. It stays where it
+ * is if an edit that also takes the line's links (lines before it, show only if, hide, replace with a rule) comes
+ * between: their order decides which plays first, so the writer is told instead.
+ */
+export function beforeLast(ops: EditOp[], edits: ConvEdit[], warn: (t: string) => void): EditOp[] {
+  const out = [...ops];
+  for (const op of ops) {
+    const i = editIndex(op);
+    if (op.op !== 'gate' || edits[i]?.op !== 'before') continue;
+    const from = out.indexOf(op);
+    let last = -1;
+    for (let j = from + 1; j < out.length; j++) if (leadsTo(out[j], op.anchor)) last = j;
+    if (last < 0) continue;
+    const between = out.slice(from + 1, last).find(o => o.anchor === op.anchor && RELINKS.has(o.op));
+    if (between) {
+      warn(`Edit ${editIndex(out[last]) + 1} goes on at the line that edit ${i + 1} adds lines before, but edit ${editIndex(between) + 1} of the same line comes between them, so the added lines don’t play on that way. Move edit ${i + 1} below edit ${editIndex(out[last]) + 1}.`);
+      continue;
+    }
+    out.splice(from, 1);
+    out.splice(last, 0, op);
+  }
+  return out;
 }
 
 export const convedit: ContentType = {
@@ -387,15 +422,18 @@ export const convedit: ContentType = {
     // only): without the game's conversation to count the menus, any such option may need 0.2.0.
     if (!ctx.dx || !conv?.root) { if (ops.some(o => o.op === 'addOption' && !o.after)) ctx.use(SEVERAL_MENUS); return; }
     const { g, results } = editsRun(ctx, conv, ops);
-    if (results.some((r, i) => r.applied && ops[i].op === 'addOption' && !ops[i].after && (r.menus?.length ?? 0) > 1)) ctx.use(SEVERAL_MENUS);
-    results.forEach((r, i) => {
+    if (results.some((r, k) => r.applied && ops[k].op === 'addOption' && !ops[k].after && (r.menus?.length ?? 0) > 1)) ctx.use(SEVERAL_MENUS);
+    // The ops may not be in the edits' order (beforeLast): each result is its op's edit's.
+    const at = ops.map(editIndex);
+    results.forEach((r, k) => {
+      const i = at[k];
       if (r.applied || unfinished.has(i)) return;
       const e = (it.edits as ConvEdit[])[i];
       const changed = /the game changed/.test(r.reason);
       ctx.err(`Edit ${i + 1} (${EDIT_LABELS[e.op]?.replace('…', '') ?? e.op}) won’t be applied: ${r.reason}.${changed ? ' Look at the line again; if your edit still fits, click “It still fits”.' : ''}`);
     });
     // The edited conversation, for the preview and the "after your edits" script.
-    g.edited = Object.fromEntries(results.flatMap((r, i) => r.applied ? [[(it.edits as ConvEdit[])[i].anchor, i], ...r.nodes.map(n => [n, i] as [string, number])] : []));
+    g.edited = Object.fromEntries(results.flatMap((r, k) => r.applied ? [[(it.edits as ConvEdit[])[at[k]].anchor, at[k]], ...r.nodes.map(n => [n, at[k]] as [string, number])] : []));
     ctx.graph(`edit:${it.key}`, g);
   },
 };

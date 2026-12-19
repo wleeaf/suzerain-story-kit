@@ -957,6 +957,30 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ok(so.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Question?', 'while the rule fails, the game\'s conversation plays as written: ' + JSON.stringify(so.filter(x => x.k === 'line').map((x: any) => x.text)));
   }
 
+  // Lines added before a line play on every way into it, also from a later edit that goes on at that line (The Zille
+  // War 2.0.1: Hugo's line went on at a condition whose added lines came first, and the conversation ended).
+  {
+    const es = [
+      at('before', 'L3', { id: 'bf', body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'First.' }] }),
+      at('after', 'L1', { id: 'sk', body: [{ t: 'line', id: 'b2', speaker: 'Hugo Toras', text: 'Skip.' }, { t: 'goto', id: 'g', to: 'L3', expect: nodeOf('L3').f }] }),
+    ];
+    const bc = compile(editMod(es), ix, dxf);
+    const bo = bc.files._ConversationEdits.items;
+    ok(bc.errors.length === 0 && bo.map((o: any) => `${o.op}:${o.id.split('/')[1]}`).join() === 'insertAfter:2,gate:1', 'a "before" edit is applied after the edit that goes on at its line: ' + bo.map((o: any) => o.op + ':' + o.id).join() + bc.errors.join(' / '));
+    const pv = new GamePreview(structuredClone(bc.graphs['edit:EditTest_Conv']), mod.variables, id => id);
+    const st: any[] = [];
+    for (let i = 0; i < 8; i++) st.push(...pv.advance());
+    ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Skip.|First.|Good|Bye', 'the added lines play on that way too: ' + JSON.stringify(st.filter(x => x.k === 'line').map((x: any) => x.text)));
+    const g = bc.graphs['edit:EditTest_Conv'];
+    ok(Object.values(g.edited ?? {}).includes(0) && Object.values(g.edited ?? {}).includes(1), 'the edited nodes still name their own edits');
+    // An edit that also takes the line's links, between the two: their order decides, so it stays, and the writer is told.
+    const blocked = compile(editMod([es[0], at('only', 'L3', { id: 'on', rule: 'TestMod.Met == true' }), es[1]]), ix, dxf);
+    ok(blocked.files._ConversationEdits.items.map((o: any) => o.op).join() === 'gate,gate,insertAfter' && blocked.warnings.some(w => w.includes('edit 2 of the same line comes between')),
+      'with another edit of the line between, the order stays and a warning says so: ' + blocked.warnings.join(' / '));
+    // No edit goes on at the line: the order is the edits'.
+    ok(compile(editMod([es[0], at('after', 'L1', { id: 'a2', body: [{ t: 'line', id: 'b3', speaker: 'Hugo Toras', text: 'Plain.' }] })]), ix, dxf).files._ConversationEdits.items.map((o: any) => o.op).join() === 'gate,insertAfter', 'otherwise the edits keep their order');
+  }
+
   // A line the game changed since the edit was written, a line it no longer has, and a player of another story.
   const stale = editMod([at('text', 'L4', { text: 'x', expect: 'deadbeef' }), at('changes', 'L2', { code: 'TestMod.Count += 1;', anchor: 'NOPE' })]);
   const sp = compile(stale, ix, dxf).errors;
