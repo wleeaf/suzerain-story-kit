@@ -74,6 +74,39 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## Release 0.5.0 (2026-12-20)
+
+Translations into any language (story, records, menus), right-to-left layout with the kit's own letter joining, mod
+fonts, `tools/convert-translation.py`, and textures in `tools/convert-asset-mod.py`; what changed is in
+`CHANGELOG.md`. KitLoader is unchanged (0.1.0), and so is `StoryKit.Api.dll`. The zip holds the same files as 0.4.0
+(none added or removed), so extracting over 0.4.0 is a clean update. The Zille War zip is the released 2.0.2.
+
+Built from modkit 165773e, loader 296760b, zille-war ecfeded; game index 4.0.0.1.218; war index `cd9a520abf00…`.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.5.0.zip | 40,459,785 | da68bbe09bb33844eece6af4d4260377d119be18cc6407b6ee847d4639d3d217 |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 918,016 | 4dfcdbc124c80a22c4b043e123ef4240b2a9aecb6c46b91653cb8d78f9b76b70 |
+| in the kit: KitLoader/Mods/libs/StoryKit.Api.dll | 39,424 | bf5678023aec1318fdadec62258915bbc10334c623cd801626ccc26e94633546 |
+
+VirusTotal (2026-12-20): kit zip 0 / 47 (uploaded; 17 timeouts on the 39 MB zip), ModKit.Runtime.dll 0 / 69,
+StoryKit.Api.dll 0 / 69 (both uploaded). The kit ships no `.exe`.
+
+Checks before release, on the translation branch rebased on main: MergeTest `--selftest` 743 passed; CodeTest 57
+checks and all six examples compiled against the game; the runtime built with 0 warnings; InteropCheck 1284
+references, 0 missing; editor `npm test` 0 failed, `npm run check` 0 errors; the layout and Code page e2e suites in
+Google Chrome and Firefox at 1422 px (1.35 scale) and 390 px, all passed, screenshots looked at.
+
+In the game (headless, isolated copies; the player's saves kept `94e3bc3fe383032a`):
+- **As a player updates:** the 0.5.0 zip extracted over 0.4.0 with The Zille War 2.0.2, Early Loan and a converted
+  Italian translation: ModKit Runtime 0.5.0; the menu, map and panels in Italian; the Zille War menu intact; Early
+  Loan's Turn 3 decision gave the loan.
+- **Arabic** (a converted pack): story, choices, news, Overview and journal right to left; the player's label "أنت".
+- **No translation installed** (unbound, a portrait pack, early-loan): no translation work, no errors, Early Loan as
+  before.
+- Known limits: map labels drawn from scene textures stay English; an English word in a right-to-left conversation
+  label can show reversed (the Arabic packs translate it, so it doesn't show there).
+
 ## Release 0.4.0 (2026-12-20)
 
 Code in story mods (the Story Kit API 1, Roslyn in `KitLoader/Mods/libs`), mod settings, pictures that replace the
