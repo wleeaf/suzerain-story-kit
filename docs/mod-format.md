@@ -174,8 +174,10 @@ that doesn't copy the game's text; spaces around the text are kept around the tr
 (a .NET regular expression over the whole text, without the spaces around it; `$1` puts in a group; with `"split":
 true` each group is first looked up as an interface text itself). The translation becomes the component's text, so
 the game reads it back. Every lookup is remembered, so a text costs one dictionary lookup after its first time. The
-log says once a minute while texts change how many were looked at and translated, and the time spent: about 0.1 ms
-per new text and a microsecond per repeat (measured in game, see the CHANGELOG). Texts the game builds from parts
+log says once a minute while texts change how many were looked at and translated, and the time spent. Measured with
+the Arabic translation converted below (674 interface texts and patterns): 3,400 to 5,000 texts looked at in the
+first two minutes of a turn (the menu, the map, the news, the Overview, a conversation, the journal), about 50 ms in
+all, 10 to 16 µs a text. Texts already on screen when the mods load (the main menu) are looked up once then. Texts the game builds from parts
 (`"+{0} per turn"` after the number is put in) are matched as a whole, so they need a `match` pattern.
 
 **Right to left.** `"direction": "rtl"` (Arabic, Persian, Urdu, Hebrew): TextMeshPro neither joins Arabic letters nor

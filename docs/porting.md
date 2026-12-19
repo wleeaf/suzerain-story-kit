@@ -103,9 +103,9 @@ the mod (it names texts by their English's fingerprint):
 | The 4.0 database bundle | `texts`: every record and line, by Id and place. Only for a pack made for your game's database version (the tool refuses another, whose English may have changed) |
 | A 3.1 database bundle (the Dialogue System's, 3.1 and earlier) | `texts`, given a 3.1 English to compare with (`--english31`, `--english31-records`): a text is kept only when that English is still the 4.0 game's; the rest is counted as stale |
 | `global-metadata.dat` | `interface`: the code's texts the pack changed (same game build only); format strings (`{0} Assigned`) become patterns |
-| Scene and prefab bundles, `data.unity3d` | `interface`: TextMeshPro texts and StaticUIText keys the pack changed (same game build only) |
+| Scene and prefab bundles | `interface`: TextMeshPro texts and StaticUIText keys the pack changed (same game build only). `data.unity3d`'s objects have no type information, so a change there is counted in the report but not read |
 | XUnity.AutoTranslator `Text/*.txt` | `interface`: its `English=translation` lines, and its `r:`/`sr:` regexes as patterns |
-| Translated pictures (maps, logos) | not texts: `tools/convert-asset-mod.py` |
+| Translated pictures | not texts: `tools/convert-asset-mod.py`. Pictures the game loads by name (the newspapers' logos) are replaced; textures the game's scenes use directly (the maps' painted names) can't be |
 | A font baked into the game's font asset | not converted (the pack has no font file): put the font's `.ttf` in the mod's `fonts/` |
 
 A right-to-left pack is noticed from its letters: texts already in Arabic presentation forms are written
@@ -114,7 +114,9 @@ reading order), plain Arabic letters `"shaping": "kit"`. The report counts every
 and why. What two real packs gave:
 
 - **Shyizer Arabic 1.3** (4.0, database version 91): 174,959 texts, 148,755 of the game's 150,466 lines and 174,959
-  of its 181,216 record and line texts; 616 interface texts and 58 patterns from the code and the scenes.
+  of its 181,216 record and line texts; 616 interface texts and 58 patterns from the code and the scenes. Its
+  pictures through `convert-asset-mod.py`: 23 sprites and 30 textures; the newspapers' Arabic logos show in the game,
+  its Arabic maps don't (the map is drawn from the scene's own textures).
 - **The Italian translation for 3.1.0 build 137** (BepInEx + XUnity): the pack has no English, so its lines were
   compared through a later 3.1 English. 121,475 lines kept, 1,161 left out as stale (the English changed after 3.1),
   845 left in English by the pack; 19,227 record texts kept, 343 stale, 1,165 in fields 4.0 moved, 206 with no 3.1

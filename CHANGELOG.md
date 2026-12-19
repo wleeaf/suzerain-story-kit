@@ -23,6 +23,8 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 - **`tools/convert-translation.py`** turns a translation that overwrote the game's files (a 4.0 or 3.1 database,
   the code's texts, scenes, XUnity.AutoTranslator files) into such a mod, pairing every text with the player's own
   English and counting what is stale. See [porting.md](docs/porting.md#translations).
+- **`tools/convert-asset-mod.py` takes textures too**: a pack's changed textures that are no sprite's picture (a
+  translated map, a newspaper's logo) become `images/game/<texture name>.png` alongside its sprites.
 
 ## 0.4.0 (2026-12-20)
 
