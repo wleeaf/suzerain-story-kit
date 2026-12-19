@@ -68,8 +68,10 @@ and uninstall by deleting a folder:
 python3 tools/convert-asset-mod.py <the pack's zip or folder> --out "<game>/StoryMods/<id>" --game "<game>" --name "<name>"
 ```
 
-The pack's sprites become `images/game/<name>.png` (see Images in the [mod format](mod-format.md)); `--game` leaves out
-every picture that is the same as the game's own, so the mod holds only what the pack changed. Pictures the game
+The pack's sprites become `images/game/<name>.png` (see Images in the [mod format](mod-format.md)), and so do its
+textures that are no sprite's picture (a map, a newspaper's logo), by the texture's name; `--game` leaves out
+every picture that is the same as the game's own, and every texture the game has under no such name, so the mod holds
+only what the pack changed. Pictures the game
 draws from its scenes rather than loading by name (some interface art) can't be replaced this way; the converter
 can't tell, so check the converted pack in the game.
 
