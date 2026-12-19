@@ -1,12 +1,14 @@
+using Il2Cpp;
 using Il2CppInterop.Runtime;
-using Il2CppInterop.Runtime.Injection;
+using Il2CppTMPro;
 using StoryKit;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ModKit.Runtime;
 
 /// <summary>
-/// The window behind StoryKit.Game (is it the active one) and StoryKit.Ui (notices drawn over the game).
+/// The window behind StoryKit.Game (is it the active one) and StoryKit.Ui (notices over the game).
 /// </summary>
 sealed unsafe class CodeScreen : IWindow, IUi
 {
@@ -41,11 +43,20 @@ sealed unsafe class CodeScreen : IWindow, IUi
     }
 
     // ---- Notices ----
+    //
+    // Drawn with the game's own UI (a canvas of its own over everything, the game's font), as the main menu's Story Kit
+    // line is: the same look, scaled with the screen like the game's panels, and in screenshots. (IMGUI from an
+    // injected MonoBehaviour drew nothing in the game.)
 
-    sealed class Shown { public string Text; public double Seconds; public float Until; }
+    const int MaxShown = 4;
+    const float FontSize = 24f, Margin = 24f, Gap = 8f, MaxWidth = 900f;
+    static readonly Color TextColour = new(0.93f, 0.89f, 0.80f, 1f);
+    static readonly Color BoxColour = new(0.05f, 0.04f, 0.03f, 0.78f);
+
+    sealed class Shown { public string Text; public double Seconds; public float Until; public GameObject Box; }
     static readonly List<Shown> _pending = new(), _shown = new();
-    static GameObject _view;
-    static GUIStyle _style;
+    static GameObject _canvas;
+    static TMP_FontAsset _font;
     static bool _viewFailed;
 
     public void Notice(string text, double seconds)
@@ -53,8 +64,8 @@ sealed unsafe class CodeScreen : IWindow, IUi
         lock (_pending) _pending.Add(new Shown { Text = text, Seconds = seconds });
     }
 
-    /// <summary>Every frame (CodeMods.Update): focus changes, and notices put on screen (Time and GameObjects belong
-    /// to the main thread; a notice may come from any).</summary>
+    /// <summary>Every frame (CodeMods.Update): focus changes, and notices put on screen and taken off (Time and
+    /// GameObjects belong to the main thread; a notice may come from any).</summary>
     public static void Update()
     {
         if (Game.WantsFocus)
@@ -67,78 +78,112 @@ sealed unsafe class CodeScreen : IWindow, IUi
                 if (!first) Game.FireFocusChanged(f);
             }
         }
+        List<Shown> added = null;
         lock (_pending)
         {
-            if (_pending.Count == 0) return;
-            float now = Time.unscaledTime;
-            foreach (var n in _pending) { n.Until = now + (float)n.Seconds; lock (_shown) _shown.Add(n); }
-            _pending.Clear();
+            if (_pending.Count > 0) { added = new List<Shown>(_pending); _pending.Clear(); }
         }
-        if (_view == null && !_viewFailed) MakeView();
+        if (added == null && _shown.Count == 0) return;
+        bool changed = false;
+        float now = Time.unscaledTime;
+        if (added != null && !_viewFailed)
+        {
+            try
+            {
+                foreach (var n in added)
+                {
+                    n.Until = now + (float)n.Seconds;
+                    n.Box = MakeBox(n.Text);
+                    _shown.Add(n);
+                }
+                changed = true;
+            }
+            catch (Exception e)
+            {
+                _viewFailed = true;
+                Plugin.Log.Error("Story code: notices can't be shown (Ui.Notice): " + e.Message);
+            }
+        }
+        // Expired, destroyed with a scene, or more than fit: taken off, oldest first.
+        for (int i = _shown.Count - 1; i >= 0; i--)
+        {
+            var n = _shown[i];
+            if (n.Until > now && n.Box != null && i >= _shown.Count - MaxShown) continue;
+            if (n.Box != null) UnityEngine.Object.Destroy(n.Box);
+            _shown.RemoveAt(i);
+            changed = true;
+        }
+        if (changed) Layout();
     }
 
-    static void MakeView()
+    static GameObject MakeBox(string text)
     {
+        if (_canvas == null)
+        {
+            _canvas = new GameObject("StoryKit notices");
+            UnityEngine.Object.DontDestroyOnLoad(_canvas);
+            var canvas = _canvas.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 32000;
+            var scaler = _canvas.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 1f;
+        }
+        var box = new GameObject("notice");
+        box.transform.SetParent(_canvas.transform, false);
+        var rect = box.AddComponent<RectTransform>();
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1, 1);
+        var img = box.AddComponent<Image>();
+        img.color = BoxColour;
+        img.raycastTarget = false;
+
+        var go = new GameObject("text");
+        go.transform.SetParent(box.transform, false);
+        var t = go.AddComponent<TextMeshProUGUI>();
+        var font = Font();
+        if (font != null) t.font = font;
+        t.fontSize = FontSize;
+        t.color = TextColour;
+        t.raycastTarget = false;
+        t.richText = false;
+        t.enableAutoSizing = false;
+        t.textWrappingMode = TextWrappingModes.NoWrap;
+        t.overflowMode = TextOverflowModes.Ellipsis;
+        t.alignment = TextAlignmentOptions.MidlineLeft;
+        t.text = text;
+        float pad = FontSize * 0.6f;
+        var size = t.GetPreferredValues(text, 4000, 0);
+        rect.sizeDelta = new Vector2(Mathf.Min(size.x + 2 * pad, MaxWidth), FontSize * 1.9f);
+        var tr = t.rectTransform;
+        tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
+        tr.offsetMin = new Vector2(pad, 0); tr.offsetMax = new Vector2(-pad, 0);
+        return box;
+    }
+
+    // The game's own face: the main menu's version line when there is one, else any of the game's texts.
+    static TMP_FontAsset Font()
+    {
+        if (_font != null) return _font;
         try
         {
-            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<StoryKitNoticeView>()) ClassInjector.RegisterTypeInIl2Cpp<StoryKitNoticeView>();
-            _view = new GameObject("StoryKit notices");
-            UnityEngine.Object.DontDestroyOnLoad(_view);
-            _view.hideFlags = HideFlags.DontSave;
-            _view.AddComponent(Il2CppType.Of<StoryKitNoticeView>());
+            _font = UnityEngine.Object.FindObjectOfType<MainMenuPanel>()?.versionText?.font;
+            if (_font == null) _font = UnityEngine.Object.FindObjectOfType<TextMeshProUGUI>()?.font;
+            if (_font == null) _font = TMP_Settings.defaultFontAsset;
         }
-        catch (Exception e)
-        {
-            _viewFailed = true;
-            Plugin.Log.Error("Story code: notices can't be shown (Ui.Notice): " + e.Message);
-        }
+        catch { }
+        return _font;
     }
 
-    // The game's IMGUI has no clipping or font setters (stripped), so a long line is cut by an estimate of how many
-    // characters fit, and the text is IMGUI's built-in face.
-    static string Fit(string text, float chars) => text.Length <= chars ? text : text.Substring(0, Math.Max(1, (int)chars - 1)) + "\u2026";
-
-    /// <summary>From the view's OnGUI: the notices still due, newest on top, at the top right.</summary>
-    internal static void Draw()
+    // Newest on top, at the top right.
+    static void Layout()
     {
-        Shown[] list;
-        lock (_shown)
+        float y = -Margin;
+        for (int i = _shown.Count - 1; i >= 0; i--)
         {
-            float now = Time.unscaledTime;
-            _shown.RemoveAll(n => n.Until <= now);
-            if (_shown.Count == 0) return;
-            list = _shown.AsEnumerable().Reverse().Take(4).ToArray();
+            var rect = _shown[i].Box.GetComponent<RectTransform>();
+            rect.anchoredPosition = new Vector2(-Margin, y);
+            y -= rect.sizeDelta.y + Gap;
         }
-        float scale = Mathf.Max(1f, Screen.height / 1080f);
-        if (_style == null)
-        {
-            // GUIStyle's copy constructor is stripped from the game, so GUI.skin.box can't be cloned: the default box
-            // is drawn, and a label with its own style on it.
-            _style = new GUIStyle { alignment = TextAnchor.MiddleLeft };
-            _style.normal.textColor = Color.white;
-        }
-        _style.fontSize = Mathf.RoundToInt(16 * scale);
-        float w = Mathf.Min(Screen.width - 40f, 560f * scale), h = 36f * scale, x = Screen.width - w - 20f * scale, y = 20f * scale;
-        foreach (var n in list)
-        {
-            GUI.Box(new Rect(x, y, w, h), "");
-            GUI.Label(new Rect(x + 10f * scale, y, w - 20f * scale, h), Fit(n.Text, (w - 20f * scale) / (_style.fontSize * 0.55f)), _style);
-            y += h + 6f * scale;
-        }
-    }
-}
-
-/// <summary>Draws the kit's notices (IMGUI draws only from a MonoBehaviour's OnGUI).</summary>
-public sealed class StoryKitNoticeView : MonoBehaviour
-{
-    public StoryKitNoticeView(IntPtr pointer) : base(pointer) { }
-
-    static bool _failed;
-
-    void OnGUI()
-    {
-        if (_failed) return;
-        try { CodeScreen.Draw(); }
-        catch (Exception e) { _failed = true; Plugin.Log.Error("Story code: notices can't be drawn: " + e.Message); }
     }
 }
