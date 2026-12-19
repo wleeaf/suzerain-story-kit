@@ -55,7 +55,6 @@
     <Reference Include="Unity.Addressables"><HintPath>$(Il2CppDir)/Unity.Addressables.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.ResourceManager"><HintPath>$(Il2CppDir)/Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.TextMeshPro"><HintPath>$(Il2CppDir)/Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Il2CppDir)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.TextCoreFontEngineModule"><HintPath>$(Il2CppDir)/UnityEngine.TextCoreFontEngineModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppSuzerain.Data"><HintPath>$(Il2CppDir)/Il2CppSuzerain.Data.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppMoonSharp"><HintPath>$(Il2CppDir)/Il2CppMoonSharp.dll</HintPath><Private>false</Private></Reference>
