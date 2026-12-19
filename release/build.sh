@@ -39,7 +39,10 @@ VENV="${WAR_INDEX_VENV:-$HOME/.cache/modkit/war-index-venv}"
 CAP=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=512M)
 
 die() { echo "$*" >&2; exit 1; }
-pgrep -x Suzerain.exe >/dev/null && die "Suzerain is running; close it first (the build reads the game's files)."
+# The game in $GAME must not be running (the build reads the files it writes at start); a test copy elsewhere may be.
+for p in $(pgrep -x Suzerain.exe); do
+  [ "$(readlink -f /proc/$p/cwd 2>/dev/null)" = "$(readlink -f "$GAME")" ] && die "Suzerain is running from $GAME; close it first (the build reads the game's files)."
+done
 mapfile -t LOADER_INPUTS < <("$LOADER/tools/package.sh" --inputs)
 [ -z "$(git -C "$LOADER" status --porcelain -- "${LOADER_INPUTS[@]}")" ] \
   || die "The KitLoader repo has uncommitted changes in what its package is built from."
