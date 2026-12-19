@@ -1,5 +1,5 @@
 /* Suzerain Story Kit: the Workbench.
-   A compact tool, like a code editor or an audio editor: IBM Plex Sans at 13.5px, white work surfaces, light grey
+   A compact tool, like a code editor or an audio editor: Libre Franklin at 13.5px, white work surfaces, light grey
    chrome (top bar, sidebar, status bar), thin lines, and one accent colour, a signal orange. Flat: no gradients, no
    shadows except on things that float (menus, dialogs). The names of the older themes are kept and mapped onto this
    palette (--form is the accent, --rule a border, --type the text of what the writer types), so every component keeps
@@ -51,7 +51,7 @@
   --grain: none; --fibre: none; --lino: none; --ink-mask: none;
   --sheet-shadow: none;
 
-  --body: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, "Segoe UI", Arial, sans-serif;
+  --body: "Libre Franklin Variable", "Libre Franklin", "Franklin Gothic Book", sans-serif;
   --display: var(--body); --stencil: var(--body); --caps: var(--body); --type: var(--body);
   --mono: ui-monospace, "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", monospace;
   /* the game's own words in the previews: a typewriter face, the one trace of the old printed forms */

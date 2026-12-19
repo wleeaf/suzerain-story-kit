@@ -24,7 +24,7 @@
   "dependencies": {
     "@fontsource-variable/big-shoulders-display": "^5.3.1",
     "@fontsource-variable/big-shoulders-stencil-display": "^5.3.1",
-    "@fontsource-variable/ibm-plex-sans": "^5.3.1",
+    "@fontsource-variable/libre-franklin": "^5.3.1",
     "@fontsource-variable/red-hat-mono": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/courier-prime": "^5.3.1"

@@ -34,7 +34,7 @@
 </footer>
 
 <style>
-  .status { grid-area: status; position: sticky; bottom: 0; z-index: 70; height: var(--statusbar); display: flex; align-items: center; gap: 18px; padding: 0 14px; font-size: .9rem; color: var(--muted); background: var(--bg); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
+  .status { font-variant-numeric: tabular-nums; grid-area: status; position: sticky; bottom: 0; z-index: 70; height: var(--statusbar); display: flex; align-items: center; gap: 18px; padding: 0 14px; font-size: .9rem; color: var(--muted); background: var(--bg); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
   a { color: inherit; text-decoration: none; }
   a:hover { color: var(--text); text-decoration: underline; }
   .game i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warn-mark); margin-right: 6px; vertical-align: 1px; }
