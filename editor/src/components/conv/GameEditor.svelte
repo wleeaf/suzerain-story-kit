@@ -536,7 +536,8 @@
   </header>
 
   <div class="work">
-    <div class="center">
+    <!-- a row clicked shows its inspector, even when it was already selected and "Try it" was open -->
+    <div class="center" role="presentation" onclickcapture={e => { if ((e.target as HTMLElement)?.closest?.('[data-row]')) side = 'sel'; }}>
       {#if tab === 'script'}
         {#if !dx}
           <div class="pane"><div class="callout warn"><b>The dialogue index isn’t connected.</b> The editor needs it to show the game’s conversations. Start the game once with the runtime, then connect it on the <a href="#/setup">Set up</a> page (step 3).</div></div>

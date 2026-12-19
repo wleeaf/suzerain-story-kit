@@ -132,7 +132,8 @@
   </header>
 
   <div class="work">
-    <div class="center">
+    <!-- a row clicked shows its inspector, even when it was already selected and "Try it" was open -->
+    <div class="center" role="presentation" onclickcapture={e => { if ((e.target as HTMLElement)?.closest?.('[data-row]')) side = 'sel'; }}>
       {#if tab === 'lines'}
         <div class="settings">
           {#if narration}

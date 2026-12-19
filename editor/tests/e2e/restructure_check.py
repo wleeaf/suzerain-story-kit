@@ -64,6 +64,11 @@ with sync_playwright() as p:
     key('Alt+ArrowUp'); until(top, first, 'Alt+Up moved it back')
     shot('selected')
 
+    if WIDTH > 1100:   # the right column: "Try it" open, the selected row clicked again shows its inspector again
+        pg.get_by_role('tab', name=re.compile('^Try it')).click(); pg.wait_for_timeout(300)
+        pick('“Romus. The treasury is thin.')
+        ok(pg.get_by_role('tab', name='Selected').get_attribute('aria-selected') == 'true', 'clicking the selected row again opens its inspector')
+
     # Move up at the top of option A takes the line out, above the choice; undo puts it back
     pick('“Good. I will arrange it.”'); press('Move up')
     until(top, [first[0], first[1], '“Good. I w', first[2], first[3]], 'Move up at the top of an option: out, above the choice')
