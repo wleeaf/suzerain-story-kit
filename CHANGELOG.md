@@ -3,6 +3,27 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## 0.5.0 (unreleased)
+
+### For players
+
+- **Translations into any language.** A translation mod can now translate the game into a language it doesn't have
+  (Italian, Arabic, ...): its story, its records and its menus. Install it and the game shows it, whatever the
+  language in Options; with several installed, pick one in `StoryMods/.kit-settings.json` (`{"language": "Italian"}`,
+  or `"English"`). A text the game has rewritten since the translation was made shows in English rather than as a
+  translation of the old words, and a game update leaves the translation in place.
+- **Right-to-left languages.** Arabic (and Persian, Urdu, Hebrew) texts are laid out from the right, with joined
+  letters, from the game's own Noto fallback fonts or a font the mod brings.
+
+### For mod makers
+
+- **`lang/<Language>.json` takes any language**, with `"interface"` texts (matched on their English, or its
+  fingerprint, or a pattern), `"direction": "rtl"` and `"shaping": "kit" | "prepared"`; a mod's `fonts/` become
+  fallback fonts. See [Translations](docs/mod-format.md#translations).
+- **`tools/convert-translation.py`** turns a translation that overwrote the game's files (a 4.0 or 3.1 database,
+  the code's texts, scenes, XUnity.AutoTranslator files) into such a mod, pairing every text with the player's own
+  English and counting what is stale. See [porting.md](docs/porting.md#translations).
+
 ## 0.4.0 (2026-12-20)
 
 ### For players

@@ -14,7 +14,8 @@ StoryMods/<mod>/
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
   images/game/<name>.png   replacements for the game's own pictures, by name (see Images)
   audio/<name>.ogg|.wav    music and sounds of the mod, played as "mod:<mod id>/<name>" (see Music and sounds)
-  lang/<Language>.json     the mod's texts in one of the game's other languages (see Translations)
+  lang/<Language>.json     the mod's texts in another language: one of the game's, or any other (see Translations)
+  fonts/*.ttf|otf          fonts for a translation whose letters the game's fonts lack (see Translations)
 ```
 
 `<File>` is a game database file name: `FlowDialogueFragmentData`, `ConversationData`, `_Variables`, ... Each item is
@@ -142,6 +143,65 @@ language; the compile writes `lang/` from it, and warns about translations of En
 
 Not covered yet: texts made of parts or versions (they are built while the story runs), texts that change only while
 a rule holds, `$appendText` additions to a game text, and texts in kit files (war operations, map places, ...).
+
+#### Languages the game doesn't have (Story Kit 0.5.0)
+
+`lang/<Language>.json` may name any language: `Italian.json`, `Arabic.json`, `Brazilian Portuguese.json` (2 to 40
+letters, spaces and `-` inside; not `English`). Such a **kit language** is shown whatever the game's Options say: the
+player leaves the game in English, and the kit puts in the translation through the same hooks, matched the same way
+(each text by its record or line and the fingerprint of its English, so an English that changed shows in English, never
+as a translation of something else). One kit language installed is shown; with several, the first by name, and the
+player picks with `StoryMods/.kit-settings.json`: `{"language": "Italian"}` (`"English"` turns them off and leaves the
+game's own language setting in charge). The load report and the log say which language is shown. Several mods may
+translate into the same language; the later mod wins a text, as with the game's languages.
+
+A kit language file may also hold the game's **interface texts** (menus, buttons, labels, messages: texts the game's
+code or scenes set, which have no record), and say how the language is written:
+
+```
+{"direction": "rtl", "shaping": "kit",
+ "texts": [ ... as above ... ],
+ "interface": [
+   {"source": "Resolution", "text": "Risoluzione"},
+   {"expect": "<fingerprint of the English>", "text": "Carica partita"},
+   {"match": "^(.+) Billion$", "text": "$1 miliardi"},
+   {"match": "^Campaign: (.+)$", "text": "Campagna: $1", "split": true}]}
+```
+
+An interface text is matched on its English as TextMeshPro takes it in (`TMP_Text.ParseInputText` for texts set from
+code or written in a scene, and `TMP_Text.SetText`): `source` (the English), or `expect` (its fingerprint, for a mod
+that doesn't copy the game's text; spaces around the text are kept around the translation), else the first `match`
+(a .NET regular expression over the whole text, without the spaces around it; `$1` puts in a group; with `"split":
+true` each group is first looked up as an interface text itself). The translation becomes the component's text, so
+the game reads it back. Every lookup is remembered, so a text costs one dictionary lookup after its first time. The
+log says once a minute while texts change how many were looked at and translated, and the time spent: about 0.1 ms
+per new text and a microsecond per repeat (measured in game, see the CHANGELOG). Texts the game builds from parts
+(`"+{0} per turn"` after the number is put in) are matched as a whole, so they need a `match` pattern.
+
+**Right to left.** `"direction": "rtl"` (Arabic, Persian, Urdu, Hebrew): TextMeshPro neither joins Arabic letters nor
+orders mixed text, but it can lay a text out from the right. For every text with right-to-left letters the kit turns on
+the component's right-to-left layout (`isRightToLeftText`), aligns it right where it was aligned left, and sets its
+letter spacing to 0 (spacing breaks joined letters); a component that later shows a text without such letters gets its
+own settings back. `"shaping"` says who prepares the text for that layout:
+
+- `"kit"` (the default): the translation is written as normal Arabic (U+0600 letters, in reading order). The kit
+  joins the letters (Arabic Presentation Forms: initial, medial, final, isolated, and the lam-alef ligatures, the
+  Persian letters پ چ ژ ک گ ی too), turns runs of numbers and Latin words round so they read left to right, with a
+  sign before a number and a % after it, and mirrors brackets (`runtime/RightToLeft.cs`). Harakat are kept but not
+  placed (TextMeshPro has no mark positioning), and the order of mixed text is a simple one, not the full Unicode
+  bidi algorithm: a Latin phrase with brackets inside an Arabic sentence may come out in the wrong order.
+- `"prepared"`: the texts are already as the layout wants them (Arabic in presentation forms, reading order, runs of
+  numbers turned round, brackets mirrored), as packs made for the game's files are; the kit changes nothing in them.
+
+**Fonts.** The game's own fonts fall back to Noto fonts for Arabic, Chinese, Japanese, Korean, Thai, Bengali and
+Devanagari (its Noto Sans Arabic has every Arabic presentation form), so most languages need no font. A mod may bring
+fonts in `fonts/` (`.ttf` or `.otf`, with the font's licence next to it): the kit makes a TextMeshPro font of each
+(drawn as needed) and puts it first among the fallbacks of every font the game draws with, so a letter the game's
+font lacks comes from the mod's font before the game's own fallbacks. Use a font whose licence lets you ship it
+(the SIL Open Font License does).
+
+`tools/convert-translation.py` turns a translation made by overwriting the game's files into such a mod (see
+[porting.md](porting.md#translations)).
 
 ### Changing the game's own content
 

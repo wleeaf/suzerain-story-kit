@@ -80,6 +80,47 @@ does. The kit fences Harmony patches as it compiles them (an exception in one co
 game's code run), so they need no `try`/`catch`. A game update can break such code; the API's calls are kept working by the kit. If a story mod would
 often need it, open an issue: it belongs in the API.
 
+## Translations
+
+Community translations usually overwrite the game's files: a translated database bundle, a patched
+`global-metadata.dat` (the texts in the game's code), translated scenes, and sometimes XUnity.AutoTranslator text files
+under BepInEx. A game update undoes them, and a translation made for an older game shows its old texts for lines the
+game has since rewritten. As a Story Kit translation mod ([Translations](mod-format.md#translations)) it is matched text
+by text on the English it was made for, so a game update leaves the rest in place and shows a changed text in English.
+
+```
+~/.cache/modkit/war-index-venv/bin/python tools/convert-translation.py <pack .zip/.rar/folder> --language Arabic \
+    --game <Suzerain folder> --out <Suzerain folder>/StoryMods/arabic-translation --report report.json
+```
+
+It reads what the pack changed and pairs each text with the English of your own game, never copying the English into
+the mod (it names texts by their English's fingerprint):
+
+| In the pack | Becomes |
+| --- | --- |
+| The 4.0 database bundle | `texts`: every record and line, by Id and place. Only for a pack made for your game's database version (the tool refuses another, whose English may have changed) |
+| A 3.1 database bundle (the Dialogue System's, 3.1 and earlier) | `texts`, given a 3.1 English to compare with (`--english31`, `--english31-records`): a text is kept only when that English is still the 4.0 game's; the rest is counted as stale |
+| `global-metadata.dat` | `interface`: the code's texts the pack changed (same game build only); format strings (`{0} Assigned`) become patterns |
+| Scene and prefab bundles, `data.unity3d` | `interface`: TextMeshPro texts and StaticUIText keys the pack changed (same game build only) |
+| XUnity.AutoTranslator `Text/*.txt` | `interface`: its `English=translation` lines, and its `r:`/`sr:` regexes as patterns |
+| Translated pictures (maps, logos) | not texts: `tools/convert-asset-mod.py` |
+| A font baked into the game's font asset | not converted (the pack has no font file): put the font's `.ttf` in the mod's `fonts/` |
+
+A right-to-left pack is noticed from its letters: texts already in Arabic presentation forms are written
+`"shaping": "prepared"` (a text the pack wrote in visual order, for a component it left left-to-right, is turned to
+reading order), plain Arabic letters `"shaping": "kit"`. The report counts every text kept and every text left out,
+and why. What two real packs gave:
+
+- **Shyizer Arabic 1.3** (4.0, database version 91): 174,959 texts, 148,755 of the game's 150,466 lines and 174,959
+  of its 181,216 record and line texts; 616 interface texts and 58 patterns from the code and the scenes.
+- **The Italian translation for 3.1.0 build 137** (BepInEx + XUnity): the pack has no English, so its lines were
+  compared through a later 3.1 English. 121,475 lines kept, 1,161 left out as stale (the English changed after 3.1),
+  845 left in English by the pack; 19,227 record texts kept, 343 stale, 1,165 in fields 4.0 moved, 206 with no 3.1
+  English. It covers 129,644 of the game's 181,216 texts: the rest is new in 4.0. 6,599 interface texts and 20
+  patterns from its XUnity file; its translated 3.1 scenes are of another game build and are left out.
+
+The packs are their translators' work: a converted mod is for your own game. Ask the translator before sharing it.
+
 ## What can't be ported
 
 - **Anything that must run before the game's database loads**, such as skipping the splash screen: mod code starts
