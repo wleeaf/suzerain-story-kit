@@ -1,7 +1,7 @@
 # Player release
 
 What players download, how it is built, and how it was checked. The first release was the Story Kit 0.1.0 with
-The Zille War 2.0.0 as its first story mod; the current one is 0.3.0 with The Zille War 2.0.1. The kit runs on KitLoader only: MelonLoader is retired (2026-12-15) and
+The Zille War 2.0.0 as its first story mod; the current one is 0.3.0 with The Zille War 2.0.2. The kit runs on KitLoader only: MelonLoader is retired (2026-12-15) and
 nothing is released for it.
 
 ## Layout
@@ -73,6 +73,23 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
 - **Test the editor in real browsers** before deploying it: Google Chrome and Firefox, the writer's flows end to end
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
+
+## The Zille War 2.0.2 (2026-12-19)
+
+A mod-only release; the kit stays 0.3.0 (the zip on the site is still `601667d6…`). Built with `release/build.sh` from
+modkit 001f6de, loader 296760b and zille-war f010f3f; the kit zip that build makes again is not published (its
+`README-kit.txt` changed after 0.3.0), and the released one was put back in `dist/`. The editor fixes behind it (the
+compiler's order for "before" edits, the importer's pins) went live on the site the same day.
+
+| File | Bytes | sha256 |
+|---|---|---|
+| Suzerain-The-Zille-War-2.0.2.zip | 12,443,067 | 1a2eb67976d3b668e869dd4925a7842c7006ad00fbbf0f323732b4c97b5ede9e |
+
+Tested headless in an isolated copy of the game on kit 0.1.0: the load report names zille-war 2.0.2 with no problems;
+the Turn 5 security meeting plays through Lucita's files, the Palesian lead and the later briefings to the adjourn;
+with the Ramiro file spent, Alvarez's Turn 8 visit offers no threat about the bombing. The player's saves kept their
+checksum (`94e3bc3fe383032a`). VirusTotal 0/64. Published on GitHub (v2.0.2) and Nexus mods/20 as an update of the
+2.0.1 file, which keeps its Story Kit requirement.
 
 ## Release 0.3.0 with The Zille War 2.0.1 (2026-12-18)
 
