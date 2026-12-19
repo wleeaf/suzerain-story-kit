@@ -108,7 +108,7 @@
     <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     {#if item[f.key].length === 0}<p class="none">None yet.</p>{/if}
     <ol class="rows">
-      {#each item[f.key] as _, i (i)}
+      {#each item[f.key] as row, i (row)}
         <li class="sub">
           <div class="subhead">
             <span class="subno">{f.itemLabel} {String.fromCharCode(65 + (i % 26))}</span>
