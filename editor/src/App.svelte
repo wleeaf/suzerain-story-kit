@@ -32,7 +32,7 @@
   const section = $derived(parts[0] ?? '');
   const errors = $derived(problemCounts().errors);
   /** The page the sidebar marks: an open conversation or item is marked under Recent and its kind, not as "Your mod". */
-  const navOn = $derived.by(() => { const w = writeParts(); return section === 'write' && (w.index >= 0 || w.itemId || ['memory', 'audio', 'translations'].includes(w.sub)) ? '-' : section; });
+  const navOn = $derived.by(() => { const w = writeParts(); return section === 'write' && (w.index >= 0 || w.itemId || ['memory', 'audio', 'translations', 'code'].includes(w.sub)) ? '-' : section; });
   const routeKey = $derived(section === 'learn' ? `learn/${parts[1] ?? ''}` : section);
   const NAV: [string, string, string][] = [
     ['', 'Start', 'M2.5 7.5 8 3l5.5 4.5V13h-11z'],

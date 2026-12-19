@@ -18,6 +18,7 @@
   import Memory from '../components/Memory.svelte';
   import Translations from '../components/Translations.svelte';
   import AudioLibrary from '../components/AudioLibrary.svelte';
+  import CodeFiles from '../components/CodeFiles.svelte';
   import WarWizard from '../components/WarWizard.svelte';
   import NarrativeWarWizard from '../components/NarrativeWarWizard.svelte';
   import { osPath } from '../lib/paths.ts';
@@ -26,7 +27,7 @@
   import { follow } from '../lib/guide.svelte.ts';
 
   // #/write, #/write/<n> (a conversation), #/write/item/<id> (any other content), #/write/memory, #/write/translations,
-  // #/write/audio, #/write/problems (the overview, at its problems)
+  // #/write/audio, #/write/code, #/write/problems (the overview, at its problems)
   const sub = $derived(route.path.split('/').filter(Boolean)[1] ?? '');
   const itemId = $derived(sub === 'item' ? route.path.split('/').filter(Boolean)[2] ?? '' : '');
   const index = $derived(/^\d+$/.test(sub) ? Number(sub) : -1);
@@ -37,7 +38,7 @@
   const gameEdit = $derived(item?.type === 'convedit');
   const total = $derived(app.mod.conversations.length + app.mod.items.length);
   // A number that isn't (or is no longer) a conversation, or an unknown page, shows the overview under its own address.
-  $effect(() => { if (sub && sub !== 'memory' && sub !== 'translations' && sub !== 'audio' && sub !== 'war' && sub !== 'narrativewar' && sub !== 'problems' && !conv && !item) goNow('/write', true); });
+  $effect(() => { if (sub && sub !== 'memory' && sub !== 'translations' && sub !== 'audio' && sub !== 'code' && sub !== 'war' && sub !== 'narrativewar' && sub !== 'problems' && !conv && !item) goNow('/write', true); });
   // #/write/problems: the whole overview, scrolled to its problems
   $effect(() => { if (sub === 'problems') requestAnimationFrame(() => document.getElementById('problems')?.scrollIntoView({ block: 'start' })); });
   // The folder name: lowercase letters, digits and dashes, never empty.
@@ -100,6 +101,8 @@
       <Translations />
     {:else if sub === 'audio'}
       <AudioLibrary />
+    {:else if sub === 'code'}
+      <CodeFiles />
     {:else if sub === 'war'}
       <WarWizard />
     {:else if sub === 'narrativewar'}

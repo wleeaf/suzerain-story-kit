@@ -2,6 +2,7 @@
   // The problems list: what must be fixed (red) and what is worth a look (amber).
   import { app, build } from '../lib/state.svelte.ts';
   import { go } from '../lib/router.svelte.ts';
+  import { openCode } from './CodeFiles.svelte';
   // `only`: a conversation's number; `item`: an item's id. Without either, every problem of the mod.
   let { only, item, compact = false }: { only?: number; item?: string; compact?: boolean } = $props();
   const whole = $derived(only === undefined && item === undefined);
@@ -25,6 +26,8 @@
             <span>
               {#if whole && p.conv !== undefined}
                 <a href="#/write/{p.conv}" onclick={() => go(`/write/${p.conv}`)}>{app.mod.conversations[p.conv]?.title || 'A conversation'}</a>:
+              {:else if whole && p.code !== undefined}
+                <a href="#/write/code" onclick={() => openCode(p.code!)}>{p.code ? `code/${p.code}` : 'Code'}</a>:
               {:else if whole && p.item !== undefined}
                 <a href="#/write/item/{p.item}" onclick={() => go(`/write/item/${p.item}`)}>{app.mod.items.find(i => i.id === p.item)?.title || 'An item'}</a>:
               {/if}

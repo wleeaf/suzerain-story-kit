@@ -2,7 +2,7 @@
   // The mod in the sidebar, short at any size. Contents (everything the mod has, with its total) stands out under the
   // pages; Recent keeps what was opened last one click away; "Make something" holds what can be made, the same
   // catalogue as the Contents page's "New…": the wizards and a conversation at the top, then the families, folded
-  // (which are open is kept in this browser). The mod's memory, music and sounds, and translations sit under Contents,
+  // (which are open is kept in this browser). The mod's memory, music and sounds, translations and code sit under Contents,
   // so they are never below the fold. What the mod has made is listed on the Contents page, not here: a mod like the
   // Zille War has about 1,600 things. The wizards have short names here; the whole sentence shows on hover.
   import { app } from '../lib/state.svelte.ts';
@@ -38,10 +38,11 @@
   <a class="contents" class:on={onContents} href="#/contents" aria-current={onContents ? 'page' : undefined}>
     <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M5 6.5h6 M5 9.5h6" /></svg>
     <span class="t">Contents</span><span class="n">{total}</span></a>
-  <ul class="modp" aria-label="Your mod’s memory, sounds and languages">
+  <ul class="modp" aria-label="Your mod’s memory, sounds, languages and code">
     <li class:on={sub === 'memory'}><a href="#/write/memory" aria-current={sub === 'memory' ? 'page' : undefined}><span class="t">Story memory</span><span class="n">{app.mod.variables.length || ''}</span></a></li>
     <li class:on={sub === 'audio'}><a href="#/write/audio" aria-current={sub === 'audio' ? 'page' : undefined}><span class="t">Music and sounds</span><span class="n">{app.mod.audio?.length || ''}</span></a></li>
     <li class:on={sub === 'translations'}><a href="#/write/translations" aria-current={sub === 'translations' ? 'page' : undefined}><span class="t">Translations</span><span class="n">{Object.keys(app.mod.lang ?? {}).length || ''}</span></a></li>
+    <li class:on={sub === 'code'}><a href="#/write/code" aria-current={sub === 'code' ? 'page' : undefined}><span class="t">Code</span><span class="n">{app.mod.code?.length || ''}</span></a></li>
   </ul>
 
   {#if recents.length}

@@ -18,9 +18,10 @@
     error = ''; opened = ''; busy = true;
     try {
       const m = await modFromPick(files);
-      if ((app.mod.conversations.length || app.mod.items.length) && !confirm(`Open “${m.name}”? It replaces the mod you are editing now (Undo brings that one back).`)) return;
+      if ((app.mod.conversations.length || app.mod.items.length || app.mod.code?.length) && !confirm(`Open “${m.name}”? It replaces the mod you are editing now (Undo brings that one back).`)) return;
       openProject(m); forgetToggles(); goNow('/write');
-      opened = `Opened “${m.name}”: ${m.conversations.length} conversation${m.conversations.length === 1 ? '' : 's'}, ${m.items.length} other item${m.items.length === 1 ? '' : 's'}${m.images?.length ? `, ${m.images.length} picture${m.images.length === 1 ? '' : 's'}` : ''}${m.audio?.length ? `, ${m.audio.length} music and sound file${m.audio.length === 1 ? '' : 's'}` : ''}.`;
+      opened = `Opened “${m.name}”: ${m.conversations.length} conversation${m.conversations.length === 1 ? '' : 's'}, ${m.items.length} other item${m.items.length === 1 ? '' : 's'}${m.images?.length ? `, ${m.images.length} picture${m.images.length === 1 ? '' : 's'}` : ''}${m.audio?.length ? `, ${m.audio.length} music and sound file${m.audio.length === 1 ? '' : 's'}` : ''}${m.code?.length ? `, ${m.code.length} code file${m.code.length === 1 ? '' : 's'}` : ''}.`
+        + (m.codeDlls?.length ? ` Its ${m.codeDlls.length === 1 ? 'library' : `${m.codeDlls.length} libraries`} in code/ (${m.codeDlls.join(', ')}) can’t be carried here: keep ${m.codeDlls.length === 1 ? 'it' : 'them'} in the game folder (see Code).` : '');
     } catch (x) {
       error = x instanceof OpenError ? x.message : 'That couldn’t be opened: ' + ((x as Error)?.message ?? x);
     } finally { busy = false; }
