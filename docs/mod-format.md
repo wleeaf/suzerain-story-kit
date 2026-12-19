@@ -178,7 +178,8 @@ log says once a minute while texts change how many were looked at and translated
 the Arabic translation converted below (674 interface texts and patterns): 3,400 to 5,000 texts looked at in the
 first two minutes of a turn (the menu, the map, the news, the Overview, a conversation, the journal), about 50 ms in
 all, 10 to 16 µs a text. Texts already on screen when the mods load (the main menu) are looked up once then. Texts the game builds from parts
-(`"+{0} per turn"` after the number is put in) are matched as a whole, so they need a `match` pattern.
+(`"+{0} per turn"` after the number is put in) are matched as a whole, so they need a `match` pattern. When a whole text isn't found and it has rich text tags or line breaks, each piece between them is looked up
+on its own: the game wraps its own words in tags (a speaker label `<uppercase>You</uppercase> :`).
 
 **Right to left.** `"direction": "rtl"` (Arabic, Persian, Urdu, Hebrew): TextMeshPro neither joins Arabic letters nor
 orders mixed text, but it can lay a text out from the right. For every text with right-to-left letters the kit turns on
