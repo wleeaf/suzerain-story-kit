@@ -68,8 +68,8 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   `KitLoader/Mods`: KitLoader loads every top-level `*.dll` there, and the old one would keep loading beside the new.
   If one has to go, have KitLoader ignore it by name first, in a release before the one that drops it.
 - **Bump `KIT_VERSION`** (`editor/src/lib/kitversion.ts`) with `runtime/Plugin.cs` `Version`: the editor tells writers
-  whose game index has an older `runtime` stamp to update, and the GitHub release `v<version>` must exist before the
-  site deploys (the notice links to it).
+  whose game index has an older `runtime` stamp to update. Add the release's entry, in plain words, to
+  `editor/src/lib/whatsnew.ts`: the Set up notice shows it under "What's new" (a test fails without it).
 - **Test the editor in real browsers** before deploying it: Google Chrome and Firefox, the writer's flows end to end
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.

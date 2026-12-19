@@ -16,7 +16,7 @@
 <footer class="status" aria-label="Status">
   <a class="game" class:ok={!!app.index} href="#/setup" title={app.index ? 'The editor knows your game’s characters, places and turns' : 'Connect your game under Set up, step 3'}>
     <i aria-hidden="true"></i>{#if app.index}Game connected<span class="gv">{` · ${app.index.gameVersion}`}</span>{:else}Game not connected{/if}</a>
-  {#if behind}<a class="upd" href="#/setup" title={`Your game has Story Kit ${behind}; Story Kit ${KIT_VERSION} is out. Set up shows how to update.`}><span class="long">Story Kit {behind} · update to {KIT_VERSION}</span><span class="short">Update kit</span></a>{/if}
+  {#if behind}<a class="upd" href="#/setup?update" onclick={() => { if (location.hash === '#/setup?update') document.getElementById('update')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }} title={`Your game has Story Kit ${behind}; Story Kit ${KIT_VERSION} is out. Set up shows how to update.`}><span class="long">Story Kit {behind} · update to {KIT_VERSION}</span><span class="short">Update kit</span></a>{/if}
   <span class="save" role="status">{saveState.pending ? 'Saving…' : saveState.at ? `Saved ${whenText(saveState.at)}` : 'Saved in this browser'}</span>
   <a class="probs" class:bad={counts.errors > 0} href="#/write/problems">
     {#if build.error}Can’t check the mod

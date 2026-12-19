@@ -46,6 +46,7 @@ import { planNarrativeWar } from '../src/lib/narrativewar.ts';
 import { paintPreview } from '../src/lib/mappaint.ts';
 import { NARRATION, TNL, conversationKinds, defaultKind, hasNarration, isNarration, joinHeading, kindLabel, splitHeading } from '../src/lib/kinds.ts';
 import { FIRST_KIT, KIT_FEATURES, KIT_VERSION, compareVersions, oldKit, parseVersion, stampKit } from '../src/lib/kitversion.ts';
+import { RELEASES, newSince } from '../src/lib/whatsnew.ts';
 import { PANEL_FILES, alwaysOnly, textFields } from '../src/lib/types/textedit.ts';
 import { gameRecord } from '../src/lib/types/schema.ts';
 import { modCharacters } from '../src/lib/ids.ts';
@@ -2257,6 +2258,7 @@ if (needIndex('zip: a large mod with non-ASCII names is a valid zip (checked wit
   ok(compareVersions('0.10.0', '0.2.0') > 0 && compareVersions('0.2', '0.2.0') === 0 && compareVersions('0.2.0-rc', '0.2.1') < 0 && compareVersions('x', '0.0.1') < 0 && parseVersion('soon') === null, 'kit versions compare by their numbers');
   ok(stampKit('4.0.0.1.218|db 88|runtime 0.1.0|index 9') === '0.1.0' && stampKit('4.0.0.1.218|db 88|index 9') === '' && stampKit(undefined) === '', 'the game index stamp tells the game\'s Story Kit');
   ok(oldKit('4.0.0.1.218|db 88|runtime 0.1.0|index 9') === '0.1.0' && oldKit(`x|db 1|runtime ${KIT_VERSION}|index 9`) === '' && oldKit('x|db 1|runtime 99.0.0|index 9') === '' && oldKit('x|db 1|index 9') === '', 'an older Story Kit in the game asks for an update; the same, a newer or an unknown one doesn\'t');
+  ok(RELEASES[0].version === KIT_VERSION && newSince('0.1.0').length >= 1 && newSince(KIT_VERSION).length === 0 && RELEASES.every(r => r.players.length && r.writers.length), 'Set up has notes for this Story Kit, and lists only what is newer than the game\'s');
   ok(String(parseVersion('V0.3.0')) === '0,3,0' && parseVersion('99999999999.0.0') === null && String(parseVersion('2147483647.0')) === '2147483647,0,0' && parseVersion('٣.0.0') === null, 'kit versions read as the runtime reads them');
   const unk = migrateMod(JSON.parse(JSON.stringify({ ...newMod(TNL), items: [{ id: 'i', type: 'from-a-newer-editor', key: 'K', title: 'T', mystery: { a: 1 } }] })));
   ok(unk.items[0].type === 'from-a-newer-editor' && unk.items[0].mystery.a === 1, 'an item of an unknown type is kept as it is');

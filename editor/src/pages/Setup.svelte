@@ -6,6 +6,9 @@
   import { isDialogueIndex } from '../lib/dialogue.ts';
   import { PANEL_TEXTS_FORMAT, sameGame, stampFormat, storyName } from '../lib/gameindex.ts';
   import { oldKit } from '../lib/kitversion.ts';
+  import { newSince } from '../lib/whatsnew.ts';
+  import { route } from '../lib/router.svelte.ts';
+  import { tick as afterUpdate } from 'svelte';
   import Copy from '../components/Copy.svelte';
   import OsIcon from '../components/OsIcon.svelte';
   import OsTag from '../components/OsTag.svelte';
@@ -21,6 +24,14 @@
   const KIT = __KIT_VERSION__;
   /** The game's Story Kit when it is older than this editor's (from the connected game index). */
   const behind = $derived(oldKit(app.index?.stamp));
+  const news = $derived(behind ? newSince(behind) : []);
+  let updateBox = $state<HTMLElement>();
+  // The status bar's "update" link opens #/setup?update: bring the update box into view.
+  $effect(() => {
+    if (route.path !== '/setup?update' || !updateBox) return;
+    const box = updateBox;
+    afterUpdate().then(() => { box.scrollIntoView({ block: 'start', behavior: 'smooth' }); box.focus({ preventScroll: true }); });
+  });
   const LAUNCH = 'WINEDLLOVERRIDES="version=n,b" %command%';
   function setOs(v: 'windows' | 'linux' | 'mac') { app.setup.os = v; saveSetup(); }
   // a connected game index shows the kit is installed and the game was started with it
@@ -58,7 +69,7 @@
   <p class="lead">Install the Suzerain Story Kit in the game folder, start the game once, then connect this editor. About ten minutes, once. After that you only need this website.</p>
 
   {#if behind && os !== 'mac'}
-    <div class="callout warn update" id="update" role="status">
+    <div class="callout warn update" id="update" role="status" tabindex="-1" bind:this={updateBox}>
       <p><b>Your game has Story Kit {behind}. Story Kit {KIT} is out.</b></p>
       <p>Update it so your game plays everything this editor makes. It takes two minutes.</p>
       <ol class="do">
@@ -76,7 +87,16 @@
         <li><b>Start the game once.</b> The main menu should say <b>Suzerain Story Kit {KIT}</b>.</li>
         <li><b>Pick the files again</b> in step 3 below, so the editor gets what the new kit writes.</li>
       </ol>
-      <p class="hint">Your story mods, your saves{#if !win}, the launch option{/if} and your work in this editor stay as they are. <a href="https://github.com/wleeaf/suzerain-story-kit/releases/tag/v{KIT}" target="_blank" rel="noopener">What’s new in {KIT}</a></p>
+      <p class="hint">Your story mods, your saves{#if !win}, the launch option{/if} and your work in this editor stay as they are.</p>
+      {#each news as r (r.version)}
+        <details class="more news">
+          <summary>What’s new in Story Kit {r.version}</summary>
+          <h3>For players</h3>
+          <ul>{#each r.players as t}<li>{t}</li>{/each}</ul>
+          <h3>For writers, in this editor</h3>
+          <ul>{#each r.writers as t}<li>{t}</li>{/each}</ul>
+        </details>
+      {/each}
     </div>
   {/if}
 
@@ -375,4 +395,8 @@
   .paths dt { font-weight: 650; margin-top: .9rem; }
   .paths dd { margin: 0; }
   .update p { margin: .3rem 0; }
+  .update { scroll-margin-top: calc(var(--topbar) + 12px); }
+  .update:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .news h3 { font-size: .95rem; margin: .6rem 0 .1rem; }
+  .news li { margin: .2rem 0; }
 </style>
