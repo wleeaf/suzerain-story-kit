@@ -98,7 +98,7 @@ cp "$RBIN/StoryKit.Api.dll" "$RBIN/StoryKit.Api.xml" "$K/KitLoader/Mods/libs/"
 # over an older kit adds them and replaces nothing of the player's.
 cp "$RBIN/StoryKit.Foreign.dll" "$K/KitLoader/Mods/libs/"
 mkdir -p "$K/KitLoader/Mods/libs/compat"
-for c in SemanticVersioning MelonLoader BepInEx.Core BepInEx.Unity.IL2CPP; do
+for c in SemanticVersioning MelonLoader BepInEx.Core BepInEx.Unity.IL2CPP StoryKit.Legacy; do
   f="$WORK/compat/$c/bin/Release/$c.dll"; [ -f "$f" ] || die "Missing $f (the runtime's build builds the stand-ins)."
   cp "$f" "$K/KitLoader/Mods/libs/compat/"
 done

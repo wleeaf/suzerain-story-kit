@@ -48,6 +48,7 @@
     <ProjectReference Include="../compat/MelonLoader/MelonLoader.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../compat/BepInEx.Core/BepInEx.Core.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../compat/BepInEx.Unity.IL2CPP/BepInEx.Unity.IL2CPP.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../compat/StoryKit.Legacy/StoryKit.Legacy.csproj" ReferenceOutputAssembly="false" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
   </ItemGroup>
 
@@ -104,6 +105,7 @@
     <CompatLibs Include="../compat/MelonLoader/bin/$(Configuration)/MelonLoader.dll" />
     <CompatLibs Include="../compat/BepInEx.Core/bin/$(Configuration)/BepInEx.Core.dll" />
     <CompatLibs Include="../compat/BepInEx.Unity.IL2CPP/bin/$(Configuration)/BepInEx.Unity.IL2CPP.dll" />
+    <CompatLibs Include="../compat/StoryKit.Legacy/bin/$(Configuration)/StoryKit.Legacy.dll" />
   </ItemGroup>
 
   <!-- Close the game first, then: dotnet build -c Release -t:Deploy (into KitLoader/Mods/) -->

@@ -25,7 +25,8 @@ WHAT IS IN THIS ZIP
   story mods into the game's own story database.
 - KitLoader\Mods\libs\compat: the kit's own stand-ins for MelonLoader and
   BepInEx 6, so mods made for those loaders run from StoryMods (see
-  MELONLOADER AND BEPINEX MODS). They are loaded only when such a mod is there.
+  MELONLOADER AND BEPINEX MODS), and for the 3.1 dialogue types such mods
+  name. They are loaded only when such a mod is there.
 - An empty StoryMods folder. Each story mod goes into it, in a folder of its
   own (for example StoryMods\zille-war).
 - This file.
