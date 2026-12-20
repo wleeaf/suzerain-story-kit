@@ -50,6 +50,9 @@ public static class SmkCompile
 
     static readonly JsonSerializerOptions Indented = StoryModJson.Indented;
 
+    /// <summary>Conversation fragments whose dialogue the game doesn't have (left out at the merge; adding one fails as in SMK).</summary>
+    public static readonly HashSet<string> MissingConversations = new(StringComparer.Ordinal);
+
     /// <summary>Compiles everything registered so far. <paramref name="melonOf"/> names the mod behind an assembly (id for
     /// files, name for people); a null assembly (not known) is "unknown".</summary>
     public static List<SmkCompiled> Compile(IDatabaseTexts db, Func<Assembly, (string id, string name)> melonOf, Action<string> log = null)
@@ -88,13 +91,28 @@ public static class SmkCompile
         // ---- Custom conversations and conversation injections ----
         var injections = ConversationRegistry.Injections.ToList();
         var customs = SmkHost.RegisteredConversations.ToList();
-        if (injections.Count > 0 || customs.Count > 0)
+        var fragments = constructed.Select(x => x.fragment).OfType<CustomConversationFragment>().ToList();
+        if (injections.Count > 0 || customs.Count > 0 || fragments.Count > 0)
         {
             var graph = new Graph(db);
             foreach (var (owner, name) in customs)
             {
                 var c = For(owner);
                 CustomConversation(c, name, graph, records.TryGetValue(c.MelonId, out var r) ? r : records[c.MelonId] = new(StringComparer.Ordinal), constructed);
+            }
+            // A conversation fragment names a dialogue: the game's, or one a mod registered (SMK refused it when adding).
+            foreach (var f in fragments)
+            {
+                if (graph.DialogueRoot(f.ConversationName) != null) continue;
+                SmkHost.Owners.TryGetValue(f, out var owner);
+                var c = For(owner);
+                c.Refused.Add($"{f.Name}: its conversation '{f.ConversationName}' is not in the game");
+                MissingConversations.Add(f.Name);
+                if (records.TryGetValue(c.MelonId, out var files) && files.TryGetValue("ConversationData", out var arr))
+                {
+                    var rec = arr.OfType<JsonObject>().FirstOrDefault(o => ConversationEdits.Str(o, "NameInDatabase") == f.Name);
+                    if (rec != null) { arr.Remove(rec); c.Conversations--; }
+                }
             }
             var edits = new Dictionary<string, List<(int order, double key, JsonObject item)>>(StringComparer.Ordinal);
             int registration = 0;
