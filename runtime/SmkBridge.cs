@@ -322,8 +322,11 @@ sealed class SmkBridge : ISmkHost
         var page = Panels._instance?.journalPanel?.journalDecisionsPage;
         var turns = page?.instantiatedJournalTurns;
         if (turns == null || turns.Count == 0) { Log(SmkLogLevel.Warning, $"The journal is not ready; entry '{entry.Name}' not added."); return; }
-        int index = turns.Count - entry.TurnNum;
-        if (index < 0 || index >= turns.Count) { Log(SmkLogLevel.Warning, $"The journal has no turn {entry.TurnNum}; entry '{entry.Name}' not added."); return; }
+        // SMK counts back from the newest turn (Count - TurnNum); 4.0 shows only the turns that have entries, so the turn
+        // is found by its number.
+        TemplateJournalTurn turn = null;
+        foreach (var t in turns) if (t != null && t.turnNo == entry.TurnNum) { turn = t; break; }
+        if (turn == null) { Log(SmkLogLevel.Warning, $"The journal has no turn {entry.TurnNum} yet (4.0 shows a turn once it has entries); entry '{entry.Name}' not added."); return; }
         var pack = CurrentStoryPackName;
         var data = new JournalEntryData
         {
@@ -332,7 +335,7 @@ sealed class SmkBridge : ISmkHost
             JournalEntryProperties = new JournalEntryProperties { Description = "[MOD] " + entry.Description, TurnNo = entry.TurnNum, IsEnabledVariable = "", Index = -1 },
         };
         if (pack != null) data.StoryPacks.Add(pack);
-        turns[index].CreateJournalEntry(data);
+        turn.CreateJournalEntry(data);
     }
 
     // ---- Characters ----
@@ -385,9 +388,8 @@ sealed class SmkBridge : ISmkHost
     {
         Clear();
         SlotWasEmpty = true;
-        if (!GameBridge.Instance.HasVar(Slot)) return;
-        var text = GameBridge.Instance.GetVar(Slot) as string ?? "";
-        if (text.Length == 0) return;
+        var text = GameBridge.Instance.HasVar(Slot) ? GameBridge.Instance.GetVar(Slot) as string ?? "" : "";
+        if (text.Length == 0) { Reapply("after the game set its variables from the save"); return; }
         SlotWasEmpty = false;
         try { Restore(JsonNode.Parse(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(text))) as JsonObject, "the save"); }
         catch (Exception e) { Plugin.Log.Warning("SMK: the registered variables in this save are damaged: " + e.Message); }
@@ -411,14 +413,18 @@ sealed class SmkBridge : ISmkHost
             if (value == null) continue;
             if (Instance.SetVariable(name, value)) n++;
         }
-        if (n > 0) Plugin.Log.Msg($"SMK: {n} registered variable(s) from {from}.");
+        if (n > 0 && from != null) Plugin.Log.Msg($"SMK: {n} registered variable(s) from {from}.");
     }
 
-    /// <summary>A new game: no registered variable is set.</summary>
-    internal static void Defaults() { Clear(); SlotWasEmpty = true; }
+    /// <summary>The game set its variables to their defaults: no registered variable is set (but a 3.1 save being
+    /// loaded gets its file's values back on top).</summary>
+    internal static void Defaults() { Clear(); SlotWasEmpty = true; Reapply("after the game set its variables to their defaults"); }
+
+    /// <summary>A new campaign: nothing carried over from a 3.1 save.</summary>
+    internal static void NewGame() { _sidecar = null; Defaults(); }
 
     static string _loadingFile;
-    static bool _loadingActive;
+    static bool _loadingActive, _loadingHasSlot;
 
     internal static void Loading(SaveFile file)
     {
@@ -426,22 +432,48 @@ sealed class SmkBridge : ISmkHost
         {
             _loadingFile = Path.GetFileName(file?.path ?? "");
             _loadingActive = file?.saveData?.saveFileType == PersistenceManager.SaveFileType.Active;
+            _loadingHasSlot = (file?.saveData?.variables ?? "").Contains(Slot, StringComparison.Ordinal);
         }
-        catch { _loadingFile = null; }
+        catch { _loadingFile = null; _loadingHasSlot = false; }
     }
 
-    /// <summary>After a save loaded without the slot: a save from 3.1 with SMK keeps its registered variables in
-    /// moddingkit/&lt;file&gt;.json (moddingkit/active.json for the active save); taken over once.</summary>
+    /// <summary>The registered variables of the 3.1 save being loaded, from SMK's file, while the game may still set
+    /// its variables again (it loads a save's variables after LoadSaveFile has returned): put back on top each time,
+    /// and before the first steps, until the game has set them and a step has been evaluated since.</summary>
+    static JsonObject _sidecar;
+    static bool _sidecarReloaded;
+    static int _sidecarSteps;
+
+    static void Reapply(string when)
+    {
+        if (_sidecar == null) return;
+        _sidecarReloaded = true;
+        Restore(_sidecar, null);
+    }
+
+    /// <summary>Before each step evaluates (before the mods' OnEvaluateStep).</summary>
+    internal static void BeforeStep()
+    {
+        if (_sidecar == null) return;
+        Restore(_sidecar, null);
+        if (_sidecarReloaded || ++_sidecarSteps >= 2) _sidecar = null;
+    }
+
+    /// <summary>After a save made without the slot loaded: a save from 3.1 with SMK keeps its registered variables in
+    /// moddingkit/&lt;file&gt;.json (moddingkit/active.json for the active save); taken over.</summary>
     internal static void Loaded()
     {
-        if (!SlotWasEmpty || string.IsNullOrEmpty(_loadingFile)) return;
+        _sidecar = null; _sidecarReloaded = false; _sidecarSteps = 0;
+        if (_loadingHasSlot || string.IsNullOrEmpty(_loadingFile)) return;
         try
         {
             var dir = Path.Combine(UnityEngine.Application.persistentDataPath, "moddingkit");
             var path = Path.Combine(dir, _loadingActive ? "active.json" : _loadingFile);
             if (!File.Exists(path)) return;
             var vars = JsonNode.Parse(File.ReadAllText(path))?["Variables"] as JsonObject;
+            if (vars == null) return;
             Restore(vars, "the Suzerain Modding Kit's file of this 3.1 save (" + Path.GetFileName(path) + ")");
+            _sidecar = vars;
         }
         catch (Exception e) { Plugin.Log.Warning("SMK: the 3.1 save's mod variables couldn't be read: " + e.Message); }
     }
@@ -507,6 +539,7 @@ static class SmkOnEvaluate
     static void Prefix()
     {
         SmkBridge.Evaluating = true;
+        try { SmkBridge.BeforeStep(); } catch (Exception e) { Plugin.Log.Warning("SMK: " + e.Message); }
         try { Events.TriggerOnEvaluateStep(); } catch (Exception e) { Plugin.Log.Error("SMK: OnEvaluateStep: " + e); }
     }
     static void Finalizer() => SmkBridge.Evaluating = false;
@@ -570,7 +603,7 @@ static class SmkOnLoadSave
 }
 
 [HarmonyPatch(typeof(PersistenceManager), nameof(PersistenceManager.CreateNewCampaign))]
-static class SmkOnNewCampaign { static void Prefix() => SmkBridge.Defaults(); static void Postfix() => SmkBridge.Playing = true; }
+static class SmkOnNewCampaign { static void Prefix() => SmkBridge.NewGame(); static void Postfix() => SmkBridge.Playing = true; }
 
 [HarmonyPatch(typeof(MainMenuPanel), nameof(MainMenuPanel.Show))]
 static class SmkOnMainMenu { static void Postfix() => SmkBridge.Playing = false; }
