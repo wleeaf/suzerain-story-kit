@@ -500,8 +500,8 @@ public static class SmkCompile
                 default:
                 {
                     // A mod's own selector: what it names, through the stand-in's DialogueEntry.
-                    SuzerainModdingKit.Legacy.DialogueEntry e;
-                    try { e = sel.Resolve(new SuzerainModdingKit.Legacy.Conversation(_inj.ConversationTitle)); }
+                    StoryKit.Legacy.DialogueSystem.DialogueEntry e;
+                    try { e = sel.Resolve(new StoryKit.Legacy.DialogueSystem.Conversation(_inj.ConversationTitle)); }
                     catch (Exception x) { throw new Refuse($"its own selector {sel.GetType().Name} failed: {x.Message}"); }
                     if (e == null) throw new Refuse($"its own selector {sel.GetType().Name} names nothing");
                     if (e.ArticyId != null) return GameNode(new ConversationNodeArticyIDSelector(e.ArticyId, e.ConversationTitle), out conversationName);

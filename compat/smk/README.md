@@ -15,8 +15,8 @@ Checked without the game by `tests/SmkTest`:
     dotnet run -c Release -- --api <SMK 2.4 SuzerainModdingKit.dll> <mod DLL>...
 
 resolves every reference the mods make to SMK against this facade and compares its public surface with SMK 2.4's. The
-two Dialogue System types in SMK's signatures (`DialogueEntry`, `Conversation`) are stand-ins in
-`SuzerainModdingKit.Legacy`; nothing else differs.
+two Dialogue System types in SMK's signatures (`DialogueEntry`, `Conversation`) are the kit's stand-ins in
+`StoryKit.Legacy` (namespace `StoryKit.Legacy.DialogueSystem`, compat/StoryKit.Legacy); nothing else differs.
 
 ## Licence
 
