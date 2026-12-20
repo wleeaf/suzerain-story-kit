@@ -52,7 +52,15 @@ public class StoryMod
     public static readonly JsonDocumentOptions JsonOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     /// <summary>Folders in StoryMods that belong to the runtime, not to mods.</summary>
-    static readonly string[] OwnFolders = { "playtest" };
+    /// <summary>Folders in StoryMods that aren't story mods: the playtest's, and those of MelonLoader mods and BepInEx
+    /// plugins (their settings; docs/other-mods.md).</summary>
+    static readonly string[] OwnFolders = { "playtest", "UserData", "BepInEx" };
+
+    static bool HasDlls(string dir)
+    {
+        try { return Directory.EnumerateFiles(dir, "*.dll", SearchOption.AllDirectories).Any(); }
+        catch { return false; }
+    }
 
     /// <summary>Every mod folder in <paramref name="modsDir"/>, in a fixed order (folder name, case-insensitive, then
     /// ordinal, so Windows, Proton and Linux agree). Folders that cannot load are left out and described in
@@ -80,7 +88,10 @@ public class StoryMod
                     if (nested != null)
                         problems.Add(new(folder, "mod.json", $"mod.json is one folder too deep (StoryMods/{folder}/{Path.GetFileName(nested)}/mod.json). " +
                             $"Move everything inside StoryMods/{folder}/{Path.GetFileName(nested)} up into StoryMods/{folder}. Not loaded."));
-                    else if (!OwnFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+                    else if (OwnFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) { }
+                    // A MelonLoader mod or a BepInEx plugin, unzipped as it comes: ForeignMods runs it.
+                    else if (HasDlls(dir)) info?.Invoke($"StoryMods/{folder} has no mod.json: not a story mod; its DLLs are run if they are MelonLoader or BepInEx mods.");
+                    else
                         problems.Add(new(folder, "mod.json", $"StoryMods/{folder} has no mod.json, so it is not a mod. Not loaded."));
                     continue;
                 }

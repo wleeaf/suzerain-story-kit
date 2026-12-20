@@ -92,10 +92,18 @@ public static class LoadReport
             time = DateTime.Now.ToString("s", CultureInfo.InvariantCulture),
             mods = modList,
             files = report,
+            // MelonLoader mods and BepInEx plugins in StoryMods (docs/other-mods.md).
+            otherMods = ForeignMods.Status.Select(f => new
+            {
+                name = f.Name, version = f.Version, author = f.Author, loader = f.Kind, file = f.File, running = f.Problem == null, problem = f.Problem,
+                missing = ForeignMods.MissingFor(f.File),
+            }).ToList(),
         };
         var path = Path.Combine(modsDir, "load-report.json");
         // What the main menu's line says (MenuMarker): the mods, whether each loaded, how many files had problems.
         var summary = MenuMarkerText.From(mods, m => !merges.Any(r => r.ModId == m.Id && r.ModLeftOut), problems, report.Count(r => Problems(r)));
+        summary.ForeignRunning = doc.otherMods.Count(f => f.running);
+        summary.ForeignNotRunning = doc.otherMods.Count - summary.ForeignRunning;
         Files.WriteAtomic(path, JsonSerializer.Serialize(doc, Files.JsonIndented));
         summary.State = MenuMarkerText.ReportState.Written;
         Last = summary;

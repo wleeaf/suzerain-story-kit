@@ -40,8 +40,12 @@ public static class Plugin
         if (Playtest.NoMods) { Mods = new(); Log.Msg($"Playtest: no story mods loaded{(Playtest.Bare ? ", and none of the kit's hooks but the playtest's" : "")}."); }
         // Story mods' C#: compiled in the background while the game loads, started when the database is ready.
         if (!Playtest.Bare) { try { CodeMods.Begin(Mods); } catch (Exception e) { Log.Error("Story code: " + e); } }
+        // MelonLoader mods and BepInEx plugins in StoryMods: found and loaded, then started once the kit's own hooks are
+        // on, still in this first frame, which is when their own loaders start them.
+        if (!Playtest.Bare && !Playtest.NoMods) { try { ForeignMods.Begin(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e); } }
         if (!Playtest.Bare) PatchKit();
         if (Playtest.Armed) PtPatches();
+        if (!Playtest.Bare && !Playtest.NoMods) { try { ForeignMods.Start(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e); } }
     }
 
     static void PatchKit()
@@ -61,7 +65,7 @@ public static class Plugin
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
         Patch(typeof(KeepsakeCardOnInspect));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
-        if (CodeMods.WithCode.Any())
+        if (CodeMods.WithCode.Any() || ForeignMods.Any)
             Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
                 typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLineContinue), typeof(CodeLine2), typeof(CodeLine3));
     }
@@ -94,6 +98,7 @@ public static class Plugin
     public static void LateInitialize()
     {
         if (Playtest.Bare) return;
+        try { ForeignMods.LateInitialize(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e.Message); }
         // The asset hook (mod images, mod unit types loaded by name). Without it the rest of the kit still works.
         try { AssetHook.Install(); UnitBridge.Install(); ImageBridge.Install(); }
         catch (Exception e)
@@ -110,6 +115,7 @@ public static class Plugin
         AudioBridge.Update();
         ForcedDecisions.Update();
         CodeMods.Update();
+        ForeignMods.Update();
         MapPaintBridge.Update();
         WarMapPrep.Update();
         WarIndexStart.Update();
@@ -121,6 +127,7 @@ public static class Plugin
     public static void Quit()
     {
         try { CodeMods.Quit(); } catch (Exception e) { Log.Error("Story code: " + e.Message); }
+        try { ForeignMods.Quit(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e.Message); }
     }
 }
 

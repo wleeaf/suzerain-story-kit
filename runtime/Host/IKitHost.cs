@@ -9,6 +9,8 @@ public interface IKitHost
     /// <summary>"KitLoader 0.1.0": for the log and the load report.</summary>
     string Name { get; }
     IKitLog Log { get; }
+    /// <summary>A log of its own name (each foreign mod logs under its name).</summary>
+    IKitLog CreateLog(string name);
     /// <summary>The game folder (where Suzerain.exe is).</summary>
     string GameRoot { get; }
     /// <summary>The kit's Harmony instance. Nothing is patched automatically.</summary>
