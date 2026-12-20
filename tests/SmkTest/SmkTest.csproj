@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The SMK stand-in (compat/smk) without the game. "selftest": the facade and the compiler on made-up data. "api" with
+       the SMK 2.4 DLL and mod DLLs: every reference of the mods to SMK resolves against the facade, and the facade's public
+       surface is SMK 2.4's. The original SMK and mod DLLs are not part of the repository: pass their paths (Program.cs). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AssemblyName>SmkTest</AssemblyName>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../compat/smk/SuzerainModdingKit.csproj" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.4" />
+  </ItemGroup>
+</Project>

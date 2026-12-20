@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A stand-in for the Suzerain Modding Kit 2.4 (SMK, for Suzerain 3.1 with MelonLoader), so mods built against it run
+       unchanged on Suzerain 4.0 through the Story Kit. Every public type and member of SMK 2.4 with its exact signature,
+       under SMK's assembly name and version (what the mods reference). The parts that touch the game are not here: they
+       go through ISmkHost (Host.cs), which the Story Kit runtime implements (runtime/Smk*.cs). Data classes copied from
+       SMK keep its ISC notice (LICENSE-SMK.txt); the rest is the Story Kit's (MIT). -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>SuzerainModdingKit</AssemblyName>
+    <RootNamespace>SuzerainModdingKit</RootNamespace>
+    <!-- What every SMK mod references: SuzerainModdingKit, Version=1.0.0.0. -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>2.4.0.0</FileVersion>
+    <Version>2.4.0</Version>
+    <Product>Suzerain Modding Kit 2.4 stand-in (Story Kit)</Product>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <OutputPath>bin/$(Configuration)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- SMK's obsolete members are kept (mods built against older SMKs use them). -->
+    <NoWarn>$(NoWarn);CS0618;CS0612;CS0067;CS1591</NoWarn>
+    <GamePath Condition="'$(GamePath)' == ''">$(HOME)/.local/share/Steam/steamapps/common/Suzerain</GamePath>
+    <Il2CppDir Condition="'$(Il2CppDir)' == ''">$(GamePath)/KitLoader/Interop</Il2CppDir>
+  </PropertyGroup>
+
+  <!-- The one game type in SMK's public API: Il2Cpp.ConversationData.ConversationType (CustomConversationFragment).
+       In 4.0 it lives in Il2CppSuzerain.Data; the foreign loader retargets a mod's 3.1 reference (Assembly-CSharp). -->
+  <ItemGroup>
+    <Reference Include="Il2CppSuzerain.Data"><HintPath>$(Il2CppDir)/Il2CppSuzerain.Data.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModKit.Runtime" />
+    <InternalsVisibleTo Include="SmkTest" />
+    <InternalsVisibleTo Include="MergeTest" />
+    <InternalsVisibleTo Include="CodeTest" />
+  </ItemGroup>
+
+  <Target Name="CheckReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(Il2CppDir)/Il2CppSuzerain.Data.dll')" Text="No interop assemblies in $(Il2CppDir) (see runtime/ModKit.Runtime.csproj); pass -p:GamePath=... or -p:Il2CppDir=..." />
+  </Target>
+</Project>
