@@ -278,6 +278,7 @@ static class PlaytestAssault
     static List<string> _targets;
     static int _turnKey = -1;
     static readonly HashSet<IntPtr> _spent = new();
+    static readonly HashSet<string> _told = new();
     static int _steps;
 
     static Managers Mgr => Managers.Instance;
@@ -347,6 +348,72 @@ static class PlaytestAssault
         var land = Distances(tiles, false); var sea = Distances(tiles, true);
         int D(Dictionary<IntPtr, int> m, WarTile t) => t != null && m.TryGetValue(t.Pointer, out var v) ? v : 99;
         (WarToken tok, WarToken.TokenAction act, double score) best = (null, null, 0);
+        bool Target(WarTile t) => t != null && _targets.Contains(Name(t)) && t.GetTileAllegiance() != WarToken.WarAllegiance.Player;
+        bool Guard(WarTile t) => t?.adjacentWarTiles != null && t.adjacentWarTiles.ToArray().Any(Target);   // a sea tile next to a target city
+        var battles = new List<WarBattleManager.WarBattle>();
+        try { var bl = Mgr.WarBattleManager?.GetCurrentBattles(); if (bl != null) foreach (var x in bl) if (x != null && !x.isBattleOver) battles.Add(x); } catch { }
+        WarBattleManager.WarBattle BattleAt(WarTile t) => battles.FirstOrDefault(x => x.defender?.currentWarTile?.Pointer == t.Pointer || x.attacker?.currentWarTile?.Pointer == t.Pointer);
+        bool Losing(WarBattleManager.WarBattle x, bool asAttacker) { try { var r = Mgr.WarBattleManager.GetBattleTurnResult(x); return r != null && r.isAttackerWinner != asAttacker; } catch { return false; } }
+        // Before attacking a city, what this turn's action points can put against it: the strongest unit next to it
+        // attacking, the best of the rest (ships offshore included) supporting, against its defence, the supply bonus
+        // and every enemy next to it that could support it. A city is only attacked when that wins; until then the units
+        // gather round it and the enemies that would support it are fought first.
+        bool CanSup(WarToken k) { try { return k.CanSupport(); } catch { return false; } }
+        int supplyDef = 0; try { supplyDef = wf.warConfiguration?.supplyDefenceModifier ?? 0; } catch { }
+        var ready = new HashSet<IntPtr>();
+        var near = new HashSet<IntPtr>();   // tiles next to a target city
+        foreach (var c in tiles.Where(Target))
+        {
+            var ct = c.GetCurrentToken();
+            var adj = c.adjacentWarTiles?.ToArray().Where(x => x != null).ToList() ?? new();
+            foreach (var x in adj) near.Add(x.Pointer);
+            if (ct == null) { ready.Add(c.Pointer); continue; }
+            bool bombed = false; try { bombed = ct.IsBombed(); } catch { }
+            int own = bombed ? 0 : ct.GetCurrentDefence() + (c.IsSupplied() ? supplyDef : 0);
+            int def = own, atk = 0;
+            var mine = new List<WarToken>();
+            foreach (var x in adj)
+            {
+                var k = x.GetCurrentToken();
+                if (k == null || k.IsDead()) continue;
+                if (k.allegiance == WarToken.WarAllegiance.Enemy) { if (CanSup(k)) def += k.GetCurrentLandSupport(); }
+                else if (k.allegiance == WarToken.WarAllegiance.Player && !k.IsCity()) mine.Add(k);
+            }
+            var a0 = mine.Where(k => !k.IsNavalUnit()).OrderByDescending(k => k.GetCurrentAttack()).FirstOrDefault();
+            if (a0 != null)
+                atk = a0.GetCurrentAttack() + mine.Where(k => k != a0 && CanSup(k)).Select(k => k.GetCurrentLandSupport()).OrderByDescending(v => v).Take(Math.Max(0, ap - 1)).Sum();
+            if (atk > def) ready.Add(c.Pointer);
+            if (_told.Add($"{key}:{Name(c)}")) say($"Assault: {Name(c)} — at most {atk} against {def}{(bombed ? " (bombed)" : "")}{(atk > def ? ": attack" : ": gather first")}");
+            // An air strike takes the city's own defence (and its supply bonus) away for the turn: the player's way to
+            // open a city the units next to it can't beat, unless anti-air covers it.
+            if (atk <= def && a0 != null && ap >= 2 && own > 0 && atk > def - own)
+            {
+                bool strike = false; try { strike = wf.CanPlayerAirStrike() && wf.AirStrikeCooldown <= 0; } catch { }
+                if (strike)
+                {
+                    bool can = false;
+                    try { Mgr.WarTokenManager.ToggleBombingMode(true); can = ct.IsBombableByPlayer(); if (can) ct.Bomb(); }
+                    catch (Exception e) { say($"Assault: air strike on {Name(c)} failed: {e.Message}"); }
+                    finally { try { Mgr.WarTokenManager.ToggleBombingMode(false); } catch { } }
+                    if (can) { say($"Assault: air strike on {Name(c)}: its defence {own} → 0 this turn, leaving {def - own} from its supporters against at most {atk}"); wait = 3.5f; return true; }
+                    if (_told.Add($"{key}:aa:{Name(c)}")) say($"Assault: {Name(c)} can't be bombed (anti-air)");
+                }
+            }
+            // Air support adds to the attacker, unless the enemy's anti-air covers it.
+            if (atk <= def && a0 != null && ap >= 2)
+            {
+                int air = 0; bool can = false;
+                try { if (wf.CanPlayerAirSupport() && wf.AirSupportCooldown <= 0) air = wf.GetPlayerAirSupportValue(); } catch { }
+                if (air > 0 && atk + air > def)
+                {
+                    try { Mgr.WarTokenManager.ToggleAirSupportMode(true); can = a0.IsAirSupportableByPlayer(); if (can) a0.AirSupport(); }
+                    catch (Exception e) { say($"Assault: air support for {Name(a0.currentWarTile)} failed: {e.Message}"); }
+                    finally { try { Mgr.WarTokenManager.ToggleAirSupportMode(false); } catch { } }
+                    if (can) { say($"Assault: air support for {a0.warUnitTypeData?.name} on {Name(a0.currentWarTile)}: +{air} against {Name(c)}"); wait = 3.5f; return true; }
+                    if (_told.Add($"{key}:as:{Name(c)}")) say($"Assault: no air support next to {Name(c)} (anti-air)");
+                }
+            }
+        }
         foreach (var tok in Mgr.WarTokenManager.GetWarTokens().ToArray())
         {
             if (tok == null || tok.allegiance != WarToken.WarAllegiance.Player || tok.IsCity() || tok.IsDead() || _spent.Contains(tok.Pointer)) continue;
@@ -354,22 +421,34 @@ static class PlaytestAssault
             var acts = tok.currentAvailableActions;
             if (acts == null) continue;
             bool naval = tok.IsNavalUnit();
+            int punch = naval ? tok.GetCurrentLandSupport() : Math.Max(tok.GetCurrentAttack(), tok.GetCurrentLandSupport());
             var from = tok.currentWarTile;
             foreach (var a in acts.ToArray())
             {
                 if (a?.tile == null) continue;
                 var t = a.tile;
-                bool city = _targets.Contains(Name(t)) && t.GetTileAllegiance() != WarToken.WarAllegiance.Player;
+                bool city = Target(t);
                 int dt = D(naval ? sea : land, t), df = D(naval ? sea : land, from);
                 bool enemyTile = t.GetTileAllegiance() == WarToken.WarAllegiance.Enemy;
+                var foe = t.GetCurrentToken();
+                var bt = BattleAt(t);
+                bool ours = bt?.attacker != null && bt.attacker.allegiance == WarToken.WarAllegiance.Player;
+                // The player's way: one city at a time, every support piled into the battle against it, the sea cleared
+                // of the ships that guard it first.
                 double sc = a.actionType switch
                 {
-                    WarToken.TokenActionType.Overrun => 90 + (city ? 50 : 0) - 3 * dt,
-                    WarToken.TokenActionType.StartBattle => 70 + (city ? 50 : 0) - 4 * (naval ? D(sea, t) : dt) + tok.GetCurrentAttack(),
-                    WarToken.TokenActionType.SupportLandBattleAttackerFromSea => 85,
-                    WarToken.TokenActionType.SupportAttacker => 60,
-                    WarToken.TokenActionType.Move when enemyTile => 65 + (city ? 60 : 0) - 3 * dt,
-                    WarToken.TokenActionType.Move when dt < df => 20 + 4 * (df - dt),
+                    WarToken.TokenActionType.Overrun => city ? 300 : near.Contains(t.Pointer) ? 120 : 90 - 3 * dt,
+                    WarToken.TokenActionType.Move when city && foe == null => 300,
+                    WarToken.TokenActionType.StartBattle when city => ready.Contains(t.Pointer) ? 200 + tok.GetCurrentAttack() : 0,
+                    WarToken.TokenActionType.StartBattle when naval => Guard(t) ? 130 + tok.GetCurrentAttack() : 45 - 2 * dt,
+                    WarToken.TokenActionType.StartBattle when near.Contains(t.Pointer) && tok.GetCurrentAttack() > (foe?.GetCurrentDefence() ?? 0) => 110 + tok.GetCurrentAttack() - (foe?.GetCurrentDefence() ?? 0),
+                    WarToken.TokenActionType.StartBattle => (dt < df || dt <= 1) ? 60 + tok.GetCurrentAttack() - (foe?.GetCurrentDefence() ?? 0) : 25,
+                    WarToken.TokenActionType.Move when dt == (naval ? 0 : 1) && df > dt => 100 + 5 * punch,
+                    WarToken.TokenActionType.SupportAttacker or WarToken.TokenActionType.SupportLandBattleAttackerFromSea when ours =>
+                        (Target(bt.defender?.currentWarTile) ? 250 : Losing(bt, true) ? 90 : 55) + (naval ? tok.GetCurrentLandSupport() : 0),
+                    WarToken.TokenActionType.SupportDefender or WarToken.TokenActionType.SupportLandBattleDefenderFromSea => bt != null && Losing(bt, false) ? 70 : 20,
+                    WarToken.TokenActionType.Move when enemyTile => dt < df ? 65 - 3 * dt : 30,
+                    WarToken.TokenActionType.Move when dt < df => (naval ? 25 : 20) + (naval ? 5 : 4) * (df - dt),
                     _ => 0,
                 };
                 if (sc > best.score) best = (tok, a, sc);

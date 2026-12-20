@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Il2Cpp;
 using UnityEngine;
+using IlList = Il2CppSystem.Collections.Generic;
 
 namespace ModKit.Runtime;
 
@@ -571,6 +572,66 @@ static class PlaytestProbe
                 });
             }
         o["tiles"] = tiles;
+        var battles = new JsonArray();
+        try
+        {
+            string Side(WarToken t) => t == null ? "none" : $"{t.warUnitTypeData?.name} on {t.currentWarTile?.currentWarTileData?.tileName} ({t.allegiance}, org {t.GetRemainingOrganization()})";
+            JsonArray Sup(IlList.List<WarToken> l) { var a = new JsonArray(); if (l != null) foreach (var x in l) if (x != null) a.Add(Side(x)); return a; }
+            var bm = mgr.WarBattleManager;
+            var bl = bm?.GetCurrentBattles();
+            if (bl != null)
+                foreach (var b in bl)
+                {
+                    if (b == null || b.isBattleOver) continue;
+                    var r = bm.GetBattleTurnResult(b);
+                    battles.Add(new JsonObject
+                    {
+                        ["type"] = b.battleType.ToString(), ["attacker"] = Side(b.attacker), ["defender"] = Side(b.defender),
+                        ["attackerSupport"] = Sup(b.attackersSupporters), ["defenderSupport"] = Sup(b.defendersSupporters),
+                        ["attack"] = b.totalAttack, ["defence"] = b.totalDefence,
+                        ["result"] = r == null ? null : $"{(r.isAttackerWinner ? "attacker" : "defender")} wins by {r.damage}",
+                    });
+                }
+        }
+        catch (Exception e) { battles.Add("battles unreadable: " + e.Message); }
+        o["battles"] = battles;
+        // How open each city of the enemy's is to the player's quick ways in, by the game's own checks: an air strike
+        // (its defence gone for the turn), paratroopers dropped next to it, and what defends it.
+        var cover = new JsonArray();
+        var tm = mgr.WarTokenManager;
+        try
+        {
+            int supplyDef = c?.supplyDefenceModifier ?? 0;
+            bool CanSup(WarToken k) { try { return k.CanSupport(); } catch { return false; } }
+            foreach (var t in mgr.WarTileManager.allTiles.ToArray())
+            {
+                var k = t?.GetCurrentToken();
+                if (k == null || !t.gameObject.activeInHierarchy || !k.IsCity() || k.allegiance != WarToken.WarAllegiance.Enemy) continue;
+                var adj = t.adjacentWarTiles?.ToArray().Where(x => x != null && x.gameObject.activeInHierarchy).ToList() ?? new();
+                int sup = 0; var guards = new List<string>(); int drops = 0; bool bomb = false;
+                foreach (var x in adj)
+                {
+                    var n = x.GetCurrentToken();
+                    if (n != null && n.allegiance == WarToken.WarAllegiance.Enemy && !n.IsDead())
+                    {
+                        if (CanSup(n)) sup += n.GetCurrentLandSupport();
+                        if (n.IsNavalUnit()) guards.Add($"{n.warUnitTypeData?.name} on {x.currentWarTileData?.tileName}");
+                    }
+                }
+                try { tm.ToggleBombingMode(true); bomb = k.IsBombableByPlayer(); } finally { tm.ToggleBombingMode(false); }
+                try { tm.ToggleParatrooperMode(true); drops = adj.Count(x => x.CanPlayerDeployParatrooper()); } finally { tm.ToggleParatrooperMode(false); }
+                cover.Add(new JsonObject
+                {
+                    ["tile"] = t.currentWarTileData?.tileName, ["city"] = k.warUnitTypeData?.name, ["organization"] = k.GetRemainingOrganization(),
+                    ["defence"] = k.GetCurrentDefence() + (t.IsSupplied() ? supplyDef : 0), ["supporters"] = sup, ["guardShips"] = Strs(guards),
+                    ["antiAirCover"] = t.IsInAntiAirProtection() || t.IsAntiAirTile(), ["coastalArtillery"] = t.IsCoastalArtilleryTile(),
+                    ["bombableByPlayer"] = bomb, ["paratrooperDropTilesNextToIt"] = drops,
+                });
+            }
+        }
+        catch (Exception e) { cover.Add("city cover unreadable: " + e.Message); }
+        o["cityCover"] = cover;
+        try { o["playerAir"] = $"air strike {(wf.CanPlayerAirStrike() ? "ready" : "not ready")}, air support {(wf.CanPlayerAirSupport() ? "ready" : "not ready")}"; } catch { }
         var objs = new JsonArray();
         var om = mgr.WarObjectiveManager;
         var list = om?.GetAllObjectives();

@@ -15,8 +15,15 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 ### For mod makers
 
 - Playtest actions `"checkpoint": "make" | "load"` (a checkpoint as a map place's button makes one; the escape menu's
-  Load Last Checkpoint) and `"assault": "1,4"` (every war turn played by a greedy player taking those cities, to test a
-  war's difficulty). War probes give each token's model and the war configuration's combat settings.
+  Load Last Checkpoint) and `"assault": "1,4"` (every war turn spent by a simple greedy driver on taking those cities:
+  it gathers units next to a city, attacks it only when the attack and the supports it can afford beat the city's
+  defence and its supporters, piles supports into that battle, fights the ships guarding the coast first, and uses an
+  air strike or air support when anti-air doesn't stop it. It doesn't drop paratroopers or use supply lines, so it
+  takes cities far more slowly than a player; use it to drive a war, not to measure how fast one can be won).
+- War probes give each token's model, the battles under way (sides, supporters, totals and this turn's result), the
+  war configuration's combat settings, and `cityCover`: for each enemy city its organization, defence (with supply),
+  the support its neighbours can give, the ships guarding it, anti-air and coastal artillery, whether the player can
+  bomb it and how many tiles next to it take a paratrooper drop, by the game's own checks.
 
 ## 0.6.0 (2026-12-20)
 
