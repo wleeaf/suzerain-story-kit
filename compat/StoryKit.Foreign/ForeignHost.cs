@@ -185,9 +185,24 @@ public static class ForeignHost
 
     /// <summary>Takes back every Harmony patch whose patch method lives in <paramref name="a"/> (a mod switched off).
     /// Returns how many.</summary>
-    public static int Unpatch(Assembly a)
+    public static int Unpatch(Assembly a) => a == null ? 0 : Unpatch(m => m.DeclaringType?.Assembly == a);
+
+    /// <summary>Takes back the patches of one patch class (and its nested classes), after it failed to apply. HarmonyX
+    /// keeps a patch that failed in its record of the method, so every later patch of that method, a story mod's or the
+    /// kit's own, would fail the same way until it is taken out.</summary>
+    public static int UnpatchClass(Type patchClass)
     {
-        if (a == null) return 0;
+        if (patchClass == null) return 0;
+        bool In(Type t)
+        {
+            for (; t != null; t = t.DeclaringType) if (t == patchClass) return true;
+            return false;
+        }
+        return Unpatch(m => In(m.DeclaringType));
+    }
+
+    static int Unpatch(Func<MethodInfo, bool> which)
+    {
         int n = 0;
         foreach (var original in HarmonyLib.Harmony.GetAllPatchedMethods().ToList())
         {
@@ -195,7 +210,7 @@ public static class ForeignHost
             try { info = HarmonyLib.Harmony.GetPatchInfo(original); } catch { continue; }
             if (info == null) continue;
             var mine = info.Prefixes.Concat(info.Postfixes).Concat(info.Transpilers).Concat(info.Finalizers).Concat(info.ILManipulators)
-                .Where(p => p.PatchMethod?.DeclaringType?.Assembly == a).ToList();
+                .Where(p => p.PatchMethod != null && which(p.PatchMethod)).ToList();
             foreach (var p in mine)
             {
                 try { new HarmonyLib.Harmony(p.owner).Unpatch(original, p.PatchMethod); n++; }

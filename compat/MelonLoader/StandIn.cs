@@ -200,8 +200,11 @@ public sealed class StandIn : IForeignLoader
         if (!m.MelonAssembly.HarmonyDontPatchAll) PatchAll(m);
         if (f.Off) return;
         m.Register();
-        if (!f.Run(nameof(MelonBase.OnInitializeMelon), m.OnInitializeMelon, true)) return;
-        if (!f.Run(nameof(MelonBase.OnApplicationStart), m.OnApplicationStart, true)) return;
+        // A failure here is logged and counted, but the mod stays on, as MelonLoader keeps it: much of a mod (its
+        // patches, its other callbacks) often works without the part that failed.
+        f.Run(nameof(MelonBase.OnInitializeMelon), m.OnInitializeMelon);
+        f.Run(nameof(MelonBase.OnApplicationStart), m.OnApplicationStart);
+        if (f.Off) return;
         lock (StatusList)
             if (StatusOf.TryGetValue(m, out var s)) Log.Msg($"Started {m.MelonTypeName.ToLowerInvariant()} {s.Name} {s.Version}" + (string.IsNullOrEmpty(s.Author) ? "" : $" by {s.Author}") + $" ({s.File}).");
         if (_lateStarted) LateStart(m);
@@ -222,6 +225,7 @@ public sealed class StandIn : IForeignLoader
             catch (Exception e)
             {
                 failed++;
+                ForeignHost.UnpatchClass(t);
                 m.LoggerInstance.Warning($"Harmony patch {t.FullName} couldn't be applied: {Fence.Describe(e)}");
                 continue;
             }
@@ -271,8 +275,8 @@ public sealed class StandIn : IForeignLoader
 
     static void LateStart(MelonBase m)
     {
-        Call(m, nameof(MelonBase.OnLateInitializeMelon), m.OnLateInitializeMelon, true);
-        Call(m, nameof(MelonBase.OnApplicationLateStart), m.OnApplicationLateStart, true);
+        Call(m, nameof(MelonBase.OnLateInitializeMelon), m.OnLateInitializeMelon);
+        Call(m, nameof(MelonBase.OnApplicationLateStart), m.OnApplicationLateStart);
     }
 
     public void Update()
