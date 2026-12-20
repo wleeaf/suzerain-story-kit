@@ -31,6 +31,7 @@ static class Program
             Scanning();
             Context();
             FailedPatches();
+            Adapters();
         }
         catch (Exception e) { _failed++; Console.WriteLine("FAIL: " + e); }
         finally
@@ -421,10 +422,142 @@ static class Program
         Ok(PatchTarget.Kept("k") == "k+A+A+A+B+B" && !Owners("Kept").Contains("ModC"), "and the method keeps the patches it had: " + PatchTarget.Kept("k") + " " + Owners("Kept"));
     }
 
+    /// <summary>A mod written against a game type 4.0 replaced: its Harmony patch takes the stand-in type
+    /// (ForeignAdapter), its reflection finds the game's method, and its [HarmonyPatch] argument types are retargeted.</summary>
+    static void Adapters()
+    {
+        var harmony = typeof(HarmonyLib.Harmony).Assembly.Location;
+        var self = typeof(Program).Assembly.Location; // StoryKit.Foreign is compiled into this test
+        var root = Path.Combine(_dir, "adapters");
+        // The game now: a handler whose line method takes a Line.
+        var game = Build(Path.Combine(root, "Interop"), "Il2CppGameFlow", """
+            namespace Il2Cpp {
+              public class Line { public string Speaker; public string Text; }
+              public class Handler {
+                public static System.Collections.Generic.List<string> Seen = new();
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                public virtual void OnLine(Line line) { Seen.Add("game:" + line.Text); }
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                public static int Count(Line a, Line b) => 2;
+              }
+            }
+            """);
+        // The stand-in for the old type, made from a Line.
+        var legacy = Build(Path.Combine(root, "compat"), "TestLegacy", """
+            [assembly: StoryKit.Foreign.ForeignTypeMap("Il2CppOld.Dialogue.Subtitle", "TestLegacy.Subtitle")]
+            [assembly: StoryKit.Foreign.ForeignAdapter(typeof(TestLegacy.Subtitle), "Il2Cpp.Line", nameof(TestLegacy.Subtitle.From))]
+            namespace TestLegacy {
+              public class Subtitle {
+                public string text { get; set; }
+                public string speaker { get; set; }
+                public static Subtitle From(Il2Cpp.Line l) => l == null ? null : new Subtitle { text = l.Text, speaker = l.Speaker };
+              }
+            }
+            """, self, game);
+        // A mod as the retargeter leaves it (its old type already pointed at the stand-in).
+        var mod = Build(Path.Combine(root, "mods"), "AdaptMod", """
+            using HarmonyLib;
+            namespace AdaptMod {
+              [HarmonyPatch(typeof(Il2Cpp.Handler), nameof(Il2Cpp.Handler.OnLine))]
+              internal static class ByAttribute {
+                public static void Postfix(TestLegacy.Subtitle subtitle, Il2Cpp.Handler __instance) => Il2Cpp.Handler.Seen.Add($"attr:{subtitle?.speaker}:{subtitle?.text}:{__instance != null}");
+              }
+              internal static class Manual {
+                static bool Prefix(TestLegacy.Subtitle line) { Il2Cpp.Handler.Seen.Add("manual:" + line?.text); return true; }
+                public static string Apply(Harmony h) {
+                  var m = StoryKit.Foreign.ForeignReflection.GetMethod(typeof(Il2Cpp.Handler), "OnLine", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, null, new[] { typeof(TestLegacy.Subtitle) }, null);
+                  if (m == null) return "not found";
+                  h.Patch(m, prefix: new HarmonyMethod(typeof(Manual), nameof(Prefix)));
+                  return m.Name + "(" + m.GetParameters()[0].ParameterType.Name + ") " + m.ReturnType.Name;
+                }
+              }
+              public static class Ambiguous { public static void Postfix(TestLegacy.Subtitle s) { } }
+            }
+            """, harmony, legacy, game, self);
+        var paths = new Dictionary<string, string> { ["Il2CppGameFlow"] = game, ["TestLegacy"] = legacy, ["AdaptMod"] = mod };
+        AssemblyLoadContext.Default.Resolving += (ctx, name) => paths.TryGetValue(name.Name ?? "", out var p) ? ctx.LoadFromAssemblyPath(p) : null;
+        var gameAsm = AssemblyLoadContext.Default.LoadFromAssemblyPath(game);
+        var modAsm = AssemblyLoadContext.Default.LoadFromAssemblyPath(mod);
+        var log = new LogBook();
+        StoryKit.Foreign.ForeignHost.SetFence(modAsm, new StoryKit.Foreign.Fence("AdaptMod", log, modAsm));
+
+        var handlerT = gameAsm.GetType("Il2Cpp.Handler");
+        var lineT = gameAsm.GetType("Il2Cpp.Line");
+        var seen = (List<string>)handlerT.GetField("Seen").GetValue(null);
+        object NewLine(string speaker, string text) { var l = Activator.CreateInstance(lineT); lineT.GetField("Speaker").SetValue(l, speaker); lineT.GetField("Text").SetValue(l, text); return l; }
+        var onLine = handlerT.GetMethod("OnLine");
+        var handler = Activator.CreateInstance(handlerT);
+
+        var h = new HarmonyLib.Harmony("adaptmod");
+        string attrResult;
+        try { h.PatchAll(modAsm); attrResult = "patched"; } catch (Exception e) { attrResult = e.GetBaseException().Message; }
+        Ok(attrResult == "patched", "a [HarmonyPatch] postfix taking the stand-in type patches the game method: " + attrResult);
+        var applied = (string)modAsm.GetType("AdaptMod.Manual").GetMethod("Apply").Invoke(null, new object[] { h });
+        Ok(applied == "OnLine(Line) Void", "reflection asking for OnLine(Subtitle) finds OnLine(Line): " + applied);
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "hello") });
+        Ok(string.Join(" ", seen) == "manual:hello game:hello attr:Narrator:hello:True",
+            "the patches get the stand-in made from the game's line (by a renamed parameter too), and __instance as before: " + string.Join(" ", seen));
+        var info = HarmonyLib.Harmony.GetPatchInfo(onLine);
+        var post = info.Postfixes.Single().PatchMethod;
+        Ok(post.DeclaringType.Assembly != modAsm && StoryKit.Foreign.ForeignAdapters.OriginalOf(post) == modAsm.GetType("AdaptMod.ByAttribute").GetMethod("Postfix"),
+            "Harmony holds a wrapper, which leads back to the mod's method");
+        Ok(log.Messages.Any(m => m.Contains("ByAttribute.Postfix") && m.Contains("Subtitle subtitle from Line line")) && log.Messages.Any(m => m.Contains("Subtitle line from Line line")),
+            "the mod's log says which patches take what: " + string.Join(" | ", log.Messages));
+
+        int before = StoryKit.Foreign.PatchGuard.TakenBack;
+        string amb;
+        try { h.Patch(handlerT.GetMethod("Count"), postfix: new HarmonyLib.HarmonyMethod(modAsm.GetType("AdaptMod.Ambiguous").GetMethod("Postfix"))); amb = "patched"; }
+        catch (Exception e) { amb = e.GetType().Name; }
+        Ok(amb != "patched" && StoryKit.Foreign.PatchGuard.TakenBack == before + 1 && (int)handlerT.GetMethod("Count").Invoke(null, new[] { NewLine("a", "b"), NewLine("c", "d") }) == 2,
+            "two game parameters it could be: not adapted; Harmony's failure is taken back: " + amb);
+
+        int n = StoryKit.Foreign.ForeignHost.Unpatch(modAsm);
+        seen.Clear();
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "again") });
+        Ok(n == 2 && string.Join(" ", seen) == "game:again", $"switching the mod off takes its wrapped patches back ({n}): " + string.Join(" ", seen));
+
+        // The retargeter: a mod built against the old type (in the old interop), as the player has it.
+        var old = Build(Path.Combine(root, "old"), "OldFirstpass", "namespace Il2CppOld.Dialogue { public class Subtitle { public string text; } }");
+        var oldMod = Build(Path.Combine(root, "oldmod"), "OldMod", """
+            using HarmonyLib;
+            namespace OldMod {
+              [HarmonyPatch(typeof(Il2Cpp.Handler), "OnLine", new[] { typeof(Il2CppOld.Dialogue.Subtitle) })]
+              internal static class P { public static void Postfix(Il2CppOld.Dialogue.Subtitle subtitle) { } }
+              public static class Probe {
+                public static object A() => typeof(Il2Cpp.Handler).GetMethod("OnLine", new[] { typeof(Il2CppOld.Dialogue.Subtitle) });
+                public static object B() => AccessTools.Method(typeof(Il2Cpp.Handler), "OnLine", new[] { typeof(Il2CppOld.Dialogue.Subtitle) });
+                public static object C() => typeof(Il2Cpp.Handler).GetMethod("OnLine", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, null, new[] { typeof(Il2CppOld.Dialogue.Subtitle) }, null);
+              }
+            }
+            """, harmony, old, game);
+        var world = new ForeignWorld();
+        world.AddDir(Path.Combine(root, "Interop"), ForeignWorld.Kinds.Interop);
+        world.AddDir(Path.Combine(root, "compat"), ForeignWorld.Kinds.Compat);
+        world.AddFile(harmony, ForeignWorld.Kinds.Core);
+        foreach (var p in ((AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            world.AddFile(p, ForeignWorld.Kinds.Framework);
+        Ok(world.AdapterGameType("TestLegacy.Subtitle") == "Il2Cpp.Line", "a stand-in's ForeignAdapter is read from its file");
+        var outFile = Path.Combine(root, "cache", "OldMod.x.dll");
+        RetargetResult r;
+        using (var rt = new ForeignRetarget(world)) r = rt.Run(oldMod, outFile);
+        Ok(r.UsesStandInTypes && r.Changed, "the mod names a stand-in type: " + string.Join("; ", r.Notes));
+        using (var md = ModuleDefinition.ReadModule(outFile))
+        {
+            var p = md.GetType("OldMod.P");
+            var hp = p.CustomAttributes.Single(a => a.AttributeType.Name == "HarmonyPatch");
+            var types = ((CustomAttributeArgument[])hp.ConstructorArguments[2].Value).Select(a => ((TypeReference)a.Value).FullName).ToList();
+            Ok(types.SequenceEqual(new[] { "Il2Cpp.Line" }), "[HarmonyPatch] argument types name the game type: " + string.Join(",", types));
+            Ok(p.Methods.Single(m => m.Name == "Postfix").Parameters[0].ParameterType.FullName == "TestLegacy.Subtitle", "the patch method's parameter is the stand-in type");
+            var calls = md.GetType("OldMod.Probe").Methods.Where(m => m.HasBody).SelectMany(m => m.Body.Instructions).Where(i => i.Operand is MethodReference)
+                .Select(i => ((MethodReference)i.Operand).DeclaringType.FullName + "::" + ((MethodReference)i.Operand).Name).Where(c => c.Contains("Method")).ToList();
+            Ok(calls.Count == 3 && calls.All(c => c.StartsWith("StoryKit.Foreign.ForeignReflection::")), "lookups by parameter types go through ForeignReflection: " + string.Join(", ", calls));
+        }
+    }
+
     sealed class LogBook : StoryKit.Foreign.IForeignLog
     {
-        public readonly List<string> Warnings = new(), Errors = new();
-        public void Msg(string m) { }
+        public readonly List<string> Warnings = new(), Errors = new(), Messages = new();
+        public void Msg(string m) => Messages.Add(m);
         public void Warning(string m) => Warnings.Add(m);
         public void Error(string m) => Errors.Add(m);
     }

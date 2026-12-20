@@ -14,7 +14,7 @@ namespace ModKit.Runtime;
 static class ForeignMods
 {
     /// <summary>Changes when the rewrite changes, so old cached copies are made again.</summary>
-    const string Scheme = "foreign 2";
+    const string Scheme = "foreign 3";
 
     static readonly List<ForeignModule> Modules = new();
     static readonly List<IForeignLoader> Loaders = new();

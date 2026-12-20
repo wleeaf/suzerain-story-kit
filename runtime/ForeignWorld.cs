@@ -75,7 +75,10 @@ sealed class ForeignWorld
         _byName[a.Name] = a;
         _typeIndex = null;
         if (kind == Kinds.Compat)
+        {
             foreach (var (from, to) in ReadTypeMaps(path)) MapType(from, a, to);
+            foreach (var (legacy, game) in ReadAdapters(path)) _adapters.TryAdd(legacy, game);
+        }
         return a;
     }
 
@@ -83,20 +86,46 @@ sealed class ForeignWorld
 
     /// <summary>Points references to <paramref name="from"/> (a full type name, as mods refer to it) at
     /// <paramref name="toFullName"/> in <paramref name="to"/>: a stand-in's replacement for a type the game no longer has.
-    /// Stand-ins declare these with [assembly: StoryKit.Foreign.ForeignTypeMap(from, to)], read when they are added.</summary>
+    /// Stand-ins declare these with [assembly: StoryKit.Foreign.ForeignTypeMap(from, to)], read when they are added.
+    /// The first stand-in to map a name keeps it (libs/compat is added before libs).</summary>
     public void MapType(string from, Asm to, string toFullName)
     {
         if (string.IsNullOrEmpty(from) || to == null || string.IsNullOrEmpty(toFullName)) return;
         int dot = toFullName.LastIndexOf('.');
-        _maps[from] = (to, dot < 0 ? "" : toFullName.Substring(0, dot), dot < 0 ? toFullName : toFullName.Substring(dot + 1));
+        var target = (to, dot < 0 ? "" : toFullName.Substring(0, dot), dot < 0 ? toFullName : toFullName.Substring(dot + 1));
+        if (_maps.TryAdd(from, target)) _mapTargets.Add(to.Name + "|" + toFullName);
     }
+
+    readonly HashSet<string> _mapTargets = new(StringComparer.Ordinal);
+    /// <summary>A type a ForeignTypeMap points at (a stand-in for a type the game no longer has).</summary>
+    public bool IsMapTarget(string asmName, string fullName) => _mapTargets.Contains(asmName + "|" + fullName);
+
+    readonly Dictionary<string, string> _adapters = new(StringComparer.Ordinal);
+    /// <summary>The game type a stand-in type is made from in Harmony patches (ForeignAdapter), by full names, or null.</summary>
+    public string AdapterGameType(string legacyFullName) => legacyFullName != null && _adapters.TryGetValue(legacyFullName, out var g) ? g : null;
 
     public (Asm asm, string ns, string name)? Mapped(string fullName) => fullName != null && _maps.TryGetValue(fullName, out var m) ? m : null;
 
     public IEnumerable<KeyValuePair<string, (Asm asm, string ns, string name)>> Maps => _maps;
 
     /// <summary>The ForeignTypeMap attributes of an assembly: (from, to) full type names, the target in that assembly.</summary>
-    public static List<(string from, string to)> ReadTypeMaps(string path)
+    public static List<(string from, string to)> ReadTypeMaps(string path) => ReadPairs(path, "StoryKit.Foreign.ForeignTypeMapAttribute");
+
+    /// <summary>The ForeignAdapter attributes of an assembly: (stand-in type, game type) full names.</summary>
+    public static List<(string legacy, string game)> ReadAdapters(string path)
+    {
+        var r = new List<(string, string)>();
+        foreach (var (type, game) in ReadPairs(path, "StoryKit.Foreign.ForeignAdapterAttribute"))
+        {
+            // A Type argument is written as its name, assembly-qualified when it is another assembly's.
+            int comma = type.IndexOf(',');
+            r.Add((comma < 0 ? type : type.Substring(0, comma).Trim(), game));
+        }
+        return r;
+    }
+
+    /// <summary>The first two string (or Type) arguments of each assembly attribute of one type.</summary>
+    static List<(string, string)> ReadPairs(string path, string attribute)
     {
         var r = new List<(string, string)>();
         try
@@ -117,7 +146,7 @@ sealed class ForeignWorld
                 };
                 string n = t.Kind == HandleKind.TypeReference ? Full(md.GetString(md.GetTypeReference((TypeReferenceHandle)t).Namespace), md.GetString(md.GetTypeReference((TypeReferenceHandle)t).Name))
                     : t.Kind == HandleKind.TypeDefinition ? Full(md.GetString(md.GetTypeDefinition((TypeDefinitionHandle)t).Namespace), md.GetString(md.GetTypeDefinition((TypeDefinitionHandle)t).Name)) : "";
-                if (n != "StoryKit.Foreign.ForeignTypeMapAttribute") continue;
+                if (n != attribute) continue;
                 var b = md.GetBlobReader(ca.Value);
                 if (b.ReadUInt16() != 1) continue;
                 var from = b.ReadSerializedString();
@@ -134,7 +163,7 @@ sealed class ForeignWorld
     static readonly HashSet<string> KitOwned = new(StringComparer.OrdinalIgnoreCase)
     {
         "SuzerainModdingKit", "MelonLoader", "MelonLoader.Bootstrap", "BepInEx", "BepInEx.Core", "BepInEx.Unity.IL2CPP", "BepInEx.Unity.Common",
-        "BepInEx.Preloader.Core", "BepInEx.Preloader.Unity.IL2CPP", "SemanticVersioning", "0Harmony", "HarmonyXInterop", "StoryKit.Foreign",
+        "BepInEx.Preloader.Core", "BepInEx.Preloader.Unity.IL2CPP", "SemanticVersioning", "0Harmony", "HarmonyXInterop", "StoryKit.Foreign", "StoryKit.Legacy",
         "StoryKit.Api", "ModKit.Runtime", "Il2CppInterop.Runtime", "Il2CppInterop.Common", "Il2CppInterop.HarmonySupport", "Il2CppInterop.Generator",
         "Mono.Cecil", "MonoMod.RuntimeDetour", "MonoMod.Utils",
     };

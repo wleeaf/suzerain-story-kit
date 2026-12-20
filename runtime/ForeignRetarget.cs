@@ -16,6 +16,8 @@ sealed class RetargetResult
     public SortedDictionary<string, SortedSet<string>> Missing = new(StringComparer.Ordinal);
     /// <summary>Assemblies it refers to that nothing provides.</summary>
     public SortedSet<string> MissingAssemblies = new(StringComparer.Ordinal);
+    /// <summary>It names a type a stand-in replaces (ForeignTypeMap).</summary>
+    public bool UsesStandInTypes;
 
     public IEnumerable<string> MissingLines() => Missing.Select(kv => kv.Value.Count == 0 ? kv.Key : $"{kv.Key} (used by {string.Join(", ", kv.Value.Take(4))}{(kv.Value.Count > 4 ? $" and {kv.Value.Count - 4} more" : "")})");
 }
@@ -85,7 +87,18 @@ sealed class ForeignRetarget : IDisposable
         // 3. Assembly.Location answers with the original file, not the cache copy.
         if (RewriteLocation(module)) { r.Changed = true; r.Notes.Add("Assembly.Location -> StoryKit.Foreign.ForeignPaths.AssemblyLocation"); }
 
-        // 4. Every reference must resolve.
+        // 4. A mod that names a stand-in type: a [HarmonyPatch] listing it among a method's argument types names the game
+        // type it was made from (ForeignAdapter), and reflection looking up a method by such a list finds the game's.
+        if (r.UsesStandInTypes)
+        {
+            foreach (var ca in attrs)
+                if (ca.AttributeType.Namespace == "HarmonyLib" && ca.AttributeType.Name.StartsWith("HarmonyPatch", StringComparison.Ordinal))
+                    foreach (var arg in ca.ConstructorArguments) AdaptArgumentTypes(module, arg, refMap, r);
+            int n = RewriteReflection(module);
+            if (n > 0) { r.Changed = true; r.Notes.Add($"{n} method lookup(s) by parameter types -> StoryKit.Foreign.ForeignReflection"); }
+        }
+
+        // 5. Every reference must resolve.
         Preflight(module, attrs, r);
 
         if (r.Changed && output != null)
@@ -156,6 +169,7 @@ sealed class ForeignRetarget : IDisposable
         var before = tr.FullName + " [" + scope.Name + "]";
         if (renamed) { tr.Namespace = ns; tr.Name = name; }
         if (moved) tr.Scope = RefTo(module, asm, refMap, r);
+        if (_world.IsMapTarget(asm.Name, ForeignWorld.Full(ns, name))) r.UsesStandInTypes = true;
         r.Changed = true;
         r.Notes.Add($"type {before} -> {tr.FullName} [{asm.Name}]");
     }
@@ -216,6 +230,80 @@ sealed class ForeignRetarget : IDisposable
         }
     }
 
+    /// <summary>In a [HarmonyPatch]'s Type[] argument: a stand-in type becomes the game type it is made from.</summary>
+    void AdaptArgumentTypes(ModuleDefinition module, CustomAttributeArgument arg, Dictionary<string, AssemblyNameReference> refMap, RetargetResult r)
+    {
+        if (arg.Value is not CustomAttributeArgument[] items) return;
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (items[i].Value is not TypeReference t || t is TypeSpecification) continue;
+            var game = _world.AdapterGameType(t.FullName);
+            if (game == null) continue;
+            int dot = game.LastIndexOf('.');
+            var (gns, gname) = dot < 0 ? ("", game) : (game.Substring(0, dot), game.Substring(dot + 1));
+            var at = _world.FindType(game);
+            if (at == null) { r.Notes.Add($"[HarmonyPatch] argument {t.FullName}: its game type {game} isn't here"); continue; }
+            items[i] = new CustomAttributeArgument(items[i].Type, new TypeReference(gns, gname, module, RefTo(module, at, refMap, r)));
+            r.Changed = true;
+            r.Notes.Add($"[HarmonyPatch] argument {t.FullName} -> {game}");
+        }
+    }
+
+    /// <summary>The lookups of a method by its parameter types that ForeignReflection stands in for: declaring type,
+    /// name, parameter types. An instance method's shim takes the instance first.</summary>
+    static readonly (string type, string name, string[] parameters)[] Lookups =
+    {
+        ("System.Type", "GetMethod", new[] { "System.String", "System.Type[]" }),
+        ("System.Type", "GetMethod", new[] { "System.String", "System.Type[]", "System.Reflection.ParameterModifier[]" }),
+        ("System.Type", "GetMethod", new[] { "System.String", "System.Reflection.BindingFlags", "System.Type[]" }),
+        ("System.Type", "GetMethod", new[] { "System.String", "System.Reflection.BindingFlags", "System.Reflection.Binder", "System.Type[]", "System.Reflection.ParameterModifier[]" }),
+        ("System.Type", "GetMethod", new[] { "System.String", "System.Reflection.BindingFlags", "System.Reflection.Binder", "System.Reflection.CallingConventions", "System.Type[]", "System.Reflection.ParameterModifier[]" }),
+        ("HarmonyLib.AccessTools", "Method", new[] { "System.Type", "System.String", "System.Type[]", "System.Type[]" }),
+        ("HarmonyLib.AccessTools", "Method", new[] { "System.String", "System.Type[]", "System.Type[]" }),
+        ("HarmonyLib.AccessTools", "DeclaredMethod", new[] { "System.Type", "System.String", "System.Type[]", "System.Type[]" }),
+        ("HarmonyLib.AccessTools", "DeclaredMethod", new[] { "System.String", "System.Type[]", "System.Type[]" }),
+    };
+
+    /// <summary>Calls of <see cref="Lookups"/> become calls of the same-named static methods of
+    /// StoryKit.Foreign.ForeignReflection, which try the stand-in types' game types when the lookup finds nothing.</summary>
+    static int RewriteReflection(ModuleDefinition module)
+    {
+        TypeReference host = null;
+        int n = 0;
+        foreach (var type in module.GetTypes())
+        foreach (var method in type.Methods)
+        {
+            if (!method.HasBody) continue;
+            foreach (var ins in method.Body.Instructions)
+            {
+                if (ins.OpCode != OpCodes.Callvirt && ins.OpCode != OpCodes.Call) continue;
+                if (ins.Operand is not MethodReference mr || mr is GenericInstanceMethod) continue;
+                var dt = mr.DeclaringType.FullName;
+                if (!Lookups.Any(l => l.type == dt && l.name == mr.Name && l.parameters.Length == mr.Parameters.Count
+                                      && l.parameters.Select((p, i) => p == mr.Parameters[i].ParameterType.FullName).All(x => x))) continue;
+                host ??= new TypeReference("StoryKit.Foreign", "ForeignReflection", module, ForeignRef(module));
+                var shim = new MethodReference(mr.Name, mr.ReturnType, host) { HasThis = false };
+                if (mr.HasThis) shim.Parameters.Add(new ParameterDefinition(mr.DeclaringType));
+                foreach (var p in mr.Parameters) shim.Parameters.Add(new ParameterDefinition(p.ParameterType));
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = shim;
+                n++;
+            }
+        }
+        return n;
+    }
+
+    static AssemblyNameReference ForeignRef(ModuleDefinition module)
+    {
+        var foreign = module.AssemblyReferences.FirstOrDefault(a => a.Name == "StoryKit.Foreign");
+        if (foreign == null)
+        {
+            foreign = new AssemblyNameReference("StoryKit.Foreign", new Version(1, 0, 0, 0)) { PublicKeyToken = Array.Empty<byte>() };
+            module.AssemblyReferences.Add(foreign);
+        }
+        return foreign;
+    }
+
     /// <summary>callvirt Assembly::get_Location() becomes call ForeignPaths::AssemblyLocation(Assembly).</summary>
     static bool RewriteLocation(ModuleDefinition module)
     {
@@ -231,13 +319,7 @@ sealed class ForeignRetarget : IDisposable
                 if (ins.Operand is not MethodReference mr || mr.Name != "get_Location" || mr.DeclaringType.FullName != "System.Reflection.Assembly" || mr.HasParameters) continue;
                 if (replacement == null)
                 {
-                    var foreign = module.AssemblyReferences.FirstOrDefault(a => a.Name == "StoryKit.Foreign");
-                    if (foreign == null)
-                    {
-                        foreign = new AssemblyNameReference("StoryKit.Foreign", new Version(1, 0, 0, 0)) { PublicKeyToken = Array.Empty<byte>() };
-                        module.AssemblyReferences.Add(foreign);
-                    }
-                    var host = new TypeReference("StoryKit.Foreign", "ForeignPaths", module, foreign);
+                    var host = new TypeReference("StoryKit.Foreign", "ForeignPaths", module, ForeignRef(module));
                     replacement = new MethodReference("AssemblyLocation", mr.ReturnType, host) { HasThis = false };
                     replacement.Parameters.Add(new ParameterDefinition(mr.DeclaringType));
                 }
