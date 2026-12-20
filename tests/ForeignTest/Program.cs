@@ -497,10 +497,9 @@ static class Program
         onLine.Invoke(handler, new[] { NewLine("Narrator", "hello") });
         Ok(string.Join(" ", seen) == "manual:hello game:hello attr:Narrator:hello:True",
             "the patches get the stand-in made from the game's line (by a renamed parameter too), and __instance as before: " + string.Join(" ", seen));
-        var info = HarmonyLib.Harmony.GetPatchInfo(onLine);
-        var post = info.Postfixes.Single().PatchMethod;
-        Ok(post.DeclaringType.Assembly != modAsm && StoryKit.Foreign.ForeignAdapters.OriginalOf(post) == modAsm.GetType("AdaptMod.ByAttribute").GetMethod("Postfix"),
-            "Harmony holds a wrapper, which leads back to the mod's method");
+        var wrappers = StoryKit.Foreign.ForeignAdapters.WrappersOf(modAsm.GetType("AdaptMod.ByAttribute").GetMethod("Postfix"));
+        Ok(wrappers.Count == 1 && wrappers[0].DeclaringType.Assembly != modAsm && StoryKit.Foreign.ForeignAdapters.OriginalOf(wrappers[0]) == modAsm.GetType("AdaptMod.ByAttribute").GetMethod("Postfix"),
+            "Harmony is given a wrapper, which leads back to the mod's method");
         Ok(log.Messages.Any(m => m.Contains("ByAttribute.Postfix") && m.Contains("Subtitle subtitle from Line line")) && log.Messages.Any(m => m.Contains("Subtitle line from Line line")),
             "the mod's log says which patches take what: " + string.Join(" | ", log.Messages));
 
@@ -511,10 +510,36 @@ static class Program
         Ok(amb != "patched" && StoryKit.Foreign.PatchGuard.TakenBack == before + 1 && (int)handlerT.GetMethod("Count").Invoke(null, new[] { NewLine("a", "b"), NewLine("c", "d") }) == 2,
             "two game parameters it could be: not adapted; Harmony's failure is taken back: " + amb);
 
+        // What Harmony reports, and a mod unpatching its own method.
+        var byAttr = modAsm.GetType("AdaptMod.ByAttribute").GetMethod("Postfix");
+        var manual = modAsm.GetType("AdaptMod.Manual").GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static);
+        var reported = HarmonyLib.Harmony.GetPatchInfo(onLine);
+        var procReported = HarmonyLib.PatchProcessor.GetPatchInfo(onLine);
+        Ok(reported.Postfixes.Single().PatchMethod == byAttr && reported.Prefixes.Single().PatchMethod == manual && reported.Postfixes.Single().owner == "adaptmod"
+            && procReported.Postfixes.Single().PatchMethod == byAttr && HarmonyLib.Harmony.GetAllPatchedMethods().Contains(onLine),
+            "Harmony.GetPatchInfo reports the mod's own methods, with their owner: " + reported.Postfixes.Single().PatchMethod?.DeclaringType?.FullName);
+        h.Unpatch(onLine, byAttr);
+        seen.Clear();
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "unpatched") });
+        var after = HarmonyLib.Harmony.GetPatchInfo(onLine);
+        Ok(string.Join(" ", seen) == "manual:unpatched game:unpatched" && after.Postfixes.Count == 0 && after.Prefixes.Count == 1,
+            "harmony.Unpatch(original, its own method) takes out the wrapper Harmony holds for it: " + string.Join(" ", seen));
+        Ok(StoryKit.Foreign.ForeignAdapters.WrappersOf(byAttr).Count == 1, "the wrapper is still known by the mod's method");
+        h.Patch(onLine, postfix: new HarmonyLib.HarmonyMethod(byAttr));
+        seen.Clear();
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "again") });
+        Ok(string.Join(" ", seen) == "manual:again game:again attr:Narrator:again:True", "patching it again works (the same wrapper): " + string.Join(" ", seen));
+
         int n = StoryKit.Foreign.ForeignHost.Unpatch(modAsm);
         seen.Clear();
         onLine.Invoke(handler, new[] { NewLine("Narrator", "again") });
-        Ok(n == 2 && string.Join(" ", seen) == "game:again", $"switching the mod off takes its wrapped patches back ({n}): " + string.Join(" ", seen));
+        Ok(n == 2 && string.Join(" ", seen) == "game:again" && HarmonyLib.Harmony.GetPatchInfo(onLine).Prefixes.Count == 0,
+            $"switching the mod off takes its wrapped patches back ({n}): " + string.Join(" ", seen));
+        h.Patch(onLine, prefix: new HarmonyLib.HarmonyMethod(manual));
+        h.Unpatch(onLine, HarmonyLib.HarmonyPatchType.All, "adaptmod");
+        seen.Clear();
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "owner") });
+        Ok(string.Join(" ", seen) == "game:owner", "unpatching by owner takes wrappers too: " + string.Join(" ", seen));
 
         // The retargeter: a mod built against the old type (in the old interop), as the player has it.
         var old = Build(Path.Combine(root, "old"), "OldFirstpass", "namespace Il2CppOld.Dialogue { public class Subtitle { public string text; } }");

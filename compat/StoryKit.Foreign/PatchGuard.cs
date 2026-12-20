@@ -60,6 +60,18 @@ public static class PatchGuard
             }
             catch (Exception e) { error = e.Message; return false; }
             _updateWrapper = target;
+            // A mod sees its own patch methods, not the wrappers of adapted ones (ForeignAdapters), when it unpatches
+            // one or asks Harmony what is patched.
+            try
+            {
+                var h = new Harmony(HarmonyId);
+                h.Patch(AccessTools.Method(typeof(PatchInfo), nameof(PatchInfo.RemovePatch), new[] { typeof(MethodInfo) }),
+                    postfix: new HarmonyMethod(typeof(PatchGuard).GetMethod(nameof(RemovePatchPostfix), BindingFlags.Static | BindingFlags.NonPublic)));
+                var report = new HarmonyMethod(typeof(PatchGuard).GetMethod(nameof(GetPatchInfoPostfix), BindingFlags.Static | BindingFlags.NonPublic));
+                h.Patch(AccessTools.Method(typeof(PatchProcessor), nameof(PatchProcessor.GetPatchInfo), new[] { typeof(MethodBase) }), postfix: report);
+                h.Patch(AccessTools.Method(typeof(Harmony), nameof(Harmony.GetPatchInfo), new[] { typeof(MethodBase) }), postfix: report);
+            }
+            catch (Exception e) { error = "unpatching an adapted patch by its method won't find it: " + e.Message; }
             return true;
         }
     }
@@ -72,6 +84,16 @@ public static class PatchGuard
     {
         if (_rebuilding || original == null || patchInfo == null) return;
         try { ForeignAdapters.Adapt(original, patchInfo); } catch { }
+    }
+
+    static void RemovePatchPostfix(PatchInfo __instance, MethodInfo patch)
+    {
+        try { ForeignAdapters.RemovedPatch(__instance, patch); } catch { }
+    }
+
+    static void GetPatchInfoPostfix(ref Patches __result)
+    {
+        try { __result = ForeignAdapters.Reported(__result); } catch { }
     }
 
     static Exception Finalizer(Exception __exception, MethodBase original, PatchInfo patchInfo)
