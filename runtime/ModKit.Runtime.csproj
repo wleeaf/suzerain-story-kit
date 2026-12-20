@@ -41,6 +41,13 @@
        System.Reflection.Metadata, so its two DLLs are all it adds (C# 11). -->
   <ItemGroup>
     <ProjectReference Include="../api/StoryKit.Api.csproj" />
+    <!-- Other loaders' mods (ForeignMods): what the runtime and the stand-ins share, and the stand-ins themselves (built
+         here, shipped in KitLoader/Mods/libs/compat, loaded only when a mod needs them). -->
+    <ProjectReference Include="../compat/StoryKit.Foreign/StoryKit.Foreign.csproj" />
+    <ProjectReference Include="../compat/SemanticVersioning/SemanticVersioning.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../compat/MelonLoader/MelonLoader.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../compat/BepInEx.Core/BepInEx.Core.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../compat/BepInEx.Unity.IL2CPP/BepInEx.Unity.IL2CPP.csproj" ReferenceOutputAssembly="false" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
   </ItemGroup>
 
@@ -71,6 +78,7 @@
     <Reference Include="Il2CppInterop.Runtime"><HintPath>$(KitLoaderDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(KitLoaderDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="KitLoader.Api"><HintPath>$(KitLoaderDir)/KitLoader.Api.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Mono.Cecil"><HintPath>$(KitLoaderDir)/Mono.Cecil.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
   <!-- Say what is missing before the compiler lists every missing type. -->
@@ -83,15 +91,26 @@
   <!-- The libraries the runtime ships in KitLoader/Mods/libs: the API and the compiler. -->
   <ItemGroup>
     <RuntimeLibs Include="$(OutputPath)StoryKit.Api.dll;$(OutputPath)StoryKit.Api.xml" />
+    <RuntimeLibs Include="$(OutputPath)StoryKit.Foreign.dll" />
     <!-- A library project doesn't copy its packages to its output: the compiler's DLLs come from the package itself. -->
     <RuntimeLibs Include="$(NuGetPackageRoot)microsoft.codeanalysis.common/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.dll" />
     <RuntimeLibs Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.CSharp.dll" />
+  </ItemGroup>
+
+  <!-- The stand-in loaders, in KitLoader/Mods/libs/compat. A DLL put there wins over a player's copy of the same name
+       anywhere under StoryMods. -->
+  <ItemGroup>
+    <CompatLibs Include="../compat/SemanticVersioning/bin/$(Configuration)/SemanticVersioning.dll" />
+    <CompatLibs Include="../compat/MelonLoader/bin/$(Configuration)/MelonLoader.dll" />
+    <CompatLibs Include="../compat/BepInEx.Core/bin/$(Configuration)/BepInEx.Core.dll" />
+    <CompatLibs Include="../compat/BepInEx.Unity.IL2CPP/bin/$(Configuration)/BepInEx.Unity.IL2CPP.dll" />
   </ItemGroup>
 
   <!-- Close the game first, then: dotnet build -c Release -t:Deploy (into KitLoader/Mods/) -->
   <Target Name="Deploy" DependsOnTargets="Build">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePath)/KitLoader/Mods" />
     <Copy SourceFiles="@(RuntimeLibs)" DestinationFolder="$(GamePath)/KitLoader/Mods/libs" />
+    <Copy SourceFiles="@(CompatLibs)" DestinationFolder="$(GamePath)/KitLoader/Mods/libs/compat" />
     <Message Importance="high" Text="Deployed $(TargetFileName) to $(GamePath)/KitLoader/Mods" />
   </Target>
 </Project>
