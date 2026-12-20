@@ -17,7 +17,9 @@ export const RELEASES: Release[] = [
       'If one of these mods goes wrong, the kit logs it under the mod’s name and the game goes on.',
       'Mods made for 0.5.0 and older load as before.',
     ],
-    writers: [],
+    writers: [
+      'Mods made for MelonLoader, BepInEx or the Suzerain Modding Kit no longer need porting to run; port one into this editor when you want to change it (the porting guide shows how).',
+    ],
     links: [{ text: 'Other loaders’ mods in the Story Kit', href: 'https://github.com/wleeaf/suzerain-story-kit/blob/main/docs/other-mods.md' }],
   },
   {
