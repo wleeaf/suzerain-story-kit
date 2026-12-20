@@ -1,7 +1,9 @@
 # Porting a MelonLoader, SMK or BepInEx mod
 
-The Story Kit runs on its own loader (KitLoader), so mods made for MelonLoader, the Suzerain Modding Kit (SMK) or
-BepInEx don't run on it as they are. Most of them port in an hour or two: the story goes into data (made in the
+Most MelonLoader mods and BepInEx 6 plugins made for Suzerain 4.0 don't need porting: dropped into StoryMods as they
+come, they run on the kit's stand-ins for those loaders (see [Other loaders' mods](other-mods.md)). Port a mod when
+it was made for an older game, needs what the stand-ins can't give (see that page), or should become a story mod that
+the editor can open. Most ports take an hour or two: the story goes into data (made in the
 editor), the logic into a few lines of code against the [Story Kit API](code.md), and Harmony patches stay as they are.
 The [examples](../examples) are ports of community mods, each next to what it replaced.
 
@@ -132,5 +134,7 @@ The packs are their translators' work: a converted mod is for your own game. Ask
 ## What can't be ported
 
 - **Anything that must run before the game's database loads**, such as skipping the splash screen: mod code starts
-  after the database is loaded, when the splash is already over.
-- **Mods that replace the loader**, such as other mod loaders or MelonLoader plugins.
+  after the database is loaded, when the splash is already over. (The same mod run unchanged from StoryMods starts
+  earlier, with the first scene: see [Other loaders' mods](other-mods.md).)
+- **Mods that replace the loader**, such as other mod loaders, BepInEx patchers or MelonLoader plugins that hook the
+  game before it starts. MelonLoader plugins that only use the usual callbacks run unchanged from StoryMods.
