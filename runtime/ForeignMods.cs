@@ -71,9 +71,11 @@ static class ForeignMods
         _world.AddDir(Path.Combine(kit, "core"), ForeignWorld.Kinds.Core);
         foreach (var p in (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             _world.AddFile(p, ForeignWorld.Kinds.Framework);
-        if (Directory.Exists(compatDir))
-            foreach (var f in Directory.EnumerateFiles(compatDir, "*.dll"))
-                Compat[Path.GetFileNameWithoutExtension(f)] = f;
+        // The stand-ins: KitLoader/Mods/libs/compat, and a stand-in shipped in KitLoader/Mods/libs (compat wins).
+        foreach (var dir in new[] { Path.Combine(kit, "Mods", "libs"), compatDir })
+            if (Directory.Exists(dir))
+                foreach (var f in Directory.EnumerateFiles(dir, "*.dll"))
+                    Compat[Path.GetFileNameWithoutExtension(f)] = f;
 
         var mods = new List<ForeignFile>();
         foreach (var f in files)
