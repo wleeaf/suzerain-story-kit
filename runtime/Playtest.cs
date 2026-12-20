@@ -27,7 +27,7 @@ namespace ModKit.Runtime;
 /// "enact": "Decree" (enacted at once, as a change would), "sign": "Decree" (the decree panel opened on it and its
 /// own button pressed, as the player does: its counsel message and conversation come first when its rule holds), "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name" | "place:Name" | "connections" | "connections:Page" (the posts and who holds them to the transcript) | "tutorial:Name" | "tutorial:Name/2" (its third page),
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
-/// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label",
+/// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label", "key": "F9" (a key pressed and let go through the game's input system, as the keyboard does; a "shot" in the next action shows what it opened),
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
 /// PlaytestCamera; at "deploy P", while that phase's deployment panel is up, it ends by deploying a unit onto the tile,
 /// unless "deploy": false; "deploys": N units in a row, the first onto the tile, the camera moved by the keys between
@@ -82,7 +82,7 @@ public static class Playtest
 
     sealed class PtAction
     {
-        public string At, Lua, Enact, Sign, Probe, Shot, Show, Talk, Focus, Select, Click, Map;
+        public string At, Lua, Enact, Sign, Probe, Shot, Show, Talk, Focus, Select, Click, Map, Key;
         /// <summary>"loadSave": back to the main menu, then this save loaded (another game in the same session).</summary>
         public string LoadSave;
         /// <summary>The camera check (PlaytestCamera): "front" or a tile name; at "deploy P" it also deploys a unit
@@ -162,7 +162,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Pan = S("pan") ?? (B("pan") ? "front" : null), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Pan = S("pan") ?? (B("pan") ? "front" : null), Key = S("key"), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -307,6 +307,9 @@ public static class Playtest
         _choicesShot = false;
     }
 
+    static UnityEngine.InputSystem.Key? _keyUp;
+    static float _keyUpAt;
+
     public static void Update()
     {
         if (!Armed) return;
@@ -316,6 +319,7 @@ public static class Playtest
             if (now > _deadline + _startTime && _stage >= 10) { Stop("time limit"); return; }
             if (_stopAfterSeen >= 0 && now - _stopAfterSeen > 7) { Shot("stop_after"); Stop($"the line \"{_stopAfter}\" was shown"); return; }
             if (_close != null && Time.frameCount > _shotFrame) { var c = _close; _close = null; try { c(); } catch (Exception e) { Say($"closing {_shownName}: {e.Message}"); } }
+            if (_keyUp != null && now >= _keyUpAt) { PlaytestCamera.SetKey(_keyUp.Value, false); _keyUp = null; }
             if (now < _at) return;
             Step(now);
         }
@@ -881,6 +885,14 @@ public static class Playtest
                 moved = true;
             }
             catch (Exception e) { Say($"  map {a.Map} failed: {e.Message}"); }
+        if (!string.IsNullOrEmpty(a.Key))
+        {
+            var name = a.Key.Length == 1 && char.IsDigit(a.Key[0]) ? "Digit" + a.Key : a.Key;
+            if (!Enum.TryParse<UnityEngine.InputSystem.Key>(name, true, out var key) || key == UnityEngine.InputSystem.Key.None)
+                Say($"  key: no key {a.Key}");
+            else if (!PlaytestCamera.SetKey(key, true)) Say("  key: no keyboard");
+            else { _keyUp = key; _keyUpAt = now + 0.25f; Say($"  key: {key} pressed"); }
+        }
         if (!string.IsNullOrEmpty(a.Probe)) Probe(a.Probe);
         if (!string.IsNullOrEmpty(a.Shot)) Shot(a.Shot);
         if (!string.IsNullOrEmpty(a.Pan))

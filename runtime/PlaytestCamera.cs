@@ -713,6 +713,23 @@ static class PlaytestCamera
         try { if (_button) Button(false); } catch { }
     }
 
+    /// <summary>Puts one key down or up through the input system, as the keyboard does (a playtest's "key"); keys
+    /// that share its byte of the keyboard's bit field keep their state.</summary>
+    public static bool SetKey(Key key, bool down)
+    {
+        var k = Keyboard.current;
+        if (k == null) return false;
+        static uint Bit(InputControl c) => c.stateBlock.byteOffset * 8 + c.stateBlock.bitOffset;
+        var target = k[key];
+        uint at = Bit(target) / 8;
+        byte b = 0;
+        foreach (var other in k.allKeys)
+            if (other != null && other != target && Bit(other) / 8 == at && other.isPressed) b |= (byte)(1 << (int)(Bit(other) % 8));
+        if (down) b |= (byte)(1 << (int)(Bit(target) % 8));
+        Delta(k, at - k.stateBlock.byteOffset, new[] { b });
+        return true;
+    }
+
     /// <summary>Holds W/A/S/D for a direction (x: right +, y: up +), releasing the others.</summary>
     static void Keys(float x, float y)
     {
