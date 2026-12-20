@@ -60,6 +60,15 @@ static class SelfTest
             var bad = SmkLua.Script("for i = 1, 3 do Variable[\"S.N\"] = i end; Variable[\"S.T\"] = \"x\"", Types);
             Ok(!bad.Ok && bad.Code == "S.T = \"x\";" && bad.Problems.Count == 1 && bad.Problems[0].StartsWith("left out"), "a loop is left out, the rest kept: " + bad.Code + " | " + string.Join("; ", bad.Problems));
         }
+        Case("lua: a variable the game doesn't declare (a mod's registered one) keeps the code Lua");
+        {
+            var c = SmkLua.Condition("Variable[\"Mod.X\"] == 42 and not (Variable[\"S.A\"] == true) or Variable[\"S.N\"] ~= 2", Types);
+            Ok(c.Ok && c.Code == "Variable[\"Mod.X\"] == 42 and not (Variable[\"S.A\"] == true) or Variable[\"S.N\"] ~= 2", "condition: " + c.Code + " " + string.Join("; ", c.Problems));
+            var s = SmkLua.Script("Variable[\"Mod.X\"] = (Variable[\"Mod.X\"] or 0) + 1; if Variable[\"S.A\"] == true then Variable[\"Mod.T\"] = \"a\" .. \"b\" end", Types);
+            Ok(s.Ok && s.Code == "Variable[\"Mod.X\"] = (Variable[\"Mod.X\"] or 0) + 1;\nif Variable[\"S.A\"] == true then Variable[\"Mod.T\"] = \"a\" .. \"b\"; end", "script: " + s.Code + " " + string.Join("; ", s.Problems));
+            var d = SmkLua.Script("Variable[\"S.T\"] = \"a\" .. \"b\"", Types);
+            Ok(!d.Ok && d.Code == "S.T = \"a\" + \"b\";", "declared only: still the game's form, \"..\" reported: " + d.Code);
+        }
         Case("lua: sequences and text");
         {
             var s = SmkLua.Sequence("AddConversant(Minister); PlaySceneMusic(Tense); WaitForMessage(Continue); Continue()");
