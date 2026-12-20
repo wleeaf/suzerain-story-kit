@@ -79,3 +79,25 @@ refers to that the game doesn't have.
 
 If MelonLoader or BepInEx is installed in the game folder too, the same mods could run twice. The log warns about it;
 remove them (MelonLoader's folder; BepInEx's `winhttp.dll` and `doorstop_config.ini`).
+
+## For stand-in authors
+
+The stand-ins share `StoryKit.Foreign.dll` (`KitLoader/Mods/libs`) with the runtime:
+
+- **Where a stand-in goes.** A DLL in `KitLoader/Mods/libs/compat` or `KitLoader/Mods/libs` is a stand-in: mods bind to it,
+  and a DLL of the same name under StoryMods is never loaded. `SuzerainModdingKit`, the loaders' own names and
+  Harmony are never loaded from StoryMods even when the kit's copy is missing. A stand-in that mods reference and that
+  carries `[MelonInfo]` or a `BepInPlugin` runs as a mod itself, before the mods.
+- **When mods start.** In KitLoader's start-up, when the first scene is active, after the kit's own hooks and before
+  the game parses its database: every `OnInitializeMelon` and BepInEx `Load` has run when the runtime merges story mods
+  (`MergeBeforeParse`), so what mods register at start can be merged as data.
+- **Who is calling.** `ForeignHost.Current` is the mod whose callback is running (`Name`, `Version`, `Where`, `Root`,
+  `Folder`, `DataDir()`, its `Fence`); it is set around every lifecycle callback, `Load`, coroutine step, MelonEvents
+  handler and MelonLoader's `PatchAll`. Outside those (a mod's Harmony patch that the game calls), use
+  `ForeignHost.ContextOf(Assembly.GetCallingAssembly())`.
+- **Types the game lost.** `[assembly: StoryKit.Foreign.ForeignTypeMap("Il2CppPixelCrushers.DialogueSystem.DialogueEntry",
+  "MyStandIn.Legacy.DialogueEntry")]` on a stand-in points mods' references to the first type at the second (a
+  top-level type of the stand-in; nested types follow). Read from the file before any mod is retargeted; changing the
+  stand-in makes the cached rewrites again.
+- **Retargeting** rewrites every type reference of a mod, wherever it appears: member signatures, generic arguments,
+  attribute arguments, the parents of the members it calls.
