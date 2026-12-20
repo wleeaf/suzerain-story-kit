@@ -9,6 +9,8 @@
     <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Builds the wrappers of adapted Harmony patches (ForeignAdapters); KitLoader ships it for HarmonyX. -->
+    <Reference Include="Mono.Cecil"><HintPath>$(KitLoaderDir)/Mono.Cecil.dll</HintPath><Private>false</Private></Reference>
     <InternalsVisibleTo Include="ModKit.Runtime" />
     <InternalsVisibleTo Include="MelonLoader" />
     <InternalsVisibleTo Include="BepInEx.Core" />

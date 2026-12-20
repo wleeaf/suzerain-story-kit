@@ -16,6 +16,7 @@ namespace StoryKit.Foreign;
 /// The guard wraps the one place every patch and unpatch goes through (PatchFunctions.UpdateWrapper): after a build
 /// that works it notes the method's patches; after one that fails it puts the record back to those, rebuilds the method
 /// from them, says in the mod's log which patches were taken back, and lets the exception go on to the mod as before.
+/// Before each build it also gives a patch written against a stand-in type its wrapper (<see cref="ForeignAdapters"/>).
 /// </summary>
 public static class PatchGuard
 {
@@ -53,7 +54,9 @@ public static class PatchGuard
             }
             try
             {
-                new Harmony(HarmonyId).Patch(target, finalizer: new HarmonyMethod(typeof(PatchGuard).GetMethod(nameof(Finalizer), BindingFlags.Static | BindingFlags.NonPublic)));
+                new Harmony(HarmonyId).Patch(target,
+                    prefix: new HarmonyMethod(typeof(PatchGuard).GetMethod(nameof(Prefix), BindingFlags.Static | BindingFlags.NonPublic)),
+                    finalizer: new HarmonyMethod(typeof(PatchGuard).GetMethod(nameof(Finalizer), BindingFlags.Static | BindingFlags.NonPublic)));
             }
             catch (Exception e) { error = e.Message; return false; }
             _updateWrapper = target;
@@ -64,6 +67,13 @@ public static class PatchGuard
     static Patch[][] Snapshot(PatchInfo i) => new[] { i.prefixes, i.postfixes, i.transpilers, i.finalizers, i.ilmanipulators };
 
     // Harmony matches the parameters by name: UpdateWrapper(MethodBase original, PatchInfo patchInfo).
+    // Before the build: a patch written against a stand-in type gets its wrapper (ForeignAdapters).
+    static void Prefix(MethodBase original, PatchInfo patchInfo)
+    {
+        if (_rebuilding || original == null || patchInfo == null) return;
+        try { ForeignAdapters.Adapt(original, patchInfo); } catch { }
+    }
+
     static Exception Finalizer(Exception __exception, MethodBase original, PatchInfo patchInfo)
     {
         if (original == null || patchInfo == null) return __exception;
@@ -100,11 +110,11 @@ public static class PatchGuard
     {
         e = e.GetBaseException();
         var target = $"{original.DeclaringType?.FullName}.{original.Name}";
-        foreach (var byOwner in dropped.GroupBy(p => p.PatchMethod?.DeclaringType?.Assembly))
+        foreach (var byOwner in dropped.GroupBy(p => ForeignAdapters.OriginalOf(p.PatchMethod)?.DeclaringType?.Assembly))
         {
             var ctx = ForeignHost.ContextOf(byOwner.Key) ?? ForeignHost.Current;
             var log = ctx?.Fence?.Log ?? ForeignHost.Log(ctx?.Name ?? byOwner.Key?.GetName().Name ?? "Harmony");
-            var names = string.Join(", ", byOwner.Select(p => $"{p.PatchMethod?.DeclaringType?.Name}.{p.PatchMethod?.Name}"));
+            var names = string.Join(", ", byOwner.Select(p => ForeignAdapters.OriginalOf(p.PatchMethod)).Select(m => $"{m?.DeclaringType?.Name}.{m?.Name}"));
             log.Warning($"Its Harmony patch of {target} ({names}) failed and was taken back, so the method keeps the patches it had and other mods can still patch it. The error: {e.GetType().Name}: {FirstLine(e.Message)}");
         }
     }

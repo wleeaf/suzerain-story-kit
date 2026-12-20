@@ -55,6 +55,23 @@ that use them will fail (and are fenced):
 
 The parts that use them fail on their own; the rest of the mod runs.
 
+**Mods made for Suzerain 3.1's conversations.** 3.1 ran its dialogue on the Pixel Crushers Dialogue System; 4.0 has
+its own and no Pixel Crushers. The kit stands in for the Dialogue System types such mods name (`Subtitle`,
+`FormattedText`, `CharacterInfo`, `DialogueEntry`, `Conversation`, in `KitLoader/Mods/libs/compat/StoryKit.Legacy.dll`),
+and a Harmony patch of a conversation handler's `OnConversationLine(Subtitle subtitle)` gets a `Subtitle` made from
+4.0's line:
+
+| 3.1 | made from 4.0 |
+| --- | --- |
+| `speakerInfo.nameInDatabase` | the speaker's name in the game's data (`Narrator`, `Player_Romus`, `Anton Rayne (R)`), as in 3.1 |
+| `speakerInfo.Name`, `speakerInfo.IsPlayer` | the name on screen; whether the player speaks |
+| `speakerInfo.id` | a number for the speaker, the same each time (4.0 has no actor numbers) |
+| `formattedText.text`, `dialogueEntry.DialogueText` | the line's text |
+| `dialogueEntry.conversationID`, `dialogueEntry.id` | the two halves of the node's articy id: the same each time the node is shown, different for each node |
+
+A mod that checks the game for `OnConversationLine(Subtitle)` by reflection finds the 4.0 method. The kit's log says
+which patches were given a `Subtitle` this way.
+
 ## When a mod fails
 
 Every call into a mod is fenced: an error is written to `KitLoader.log` with the mod's name, and the game goes on. A mod
@@ -102,6 +119,17 @@ The stand-ins share `StoryKit.Foreign.dll` (`KitLoader/Mods/libs`) with the runt
 - **Types the game lost.** `[assembly: StoryKit.Foreign.ForeignTypeMap("Il2CppPixelCrushers.DialogueSystem.DialogueEntry",
   "MyStandIn.Legacy.DialogueEntry")]` on a stand-in points mods' references to the first type at the second (a
   top-level type of the stand-in; nested types follow). Read from the file before any mod is retargeted; changing the
-  stand-in makes the cached rewrites again.
+  stand-in makes the cached rewrites again. When two stand-ins map the same name, the one in `libs/compat` wins over
+  one in `libs`. The kit's own `StoryKit.Legacy` maps the Pixel Crushers Dialogue System types.
+- **Types made from the game's.** `[assembly: StoryKit.Foreign.ForeignAdapter(typeof(Subtitle), "Il2Cpp.DialogueLine",
+  nameof(Subtitle.From))]` on a stand-in says how to make the stand-in type from the game type that replaced it
+  (`From` is a public static method of the stand-in type taking the game value). A mod's Harmony prefix, postfix or
+  finalizer with a parameter of the stand-in type, where the patched method has the game type (by the parameter's name,
+  or the only parameter of that type), is given to Harmony as a wrapper with the game's parameter that converts it and
+  calls the mod's method; the mod's other parameters (`__instance`, `__result`, ...) are as it wrote them. A
+  `[HarmonyPatch]` that lists the stand-in type among its argument types names the game type instead, and a mod's
+  `Type.GetMethod(..., Type[] ...)` and `AccessTools.Method`/`DeclaredMethod(..., Type[] ...)` ask again with the game
+  type when the stand-in finds nothing (`StoryKit.Foreign.ForeignReflection`). `ForeignAdapters.OriginalOf` gives
+  the mod's method behind a wrapper.
 - **Retargeting** rewrites every type reference of a mod, wherever it appears: member signatures, generic arguments,
   attribute arguments, the parents of the members it calls.
