@@ -52,7 +52,7 @@ public static class ForeignCoroutines
         if (routine == null) throw new ArgumentNullException(nameof(routine));
         var r = new Routine { Fence = fence ?? ForeignHost.FenceOf(routine.GetType().Assembly), Name = routine.GetType().FullName };
         r.Stack.Push(routine);
-        Step(r);
+        StepAs(r);
         if (!r.Done) lock (Running) Starting.Add(r);
         return r;
     }
@@ -104,7 +104,7 @@ public static class ForeignCoroutines
                     break;
                 default: due = phase == Phase.Update; break;
             }
-            if (due) Step(r);
+            if (due) StepAs(r);
         }
         lock (Running) Running.RemoveAll(r => r.Done);
     }
@@ -112,6 +112,15 @@ public static class ForeignCoroutines
     static float Time()
     {
         try { return ForeignHost.Unity?.Time ?? 0f; } catch { return 0f; }
+    }
+
+    /// <summary>A step with the coroutine's mod current (ForeignHost.Current).</summary>
+    static void StepAs(Routine r)
+    {
+        if (r.Fence == null) { Step(r); return; }
+        var outer = ForeignHost.Enter(r.Fence, "coroutine " + r.Name);
+        try { Step(r); }
+        finally { ForeignHost.Leave(outer); }
     }
 
     static void Step(Routine r)

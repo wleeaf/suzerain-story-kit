@@ -35,9 +35,15 @@ public sealed class Fence
     public bool Run(string where, Action call, bool fatal = false)
     {
         if (Off) return false;
+        var outer = ForeignHost.Enter(this, where);
         try { call(); return true; }
         catch (Exception e) { Fail(e, where, fatal); return false; }
+        finally { ForeignHost.Leave(outer); }
     }
+
+    ForeignContext _context;
+    /// <summary>This mod's context (<see cref="ForeignHost.Current"/> while it runs).</summary>
+    public ForeignContext Context => _context ??= new ForeignContext(this, ForeignHost.ModuleOf(Assembly), Assembly);
 
     public void Fail(Exception e, string where, bool fatal = false)
     {

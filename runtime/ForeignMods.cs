@@ -14,7 +14,7 @@ namespace ModKit.Runtime;
 static class ForeignMods
 {
     /// <summary>Changes when the rewrite changes, so old cached copies are made again.</summary>
-    const string Scheme = "foreign 1";
+    const string Scheme = "foreign 2";
 
     static readonly List<ForeignModule> Modules = new();
     static readonly List<IForeignLoader> Loaders = new();
@@ -71,9 +71,11 @@ static class ForeignMods
         _world.AddDir(Path.Combine(kit, "core"), ForeignWorld.Kinds.Core);
         foreach (var p in (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             _world.AddFile(p, ForeignWorld.Kinds.Framework);
-        if (Directory.Exists(compatDir))
-            foreach (var f in Directory.EnumerateFiles(compatDir, "*.dll"))
-                Compat[Path.GetFileNameWithoutExtension(f)] = f;
+        // The stand-ins: KitLoader/Mods/libs/compat, and a stand-in shipped in KitLoader/Mods/libs (compat wins).
+        foreach (var dir in new[] { Path.Combine(kit, "Mods", "libs"), compatDir })
+            if (Directory.Exists(dir))
+                foreach (var f in Directory.EnumerateFiles(dir, "*.dll"))
+                    Compat[Path.GetFileNameWithoutExtension(f)] = f;
 
         var mods = new List<ForeignFile>();
         foreach (var f in files)
@@ -94,10 +96,10 @@ static class ForeignMods
                     Skip(f.Path, "it couldn't be read");
                     continue;
             }
-            var provided = _world.Find(f.Name);
-            if (provided != null && provided.Kind != ForeignWorld.Kinds.Library)
+            var provider = _world.ProvidedBy(f.Name);
+            if (provider != null)
             {
-                Log.Msg($"{rel}: {f.Name} is provided by the {(provided.Kind == ForeignWorld.Kinds.Compat ? "Story Kit" : provided.Kind == ForeignWorld.Kinds.Interop ? "game" : "kit's loader")}; this copy isn't used.");
+                Log.Msg($"{rel}: {f.Name} is {provider}; this copy isn't used.");
                 continue;
             }
             if (f.Kind == "library")
@@ -172,17 +174,31 @@ static class ForeignMods
             catch (Exception e) { Log.Error($"{name} (the Story Kit's stand-in) couldn't be loaded: {e.Message}"); }
         }
 
+        sw.Stop(); // the kit's own hooks go on between Begin and Start: not counted
         _sw = sw;
     }
 
     static System.Diagnostics.Stopwatch _sw;
+
+    /// <summary>The loaders have started their mods: every OnInitializeMelon and BepInEx Load has run.</summary>
+    internal static bool Started => _started;
+
+    /// <summary>From the database merge (MergeBeforeParse): the mods' start must come before it, so what they register
+    /// at start can be merged as data. Plugin.Initialize starts them first; this is the safety net.</summary>
+    internal static void EnsureStarted()
+    {
+        if (_started || Modules.Count == 0) return;
+        Log.Warning("Other loaders' mods: starting them at the database merge (they hadn't started yet).");
+        Start();
+    }
 
     /// <summary>From Plugin.Initialize, after the kit's own hooks are on (so a mod's patch that fails can't take a hook
     /// of the kit's with it): the loaders start their mods.</summary>
     public static void Start()
     {
         if (Modules.Count == 0 || _started) return;
-        var sw = _sw ?? System.Diagnostics.Stopwatch.StartNew();
+        var sw = _sw ?? new System.Diagnostics.Stopwatch();
+        sw.Start();
         // The game side, then the loaders: BepInEx's chainloader first (it starts before MelonLoader's mods would
         // initialise in a real install), then MelonLoader.
         ForeignUnity.Install();
@@ -277,9 +293,11 @@ static class ForeignMods
         var parts = new List<string> { Scheme, "kit " + Plugin.Version };
         foreach (var n in new[] { "Assembly-CSharp", "Il2Cppmscorlib", "UnityEngine.CoreModule", "Il2CppSuzerain.Runtime", "Il2CppSuzerain.Data" })
             parts.Add(n + " " + ForeignWorld.Mvid(Path.Combine(interop, n + ".dll")));
-        if (Directory.Exists(compatDir))
-            foreach (var f in Directory.EnumerateFiles(compatDir, "*.dll").OrderBy(f => f, StringComparer.Ordinal))
-                parts.Add(Path.GetFileName(f) + " " + ForeignWorld.Mvid(f));
+        // The stand-ins (and their type maps): libs/compat and libs.
+        foreach (var dir in new[] { compatDir, Path.GetDirectoryName(compatDir) })
+            if (Directory.Exists(dir))
+                foreach (var f in Directory.EnumerateFiles(dir, "*.dll").OrderBy(f => f, StringComparer.Ordinal))
+                    parts.Add(Path.GetFileName(f) + " " + ForeignWorld.Mvid(f));
         return string.Join("\n", parts);
     }
 

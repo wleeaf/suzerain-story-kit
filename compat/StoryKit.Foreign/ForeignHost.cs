@@ -23,6 +23,9 @@ public sealed class ForeignModule
     /// <summary>"melonloader", "bepinex" or "library".</summary>
     public string Kind { get; set; }
     public Assembly Assembly { get; set; }
+    /// <summary>The mod's name and version as its loader reads them (MelonInfo, BepInPlugin); null for a library.</summary>
+    public string Name { get; set; }
+    public string Version { get; set; }
     /// <summary>What the game no longer has that this DLL refers to ("Il2Cpp.Foo::Bar(...)", used by "Mod.Method").</summary>
     public IReadOnlyList<string> Missing { get; set; } = Array.Empty<string>();
     /// <summary>The path relative to StoryMods, with forward slashes, for messages.</summary>
@@ -153,6 +156,52 @@ public static class ForeignHost
     {
         if (a == null) return null;
         lock (Fences) return Fences.TryGetValue(a, out var f) ? f : null;
+    }
+
+    [ThreadStatic] static ForeignContext _current;
+    [ThreadStatic] static string _currentWhere;
+
+    /// <summary>The foreign mod whose callback is running on this thread (a lifecycle callback, Load, a coroutine
+    /// step, an event handler), or null. Its <see cref="ForeignContext.Where"/> names the callback.</summary>
+    public static ForeignContext Current => _current;
+
+    /// <summary>The context of the mod an assembly belongs to, for code a mod runs outside its loader's callbacks (its
+    /// Harmony patches, its Unity components): <c>ForeignHost.ContextOf(Assembly.GetCallingAssembly())</c>. Null for an
+    /// assembly that isn't a foreign mod's.</summary>
+    public static ForeignContext ContextOf(Assembly a)
+    {
+        var f = FenceOf(a);
+        if (f != null) return f.Context;
+        var m = ModuleOf(a);
+        return m == null ? null : new ForeignContext(null, m, a);
+    }
+
+    /// <summary>Makes <paramref name="fence"/>'s mod the current one; returns what to hand back to <see cref="Leave"/>.
+    /// The stand-in loaders do this around each call into a mod (Fence.Run does it).</summary>
+    public static object Enter(Fence fence, string where)
+    {
+        var outer = (_current, _currentWhere);
+        _current = fence?.Context;
+        _currentWhere = where;
+        if (_current != null) _current.Where = where;
+        return outer;
+    }
+
+    public static void Leave(object outer)
+    {
+        if (outer is not ValueTuple<ForeignContext, string> o) { _current = null; _currentWhere = null; return; }
+        _current = o.Item1;
+        _currentWhere = o.Item2;
+        if (_current != null) _current.Where = o.Item2;
+    }
+
+    /// <summary>A name made safe for a file or folder name.</summary>
+    public static string SafeName(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        var chars = (name ?? "").Trim().Select(c => bad.Contains(c) || c == '/' || c == '\\' || c == ':' ? '_' : c).ToArray();
+        var s = new string(chars).Trim('.', ' ');
+        return s.Length == 0 ? "_" : s;
     }
 
     public static void SetFence(Assembly a, Fence f)

@@ -111,6 +111,7 @@ namespace BepInEx.Unity.IL2CPP
                         TypeName = t.FullName,
                     };
                     var st = new ForeignStatus(meta.Name, meta.Version?.ToString(), null, "BepInEx", m.Display);
+                    m.Name ??= meta.Name; m.Version ??= meta.Version?.ToString();
                     _status.Add(st);
                     found.Add((info, m, t, st));
                 }

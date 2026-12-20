@@ -122,20 +122,24 @@ sealed class ForeignRetarget : IDisposable
 
     static string Hex(byte[] b) => b == null || b.Length == 0 ? "none" : Convert.ToHexString(b).ToLowerInvariant();
 
-    /// <summary>Where a top-level type of this name and namespace is: (assembly, namespace), or null.</summary>
-    internal (ForeignWorld.Asm asm, string ns)? Locate(string ns, string name, string asmName)
+    /// <summary>Where a top-level type of this name and namespace is: (assembly, namespace, name), or null. A stand-in's
+    /// replacement (ForeignTypeMap) comes first.</summary>
+    internal (ForeignWorld.Asm asm, string ns, string name)? Locate(string ns, string name, string asmName)
     {
+        var full = ForeignWorld.Full(ns, name);
+        foreach (var key in new[] { full, full.StartsWith("Il2Cpp", StringComparison.Ordinal) ? full.Substring(6).TrimStart('.') : "Il2Cpp" + full, string.IsNullOrEmpty(ns) ? "Il2Cpp." + name : null })
+            if (key != null && _world.Mapped(key) is { } m) return m;
         var first = _world.Find(asmName) ?? _world.Find("Il2Cpp" + asmName);
         var spaces = new List<string> { ns };
         if (string.IsNullOrEmpty(ns)) spaces.Add("Il2Cpp");
         else if (!ns.StartsWith("Il2Cpp", StringComparison.Ordinal)) spaces.Add("Il2Cpp" + ns);
         if (first != null)
             foreach (var s in spaces)
-                if (first.Types.Contains(ForeignWorld.Full(s, name))) return (first, s);
+                if (first.Types.Contains(ForeignWorld.Full(s, name))) return (first, s, name);
         foreach (var s in spaces)
         {
             var any = _world.FindType(ForeignWorld.Full(s, name));
-            if (any != null) return (any, s);
+            if (any != null) return (any, s, name);
         }
         return null;
     }
@@ -145,12 +149,12 @@ sealed class ForeignRetarget : IDisposable
         var scope = (AssemblyNameReference)tr.Scope;
         var found = Locate(tr.Namespace, tr.Name, scope.Name);
         if (found == null) return; // reported by the preflight
-        var (asm, ns) = found.Value;
+        var (asm, ns, name) = found.Value;
         bool moved = !string.Equals(asm.Name, scope.Name, StringComparison.Ordinal);
-        bool renamed = !string.Equals(ns, tr.Namespace, StringComparison.Ordinal);
+        bool renamed = !string.Equals(ns, tr.Namespace, StringComparison.Ordinal) || !string.Equals(name, tr.Name, StringComparison.Ordinal);
         if (!moved && !renamed) return;
         var before = tr.FullName + " [" + scope.Name + "]";
-        if (renamed) tr.Namespace = ns;
+        if (renamed) { tr.Namespace = ns; tr.Name = name; }
         if (moved) tr.Scope = RefTo(module, asm, refMap, r);
         r.Changed = true;
         r.Notes.Add($"type {before} -> {tr.FullName} [{asm.Name}]");
@@ -435,7 +439,7 @@ sealed class ForeignRetarget : IDisposable
             if (top.Scope is not AssemblyNameReference ar) return null;
             var found = _owner.Locate(top.Namespace, top.Name, ar.Name);
             if (found == null) return null;
-            var def = AssemblyResolver.Resolve(new AssemblyNameReference(found.Value.asm.Name, found.Value.asm.Version))?.MainModule.GetType(found.Value.ns, top.Name);
+            var def = AssemblyResolver.Resolve(new AssemblyNameReference(found.Value.asm.Name, found.Value.asm.Version))?.MainModule.GetType(found.Value.ns, found.Value.name);
             while (def != null && chain.Count > 0)
             {
                 var n = chain.Pop();

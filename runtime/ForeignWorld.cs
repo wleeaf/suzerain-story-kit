@@ -74,7 +74,87 @@ sealed class ForeignWorld
         }
         _byName[a.Name] = a;
         _typeIndex = null;
+        if (kind == Kinds.Compat)
+            foreach (var (from, to) in ReadTypeMaps(path)) MapType(from, a, to);
         return a;
+    }
+
+    readonly Dictionary<string, (Asm asm, string ns, string name)> _maps = new(StringComparer.Ordinal);
+
+    /// <summary>Points references to <paramref name="from"/> (a full type name, as mods refer to it) at
+    /// <paramref name="toFullName"/> in <paramref name="to"/>: a stand-in's replacement for a type the game no longer has.
+    /// Stand-ins declare these with [assembly: StoryKit.Foreign.ForeignTypeMap(from, to)], read when they are added.</summary>
+    public void MapType(string from, Asm to, string toFullName)
+    {
+        if (string.IsNullOrEmpty(from) || to == null || string.IsNullOrEmpty(toFullName)) return;
+        int dot = toFullName.LastIndexOf('.');
+        _maps[from] = (to, dot < 0 ? "" : toFullName.Substring(0, dot), dot < 0 ? toFullName : toFullName.Substring(dot + 1));
+    }
+
+    public (Asm asm, string ns, string name)? Mapped(string fullName) => fullName != null && _maps.TryGetValue(fullName, out var m) ? m : null;
+
+    public IEnumerable<KeyValuePair<string, (Asm asm, string ns, string name)>> Maps => _maps;
+
+    /// <summary>The ForeignTypeMap attributes of an assembly: (from, to) full type names, the target in that assembly.</summary>
+    public static List<(string from, string to)> ReadTypeMaps(string path)
+    {
+        var r = new List<(string, string)>();
+        try
+        {
+            using var fs = File.OpenRead(path);
+            using var pe = new PEReader(fs);
+            if (!pe.HasMetadata) return r;
+            var md = pe.GetMetadataReader();
+            if (!md.IsAssembly) return r;
+            foreach (var h in md.GetAssemblyDefinition().GetCustomAttributes())
+            {
+                var ca = md.GetCustomAttribute(h);
+                EntityHandle t = ca.Constructor.Kind switch
+                {
+                    HandleKind.MemberReference => md.GetMemberReference((MemberReferenceHandle)ca.Constructor).Parent,
+                    HandleKind.MethodDefinition => md.GetMethodDefinition((MethodDefinitionHandle)ca.Constructor).GetDeclaringType(),
+                    _ => default,
+                };
+                string n = t.Kind == HandleKind.TypeReference ? Full(md.GetString(md.GetTypeReference((TypeReferenceHandle)t).Namespace), md.GetString(md.GetTypeReference((TypeReferenceHandle)t).Name))
+                    : t.Kind == HandleKind.TypeDefinition ? Full(md.GetString(md.GetTypeDefinition((TypeDefinitionHandle)t).Namespace), md.GetString(md.GetTypeDefinition((TypeDefinitionHandle)t).Name)) : "";
+                if (n != "StoryKit.Foreign.ForeignTypeMapAttribute") continue;
+                var b = md.GetBlobReader(ca.Value);
+                if (b.ReadUInt16() != 1) continue;
+                var from = b.ReadSerializedString();
+                var to = b.ReadSerializedString();
+                if (!string.IsNullOrEmpty(from) && !string.IsNullOrEmpty(to)) r.Add((from, to));
+            }
+        }
+        catch { }
+        return r;
+    }
+
+    /// <summary>Names a copy under StoryMods never replaces, even when the kit's own is missing: the loaders the kit
+    /// stands in for, the Suzerain Modding Kit (its stand-in), Harmony and the kit's own assemblies.</summary>
+    static readonly HashSet<string> KitOwned = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SuzerainModdingKit", "MelonLoader", "MelonLoader.Bootstrap", "BepInEx", "BepInEx.Core", "BepInEx.Unity.IL2CPP", "BepInEx.Unity.Common",
+        "BepInEx.Preloader.Core", "BepInEx.Preloader.Unity.IL2CPP", "SemanticVersioning", "0Harmony", "HarmonyXInterop", "StoryKit.Foreign",
+        "StoryKit.Api", "ModKit.Runtime", "Il2CppInterop.Runtime", "Il2CppInterop.Common", "Il2CppInterop.HarmonySupport", "Il2CppInterop.Generator",
+        "Mono.Cecil", "MonoMod.RuntimeDetour", "MonoMod.Utils",
+    };
+
+    /// <summary>Why a DLL of this assembly name found under StoryMods isn't loaded ("provided by the Story Kit"), or null
+    /// when it may load (a mod, or a library no one else provides).</summary>
+    public string ProvidedBy(string name)
+    {
+        var a = Find(name);
+        if (a != null && a.Kind != Kinds.Library)
+            return a.Kind switch
+            {
+                Kinds.Compat => "provided by the Story Kit (its stand-in)",
+                Kinds.Interop => "provided by the game",
+                Kinds.Core => "provided by the kit's loader",
+                _ => "provided by .NET",
+            };
+        if (name != null && KitOwned.Contains(name))
+            return "the Story Kit's to provide, and its copy is missing (reinstall the Story Kit)";
+        return null;
     }
 
     public Asm Find(string name) => name != null && _byName.TryGetValue(name, out var a) ? a : null;
