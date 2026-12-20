@@ -151,6 +151,9 @@ static class MergeBeforeParse
         {
             var db = VeinsDatabaseManager.jsonByName;
             if (db == null) { Plugin.Log.Error("The game's database is not loaded yet; story mods not merged."); return; }
+            // MelonLoader mods and BepInEx plugins have started (Plugin.Initialize), so what they registered in
+            // OnInitializeMelon / Load can be merged as data here; this only starts them if that didn't happen.
+            try { ForeignMods.EnsureStarted(); } catch (Exception e) { Plugin.Log.Error("Other loaders' mods: " + e); }
             try { GameIndex.Collect(db, Plugin.Log); }
             catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
             // The game's own translations can only go stale for a player who starts the game in another language.

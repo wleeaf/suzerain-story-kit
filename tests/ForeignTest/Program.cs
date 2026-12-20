@@ -29,6 +29,7 @@ static class Program
             Classification();
             Retargeting();
             Scanning();
+            Context();
         }
         catch (Exception e) { _failed++; Console.WriteLine("FAIL: " + e); }
         finally
@@ -133,6 +134,7 @@ static class Program
               public class Thing {
                 public static int Foo() => 1;
                 public static int Gone() => 2;
+                public static int Take(Mode m) => (int)m;
                 public enum Mode { A, B }
                 public class Inner { public static int I() => 5; }
               }
@@ -150,6 +152,7 @@ static class Program
             namespace Il2CppGame.Data {
               public class Thing {
                 public static int Foo() => 10;
+                public static int Take(Mode m) => 100 + (int)m;
                 public enum Mode { A, B }
                 public class Inner { public static int I() => 50; }
               }
@@ -162,10 +165,22 @@ static class Program
             namespace Il2CppGame.Moved { public class Mover { public static int M() => 40; } }
             """);
         var compat = Path.Combine(_dir, "compat");
-        Build(compat, "StoryKit.Foreign", """
+        var foreignStub = Build(compat, "StoryKit.Foreign", """
             [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-            namespace StoryKit.Foreign { public static class ForeignPaths { public static string AssemblyLocation(System.Reflection.Assembly a) => "where the mod was found"; } }
+            namespace StoryKit.Foreign {
+              public static class ForeignPaths { public static string AssemblyLocation(System.Reflection.Assembly a) => "where the mod was found"; }
+              [System.AttributeUsage(System.AttributeTargets.Assembly, AllowMultiple = true)]
+              public sealed class ForeignTypeMapAttribute : System.Attribute { public ForeignTypeMapAttribute(string from, string to) {} }
+            }
             """);
+        // A game type the old game had and this one doesn't, and a stand-in that supplies a replacement (R5).
+        var oldGame = Build(original, "OldDialogue", """
+            namespace Il2CppOld.Legacy { public class Entry { public static string Id() => "old"; public string Text; } }
+            """);
+        Build(compat, "Facade", """
+            [assembly: StoryKit.Foreign.ForeignTypeMap("Il2CppOld.Legacy.Entry", "Facade.Legacy.EntryStub")]
+            namespace Facade.Legacy { public class EntryStub { public static string Id() => "stub"; public string Text; } }
+            """, foreignStub);
         File.Copy(_melon, Path.Combine(compat, "MelonLoader.dll"), true);
 
         var mods = Path.Combine(_dir, "StoryMods", "SomeMod", "Mods");
@@ -177,10 +192,15 @@ static class Program
                 public static string Run() =>
                   Game.Data.Thing.Foo() + "/" + GlobalThing.X() + "/" + Game.Moved.Mover.M() + "/" + Game.Data.Thing.Inner.I() + "/" + typeof(Main).Assembly.Location;
                 public static int UsesGone() => Game.Data.Thing.Gone();
+                // Types inside signatures: a field, a return type's generic argument, parameters (R3).
+                public static Game.Data.Thing Field;
+                public static System.Collections.Generic.List<Game.Data.Thing> Sig(Game.Data.Thing.Mode m, GlobalThing g) => null;
+                public static int Take() => Game.Data.Thing.Take(Game.Data.Thing.Mode.B);
+                public static string Legacy() { var e = new Il2CppOld.Legacy.Entry(); e.Text = "x"; return Il2CppOld.Legacy.Entry.Id() + e.Text; }
                 public static string Mark() => ((Game.Data.MarkAttribute)System.Attribute.GetCustomAttribute(typeof(Main), typeof(Game.Data.MarkAttribute))) is var m && m != null ? "found" : "none";
               }
             }
-            """, game, _melon);
+            """, game, oldGame, _melon);
         var plain = Build(mods, "PlainLib", "namespace L { public static class U { public static int One() => 1; } }");
 
         var world = new ForeignWorld();
@@ -192,6 +212,12 @@ static class Program
 
         Ok(world.Find("Il2CppGameData")?.Kind == ForeignWorld.Kinds.Interop, "the interop set is indexed by name");
         Ok(world.FindType("Il2CppGame.Moved.Mover")?.Name == "Il2CppOther", "types are found by full name across the set");
+        Ok(world.Mapped("Il2CppOld.Legacy.Entry") is { } map && map.asm.Name == "Facade" && map.name == "EntryStub", "a stand-in's ForeignTypeMap is read from its file");
+        // R2: names the kit provides never load from StoryMods, even when the kit's copy is missing.
+        Ok(world.ProvidedBy("MelonLoader")?.Contains("Story Kit") == true, "a MelonLoader.dll under StoryMods: the stand-in is used");
+        Ok(world.ProvidedBy("SuzerainModdingKit") != null && world.ProvidedBy("Newtonsoft.Json") == null && world.ProvidedBy("SomeMod") == null,
+            "SuzerainModdingKit is never a player's copy, even with no stand-in installed; other libraries load");
+        Ok(world.ProvidedBy("Il2CppGameData") == "provided by the game", "the game's assemblies aren't replaced");
 
         var outDir = Path.Combine(_dir, "cache");
         Directory.CreateDirectory(outDir);
@@ -201,6 +227,7 @@ static class Program
         Ok(r.Changed && File.Exists(output), "a mod built against the original names is rewritten");
         var missing = string.Join("\n", r.MissingLines());
         Ok(missing.Contains("Gone") && missing.Contains("UsesGone"), "preflight: the stripped method and what uses it: " + missing);
+        Ok(!missing.Contains("Entry") && !missing.Contains("Take"), "mapped and signature types aren't missing: " + missing);
         Ok(!missing.Contains("Foo") && !missing.Contains("Mover") && !missing.Contains("GlobalThing") && !missing.Contains("Inner"), "nothing else is missing: " + missing);
 
         using (var md = ModuleDefinition.ReadModule(output))
@@ -235,6 +262,13 @@ static class Program
             try { main.GetMethod("UsesGone").Invoke(null, null); gone = "ran"; }
             catch (TargetInvocationException e) { gone = e.InnerException?.GetType().Name; }
             Ok(gone == "MissingMethodException", "the stripped method fails only where it's used: " + gone);
+            Ok(main.GetField("Field").FieldType.FullName == "Il2CppGame.Data.Thing" && main.GetField("Field").FieldType.Assembly.GetName().Name == "Il2CppGameData",
+                "a field's type is retargeted: " + main.GetField("Field").FieldType.AssemblyQualifiedName);
+            var sig = main.GetMethod("Sig");
+            Ok(sig.ReturnType.GetGenericArguments()[0].FullName == "Il2CppGame.Data.Thing" && sig.GetParameters()[0].ParameterType.FullName == "Il2CppGame.Data.Thing+Mode"
+                && sig.GetParameters()[1].ParameterType.FullName == "Il2Cpp.GlobalThing", "generic arguments and parameter types in signatures are retargeted: " + sig);
+            Ok((int)main.GetMethod("Take").Invoke(null, null) == 101, "a call whose signature has a nested type binds to the interop's method");
+            Ok((string)main.GetMethod("Legacy").Invoke(null, null) == "stubx", "a type the game lost runs on the stand-in's replacement (ForeignTypeMap)");
             var mark = main.GetCustomAttributesData().FirstOrDefault(a => a.AttributeType.Name == "MarkAttribute");
             Ok(mark != null && (mark.ConstructorArguments[0].Value as Type)?.FullName == "Il2CppGame.Data.Thing+Inner" && mark.AttributeType.Assembly.GetName().Name == "Il2CppGameData",
                 "attribute arguments (a type, an enum) are retargeted too: " + mark?.ConstructorArguments[0].Value);
@@ -249,6 +283,54 @@ static class Program
         var k1 = ForeignRetarget.CacheKey(mod, "stamp a");
         Ok(k1 == ForeignRetarget.CacheKey(mod, "stamp a") && k1 != ForeignRetarget.CacheKey(mod, "stamp b") && k1 != ForeignRetarget.CacheKey(plain, "stamp a"),
             "the cache key follows the file and the stamp (kit, interop, stand-ins)");
+    }
+
+    /// <summary>R4: the current mod while a fence runs one of its calls, and for code outside those calls.</summary>
+    static void Context()
+    {
+        StoryKit.Foreign.ForeignHost.StoryMods = Path.Combine(_dir, "ctx", "StoryMods");
+        var asm = typeof(Program).Assembly;
+        StoryKit.Foreign.ForeignHost.Register(new StoryKit.Foreign.ForeignModule
+        {
+            Original = Path.Combine(StoryKit.Foreign.ForeignHost.StoryMods, "Some Mod", "Mods", "SomeMod.dll"), Loaded = asm.Location,
+            Root = Path.Combine(StoryKit.Foreign.ForeignHost.StoryMods, "Some Mod"), Kind = "melonloader", Assembly = asm, Name = "Some Mod", Version = "1.2.0",
+        });
+        var log = new NullLog();
+        var fence = new StoryKit.Foreign.Fence("Some Mod", log, asm);
+        StoryKit.Foreign.ForeignHost.SetFence(asm, fence);
+        Ok(StoryKit.Foreign.ForeignHost.Current == null, "no current mod outside a call");
+        string seen = null, inner = null, after = null;
+        fence.Run("OnInitializeMelon", () =>
+        {
+            var c = StoryKit.Foreign.ForeignHost.Current;
+            seen = $"{c?.Name} {c?.Version} {c?.Where} {Path.GetFileName(c?.Root)}";
+            var other = new StoryKit.Foreign.Fence("Other", log, typeof(Mono.Cecil.AssemblyDefinition).Assembly);
+            other.Run("OnUpdate", () => inner = StoryKit.Foreign.ForeignHost.Current?.ToString());
+            after = StoryKit.Foreign.ForeignHost.Current?.ToString();
+        });
+        Ok(seen == "Some Mod 1.2.0 OnInitializeMelon Some Mod", "the current mod, its version, the callback and its folder: " + seen);
+        Ok(inner == "Other (OnUpdate)" && after == "Some Mod (OnInitializeMelon)", "a nested call is its own mod's, and the outer one comes back: " + inner + " / " + after);
+        fence.Run("OnUpdate", () => throw new InvalidOperationException("boom"));
+        Ok(StoryKit.Foreign.ForeignHost.Current == null && fence.Errors == 1, "after a call that threw, no mod is current");
+        var ctx = StoryKit.Foreign.ForeignHost.ContextOf(asm);
+        Ok(ctx?.Name == "Some Mod" && ctx.Folder.EndsWith("Mods") && ctx.DataDir(false).Replace('\\', '/').EndsWith(".code/foreign-data/Some Mod"),
+            "outside a call, the mod is found by its assembly; its data folder: " + ctx?.DataDir(false));
+        StoryKit.Foreign.ForeignCoroutines.Start(Steps(), fence);
+        Ok(_stepSeen?.StartsWith("Some Mod (coroutine ") == true, "a coroutine step runs as its mod: " + _stepSeen);
+    }
+
+    static string _stepSeen;
+    static System.Collections.IEnumerator Steps()
+    {
+        _stepSeen = StoryKit.Foreign.ForeignHost.Current?.ToString();
+        yield break;
+    }
+
+    sealed class NullLog : StoryKit.Foreign.IForeignLog
+    {
+        public void Msg(string m) { }
+        public void Warning(string m) { }
+        public void Error(string m) { }
     }
 
     static void Scanning()

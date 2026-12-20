@@ -17,6 +17,9 @@
     <Compile Include="../../runtime/ForeignWorld.cs" />
     <Compile Include="../../runtime/ForeignRetarget.cs" />
     <Compile Include="../../runtime/ForeignScan.cs" />
+    <!-- What the runtime and the stand-ins share (the current-mod context, fences, coroutines). -->
+    <Compile Include="../../compat/StoryKit.Foreign/*.cs" />
+    <PackageReference Include="HarmonyX" Version="2.10.2" />
     <!-- The version KitLoader ships in KitLoader/core. -->
     <PackageReference Include="Mono.Cecil" Version="0.11.4" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
