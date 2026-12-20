@@ -61,7 +61,8 @@ public class EditResult
 ///       condition takes the link's place and leads to "to" where the rule holds, to "from" where it doesn't. A link
 ///       added or removed this way must be an answer in a menu (where the rule fails, the condition leads nowhere: the
 ///       answer isn't offered); a jump's new target, only beside its old one.
-/// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment);
+/// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment,
+/// FlowJump: its "Target" is a node of the same conversation, in any part of it);
 /// a missing Parent (or "$parent") is the anchor's container. "$copyOf": "$anchor" starts a node as a copy of the
 /// anchor. Speaker "$player" is the story's player character, "$action" its player character for actions (italic). "$option": true marks the new option of an addOption.
 /// Links never cross containers in the game's graph, so every new node lives beside the anchor (or in a new scene).
@@ -71,7 +72,7 @@ public static class ConversationEdits
 {
     public const string FileName = "_ConversationEdits";
     static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText", "setCode", "relink" };
-    static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment" };
+    static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment", "FlowJump" };
 
     /// <summary>Shared by every mod of one load: which mods edited which nodes, for the report.</summary>
     public sealed class Shared
@@ -534,6 +535,12 @@ public static class ConversationEdits
                 var sp = Str(baseNode, "Speaker") ?? "";
                 baseNode["Speaker"] = world.Speaker(sp, conv, $"the new line {id}");
             }
+            if (type == "FlowJump")
+            {
+                var tg = Str(baseNode, "Target");
+                if (string.IsNullOrEmpty(tg) || store.Get(tg) == null) throw new EditFailed($"the new jump {id} goes to {(string.IsNullOrEmpty(tg) ? "nothing" : tg)}, which is not in the game");
+                if (!store.IsInside(tg, conv.root)) throw new EditFailed($"the new jump {id} goes to {tg}, which is not part of '{r.Conversation}'");
+            }
             list.Add((type, Complete(type, baseNode)));
         }
         // Parents must be the anchor's container or one of the new containers.
@@ -566,6 +573,9 @@ public static class ConversationEdits
             case "FlowInstruction":
                 o["DisplayName"] = Str(n, "DisplayName") ?? (Str(n, "Expression") ?? "").Split('\n')[0];
                 o["Expression"] = Str(n, "Expression") ?? "";
+                break;
+            case "FlowJump":
+                o["Target"] = Str(n, "Target") ?? "";
                 break;
             default:
                 o["DisplayName"] = Str(n, "DisplayName") ?? "";
@@ -657,7 +667,7 @@ public static class ConversationEdits
     internal static double Num(JsonObject o, string k) => o?[k] is JsonValue v && v.TryGetValue<double>(out var d) ? d : 0;
 
     /// <summary>Conversations and characters, read from the (small) entity files.</summary>
-    sealed class World
+    internal sealed class World
     {
         public sealed class Conv { public string name, dialogue, root; public List<string> packs = new(); }
         readonly Dictionary<string, Conv> _convs = new(StringComparer.Ordinal);
@@ -698,6 +708,9 @@ public static class ConversationEdits
         }
 
         public Conv Conversation(string name) => _convs.TryGetValue(name, out var c) ? c : null;
+        public IEnumerable<Conv> Conversations => _convs.Values;
+        /// <summary>A character's id by its NameInDatabase (null when the game has none).</summary>
+        public string CharacterId(string name) => _chars.Where(c => c.Value.name == name).Select(c => c.Key).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
         public bool IsPlayer(string id) => _chars.TryGetValue(id, out var c) && c.player;
 
         /// <summary>The speaker id for a new line: "$player" is the story's player character; a player character of
@@ -727,7 +740,7 @@ public static class ConversationEdits
     }
 
     /// <summary>The game's flow node files, indexed by Id and Parent; nodes are parsed only when an edit needs them.</summary>
-    sealed class FlowStore
+    internal sealed class FlowStore
     {
         readonly IDatabaseTexts _db;
         readonly Dictionary<string, (byte[] bytes, int start, int end, List<(int start, int end, List<string> keys)> elems)> _files = new(StringComparer.Ordinal);
