@@ -34,6 +34,7 @@ public static class ForeignAdapters
     static readonly Dictionary<Assembly, List<Adapter>> ByAssembly = new();
     static readonly Dictionary<(MethodBase, MethodInfo), MethodInfo> Wrappers = new();
     static readonly Dictionary<MethodInfo, MethodInfo> WrapperOf = new();
+    static readonly Dictionary<MethodInfo, List<MethodInfo>> WrappersOfPatch = new();
     static int _count;
 
     /// <summary>Called after a patch was adapted: the patched method, the mod's patch method, the wrapper.</summary>
@@ -82,6 +83,43 @@ public static class ForeignAdapters
     {
         if (m == null) return null;
         lock (Lock) return WrapperOf.TryGetValue(m, out var o) ? o : m;
+    }
+
+    /// <summary>The wrappers made for a mod's patch method (one per patched method it was adapted to).</summary>
+    public static IReadOnlyList<MethodInfo> WrappersOf(MethodInfo patch)
+    {
+        if (patch == null) return Array.Empty<MethodInfo>();
+        lock (Lock) return WrappersOfPatch.TryGetValue(patch, out var l) ? l.ToArray() : Array.Empty<MethodInfo>();
+    }
+
+    static bool AnyWrappers { get { lock (Lock) return WrapperOf.Count > 0; } }
+
+    /// <summary>After HarmonyX's PatchInfo.RemovePatch(patch): a mod that unpatches its own method
+    /// (harmony.Unpatch(original, itsMethod)) takes out the wrapper Harmony holds for it too.</summary>
+    internal static void RemovedPatch(PatchInfo info, MethodInfo patch)
+    {
+        if (info == null || patch == null || WrappersOf(patch).Count == 0) return;
+        bool Keep(Patch p) => OriginalOf(p?.PatchMethod) != patch;
+        info.prefixes = info.prefixes.Where(Keep).ToArray();
+        info.postfixes = info.postfixes.Where(Keep).ToArray();
+        info.finalizers = info.finalizers.Where(Keep).ToArray();
+    }
+
+    /// <summary>What Harmony.GetPatchInfo reports: each wrapper as the mod's own method (owner, priority and order as
+    /// they are), so a mod looking for its patch finds it, and Unpatch with what it reports works.</summary>
+    internal static Patches Reported(Patches patches)
+    {
+        if (patches == null || !AnyWrappers) return patches;
+        bool any = false;
+        Patch[] Map(IEnumerable<Patch> list) => list.Select(p =>
+        {
+            var o = OriginalOf(p.PatchMethod);
+            if (o == p.PatchMethod) return p;
+            any = true;
+            return new Patch(o, p.index, p.owner, p.priority, p.before, p.after, p.debug, p.wrapTryCatch, p.debugEmitPath);
+        }).ToArray();
+        var r = new Patches(Map(patches.Prefixes), Map(patches.Postfixes), Map(patches.Transpilers), Map(patches.Finalizers), Map(patches.ILManipulators));
+        return any ? r : patches;
     }
 
     /// <summary>Puts wrappers in place of the patches of <paramref name="info"/> that need one.</summary>
@@ -146,7 +184,12 @@ public static class ForeignAdapters
         lock (Lock)
         {
             Wrappers[(original, patch)] = w;
-            if (w != null) WrapperOf[w] = patch;
+            if (w != null)
+            {
+                WrapperOf[w] = patch;
+                if (!WrappersOfPatch.TryGetValue(patch, out var list)) WrappersOfPatch[patch] = list = new List<MethodInfo>();
+                list.Add(w);
+            }
         }
         return w;
     }

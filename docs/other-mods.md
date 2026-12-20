@@ -160,7 +160,8 @@ The stand-ins share `StoryKit.Foreign.dll` (`KitLoader/Mods/libs`) with the runt
   calls the mod's method; the mod's other parameters (`__instance`, `__result`, ...) are as it wrote them. A
   `[HarmonyPatch]` that lists the stand-in type among its argument types names the game type instead, and a mod's
   `Type.GetMethod(..., Type[] ...)` and `AccessTools.Method`/`DeclaredMethod(..., Type[] ...)` ask again with the game
-  type when the stand-in finds nothing (`StoryKit.Foreign.ForeignReflection`). `ForeignAdapters.OriginalOf` gives
-  the mod's method behind a wrapper.
+  type when the stand-in finds nothing (`StoryKit.Foreign.ForeignReflection`). Harmony reports the mod's own method for a wrapped patch
+  (`Harmony.GetPatchInfo`), and `harmony.Unpatch(original, itsMethod)` takes the wrapper out;
+  `ForeignAdapters.OriginalOf` and `WrappersOf` go between the two.
 - **Retargeting** rewrites every type reference of a mod, wherever it appears: member signatures, generic arguments,
   attribute arguments, the parents of the members it calls.
