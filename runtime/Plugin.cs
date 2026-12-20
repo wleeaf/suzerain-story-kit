@@ -80,6 +80,11 @@ public static class Plugin
     internal static void PatchLocalisation() => Patch(typeof(LocalizeText), typeof(LocalizeKey), typeof(LocalizeDynamic));
     internal static void PatchInterface() => Patch(typeof(InterfaceOnParse), typeof(InterfaceOnSetText));
 
+    /// <summary>The Suzerain Modding Kit stand-in's hooks: put in at the merge, and only when a mod uses SMK (SmkBridge).</summary>
+    internal static void PatchSmk() => Patch(typeof(SmkOnEvaluate), typeof(SmkOnStepEnd), typeof(SmkOnTurnEnd), typeof(SmkOnDecisionSetup), typeof(SmkOnOptionClick),
+        typeof(SmkOnBillSigned), typeof(SmkOnBillVetoed), typeof(SmkOnJournalTurn), typeof(SmkOnSaveString), typeof(SmkOnDump), typeof(SmkOnDefaults),
+        typeof(SmkOnLoadSave), typeof(SmkOnNewCampaign), typeof(SmkOnMainMenu));
+
     static void Patch(params Type[] patches)
     {
         // KitLoader patches nothing by itself: each group is applied here, one class at a time, so a game update that
@@ -120,6 +125,7 @@ public static class Plugin
         WarMapPrep.Update();
         WarIndexStart.Update();
         HudSlots.Update();
+        SmkBridge.Update();
         if (Playtest.Armed) { PtCardShot.Update(); Playtest.Update(); }
     }
 
@@ -159,6 +165,8 @@ static class MergeBeforeParse
             // The game's own translations can only go stale for a player who starts the game in another language.
             try { Localisation.NoteGameChanges = LocalPlayerSettings.GetInt("CurrentLanguage", 0) != 0; } catch { Localisation.NoteGameChanges = true; }
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            // Original Suzerain Modding Kit mods: what they registered, as story mods merged after the others.
+            try { SmkBridge.BeforeMerge(new GameDatabaseTexts(db)); } catch (Exception e) { Plugin.Log.Error("Suzerain Modding Kit mods: " + e); }
             Plugin.LastMerge = DatabaseMerger.Apply(new GameDatabaseTexts(db), Plugin.Mods, s => Plugin.Log.Msg(s), s => Plugin.Log.Warning(s));
             try { CodeMods.DeclareSaveSlots(new GameDatabaseTexts(db)); } catch (Exception e) { Plugin.Log.Error("Story code: saved data: " + e.Message); }
             Plugin.Log.Msg($"Merged {Plugin.LastMerge.Count(r => r.Error == null)} of {Plugin.LastMerge.Count} mod file(s) into the database in {sw.ElapsedMilliseconds} ms.");

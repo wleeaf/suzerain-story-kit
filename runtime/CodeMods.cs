@@ -279,9 +279,12 @@ static class CodeMods
 
     /// <summary>From the merge: declares StoryKit_Saved.&lt;mod&gt; (a text) for every mod with code, so the game keeps it in
     /// saves. Written into the merged _Variables text without parsing it (it holds some 17,000 variables).</summary>
+    /// <summary>Other saved-data variables to declare (full name, description): the SMK mods' (SmkBridge).</summary>
+    internal static readonly List<(string name, string description)> ExtraSlots = new();
+
     public static void DeclareSaveSlots(IDatabaseTexts db)
     {
-        if (Entries.Count == 0 || !db.Has("_Variables")) return;
+        if (Entries.Count == 0 && ExtraSlots.Count == 0 || !db.Has("_Variables")) return;
         var json = db.Get("_Variables");
         int end = json.LastIndexOf(']');
         if (end < 0) { Plugin.Log.Error("Story code: the game's variable list has no items list; saved data won't be kept."); return; }
@@ -293,6 +296,12 @@ static class CodeMods
             sb.Append(",{\"id\":\"").Append(SlotId(e.Mod.Id)).Append("\",\"name\":\"").Append(name)
               .Append("\",\"type\":\"String\",\"enumName\":\"\",\"value\":\"\",\"description\":\"Saved data of the story mod ").Append(SlotName(e.Mod.Id)).Append("'s code.\"}");
         }
+        foreach (var (name, description) in ExtraSlots)
+        {
+            if (json.Contains("\"" + name + "\"", StringComparison.Ordinal)) continue;
+            sb.Append(",{\"id\":\"").Append(SlotId(name)).Append("\",\"name\":\"").Append(name)
+              .Append("\",\"type\":\"String\",\"enumName\":\"\",\"value\":\"\",\"description\":\"").Append(description).Append("\"}");
+        }
         if (sb.Length == 0) return;
         // After the last item (or as the first, when the list is empty).
         int before = end - 1;
@@ -301,7 +310,7 @@ static class CodeMods
         db.Set("_Variables", json.Substring(0, end) + insert + json.Substring(end));
         // A save keeps only the variables of its story pack's variable sets: StoryKit_Saved joins every pack's.
         if (!SaveSetInPacks(db)) { Plugin.Log.Error("Story code: the game's story packs couldn't be read; saved data won't be kept."); return; }
-        Plugin.Log.Msg($"Story code: saved-data variables declared for {Entries.Count} mod(s).");
+        Plugin.Log.Msg($"Story code: saved-data variables declared for {Entries.Count + ExtraSlots.Count} mod(s).");
     }
 
     /// <summary>Adds StoryKit_Saved to every story pack's VariableSets (the variable families its saves keep).</summary>

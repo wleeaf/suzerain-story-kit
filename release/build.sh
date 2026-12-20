@@ -93,6 +93,8 @@ mkdir -p "$K/KitLoader/Mods/libs" && cp "$RUNTIME" "$K/KitLoader/Mods/"
 # from its NuGet package, which the runtime's build restored).
 RBIN="$(dirname "$RUNTIME")"
 cp "$RBIN/StoryKit.Api.dll" "$RBIN/StoryKit.Api.xml" "$K/KitLoader/Mods/libs/"
+# Original Suzerain Modding Kit mods: the SMK 2.4 stand-in they reference (compat/smk; parts copied from SMK, ISC).
+cp "$RBIN/SuzerainModdingKit.dll" "$K/KitLoader/Mods/libs/"
 # MelonLoader mods and BepInEx 6 plugins in StoryMods (docs/other-mods.md): what the runtime and the stand-ins share,
 # and the stand-ins, written for the kit (MIT), loaded only when a mod needs them. Only new files: an update unzipped
 # over an older kit adds them and replaces nothing of the player's.
@@ -110,6 +112,7 @@ done
 cp "$WORK/runtime/ThirdParty/Roslyn/LICENSE.txt" "$K/KitLoader/licenses/Roslyn-LICENSE.txt"
 cp "$NUGET/microsoft.codeanalysis.common/4.4.0/ThirdPartyNotices.rtf" "$K/KitLoader/licenses/Roslyn-ThirdPartyNotices.rtf"
 cp "$WORK/LICENSE" "$K/KitLoader/licenses/ModKit-LICENSE.txt"
+cp "$WORK/compat/smk/LICENSE-SMK.txt" "$K/KitLoader/licenses/SuzerainModdingKit-LICENSE.txt"
 cp "$WORK/runtime/ThirdParty/NVorbis/LICENSE" "$K/KitLoader/licenses/NVorbis-LICENSE.txt"   # compiled into the runtime (mod audio)
 cp "$WORK/release/README-kit.txt" "$K/README - Suzerain Story Kit.txt"
 cp "$WORK/release/README-StoryMods.txt" "$K/StoryMods/README.txt"
