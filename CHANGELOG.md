@@ -3,6 +3,28 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## 0.6.0 (unreleased)
+
+### For players
+
+- **Mods made for MelonLoader, BepInEx 6 and the Suzerain Modding Kit run as they are.** Put a mod's files into
+  `StoryMods` next to your story mods and start the game: no MelonLoader or BepInEx to install, and no rewritten
+  version needed. The kit stands in for those loaders and for the Suzerain Modding Kit (SMK), and rewrites each mod's
+  references to this game's code (the mod's own files are never changed). Tested in the game with the original
+  downloads of Suzerain Unbound 1.9, More Decree Slots, Suzerain Skip Splash, Early MFI Loan, Better Call Beatrice,
+  Investigate Everyone and Reason About Reforms, next to The Zille War. See [Other mods](docs/other-mods.md).
+- **Mods made for Suzerain 3.1 with SMK** play on 4.0: their decisions, conversation edits and variables are turned
+  into story data when the game loads, and what they keep is saved in your save.
+- **Every such mod is fenced**: an error is logged under the mod's name and the game goes on; a patch that fails is
+  taken back whole, so it can't break the kit or other mods. The main menu counts them ("4 other mods"), and
+  `StoryMods/load-report.json` says which run and why one doesn't.
+
+### For mod makers
+
+- MelonLoader mods' `MelonPreferences` are in `StoryMods/UserData/MelonPreferences.cfg`; BepInEx plugins use the `.cfg`
+  that came with them, in BepInEx's format.
+- Stand-ins for other APIs can be added: see "For stand-in authors" in [other-mods.md](docs/other-mods.md).
+
 ## 0.5.0 (2026-12-20)
 
 ### For players

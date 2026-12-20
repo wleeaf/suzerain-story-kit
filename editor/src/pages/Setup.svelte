@@ -94,8 +94,10 @@
           <summary>What’s new in Story Kit {r.version}</summary>
           <h3>For players</h3>
           <ul>{#each r.players as t}<li>{t}</li>{/each}</ul>
-          <h3>For writers, in this editor</h3>
-          <ul>{#each r.writers as t}<li>{t}</li>{/each}</ul>
+          {#if r.writers.length}
+            <h3>For writers, in this editor</h3>
+            <ul>{#each r.writers as t}<li>{t}</li>{/each}</ul>
+          {/if}
           {#each r.links ?? [] as l}<p class="rlink"><a href={l.href} target="_blank" rel="noopener">{l.text}</a></p>{/each}
         </details>
       {/each}
