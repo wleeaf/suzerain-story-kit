@@ -1,14 +1,15 @@
 # Porting a MelonLoader, SMK or BepInEx mod
 
-Most MelonLoader mods and BepInEx 6 plugins made for Suzerain 4.0 don't need porting: dropped into StoryMods as they
-come, they run on the kit's stand-ins for those loaders (see [Other loaders' mods](other-mods.md)). Port a mod when
-it was made for an older game, needs what the stand-ins can't give (see that page), or should become a story mod that
-the editor can open. Most ports take an hour or two: the story goes into data (made in the
+MelonLoader mods, BepInEx 6 plugins and Suzerain Modding Kit mods don't need porting to run: dropped into StoryMods as
+they come, they run on the kit's stand-ins for those loaders, including SMK mods made for Suzerain 3.1 (see
+[Other loaders' mods](other-mods.md)). Port a mod when it needs what the stand-ins can't give (see that page), or
+should become a story mod that the editor can open and change. Most ports take an hour or two: the story goes into data (made in the
 editor), the logic into a few lines of code against the [Story Kit API](code.md), and Harmony patches stay as they are.
 The [examples](../examples) are ports of community mods, each next to what it replaced.
 
 Note that SMK and the mods built on it were made for Suzerain 3.1, whose dialogue system the game replaced in 4.0:
-their conversation and decision code can't be carried over line for line, but what it does can be rebuilt.
+their conversation and decision code can't be carried over line for line into a story mod, but what it does can be
+rebuilt.
 
 ## The mod itself
 

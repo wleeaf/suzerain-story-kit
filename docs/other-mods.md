@@ -1,8 +1,21 @@
-# MelonLoader and BepInEx mods
+# MelonLoader, BepInEx and Suzerain Modding Kit mods
 
-Mods made for MelonLoader or BepInEx 6 run with the Story Kit as they are: put them into `StoryMods` next to your
-story mods and start the game. Don't install MelonLoader or BepInEx; the kit stands in for both, and runs story mods
-and these mods side by side.
+Mods made for MelonLoader, BepInEx 6 or the Suzerain Modding Kit (SMK) run with the Story Kit as they are: put them
+into `StoryMods` next to your story mods and start the game. Don't install MelonLoader, BepInEx or SMK; the kit stands
+in for all three, and runs story mods and these mods side by side.
+
+Tested in the game with the original downloads, all installed together with The Zille War:
+
+| Mod | Made for | What was checked |
+| --- | --- | --- |
+| Suzerain Unbound 1.9 beta | BepInEx 6, Suzerain 4.0 | its settings file read and written, Read All Reports (F1/F2), the colour-blind palettes, skipped "Are you sure?" popups, the wider zoom |
+| More Decree Slots 1.0 | MelonLoader + SMK | the decree panel's slots follow its settings |
+| Suzerain Skip Splash 1.0 | MelonLoader | the splash screens are skipped |
+| Suzerain Speech Mod 1.0.1 | MelonLoader, Suzerain 3.1 | every conversation line is handed to Windows' speech |
+| Early MFI Loan 1.0.1 | SMK, Suzerain 3.1 | the loan decision in turn 3, its effects, kept in the save |
+| Better Call Beatrice 1.0.1 | SMK, Suzerain 3.1 | the Rumburg summit and the Queen's call open |
+| Investigate Everyone 1.0 | SMK, Suzerain 3.1 | the new answer in the turn 7 meetings, the investigations in turns 8 and 9 |
+| Reason About Reforms 1.0.1 | SMK, Suzerain 3.1 | the new lines with Gloria, Albin and Isabel |
 
 ## Installing one
 
@@ -72,6 +85,26 @@ and a Harmony patch of a conversation handler's `OnConversationLine(Subtitle sub
 A mod that checks the game for `OnConversationLine(Subtitle)` by reflection finds the 4.0 method. The kit's log says
 which patches were given a `Subtitle` this way.
 
+## Mods made with the Suzerain Modding Kit
+
+SMK was made for Suzerain 3.1, and its mods add decisions, bills, reports, journal entries and conversations, and
+hook the game's conversations. The kit's stand-in for it (`KitLoader/Mods/libs/SuzerainModdingKit.dll`) has SMK 2.4's
+whole API, made for 4.0:
+
+- What a mod registers when it starts (its decisions, bills, reports, conversations, conversation hooks) becomes story
+  data while the game loads, the same as a story mod's, so it plays like the game's own. 4.0 kept 3.1's conversation
+  node ids, so hooks land where their author put them. Something a mod only makes later in play is added then, and
+  from the next start as data.
+- Variables a mod registers are kept in your save. A 3.1 save's `moddingkit` file is read once.
+- SMK's events (a step, a decision shown or finished, a bill signed or vetoed, a turn's end, the journal) fire at the
+  same moments in 4.0's turn.
+
+Differences from 3.1: a conditional hook that isn't high priority is taken whenever its condition holds (4.0 has no
+link priorities); 3.1 Lua that 4.0 can't run is refused with a line in the log; SMK's debug overlay isn't there.
+
+If the mod's zip has SMK's own `SuzerainModdingKit.dll`, leave it: the kit uses its own and says so in the log. If you
+also have the kit's port of the same mod (from its examples), remove one of them: the load report warns about the pair.
+
 ## When a mod fails
 
 Every call into a mod is fenced: an error is written to `KitLoader.log` with the mod's name, and the game goes on. A mod
@@ -90,11 +123,9 @@ On its own, HarmonyX would keep the broken patch in its record of the method, an
 - **BepInEx patchers** (`BepInEx/patchers`) and anything that must change the game's files or hook it before Unity
   starts. These mods start when the first scene is up, as MelonLoader mods do (early enough to skip the splash
   screens: Suzerain Skip Splash and Unbound's SkipSplash work).
-- **Mods for Suzerain 3.1** that use its old dialogue system (PixelCrushers), which the game replaced in 4.0: they
-  load, and the parts that use it fail (see above). Port them instead: see the [porting guide](porting.md).
-- **Mods that need the Suzerain Modding Kit** (SMK) run on the kit's stand-in for it,
-  `KitLoader/Mods/libs/compat/SuzerainModdingKit.dll`. Without it they load, and what uses SMK fails (the log names
-  it).
+- **Parts of a 3.1 mod that use what 4.0 removed** beyond the stand-ins above (other Pixel Crushers types, 3.1
+  classes the game no longer has): the mod loads, and those parts fail on their own (see above). Port such a mod: see
+  the [porting guide](porting.md).
 
 ## A real MelonLoader or BepInEx in the game folder
 

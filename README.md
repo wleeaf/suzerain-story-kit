@@ -21,7 +21,7 @@ editor's rules can't say, a mod can carry C# that the game compiles itself.
 | **Play story mods** | **[Suzerain Story Kit on Nexus Mods](https://www.nexusmods.com/suzerain/mods/22)**: the download and the install steps |
 | **Make a story mod** | **[storykit.wleeaf.dev](https://storykit.wleeaf.dev)**: the editor, with its Set up page and lessons |
 | **Add code to a mod** | **[Code in a story mod](docs/code.md)**, the [examples](examples) and the [template](templates/code-mod) |
-| **Play a MelonLoader or BepInEx mod with the kit** | **[Other loaders' mods](docs/other-mods.md)**: drop it into StoryMods, unchanged |
+| **Play a MelonLoader, BepInEx or SMK mod with the kit** | **[Other loaders' mods](docs/other-mods.md)**: drop it into StoryMods, unchanged |
 | **Port a MelonLoader, SMK or BepInEx mod** | **[Porting guide](docs/porting.md)** |
 | **Work on the kit** | this repository |
 
@@ -39,7 +39,7 @@ editor's rules can't say, a mod can carry C# that the game compiles itself.
 ## Documentation
 
 - [The story mod format](docs/mod-format.md): every file a mod holds, for reading or writing mods by hand
-- [Code in a story mod](docs/code.md): the API, how code is compiled and run · [Porting guide](docs/porting.md) · [MelonLoader and BepInEx mods as they are](docs/other-mods.md)
+- [Code in a story mod](docs/code.md): the API, how code is compiled and run · [Porting guide](docs/porting.md) · [MelonLoader, BepInEx and SMK mods as they are](docs/other-mods.md)
 - [Building, testing and playtests](docs/building.md)
 - [The editor](editor/README.md): how it is built, and its wizards
 - [Changelog](CHANGELOG.md) · [Release checklist](docs/release.md)
