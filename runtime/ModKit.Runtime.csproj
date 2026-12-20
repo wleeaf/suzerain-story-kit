@@ -41,6 +41,8 @@
        System.Reflection.Metadata, so its two DLLs are all it adds (C# 11). -->
   <ItemGroup>
     <ProjectReference Include="../api/StoryKit.Api.csproj" />
+    <!-- The Suzerain Modding Kit 2.4 stand-in (compat/smk): original SMK mods reference it; the runtime implements its host. -->
+    <ProjectReference Include="../compat/smk/SuzerainModdingKit.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
   </ItemGroup>
 
@@ -80,9 +82,10 @@
     <Error Condition="!Exists('$(KitLoaderDir)/KitLoader.Api.dll')" Text="No KitLoader.Api.dll in $(KitLoaderDir). Install the Suzerain Story Kit (or KitLoader) in the game folder, or pass -p:KitLoaderDir=(KitLoader package)/KitLoader/core." />
   </Target>
 
-  <!-- The libraries the runtime ships in KitLoader/Mods/libs: the API and the compiler. -->
+  <!-- The libraries the runtime ships in KitLoader/Mods/libs: the API, the SMK stand-in and the compiler. -->
   <ItemGroup>
     <RuntimeLibs Include="$(OutputPath)StoryKit.Api.dll;$(OutputPath)StoryKit.Api.xml" />
+    <RuntimeLibs Include="$(OutputPath)SuzerainModdingKit.dll" />
     <!-- A library project doesn't copy its packages to its output: the compiler's DLLs come from the package itself. -->
     <RuntimeLibs Include="$(NuGetPackageRoot)microsoft.codeanalysis.common/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.dll" />
     <RuntimeLibs Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.CSharp.dll" />
