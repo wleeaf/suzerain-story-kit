@@ -30,6 +30,7 @@ static class Program
             Retargeting();
             Scanning();
             Context();
+            FailedPatches();
         }
         catch (Exception e) { _failed++; Console.WriteLine("FAIL: " + e); }
         finally
@@ -319,6 +320,115 @@ static class Program
         Ok(_stepSeen?.StartsWith("Some Mod (coroutine ") == true, "a coroutine step runs as its mod: " + _stepSeen);
     }
 
+    /// <summary>Two mods patch one method; the first one's patch fails and it catches the exception itself. Without
+    /// the guard HarmonyX keeps the broken patch and the second mod's patch fails too; with it the second one works.</summary>
+    static void FailedPatches()
+    {
+        var harmony = typeof(HarmonyLib.Harmony).Assembly.Location;
+        string ModA(string ns, string target, string bad) => $$"""
+            using System.Collections.Generic;
+            using HarmonyLib;
+            namespace {{ns}} {
+              public static class Entry {
+                public static string Init() {
+                  var h = new Harmony("{{ns}}.a");
+                  h.Patch(AccessTools.Method("PatchTarget:Kept"), prefix: new HarmonyMethod(typeof(Good), nameof(Good.Prefix)));
+                  try { h.Patch(AccessTools.Method("PatchTarget:{{target}}"), {{bad}}); return "patched"; }
+                  catch (System.Exception e) { return "caught " + e.GetType().Name; }
+                }
+              }
+              public static class Good { public static void Prefix(ref string s) { s = s + "+A"; } }
+              public static class Bad {
+                public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code) { throw new System.InvalidOperationException("this transpiler is broken"); }
+                public static void Prefix(string noSuchParameter) { }
+              }
+            }
+            """;
+        string ModB(string ns, string target) => $$"""
+            using HarmonyLib;
+            namespace {{ns}} {
+              public static class Entry {
+                public static string Init() {
+                  try {
+                    var h = new Harmony("{{ns}}.b");
+                    h.Patch(AccessTools.Method("PatchTarget:{{target}}"), postfix: new HarmonyMethod(typeof(Entry), nameof(Postfix)));
+                    h.Patch(AccessTools.Method("PatchTarget:Kept"), postfix: new HarmonyMethod(typeof(Entry), nameof(Postfix)));
+                    return "patched";
+                  }
+                  catch (System.Exception e) { return "failed " + e.GetType().Name + ": " + e.Message; }
+                }
+                public static void Postfix(ref string __result) { __result += "+B"; }
+              }
+            }
+            """;
+        var folder = Path.Combine(_dir, "patching");
+        (string result, LogBook log) Run(string name, string source)
+        {
+            var asm = Assembly.LoadFrom(Build(folder, name, source, harmony));
+            var log = new LogBook();
+            var fence = new StoryKit.Foreign.Fence(name, log, asm);
+            StoryKit.Foreign.ForeignHost.SetFence(asm, fence);
+            string result = null;
+            fence.Run("OnInitializeMelon", () => result = (string)asm.GetType(name + ".Entry").GetMethod("Init").Invoke(null, null));
+            return (result, log);
+        }
+        string Owners(string method)
+        {
+            var i = HarmonyLib.Harmony.GetPatchInfo(typeof(PatchTarget).GetMethod(method));
+            return i == null ? "" : string.Join(",", i.Prefixes.Concat(i.Postfixes).Concat(i.Transpilers).Select(p => p.owner).OrderBy(o => o));
+        }
+
+        // Without the guard: the problem this is about.
+        var a0 = Run("CtlA", ModA("CtlA", "Said", "transpiler: new HarmonyMethod(typeof(Bad), nameof(Bad.Transpiler))"));
+        var b0 = Run("CtlB", ModB("CtlB", "Said"));
+        Ok(a0.result == "caught HarmonyException" && b0.result.StartsWith("failed"),
+            "without the guard a failed patch the mod caught breaks the next mod's patch of the method: " + a0.result + " / " + b0.result);
+
+        Ok(StoryKit.Foreign.PatchGuard.Install(out var error), "the guard installs: " + error);
+        foreach (var (target, bad, what) in new[]
+        {
+            ("Say", "transpiler: new HarmonyMethod(typeof(Bad), nameof(Bad.Transpiler))", "a transpiler that throws"),
+            ("Tell", "prefix: new HarmonyMethod(typeof(Bad), nameof(Bad.Prefix))", "a prefix with a parameter the method doesn't have"),
+        })
+        {
+            int before = StoryKit.Foreign.PatchGuard.TakenBack;
+            var a = Run("ModA" + target, ModA("ModA" + target, target, bad));
+            var b = Run("ModB" + target, ModB("ModB" + target, target));
+            Ok(a.result.StartsWith("caught") && b.result == "patched", $"{what}: the first mod's patch fails and it catches it; the second mod's patch of the same method works: {a.result} / {b.result}");
+            Ok(Owners(target) == $"ModB{target}.b", $"{what}: only the second mod's patch is in HarmonyX's record of the method: " + Owners(target));
+            Ok(PatchTarget.Say("x") == "x+B" || target != "Say", "the method runs with the second mod's patch: " + PatchTarget.Say("x"));
+            Ok(target != "Tell" || PatchTarget.Tell("x") == "x+B", "the method runs with the second mod's patch: " + PatchTarget.Tell("x"));
+            Ok(StoryKit.Foreign.PatchGuard.TakenBack == before + 1, $"{what}: one patch taken back");
+            Ok(a.log.Warnings.Any(w => w.Contains($"PatchTarget.{target}") && w.Contains("taken back")), $"{what}: the first mod's log says which patch was taken back: " + string.Join(" | ", a.log.Warnings));
+            Ok(!a.log.Errors.Any() && a.log.Warnings.Count == 1, $"{what}: one warning, no error (the mod caught it)");
+        }
+        // A method with patches that worked keeps them when a later one fails.
+        // (Three A prefixes: CtlA, ModASay, ModATell; two B postfixes: CtlB failed before it got to Kept.)
+        Ok(PatchTarget.Kept("k") == "k+A+A+A+B+B", "a method keeps the patches it had: " + PatchTarget.Kept("k"));
+        var c = Run("ModC", """
+            using HarmonyLib;
+            namespace ModC {
+              public static class Entry {
+                public static string Init() {
+                  new Harmony("ModC.c").Patch(AccessTools.Method("PatchTarget:Kept"), prefix: new HarmonyMethod(typeof(Entry), nameof(Prefix)));
+                  return "patched";
+                }
+                public static void Prefix(int nope) { }
+              }
+            }
+            """);
+        Ok(c.result == null && c.log.Errors.Count == 1 && c.log.Warnings.Count == 1, "a mod that doesn't catch it: the fence logs the error, the guard takes the patch back");
+        Ok(PatchTarget.Kept("k") == "k+A+A+A+B+B" && !Owners("Kept").Contains("ModC"), "and the method keeps the patches it had: " + PatchTarget.Kept("k") + " " + Owners("Kept"));
+    }
+
+    sealed class LogBook : StoryKit.Foreign.IForeignLog
+    {
+        public readonly List<string> Warnings = new(), Errors = new();
+        public void Msg(string m) { }
+        public void Warning(string m) => Warnings.Add(m);
+        public void Error(string m) => Errors.Add(m);
+    }
+
     static string _stepSeen;
     static System.Collections.IEnumerator Steps()
     {
@@ -381,4 +491,16 @@ static class Program
         Ok(ForeignScan.RootOf(sm, Path.Combine(sm, "BepInEx", "plugins", "x.dll")) == sm && ForeignScan.RootOf(sm, Path.Combine(sm, "Mods", "x.dll")) == sm,
             "BepInEx/ or Mods/ straight under StoryMods: StoryMods is the root");
     }
+}
+
+public static class PatchTarget
+{
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static string Said(string s) => s;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static string Say(string s) => s;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static string Tell(string s) => s;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static string Kept(string s) => s;
 }

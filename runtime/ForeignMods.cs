@@ -59,6 +59,9 @@ static class ForeignMods
         ForeignHost.ProcessName = "Suzerain";
         ForeignHost.LogFactory = name => new HostLog(Plugin.Host.CreateLog(name));
         _cache = Path.Combine(Plugin.ModsDir, ".code", "foreign");
+        // Before any of them can patch: a patch that fails (even one the mod catches itself) is taken back whole, so
+        // it can't break later patches of the same method by other mods or by the kit.
+        if (!PatchGuard.Install(out var guardError)) Log.Warning("Other loaders' mods: a Harmony patch that fails can't be taken back (" + guardError + "); one may break later patches of the same method.");
 
         // What this game and kit provide; a player's copy of one of those (MelonLoader.dll, 0Harmony.dll, an old
         // SuzerainModdingKit.dll) is never loaded over ours.
