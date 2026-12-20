@@ -114,7 +114,7 @@ public static class SmkLua
             var a = Mul();
             for (; ; )
             {
-                if (Eat("..")) { Problems.Add("joins texts with \"..\""); a = new Bin("+", a, Mul()); continue; }
+                if (Eat("..")) { a = new Bin("..", a, Mul()); continue; }
                 var op = new[] { "+", "-" }.FirstOrDefault(Is);
                 if (op == null) return a;
                 P++;
@@ -141,7 +141,7 @@ public static class SmkLua
             if (t.K == K.Id)
             {
                 if (t.V is "true" or "false") { P++; return new Lit(t.V); }
-                if (t.V == "nil") { P++; Problems.Add("compares with nil"); return new Lit("nil"); }
+                if (t.V == "nil") { P++; return new Lit("nil"); }
                 P++;
                 var fn = t.V;
                 while (Eat(".")) { fn += "." + Cur.V; P++; }
@@ -185,17 +185,28 @@ public static class SmkLua
         return sb.Append('"').ToString();
     }
 
-    static readonly Dictionary<string, int> Prec = new() { ["||"] = 1, ["&&"] = 2, ["=="] = 3, ["!="] = 3, ["<"] = 3, [">"] = 3, ["<="] = 3, [">="] = 3, ["+"] = 4, ["-"] = 4, ["*"] = 5, ["/"] = 5, ["%"] = 5 };
+    static readonly Dictionary<string, int> Prec = new() { ["||"] = 1, ["&&"] = 2, ["=="] = 3, ["!="] = 3, ["<"] = 3, [">"] = 3, ["<="] = 3, [">="] = 3, ["+"] = 4, ["-"] = 4, [".."] = 4, ["*"] = 5, ["/"] = 5, ["%"] = 5 };
 
     /// <summary>Lua function names 3.1 used that 4.0 calls differently.</summary>
     public static readonly Dictionary<string, string> Rename = new(StringComparer.Ordinal) { ["PlayLoopedMusic"] = "PlayMusic" };
 
-    static string Show(Ex e, Func<string, string> typeOf, List<string> problems, int parent = 0)
+    /// <summary>Lua mode: the code stays MoonSharp Lua, every variable Variable["X"]. The game's conversion
+    /// (LuaEngine.ConvertExpression) knows only declared variables, and passes a text holding "Variable[" to Lua as it
+    /// is; a variable an SMK mod registered is not declared, so a condition or script that uses one is written so.</summary>
+    static bool NeedsLua(List<Tok> toks, Func<string, string> typeOf) =>
+        typeOf != null && toks.Any(t => t.K == K.Var && typeOf(t.V) == null);
+
+    static string LuaVar(string name) => $"Variable[{Quote(name)}]";
+
+    static string Show(Ex e, Func<string, string> typeOf, List<string> problems, int parent = 0, bool lua = false)
     {
         switch (e)
         {
-            case VarEx v: return v.Name;
-            case Lit l: return l.V;
+            case VarEx v: return lua ? LuaVar(v.Name) : v.Name;
+            case Lit l:
+                if (!lua && l.V == "nil") problems.Add("compares with nil");
+                return l.V;
+            case Or0 o when lua: return $"({LuaVar(o.Name)} or {o.Def})";
             case Or0 o:
             {
                 var type = typeOf?.Invoke(o.Name);
@@ -204,14 +215,17 @@ public static class SmkLua
                 if (!plain || own != null && own != o.Def) problems.Add($"reads {o.Name} with the default {o.Def}");
                 return o.Name;
             }
-            case Un u: return u.Op + Show(u.A, typeOf, problems, 6);
-            case Call c: return $"{(Rename.TryGetValue(c.Fn, out var r) ? r : c.Fn)}({string.Join(", ", c.Args.Select(a => Show(a, typeOf, problems)))})";
+            case Un u: return (lua && u.Op == "!" ? "not " : u.Op) + Show(u.A, typeOf, problems, 6, lua);
+            case Call c: return $"{(Rename.TryGetValue(c.Fn, out var r) ? r : c.Fn)}({string.Join(", ", c.Args.Select(a => Show(a, typeOf, problems, 0, lua)))})";
             case Bin b:
             {
                 int p = Prec[b.Op];
                 // Comparisons don't chain in the game's expressions: a comparison inside one keeps its brackets.
                 int left = p == 3 ? 4 : p;
-                var s = $"{Show(b.A, typeOf, problems, left)} {b.Op} {Show(b.B, typeOf, problems, p + 1)}";
+                var op = b.Op;
+                if (lua) op = op switch { "&&" => "and", "||" => "or", "!=" => "~=", _ => op };
+                else if (op == "..") { problems.Add("joins texts with \"..\""); op = "+"; }
+                var s = $"{Show(b.A, typeOf, problems, left, lua)} {op} {Show(b.B, typeOf, problems, p + 1, lua)}";
                 return p < parent ? $"({s})" : s;
             }
         }
@@ -226,10 +240,11 @@ public static class SmkLua
         if (string.IsNullOrWhiteSpace(src)) return r;
         try
         {
-            var p = new Parser(Lex(src), r.Problems);
+            var toks = Lex(src);
+            var p = new Parser(toks, r.Problems);
             var e = p.Expr();
             if (p.Cur.K != K.End) throw new FormatException($"unexpected \"{p.Cur.V}\"");
-            r.Code = Show(e, typeOf, r.Problems);
+            r.Code = Show(e, typeOf, r.Problems, 0, NeedsLua(toks, typeOf));
         }
         catch (FormatException x) { r.Code = ""; r.Problems.Add($"condition not converted ({x.Message}): {src}"); }
         return r;
@@ -245,6 +260,7 @@ public static class SmkLua
         try { toks = Lex(src); }
         catch (FormatException x) { r.Problems.Add($"script not converted ({x.Message}): {src}"); return r; }
         var p = new Parser(toks, r.Problems);
+        bool lua = NeedsLua(toks, typeOf);
         var outList = new List<string>();
         bool Ends() => p.Cur.K == K.End || p.Is("end") || p.Is("else") || p.Is("elseif");
         string Block()
@@ -255,7 +271,7 @@ public static class SmkLua
         }
         string Tail()
         {
-            var cond = Show(p.Expr(), typeOf, r.Problems);
+            var cond = Show(p.Expr(), typeOf, r.Problems, 0, lua);
             p.Need("then");
             var then = Block();
             if (p.Eat("elseif")) return $"{cond} then {then} elseif {Tail()}";
@@ -272,6 +288,7 @@ public static class SmkLua
                 var name = p.Cur.V;
                 p.P += 2;
                 var v = p.Expr();
+                if (lua) return $"{LuaVar(name)} = {Show(v, typeOf, r.Problems, 0, true)};";
                 // X = (X or 0) + (n)  ->  X += n
                 if (v is Bin b && (b.Op == "+" || b.Op == "-") && (b.A is Or0 o && o.Name == name || b.A is VarEx ve && ve.Name == name))
                     return $"{name} {b.Op}= {Show(b.B, typeOf, r.Problems)};";
@@ -279,7 +296,7 @@ public static class SmkLua
             }
             var e = p.Expr();
             if (e is not Call) throw new FormatException("a statement that is not an assignment or a call");
-            return Show(e, typeOf, r.Problems) + ";";
+            return Show(e, typeOf, r.Problems, 0, lua) + ";";
         }
         while (p.Cur.K != K.End)
         {
