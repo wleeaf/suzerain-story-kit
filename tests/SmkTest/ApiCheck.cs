@@ -4,7 +4,7 @@ using Mono.Cecil;
 /// The facade against the real thing, by metadata only (nothing is loaded or run):
 /// 1. every type and member a mod references in SuzerainModdingKit resolves against the facade, with the same signature;
 /// 2. every public type and member of SMK 2.4 is in the facade with the same signature, apart from the Dialogue System
-///    types in two signatures, which the facade replaces with SuzerainModdingKit.Legacy stand-ins.
+///    types in two signatures, which the facade replaces with StoryKit.Legacy.DialogueSystem stand-ins.
 /// </summary>
 static class ApiCheck
 {
@@ -46,9 +46,9 @@ static class ApiCheck
         var mine = Surface(facade);
         var theirs = Surface(orig);
         foreach (var s in theirs.Where(s => !mine.Contains(Legacy(s))).OrderBy(s => s, StringComparer.Ordinal)) { fail++; Console.WriteLine("FAIL missing: " + s); }
-        var extra = mine.Where(s => !theirs.Select(Legacy).Contains(s) && !s.StartsWith("SuzerainModdingKit.Legacy.", StringComparison.Ordinal)).OrderBy(s => s, StringComparer.Ordinal).ToList();
+        var extra = mine.Where(s => !theirs.Select(Legacy).Contains(s) && !s.StartsWith("StoryKit.Legacy.DialogueSystem.", StringComparison.Ordinal)).OrderBy(s => s, StringComparer.Ordinal).ToList();
         foreach (var s in extra) { fail++; Console.WriteLine("FAIL extra: " + s); }
-        Console.WriteLine($"public surface: SMK 2.4 {theirs.Count} member(s), facade {mine.Count} ({mine.Count(s => s.StartsWith("SuzerainModdingKit.Legacy.", StringComparison.Ordinal))} in Legacy)");
+        Console.WriteLine($"public surface: SMK 2.4 {theirs.Count} member(s), facade {mine.Count}");
         Console.WriteLine(fail == 0 ? $"API check passed ({checkedRefs} mod reference(s))" : $"API check: {fail} failure(s)");
         return fail;
     }
@@ -61,8 +61,8 @@ static class ApiCheck
 
     /// <summary>SMK's Dialogue System types, as the facade names them.</summary>
     static string Legacy(string s) => s
-        .Replace("Il2CppPixelCrushers.DialogueSystem.DialogueEntry", "SuzerainModdingKit.Legacy.DialogueEntry")
-        .Replace("Il2CppPixelCrushers.DialogueSystem.Conversation", "SuzerainModdingKit.Legacy.Conversation");
+        .Replace("Il2CppPixelCrushers.DialogueSystem.DialogueEntry", "StoryKit.Legacy.DialogueSystem.DialogueEntry")
+        .Replace("Il2CppPixelCrushers.DialogueSystem.Conversation", "StoryKit.Legacy.DialogueSystem.Conversation");
 
     /// <summary>Public (and protected) types and members, one line each with the full signature.</summary>
     static HashSet<string> Surface(ModuleDefinition m)

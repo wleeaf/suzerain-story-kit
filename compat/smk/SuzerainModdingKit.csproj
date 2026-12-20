@@ -40,9 +40,11 @@
     <Reference Include="Il2CppSuzerain.Data"><HintPath>$(Il2CppDir)/Il2CppSuzerain.Data.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
-  <!-- ForeignTypeMap (src/Legacy/DialogueSystem.cs): the runtime retargets the mods' Pixel Crushers types to the Legacy ones. -->
+  <!-- The Pixel Crushers types in SMK's signatures (DialogueEntry, Conversation) are StoryKit.Legacy's stand-ins, to
+       which the runtime retargets the mods' references (its ForeignTypeMap); it ships in KitLoader/Mods/libs/compat. -->
   <ItemGroup>
     <ProjectReference Include="../StoryKit.Foreign/StoryKit.Foreign.csproj" Private="false" />
+    <ProjectReference Include="../StoryKit.Legacy/StoryKit.Legacy.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

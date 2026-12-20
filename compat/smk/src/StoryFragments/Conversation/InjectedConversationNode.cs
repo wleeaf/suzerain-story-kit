@@ -1,8 +1,8 @@
 // From Suzerain Modding Kit 2.4, Copyright (c) 2026 Shawn Bhumbla, ISC License (LICENSE-SMK.txt).
-// Story Kit: the Dialogue System's DialogueEntry and Conversation are stand-ins (SuzerainModdingKit.Legacy); the
+// Story Kit: the Dialogue System's DialogueEntry and Conversation are stand-ins (StoryKit.Legacy.DialogueSystem); the
 // runtime resolves selectors against Suzerain 4.0's flow graph (runtime/SmkCompile.cs).
-using SuzerainModdingKit.Legacy;
-using DialogueConversation = SuzerainModdingKit.Legacy.Conversation;
+using StoryKit.Legacy.DialogueSystem;
+using DialogueConversation = StoryKit.Legacy.DialogueSystem.Conversation;
 
 namespace SuzerainModdingKit.StoryFragments.Conversation;
 
