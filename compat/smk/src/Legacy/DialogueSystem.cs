@@ -1,6 +1,10 @@
 // Story Kit (MIT). Stand-ins for the two Pixel Crushers Dialogue System types in SMK 2.4's public signatures
 // (ConversationNodeSelector.Resolve, InjectedConversationNode). Suzerain 4.0 has no Dialogue System: a selector names a
 // node of the game's flow graph, which the runtime finds when it compiles the injections.
+// A mod that names these types (a selector of its own, InjectedConversationNode) is retargeted to them when it loads.
+[assembly: StoryKit.Foreign.ForeignTypeMap("Il2CppPixelCrushers.DialogueSystem.DialogueEntry", "SuzerainModdingKit.Legacy.DialogueEntry")]
+[assembly: StoryKit.Foreign.ForeignTypeMap("Il2CppPixelCrushers.DialogueSystem.Conversation", "SuzerainModdingKit.Legacy.Conversation")]
+
 namespace SuzerainModdingKit.Legacy;
 
 /// <summary>A conversation, by its 3.1 title (the 4.0 dialogue key).</summary>

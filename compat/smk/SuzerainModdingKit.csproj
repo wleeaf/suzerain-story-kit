@@ -40,6 +40,11 @@
     <Reference Include="Il2CppSuzerain.Data"><HintPath>$(Il2CppDir)/Il2CppSuzerain.Data.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
+  <!-- ForeignTypeMap (src/Legacy/DialogueSystem.cs): the runtime retargets the mods' Pixel Crushers types to the Legacy ones. -->
+  <ItemGroup>
+    <ProjectReference Include="../StoryKit.Foreign/StoryKit.Foreign.csproj" Private="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="ModKit.Runtime" />
     <InternalsVisibleTo Include="SmkTest" />
