@@ -74,6 +74,56 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## Release 0.6.0 (2026-12-20)
+
+Mods made for MelonLoader, BepInEx 6 and the Suzerain Modding Kit run as they are, from StoryMods: stand-ins for the
+three (MIT, written from their public APIs; SMK 2.4's API with its ISC notice), Mono.Cecil retargeting of each mod to
+this game's interop names (cached in `StoryMods/.code/foreign`), a Harmony patch guard, patch adapters for 3.1 Pixel
+Crushers types, and SMK registrations compiled into story data before the merge; what changed is in `CHANGELOG.md`
+and [other-mods.md](other-mods.md). KitLoader is unchanged (0.1.0), and so is `StoryKit.Api.dll`. The zip keeps every
+file of 0.5.0 and adds eight (`KitLoader/Mods/libs/StoryKit.Foreign.dll`, `libs/SuzerainModdingKit.dll`,
+`libs/compat/{MelonLoader,BepInEx.Core,BepInEx.Unity.IL2CPP,SemanticVersioning,StoryKit.Legacy}.dll`,
+`licenses/SuzerainModdingKit-LICENSE.txt`), so extracting over 0.5.0 is a clean update. The Zille War zip is the
+released 2.0.2.
+
+Built from modkit 01e1e2e, loader 296760b, zille-war ecfeded; game index 4.0.0.1.220; war index `daf5a28d1c97…`.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.6.0.zip | 40,660,883 | 6a080a1aa8db9e9f1874a6afd79026f3959925e17bd69246b75393a0470568f0 |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | 1,070,080 | 1bc731375060c1bcd3f26bd990ce818b808caa5d2e44bf76dac07800f43c31d1 |
+| in the kit: KitLoader/Mods/libs/StoryKit.Foreign.dll | 43,520 | 94a7dc1291aa152a4ba066134d8e1a83f22214b8eac86c8ab13e6c3fde767ec3 |
+| in the kit: KitLoader/Mods/libs/SuzerainModdingKit.dll | 40,448 | d01294e00d8d7b8a7d84512d331c780513ca5d47c48082345532d155750b6fd9 |
+| in the kit: KitLoader/Mods/libs/compat/MelonLoader.dll | 108,032 | 722396bd56c29f443bb4325865dca0075c432397120aec9eb2b382e7eaad4649 |
+| in the kit: KitLoader/Mods/libs/compat/BepInEx.Core.dll | 58,368 | 4cd579381170873f55a1f080fe66abfb9938461185ed1fcc9c56d009278d603a |
+
+VirusTotal (2026-12-20): kit zip 0 / 65 (uploaded); ModKit.Runtime.dll, StoryKit.Foreign.dll, the stand-ins
+(MelonLoader.dll, BepInEx.Core.dll, SemanticVersioning.dll) 0 / 69 and SuzerainModdingKit.dll 0 / 68 (all uploaded);
+BepInEx.Unity.IL2CPP.dll, StoryKit.Legacy.dll and every other DLL in the zip 0 detections (known by hash). The kit
+ships no `.exe`.
+
+Checks before release, on main: MergeTest `--selftest` 760 passed; SmkTest 36; ForeignTest 83; CodeTest 57; the
+SMK API check (all 91 references of the five SMK mods' DLLs resolve against the facade, and its public surface
+matches SMK 2.4's 422 members); editor `npm test` 0 failed, `npm run check` 0 errors; the layout and Code page e2e suites in
+Google Chrome and Firefox at 1422 px (1.35 scale) and 390 px, all passed, screenshots looked at (the Set up page's
+"Story Kit 0.6.0 is out" and its What's new).
+
+In the game (headless, isolated copies; the player's saves kept `94e3bc3fe383032a`), from the release zips extracted
+into the game folder, with the original downloads of eight mods put into StoryMods unchanged (and SMK's own
+`SuzerainModdingKit.dll`, which the kit skips), next to The Zille War 2.0.2:
+- **Sordland, turn 3:** the menu reads "Suzerain Story Kit 0.6.0 · The Zille War 2.0.2 · 9 other mods"; Unbound's F2
+  marked 10 news articles read; Early MFI Loan's decision at Holsord with its two options, the loan taken (budget
+  1 → 3, Sollist −4 → −6, the MFI flags); Investigate Everyone 15/15 and Reason About Reforms 12/12 conversation
+  edits in the running game; no errors.
+- **Rizia, turn 5 → 6:** The Zille War's 75 conversations in the running game; the Speech mod handed all 68 lines of
+  Manus and Vina's talk to Windows' speech; no errors.
+- **Story mods only** (The Zille War, Early Loan): no other-loader work, Early Loan's decision as before, no errors.
+- Per mod, earlier on the branches: Unbound's settings file read and written, the colour-blind palette, F1/F2, skipped
+  popups; More Decree Slots' slots from its settings; Better Call Beatrice's summit and the Queen's call; Investigate
+  Everyone's turn 8 and 9 investigations; Reason About Reforms' lines with Gloria, Albin and Isabel; a probe SMK mod for
+  bills, reports, journal, custom conversations, hooks, events, late fragments, the 3.1 `moddingkit` file and saving.
+- Not checked: sound from the Speech mod (headless runs are silent); Windows itself (all runs are under Proton).
+
 ## Release 0.5.0 (2026-12-20)
 
 Translations into any language (story, records, menus), right-to-left layout with the kit's own letter joining, mod
