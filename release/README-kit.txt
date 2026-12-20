@@ -23,6 +23,9 @@ WHAT IS IN THIS ZIP
   on your system and nothing is downloaded.
 - KitLoader\Mods\ModKit.Runtime.dll: ModKit Runtime 0.3.0, which loads the
   story mods into the game's own story database.
+- KitLoader\Mods\libs\compat: the kit's own stand-ins for MelonLoader and
+  BepInEx 6, so mods made for those loaders run from StoryMods (see
+  MELONLOADER AND BEPINEX MODS). They are loaded only when such a mod is there.
 - An empty StoryMods folder. Each story mod goes into it, in a folder of its
   own (for example StoryMods\zille-war).
 - This file.
@@ -90,6 +93,18 @@ game starts without mods. KitLoader.prev.log is the run before.
 - No KitLoader.log at all: version.dll is not next to Suzerain.exe, an
   antivirus removed it, or (Linux / Steam Deck) the launch option is missing.
 - Please report problems with KitLoader.log and StoryMods\load-report.json.
+
+MELONLOADER AND BEPINEX MODS
+Mods made for MelonLoader (0.6 and 0.7) or BepInEx 6 (IL2CPP) also go into
+StoryMods, unchanged, as they come: unzip each into a folder of its own
+there (for example StoryMods\SuzerainUnbound-v1.9.0), or drop its DLL in.
+Don't install MelonLoader or BepInEx themselves (and remove them if you
+have): the kit runs these mods in their place. A mod's settings file stays
+in the mod's folder (BepInEx's .cfg files), or goes to StoryMods\UserData
+(MelonLoader's MelonPreferences.cfg). The main menu's label counts them
+("2 other mods"), and KitLoader.log and StoryMods\load-report.json say
+which ones run and, for any that don't, why. Details: docs/other-mods.md
+in the kit's source, github.com/wleeaf/suzerain-story-kit.
 
 IF YOU HAVE MELONLOADER OR ZILLE WAR 3.1
 If you have MelonLoader or Zille War 3.1 (The Zille War 1.5.0 for Suzerain

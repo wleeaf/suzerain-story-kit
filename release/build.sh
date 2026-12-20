@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the player release from committed sources (see docs/release.md):
-#   dist/Suzerain-Story-Kit-<kit>.zip            KitLoader + ModKit Runtime + an empty StoryMods folder
+#   dist/Suzerain-Story-Kit-<kit>.zip            KitLoader + ModKit Runtime (+ its stand-in loaders) + an empty StoryMods folder
 #   dist/Suzerain-The-Zille-War-<mod>.zip        the Zille War story mod (StoryMods/zille-war), from zille-war's kit-port
 # Both extract into the game folder. Each zip, its unpacked folder and a .sha256 of every file land in dist/.
 # Same inputs give the same zips byte for byte: the sources come from git (KIT_REF, ZILLE_REF), binaries are built
@@ -51,7 +51,7 @@ max() { printf '%s\n' "$@" | sort -n | tail -1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-git -C "$KIT" archive "$KIT_REF" LICENSE api runtime editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
+git -C "$KIT" archive "$KIT_REF" LICENSE api runtime compat editor/src/lib release tools/war-index.py tools/war-index-requirements.txt | tar -x -C "$WORK"
 mkdir -p "$DIST"
 
 # 0. The game indexes the mod is compiled against: the two the runtime writes at every start, and the war index made here
@@ -93,6 +93,15 @@ mkdir -p "$K/KitLoader/Mods/libs" && cp "$RUNTIME" "$K/KitLoader/Mods/"
 # from its NuGet package, which the runtime's build restored).
 RBIN="$(dirname "$RUNTIME")"
 cp "$RBIN/StoryKit.Api.dll" "$RBIN/StoryKit.Api.xml" "$K/KitLoader/Mods/libs/"
+# MelonLoader mods and BepInEx 6 plugins in StoryMods (docs/other-mods.md): what the runtime and the stand-ins share,
+# and the stand-ins, written for the kit (MIT), loaded only when a mod needs them. Only new files: an update unzipped
+# over an older kit adds them and replaces nothing of the player's.
+cp "$RBIN/StoryKit.Foreign.dll" "$K/KitLoader/Mods/libs/"
+mkdir -p "$K/KitLoader/Mods/libs/compat"
+for c in SemanticVersioning MelonLoader BepInEx.Core BepInEx.Unity.IL2CPP; do
+  f="$WORK/compat/$c/bin/Release/$c.dll"; [ -f "$f" ] || die "Missing $f (the runtime's build builds the stand-ins)."
+  cp "$f" "$K/KitLoader/Mods/libs/compat/"
+done
 NUGET="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
 for p in common/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.dll csharp/4.4.0/lib/netcoreapp3.1/Microsoft.CodeAnalysis.CSharp.dll; do
   f="$NUGET/microsoft.codeanalysis.$p"; [ -f "$f" ] || die "Missing $f (the runtime's build should have restored it)."
@@ -104,7 +113,7 @@ cp "$WORK/LICENSE" "$K/KitLoader/licenses/ModKit-LICENSE.txt"
 cp "$WORK/runtime/ThirdParty/NVorbis/LICENSE" "$K/KitLoader/licenses/NVorbis-LICENSE.txt"   # compiled into the runtime (mod audio)
 cp "$WORK/release/README-kit.txt" "$K/README - Suzerain Story Kit.txt"
 cp "$WORK/release/README-StoryMods.txt" "$K/StoryMods/README.txt"
-SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE api runtime release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
+SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE api runtime compat release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
   python3 "$LOADER/tools/zip_reproducible.py" "$K" "$K.zip"
 
 # 4. The Zille War: compile the editor project as the editor does, then zip.
