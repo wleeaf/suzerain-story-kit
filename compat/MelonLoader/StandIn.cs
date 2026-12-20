@@ -206,7 +206,7 @@ public sealed class StandIn : IForeignLoader
         f.Run(nameof(MelonBase.OnApplicationStart), m.OnApplicationStart);
         if (f.Off) return;
         lock (StatusList)
-            if (StatusOf.TryGetValue(m, out var s)) Log.Msg($"Started {m.MelonTypeName.ToLowerInvariant()} {s.Name} {s.Version}" + (string.IsNullOrEmpty(s.Author) ? "" : $" by {s.Author}") + $" ({s.File}).");
+            if (StatusOf.TryGetValue(m, out var s)) Log.Msg($"Started {m.MelonTypeName.ToLowerInvariant()} {s.Name} {s.Version}" + (string.IsNullOrEmpty(s.Author) ? "" : $" by {s.Author}") + $" ({s.File})" + (f.Errors > 0 ? $", with {f.Errors} error(s) above." : "."));
         if (_lateStarted) LateStart(m);
     }
 
