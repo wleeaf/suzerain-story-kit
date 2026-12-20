@@ -83,6 +83,7 @@ public sealed class StandIn : IForeignLoader
         if (info == null) return r;
         var file = module?.Display ?? ma.Location;
         var status = new ForeignStatus(info.Name, info.Version, info.Author, "MelonLoader", file);
+        if (module != null) { module.Name = info.Name; module.Version = info.Version; }
         lock (StatusList) StatusList.Add(status);
         if (info.SystemType == null || !typeof(MelonBase).IsAssignableFrom(info.SystemType) || info.SystemType.IsAbstract)
         {
@@ -197,7 +198,12 @@ public sealed class StandIn : IForeignLoader
                 RegisterTypeInIl2Cpp.RegisterAssembly(m.MelonAssembly.Assembly);
             }, true)) return;
         if (!f.Run(nameof(MelonBase.OnEarlyInitializeMelon), m.OnEarlyInitializeMelon, true)) return;
-        if (!m.MelonAssembly.HarmonyDontPatchAll) PatchAll(m);
+        if (!m.MelonAssembly.HarmonyDontPatchAll)
+        {
+            var outer = ForeignHost.Enter(f, "PatchAll");
+            try { PatchAll(m); }
+            finally { ForeignHost.Leave(outer); }
+        }
         if (f.Off) return;
         m.Register();
         // A failure here is logged and counted, but the mod stays on, as MelonLoader keeps it: much of a mod (its
