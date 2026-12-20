@@ -9,6 +9,20 @@ export interface Release { version: string; players: string[]; writers: string[]
 
 export const RELEASES: Release[] = [
   {
+    version: '0.6.0',
+    players: [
+      'Mods made for MelonLoader, BepInEx and the Suzerain Modding Kit run as they are: put the mod’s files into StoryMods and start the game. Don’t install MelonLoader or BepInEx; the kit stands in for them.',
+      'Tested with the original downloads of Suzerain Unbound, More Decree Slots, Skip Splash, Early MFI Loan, Better Call Beatrice, Investigate Everyone and Reason About Reforms, next to The Zille War.',
+      'Mods made for Suzerain 3.1 with the Suzerain Modding Kit play on 4.0, and what they keep is saved in your save.',
+      'If one of these mods goes wrong, the kit logs it under the mod’s name and the game goes on.',
+      'Mods made for 0.5.0 and older load as before.',
+    ],
+    writers: [
+      'Mods made for MelonLoader, BepInEx or the Suzerain Modding Kit no longer need porting to run; port one into this editor when you want to change it (the porting guide shows how).',
+    ],
+    links: [{ text: 'Other loaders’ mods in the Story Kit', href: 'https://github.com/wleeaf/suzerain-story-kit/blob/main/docs/other-mods.md' }],
+  },
+  {
     version: '0.5.0',
     players: [
       'Translations into any language: a translation mod can put the game into a language it doesn’t have, such as Italian or Arabic, with its story, records and menus. Install it and the game shows it.',

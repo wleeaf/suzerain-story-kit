@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stand-ins for the game types 3.1 mods were built against and 4.0 no longer has: the Pixel Crushers Dialogue
+       System's Subtitle, FormattedText, CharacterInfo, DialogueEntry and Conversation. A mod's references to those are
+       retargeted here (ForeignTypeMap), and a Harmony patch that takes one of them gets it made from the 4.0 value
+       (ForeignAdapter). Written from scratch from the public member names only. -->
+  <PropertyGroup>
+    <AssemblyName>StoryKit.Legacy</AssemblyName>
+    <RootNamespace>StoryKit.Legacy</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../StoryKit.Foreign/StoryKit.Foreign.csproj" Private="false" />
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(KitLoaderDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(Il2CppDir)/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppVeinsRuntime"><HintPath>$(Il2CppDir)/Il2CppVeinsRuntime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppSuzerain.Data"><HintPath>$(Il2CppDir)/Il2CppSuzerain.Data.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

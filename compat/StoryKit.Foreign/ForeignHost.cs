@@ -258,7 +258,7 @@ public static class ForeignHost
             try { info = HarmonyLib.Harmony.GetPatchInfo(original); } catch { continue; }
             if (info == null) continue;
             var mine = info.Prefixes.Concat(info.Postfixes).Concat(info.Transpilers).Concat(info.Finalizers).Concat(info.ILManipulators)
-                .Where(p => p.PatchMethod != null && which(p.PatchMethod)).ToList();
+                .Where(p => p.PatchMethod != null && which(ForeignAdapters.OriginalOf(p.PatchMethod))).ToList();
             foreach (var p in mine)
             {
                 try { new HarmonyLib.Harmony(p.owner).Unpatch(original, p.PatchMethod); n++; }

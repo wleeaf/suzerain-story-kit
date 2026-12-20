@@ -20,3 +20,27 @@ public sealed class ForeignTypeMapAttribute : Attribute
     public string From { get; }
     public string To { get; }
 }
+
+/// <summary>
+/// On a stand-in assembly: how to make one of its stand-in types from the game type that took its place. A mod's
+/// Harmony patch whose parameter is <c>legacy</c> where the patched game method has <c>gameType</c> (by the parameter's
+/// name, or the one parameter of that type) is run through a wrapper with the game's signature that calls
+/// <c>converter</c> (a public static method of <c>legacy</c> taking the game value) and then the mod's method. Reflection
+/// that looks for a game method by a parameter list naming <c>legacy</c> finds the one with <c>gameType</c>, and so does
+/// a [HarmonyPatch] that lists it among its argument types.
+/// </summary>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+public sealed class ForeignAdapterAttribute : Attribute
+{
+    public ForeignAdapterAttribute(Type legacy, string gameType, string converter)
+    {
+        Legacy = legacy;
+        GameType = gameType;
+        Converter = converter;
+    }
+
+    public Type Legacy { get; }
+    /// <summary>The game type's full name, as this game's interop names it ("Il2Cpp.DialogueLine").</summary>
+    public string GameType { get; }
+    public string Converter { get; }
+}
