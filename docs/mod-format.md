@@ -8,7 +8,7 @@ writing them by hand.
 
 ```
 StoryMods/<mod>/
-  mod.json                 {"id": "...", "name": "...", "version": "...", "format": 1, "requiresKit": "0.2.0"}
+  mod.json                 {"id": "...", "name": "...", "version": "...", "format": 1, "requiresKit": "0.5.0"}
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)

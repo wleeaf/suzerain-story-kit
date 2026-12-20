@@ -64,7 +64,9 @@ it where the game is: `dotnet build -p:GameDir="<the Suzerain folder>"`.
 
 The whole API is in `StoryKit.Api.dll` (in `KitLoader/Mods/libs`, with its documentation as `StoryKit.Api.xml`). It
 names things the way the editor and the game's scripts do and holds no game types, so a game update changes the Story
-Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
+Kit, not your mod. This is API 1 (`"api": 1` in `mod.json`): every later Story Kit runs a mod written for it. Code
+needs Story Kit 0.4.0 or later, so a code mod's `mod.json` says `"requiresKit": "0.4.0"` (or the version whose
+features it uses, such as 0.5.0 for translations).
 
 ### StoryCode
 
@@ -95,15 +97,23 @@ Kit, not your mod. This is API 1: every Story Kit 1.x runs a mod written for it.
 
 `Vars.Bool`, `Vars.Int`, `Vars.Number`, `Vars.Text` read a variable (with a fallback when there is none);
 `Vars.Set(name, value)` writes a bool, number or text; `Vars.Add(name, amount)` adds to a number; `Vars.Has(name)`;
-`Vars.Names("BaseGame.")` lists the declared variables that start with a prefix.
+`Vars.Names("BaseGame.")` lists the declared variables that start with a prefix; `Vars.Get(name)` gives the raw
+value (`bool`, a number or `string`, `null` when there is none).
 They are the game's own variables (`BaseGame.GovernmentBudget`, `RiziaDLC.Resources_Budget`) and the ones the mod
 declares in the editor, and they are saved with the game. Only in a game: in the main menu there are none.
 
 **Finding a variable.** Every start with the kit writes `StoryMods/game-index.json` from your game; its `variables`
 list has each variable's `name`, `type` (Boolean, Integer, Number, String), starting `value` and `description`. Search
 it for a word (`Budget`), or list them from code with `Vars.Names("BaseGame.")`, or browse them in a running game with
-[Variable Desk](../examples/variable-desk). The stats in the top bar are numbers that can go below zero: in Sordland
-`BaseGame.GovernmentBudget` (the budget) and `BaseGame.Public_Opinion`, in Rizia `RiziaDLC.Resources_Budget`.
+[Variable Desk](../examples/variable-desk). The ones mods ask for most:
+
+| What | Sordland (`Story.IsSordland`) | Rizia (`Story.IsRizia`) |
+|---|---|---|
+| The budget (the banknote in the top bar; an `int`, can go below zero) | `BaseGame.GovernmentBudget` | `RiziaDLC.Resources_Budget` |
+| Rizia's other top-bar stats (`int`) | | `RiziaDLC.Resources_Authority`, `RiziaDLC.Resources_Energy` |
+| The turn | `Story.Turn` | `Story.Turn` |
+
+Names that look alike aren't always the stat: `RiziaDLC.ModifierCountryStat_Budget`, for one, is a yes/no.
 
 ### Script: the game's own script language
 
@@ -158,7 +168,8 @@ a key pressed; the story belongs in the game's own panels. Safe from any thread.
 
 `Keys.Pressed("F8")`, `Keys.Held("LeftCtrl")`, `Keys.Released(...)`, `Keys.Exists(name)`; read them in `Update()`. Key
 names are Unity's Input System names (`A`, `F8`, `Space`, `LeftCtrl`, `Digit1`, `Escape`); `Ctrl`, `Shift`, `Alt`,
-`Esc` and `1`...`9` work too.
+`Esc` and `1`...`9` work too. Read the key from `Settings.Key` so a player can move it if it clashes with another mod;
+the game itself uses Escape, the mouse and W/A/S/D (moving the map).
 
 ## Past the API
 
