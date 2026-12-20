@@ -502,6 +502,22 @@ static class PlaytestProbe
         return a;
     }
 
+    /// <summary>What a war token draws: its mesh (or "no mesh", when the model went with its unit type's), whether it is
+    /// shown, and its unit type's own mesh.</summary>
+    static string Model(WarToken t)
+    {
+        try
+        {
+            var mf = t.meshFilter; var mr = t.meshRenderer;
+            var mesh = mf != null ? mf.sharedMesh : null;
+            var um = t.warUnitTypeData != null ? t.warUnitTypeData.defaultModel.mesh : null;
+            var mat = mr != null ? mr.sharedMaterial : null;
+            return $"{(mesh == null ? "no mesh" : mesh.name)}{(mr == null ? ", no renderer" : mr.enabled && mr.gameObject.activeInHierarchy ? "" : ", hidden")}" +
+                $"{(mr != null && mat == null ? ", no material" : "")}; unit type's mesh {(um == null ? "none" : um.name)}";
+        }
+        catch (Exception e) { return "? " + e.Message; }
+    }
+
     static JsonNode War()
     {
         var mgr = Managers.Instance;
@@ -526,6 +542,9 @@ static class PlaytestProbe
                 ["paratrooperChance"] = c.enemyParatrooperChance, ["airStrikeDamage"] = c.airStrikeBaseDamage, ["airSupportValue"] = c.airSupportBaseValue,
                 ["enemyAirStrikeChance"] = c.startingEnemyAirStrikeChance, ["enemyAirStrikeChanceIncrease"] = c.enemyAirStrikeChanceIncrease,
                 ["musicIntro"] = c.warMapIntroTrackName, ["musicLoop"] = c.warMapLoopTrackName, ["blockades"] = c.navalBlockades?.Count ?? 0,
+                ["coastalArtilleryDamage"] = c.coastalArtilleryDamageAmount, ["crossingAttackPenalty"] = c.crossingAttackPenalty,
+                ["randomAttackPercentage"] = c.randomAttackPercentage, ["randomDontSupportPercentage"] = c.randomDontSupportPercentage,
+                ["fortifyDefence"] = c.fortifyDefenceModifier, ["supplyDefence"] = c.supplyDefenceModifier,
             };
         var tiles = new JsonArray();
         var all = mgr.WarTileManager?.allTiles;
@@ -548,7 +567,7 @@ static class PlaytestProbe
                 {
                     ["tile"] = d.tileName, ["owner"] = t.GetTileAllegiance().ToString(), ["type"] = t.GetTileType().ToString(), ["ground"] = d.groundType.ToString(),
                     ["fort"] = t.fortLevel, ["defence"] = t.GetTileDefenceType().ToString(), ["flags"] = Strs(flags), ["supplied"] = t.IsSupplied(),
-                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization() },
+                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization(), ["model"] = Model(tok) },
                 });
             }
         o["tiles"] = tiles;

@@ -21,6 +21,9 @@ static class PlaytestWar
 
     static Managers Mgr => Managers.Instance;
 
+    /// <summary>The game was loaded again in the same session (a checkpoint): its phases are fought again from the start.</summary>
+    public static void Reset() { _deployedFor = _endedTurn = _endedPhase = -1; _deployedFragment = null; _beginClicks = 0; EndButtonShown = false; }
+
     public static bool OnWarMap()
     {
         try
@@ -148,8 +151,9 @@ static class PlaytestWar
                 if (!string.IsNullOrEmpty(totalVar) && before <= 0) break;
                 dp.OnDeploymentUnitSelected(u);
                 WarTile target = null;
-                // Front tiles first, so the army stands where the fighting is.
-                foreach (var t in tiles.ToArray().OrderByDescending(t => t.IsBorderTile()))
+                // Front tiles first, so the army stands where the fighting is; in an assault, the tiles nearest its cities.
+                var order = PlaytestAssault.Active ? PlaytestAssault.ByDistance(tiles.ToArray().ToList()) : tiles.ToArray().OrderByDescending(t => t.IsBorderTile());
+                foreach (var t in order)
                     if (t != null && t.gameObject.activeInHierarchy && t.GetCurrentToken() == null && t.IsInitialDeploymentTile() && t.IsSelectedDeploymentUnitDeployableToTile()) { target = t; break; }
                 if (target == null) break;
                 dp.DeployToken(u, target);
@@ -259,6 +263,138 @@ static class PlaytestWar
         }
         tile.SetTileAllegiance(WarToken.WarAllegiance.Enemy, true);
         return $"{tileName}: {before} -> {tile.GetTileAllegiance()} ({what})";
+    }
+}
+
+/// <summary>
+/// The playtest's assault ("assault": "1,4,3,2"): a greedy player who spends every action point of every war turn on
+/// taking the named cities as fast as the board allows, to test a war's difficulty. Each step it scores every action
+/// every player unit can take (the game's own list for the unit) and takes the best: attacks and overruns on a city
+/// first, then on tiles nearer a city, ships supporting a battle from the sea, units moving closer; it ends its turn
+/// when the points are spent or nothing brings it closer. No reloads: the dice fall as they fall.
+/// </summary>
+static class PlaytestAssault
+{
+    static List<string> _targets;
+    static int _turnKey = -1;
+    static readonly HashSet<IntPtr> _spent = new();
+    static int _steps;
+
+    static Managers Mgr => Managers.Instance;
+    public static bool Active => _targets != null;
+
+    public static void Start(string targets) { _targets = targets.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(); _turnKey = -1; }
+    public static void Stop() { _targets = null; }
+
+    static string Name(WarTile t) => t?.currentWarTileData?.tileName ?? t?.name ?? "?";
+
+    /// <summary>Steps (land or sea) from every tile to the nearest target city the enemy still holds: land units walk
+    /// over land, ships sail to a sea tile next to the city.</summary>
+    static Dictionary<IntPtr, int> Distances(List<WarTile> tiles, bool sea)
+    {
+        var d = new Dictionary<IntPtr, int>();
+        var q = new Queue<WarTile>();
+        foreach (var t in tiles)
+        {
+            if (!_targets.Contains(Name(t)) || t.GetTileAllegiance() == WarToken.WarAllegiance.Player) continue;
+            if (!sea) { d[t.Pointer] = 0; q.Enqueue(t); }
+            else if (t.adjacentWarTiles != null)
+                foreach (var a in t.adjacentWarTiles)
+                    if (a != null && a.GetTileType() == WarTile.TileType.Sea && !d.ContainsKey(a.Pointer)) { d[a.Pointer] = 0; q.Enqueue(a); }
+        }
+        while (q.Count > 0)
+        {
+            var t = q.Dequeue();
+            if (t.adjacentWarTiles == null) continue;
+            foreach (var a in t.adjacentWarTiles)
+            {
+                if (a == null || !a.gameObject.activeInHierarchy || d.ContainsKey(a.Pointer)) continue;
+                if ((a.GetTileType() == WarTile.TileType.Sea) != sea) continue;
+                d[a.Pointer] = d[t.Pointer] + 1; q.Enqueue(a);
+            }
+        }
+        return d;
+    }
+
+    /// <summary>The tiles nearest the assault's cities first (land tiles by land, sea tiles by sea), for the deployment.</summary>
+    public static IEnumerable<WarTile> ByDistance(List<WarTile> all)
+    {
+        var tiles = all.Where(t => t != null && t.gameObject.activeInHierarchy && t.currentWarTileData != null).ToList();
+        var land = Distances(tiles, false); var sea = Distances(tiles, true);
+        return tiles.OrderBy(t => (t.GetTileType() == WarTile.TileType.Sea ? sea : land).TryGetValue(t.Pointer, out var v) ? v : 99);
+    }
+
+    /// <summary>One step of the assault: true when it acted (or ended the turn's work) and the driver should wait.</summary>
+    public static bool Step(Action<string> say, out float wait)
+    {
+        wait = 2.5f;
+        if (_targets == null) return false;
+        var wf = Mgr?.WarFlowManager;
+        if (wf == null) return false;
+        int key = PlaytestWar.Phase * 1000 + PlaytestWar.Turn;
+        if (_turnKey == -key) return false;          // this turn's assault is over
+        if (_turnKey != key) { _turnKey = key; _spent.Clear(); _steps = 0; }
+        if (Mgr.WarTokenManager.IsAnyTokenMoving()) { wait = 1; return true; }
+        int ap = wf.GetCurrentActionPoints();
+        var tiles = Mgr.WarTileManager.allTiles.ToArray().Where(t => t != null && t.gameObject.activeInHierarchy && t.currentWarTileData != null).ToList();
+        string Held() => string.Join(", ", _targets.Select(n => $"{n} {(tiles.FirstOrDefault(t => Name(t) == n)?.GetTileAllegiance() == WarToken.WarAllegiance.Player ? "ours" : "theirs")}"));
+        if (ap <= 0 || ++_steps > 30)
+        {
+            _turnKey = -key;
+            say($"Assault: {PlaytestWar.Where()} done ({(ap <= 0 ? "no action points left" : "step limit")}); cities: {Held()}");
+            return false;
+        }
+        var land = Distances(tiles, false); var sea = Distances(tiles, true);
+        int D(Dictionary<IntPtr, int> m, WarTile t) => t != null && m.TryGetValue(t.Pointer, out var v) ? v : 99;
+        (WarToken tok, WarToken.TokenAction act, double score) best = (null, null, 0);
+        foreach (var tok in Mgr.WarTokenManager.GetWarTokens().ToArray())
+        {
+            if (tok == null || tok.allegiance != WarToken.WarAllegiance.Player || tok.IsCity() || tok.IsDead() || _spent.Contains(tok.Pointer)) continue;
+            try { tok.SetAvailableActions(); } catch { continue; }
+            var acts = tok.currentAvailableActions;
+            if (acts == null) continue;
+            bool naval = tok.IsNavalUnit();
+            var from = tok.currentWarTile;
+            foreach (var a in acts.ToArray())
+            {
+                if (a?.tile == null) continue;
+                var t = a.tile;
+                bool city = _targets.Contains(Name(t)) && t.GetTileAllegiance() != WarToken.WarAllegiance.Player;
+                int dt = D(naval ? sea : land, t), df = D(naval ? sea : land, from);
+                bool enemyTile = t.GetTileAllegiance() == WarToken.WarAllegiance.Enemy;
+                double sc = a.actionType switch
+                {
+                    WarToken.TokenActionType.Overrun => 90 + (city ? 50 : 0) - 3 * dt,
+                    WarToken.TokenActionType.StartBattle => 70 + (city ? 50 : 0) - 4 * (naval ? D(sea, t) : dt) + tok.GetCurrentAttack(),
+                    WarToken.TokenActionType.SupportLandBattleAttackerFromSea => 85,
+                    WarToken.TokenActionType.SupportAttacker => 60,
+                    WarToken.TokenActionType.Move when enemyTile => 65 + (city ? 60 : 0) - 3 * dt,
+                    WarToken.TokenActionType.Move when dt < df => 20 + 4 * (df - dt),
+                    _ => 0,
+                };
+                if (sc > best.score) best = (tok, a, sc);
+            }
+        }
+        if (best.tok == null)
+        {
+            _turnKey = -key;
+            say($"Assault: {PlaytestWar.Where()} nothing brings a city closer with {ap} action point(s) left; cities: {Held()}");
+            return false;
+        }
+        var target = best.act.tile;
+        var line = $"{best.tok.warUnitTypeData?.name} on {Name(best.tok.currentWarTile)} → {best.act.actionType} {Name(target)} ({target.GetTileAllegiance()}, {target.GetCurrentToken()?.warUnitTypeData?.name ?? "empty"}; score {best.score:0})";
+        try
+        {
+            Mgr.WarTokenManager.SelectToken(best.tok);
+            best.tok.ExecuteAction(best.act);
+            Mgr.WarTokenManager.DeselectAllTokens();
+        }
+        catch (Exception e) { line += " failed: " + e.Message; }
+        int after = wf.GetCurrentActionPoints();
+        if (after >= ap) _spent.Add(best.tok.Pointer);   // it cost nothing: don't pick it again this turn
+        say($"Assault: {line}; action points {ap} → {after}");
+        wait = 3.5f;
+        return true;
     }
 }
 
