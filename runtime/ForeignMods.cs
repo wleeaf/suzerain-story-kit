@@ -174,6 +174,7 @@ static class ForeignMods
             catch (Exception e) { Log.Error($"{name} (the Story Kit's stand-in) couldn't be loaded: {e.Message}"); }
         }
 
+        sw.Stop(); // the kit's own hooks go on between Begin and Start: not counted
         _sw = sw;
     }
 
@@ -184,7 +185,8 @@ static class ForeignMods
     public static void Start()
     {
         if (Modules.Count == 0 || _started) return;
-        var sw = _sw ?? System.Diagnostics.Stopwatch.StartNew();
+        var sw = _sw ?? new System.Diagnostics.Stopwatch();
+        sw.Start();
         // The game side, then the loaders: BepInEx's chainloader first (it starts before MelonLoader's mods would
         // initialise in a real install), then MelonLoader.
         ForeignUnity.Install();
