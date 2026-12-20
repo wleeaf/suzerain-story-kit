@@ -63,6 +63,10 @@ removed. The main menu's label counts the mods that run ("2 other mods") and, on
 `StoryMods/load-report.json` lists each one under `otherMods` with its file, whether it runs, why not, and what it
 refers to that the game doesn't have.
 
+A Harmony patch that fails to apply is taken back whole, even when the mod catches the error itself: the method keeps
+the patches it had, the mod's log says which patch went, and other mods (and the kit) can still patch that method.
+On its own, HarmonyX would keep the broken patch in its record of the method, and every later patch of it would fail.
+
 ## What can't run
 
 - **BepInEx 5 plugins** (`BaseUnityPlugin`): made for Mono games. Suzerain is an IL2CPP game; it needs BepInEx 6 plugins.

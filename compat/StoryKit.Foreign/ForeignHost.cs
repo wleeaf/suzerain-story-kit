@@ -236,9 +236,8 @@ public static class ForeignHost
     /// Returns how many.</summary>
     public static int Unpatch(Assembly a) => a == null ? 0 : Unpatch(m => m.DeclaringType?.Assembly == a);
 
-    /// <summary>Takes back the patches of one patch class (and its nested classes), after it failed to apply. HarmonyX
-    /// keeps a patch that failed in its record of the method, so every later patch of that method, a story mod's or the
-    /// kit's own, would fail the same way until it is taken out.</summary>
+    /// <summary>Takes back the patches of one patch class (and its nested classes), after part of it failed to apply,
+    /// so a mod doesn't run with half a patch class. (The patch that failed is taken back by <see cref="PatchGuard"/>.)</summary>
     public static int UnpatchClass(Type patchClass)
     {
         if (patchClass == null) return 0;
