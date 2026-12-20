@@ -3119,6 +3119,10 @@ static class SelfTest
             Ok(two.EndsWith("· <noparse>The Borrowed Crown</noparse>") && !two.Contains('\n'), "two mods, a mod with no version: " + two);
             var three = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("B", "1", true), new MenuMarkerText.Mod("C", "1", true)));
             Ok(three == "Suzerain Story Kit 0.1.0 · 3 mods", "more than two: a count: " + three);
+            var smk = S(zw, new MenuMarkerText.Mod("Early MFI Loan (SMK)", "", true, "smk:SuzerainEarlyMfiLoan"), new MenuMarkerText.Mod("Investigate Everyone (SMK)", "", true, "smk:SuzerainInvestigateEveryone"));
+            smk.ForeignRunning = 2;
+            var smkLine = MenuMarkerText.Make("0.1.0", smk);
+            Ok(smkLine == "Suzerain Story Kit 0.1.0 · <noparse>The Zille War</noparse> <noparse>2.0.0</noparse> · 2 other mods", "an SMK mod's data is counted once, as an other mod: " + smkLine);
             var failed = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("broken", "", false)));
             Ok(failed.StartsWith("Suzerain Story Kit 0.1.0 · <noparse>The Zille War</noparse>") && failed.Contains("\n") && failed.Contains("1 story mod failed to load") && failed.Contains("StoryMods/load-report.json"),
                 "a mod that failed: a second line naming the report: " + failed);

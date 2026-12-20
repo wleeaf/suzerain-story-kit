@@ -47,6 +47,8 @@ public static class MenuMarkerText
         };
     }
 
+    static bool IsSmkData(string key) => key != null && key.StartsWith("smk:", StringComparison.OrdinalIgnoreCase);
+
     public const string ReportPath = "StoryMods/load-report.json";
     /// <summary>The problem line's colour: the game's muted red on the menu's dark panel.</summary>
     public const string ProblemColour = "#E3A08A";
@@ -55,7 +57,9 @@ public static class MenuMarkerText
     {
         var head = "Suzerain Story Kit " + kitVersion;
         if (s == null || s.State == ReportState.Pending) return head;
-        var loaded = s.Mods.Where(m => m.Loaded).ToList();
+        // An original SMK mod's registrations become a story mod "smk:<melon>" (SmkBridge); the mod itself is already
+        // counted among the other mods, so its data is not counted again as a story mod.
+        var loaded = s.Mods.Where(m => m.Loaded && !IsSmkData(m.Key)).ToList();
         string list = loaded.Count switch
         {
             0 => "no story mods",
