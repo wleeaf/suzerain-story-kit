@@ -5,7 +5,8 @@ namespace ModKit.Runtime;
 /// "Suzerain Story Kit 0.1.0 · The Zille War 2.0.0", the loaded story mods by name and version (more than two: "· 3 mods").
 /// When a story mod failed to load or the load report found problems, a second line says so and names
 /// StoryMods/load-report.json. A mod that needs a newer Story Kit (mod.json's "requiresKit") gets a line of its own that
-/// tells the player to update the kit. Rich text of the game's text component: names are shown as written (noparse).
+/// tells the player to update the kit. MelonLoader mods and BepInEx plugins the kit runs are counted ("· 2 other mods");
+/// ones found that don't run get a line too. Rich text of the game's text component: names are shown as written (noparse).
 /// </summary>
 public static class MenuMarkerText
 {
@@ -26,6 +27,8 @@ public static class MenuMarkerText
         /// per skipped folder, so two copies of a mod give two (each is a report entry too).</summary>
         public List<(string Id, string Name, string Needs)> NeedNewerKit = new();
         public ReportState State = ReportState.Pending;
+        /// <summary>MelonLoader mods and BepInEx plugins in StoryMods: how many run, and how many were found but don't.</summary>
+        public int ForeignRunning, ForeignNotRunning;
     }
 
     /// <summary>The summary of a load: the mods found (<paramref name="loaded"/>: whether each reached the game), and the
@@ -60,6 +63,7 @@ public static class MenuMarkerText
             _ => $"{loaded.Count} mods",
         };
         var line = head + " · " + list;
+        if (s.ForeignRunning > 0) line += $" · {s.ForeignRunning} other mod{(s.ForeignRunning == 1 ? "" : "s")}";
         // Mods that need a newer kit are told apart: the player can fix that by updating the kit.
         // One line per mod, not per folder: copies of a mod that all need a newer kit are one mod (the newest need
         // counts). Failed: the mods that did not load and that no copy of needs a newer kit (updating fixes those).
@@ -79,7 +83,8 @@ public static class MenuMarkerText
             : failed > 0 ? $"{failed} story mod{(failed == 1 ? "" : "s")} failed to load · see {ReportPath}"
             : s.ProblemFiles > skipped.Count ? $"Story mods loaded with problems · see {ReportPath}"
             : null;
-        var lines = new[] { update, problem }.Where(x => x != null).Select(x => $"<color={ProblemColour}>{x}</color>").ToList();
+        string foreign = s.ForeignNotRunning > 0 ? $"{s.ForeignNotRunning} MelonLoader or BepInEx mod{(s.ForeignNotRunning == 1 ? "" : "s")} not running · see {ReportPath}" : null;
+        var lines = new[] { update, problem, foreign }.Where(x => x != null).Select(x => $"<color={ProblemColour}>{x}</color>").ToList();
         return lines.Count == 0 ? line : line + "\n" + string.Join("\n", lines);
     }
 

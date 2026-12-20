@@ -324,6 +324,9 @@ static class SelfTest
         Directory.CreateDirectory(Path.Combine(sm, "stray"));
         Directory.CreateDirectory(Path.Combine(sm, "playtest", "shots"));
         Directory.CreateDirectory(Path.Combine(sm, ".kit"));
+        Directory.CreateDirectory(Path.Combine(sm, "SomeBepInExPlugin", "SomePlugin"));
+        File.WriteAllText(Path.Combine(sm, "SomeBepInExPlugin", "SomePlugin", "SomePlugin.dll"), "");
+        Directory.CreateDirectory(Path.Combine(sm, "UserData"));
         Mod(sm, "broken", """{"id": "broken", """, ("_Variables.json", """{"items": []}"""));
         Mod(sm, "arr", """["not", "an", "object"]""", ("_Variables.json", """{"items": []}"""));
         Mod(sm, "dup", M("A"), ("_Variables.json", """{"items": []}"""));
@@ -339,6 +342,7 @@ static class SelfTest
         Ok(problems.Any(p => p.Mod == "nest" && p.Message.Contains("one folder too deep")), "nested StoryMods/nest/nest/mod.json reported");
         Ok(problems.Any(p => p.Mod == "stray" && p.Message.Contains("no mod.json")), "folder without mod.json reported");
         Ok(!problems.Any(p => p.Mod is "playtest" or ".kit"), "runtime folders not reported");
+        Ok(!problems.Any(p => p.Mod is "SomeBepInExPlugin" or "UserData"), "a MelonLoader/BepInEx mod's folder (DLLs, no mod.json) and their settings folder are not story-mod problems");
         Ok(problems.Any(p => p.Mod == "broken" && p.Message.Contains("not valid JSON")), "malformed mod.json reported");
         Ok(problems.Any(p => p.Mod == "arr" && p.Message.Contains("JSON object")), "mod.json that is a list reported");
         Ok(problems.Any(p => p.Mod == "A" && p.Message.Contains("same id")), "duplicate id (case-insensitive) reported, first kept");
@@ -3121,6 +3125,10 @@ static class SelfTest
             var probs = S(zw); probs.ProblemFiles = 2;
             var p = MenuMarkerText.Make("0.1.0", probs);
             Ok(p.Contains("loaded with problems") && p.Contains("StoryMods/load-report.json"), "problems in the report: " + p);
+            var fo = S(zw); fo.ForeignRunning = 2; fo.ForeignNotRunning = 1;
+            var fot = MenuMarkerText.Make("0.1.0", fo);
+            Ok(fot.StartsWith("Suzerain Story Kit 0.1.0 · <noparse>The Zille War</noparse> <noparse>2.0.0</noparse> · 2 other mods\n") && fot.Contains("1 MelonLoader or BepInEx mod not running") && !fot.Contains("story mod failed"),
+                "MelonLoader/BepInEx mods: counted, and the ones not running named: " + fot);
             var bad = new MenuMarkerText.Summary { Mods = new() { zw }, State = MenuMarkerText.ReportState.Failed };
             Ok(MenuMarkerText.Make("0.1.0", bad).Contains("KitLoader.log"), "no report made: the log");
             var tag = MenuMarkerText.Make("0.1.0", S(new MenuMarkerText.Mod("<b>x</b></noparse><size=99>", "1", true)));

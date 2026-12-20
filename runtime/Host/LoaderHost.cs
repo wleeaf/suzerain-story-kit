@@ -24,6 +24,7 @@ sealed class LoaderKitHost : IKitHost
 
     public string Name => "KitLoader " + KitLoader.Loader.Version.ToString(3);
     public IKitLog Log { get; }
+    public IKitLog CreateLog(string name) => new LoaderKitLog(KitLoader.Loader.CreateLog(name));
     public string GameRoot => KitLoader.Loader.GameRoot;
     public HarmonyLib.Harmony Harmony => _mod.Harmony;
     public INativeHook<T> CreateNativeHook<T>(IntPtr target, IntPtr detour) where T : Delegate => new LoaderKitHook<T>(target, detour);

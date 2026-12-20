@@ -1,0 +1,302 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Mono.Cecil;
+using ModKit.Runtime;
+
+/// <summary>
+/// Checks for other loaders' mods (runtime/ForeignScan, ForeignWorld, ForeignRetarget) on assemblies compiled here:
+/// a made-up "game" a mod was built against, the same game as an IL2CPP interop set (Il2Cpp-prefixed names, a type
+/// moved to another assembly, a method gone), stand-ins for MelonLoader, BepInEx and StoryKit.Foreign, and mods.
+/// </summary>
+static class Program
+{
+    static int _passed, _failed;
+    static string _dir;
+
+    static void Ok(bool ok, string what)
+    {
+        if (ok) _passed++; else { _failed++; Console.WriteLine("FAIL: " + what); }
+    }
+
+    static int Main(string[] args)
+    {
+        _dir = Path.Combine(Path.GetTempPath(), "storykit-foreigntest-" + Environment.ProcessId);
+        Directory.CreateDirectory(_dir);
+        try
+        {
+            Classification();
+            Retargeting();
+            Scanning();
+        }
+        catch (Exception e) { _failed++; Console.WriteLine("FAIL: " + e); }
+        finally
+        {
+            if (!args.Contains("keep")) try { Directory.Delete(_dir, true); } catch { }
+            else Console.WriteLine("files: " + _dir);
+        }
+        Console.WriteLine(_failed == 0 ? $"All {_passed} checks passed." : $"{_passed} passed, {_failed} failed.");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    static readonly List<MetadataReference> Framework = ((AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string) ?? "")
+        .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "netstandard.dll" or "System.Console.dll" or "System.Collections.dll")
+        .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+
+    /// <summary>Compiles <paramref name="source"/> to <paramref name="folder"/>/<paramref name="name"/>.dll.</summary>
+    static string Build(string folder, string name, string source, params string[] refs)
+    {
+        Directory.CreateDirectory(folder);
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var c = CSharpCompilation.Create(name, new[] { tree }, Framework.Concat(refs.Select(r => MetadataReference.CreateFromFile(r))),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, deterministic: true));
+        var path = Path.Combine(folder, name + ".dll");
+        var r = c.Emit(path);
+        if (!r.Success) throw new Exception($"{name} didn't compile: " + string.Join("\n", r.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+        return path;
+    }
+
+    static string _melon, _bepCore, _bepIl2Cpp, _bep5, _preloader;
+
+    static void Classification()
+    {
+        var fakes = Path.Combine(_dir, "loaders");
+        _melon = Build(fakes, "MelonLoader", """
+            [assembly: System.Reflection.AssemblyVersion("0.7.3.0")]
+            namespace MelonLoader {
+              public class MelonMod {}
+              [System.AttributeUsage(System.AttributeTargets.Assembly)]
+              public class MelonInfoAttribute : System.Attribute { public MelonInfoAttribute(System.Type t, string name, string version, string author, string link = null) {} }
+              [System.AttributeUsage(System.AttributeTargets.Assembly, AllowMultiple = true)]
+              public class MelonGameAttribute : System.Attribute { public MelonGameAttribute(string dev = null, string name = null) {} }
+            }
+            """);
+        _bepCore = Build(fakes, "BepInEx.Core", """
+            [assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
+            namespace BepInEx {
+              [System.AttributeUsage(System.AttributeTargets.Class)]
+              public class BepInPlugin : System.Attribute { public BepInPlugin(string guid, string name, string version) {} }
+            }
+            """);
+        _bepIl2Cpp = Build(fakes, "BepInEx.Unity.IL2CPP", """
+            [assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
+            namespace BepInEx.Unity.IL2CPP { public abstract class BasePlugin { public abstract void Load(); } }
+            """, _bepCore);
+        var five = Path.Combine(_dir, "bep5");
+        _bep5 = Build(five, "BepInEx", """
+            namespace BepInEx {
+              [System.AttributeUsage(System.AttributeTargets.Class)]
+              public class BepInPlugin : System.Attribute { public BepInPlugin(string guid, string name, string version) {} }
+              public class BaseUnityPlugin {}
+            }
+            """);
+        _preloader = Build(fakes, "BepInEx.Preloader.Core", "namespace BepInEx.Preloader.Core.Patching { public abstract class BasePatcher {} }");
+
+        var mods = Path.Combine(_dir, "classify");
+        var ml = Build(mods, "SomeMelon", """
+            [assembly: MelonLoader.MelonInfo(typeof(M.Main), "Some Melon", "1.0.0", "someone")]
+            [assembly: MelonLoader.MelonGame("Torpor Games", "Suzerain")]
+            namespace M { public class Main : MelonLoader.MelonMod {} }
+            """, _melon);
+        var bep = Build(mods, "SomePlugin", """
+            namespace P {
+              [BepInEx.BepInPlugin("com.someone.plugin", "Some Plugin", "1.0.0")]
+              public class Plugin : BepInEx.Unity.IL2CPP.BasePlugin { public override void Load() {} }
+            }
+            """, _bepCore, _bepIl2Cpp);
+        var b5 = Build(mods, "OldPlugin", """
+            namespace P { [BepInEx.BepInPlugin("com.someone.old", "Old", "1.0.0")] public class Plugin : BepInEx.BaseUnityPlugin {} }
+            """, _bep5);
+        var patcher = Build(mods, "SomePatcher", "namespace X { public class P : BepInEx.Preloader.Core.Patching.BasePatcher {} }", _preloader);
+        var lib = Build(mods, "SomeLibrary", "namespace L { public static class Util { public static int One() => 1; } }");
+        var native = Path.Combine(mods, "native.dll");
+        File.WriteAllBytes(native, new byte[] { 0x4D, 0x5A, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xFF, 0xFF, 0, 0 });
+
+        Ok(ForeignWorld.Classify(ml) == "melonloader", "a MelonInfo assembly is a MelonLoader mod: " + ForeignWorld.Classify(ml));
+        Ok(ForeignWorld.Classify(bep) == "bepinex", "a BepInPlugin class on BepInEx 6 IL2CPP is a BepInEx plugin: " + ForeignWorld.Classify(bep));
+        Ok(ForeignWorld.Classify(b5) == "bepinex5", "a BepInPlugin on BepInEx 5 (assembly BepInEx) can't run on IL2CPP: " + ForeignWorld.Classify(b5));
+        Ok(ForeignWorld.Classify(patcher) == "patcher", "a preloader patcher: " + ForeignWorld.Classify(patcher));
+        Ok(ForeignWorld.Classify(lib) == "library", "anything else managed is a library: " + ForeignWorld.Classify(lib));
+        Ok(ForeignWorld.Classify(native) == "native" || ForeignWorld.Classify(native) == "unreadable", "a native DLL isn't managed: " + ForeignWorld.Classify(native));
+        Ok(ForeignWorld.ReadName(native) == null && ForeignWorld.ReadName(ml)?.Name == "SomeMelon", "assembly names read without loading");
+    }
+
+    static void Retargeting()
+    {
+        // The game as the mod's author compiled against it (names without the interop's prefixes), version 2.
+        var original = Path.Combine(_dir, "original");
+        var game = Build(original, "GameData", """
+            [assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+            namespace Game.Data {
+              public class Thing {
+                public static int Foo() => 1;
+                public static int Gone() => 2;
+                public enum Mode { A, B }
+                public class Inner { public static int I() => 5; }
+              }
+              [System.AttributeUsage(System.AttributeTargets.All)]
+              public class MarkAttribute : System.Attribute { public MarkAttribute(System.Type t, Thing.Mode m) {} }
+            }
+            namespace Game.Moved { public class Mover { public static int M() => 4; } }
+            public class GlobalThing { public static int X() => 3; }
+            """);
+        // The same game as an interop set: an Il2Cpp prefix on the assembly and namespaces, global types in Il2Cpp,
+        // Mover in another assembly, Thing.Gone stripped, version 1.
+        var interop = Path.Combine(_dir, "Interop");
+        var il2 = Build(interop, "Il2CppGameData", """
+            [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+            namespace Il2CppGame.Data {
+              public class Thing {
+                public static int Foo() => 10;
+                public enum Mode { A, B }
+                public class Inner { public static int I() => 50; }
+              }
+              [System.AttributeUsage(System.AttributeTargets.All)]
+              public class MarkAttribute : System.Attribute { public MarkAttribute(System.Type t, Thing.Mode m) { Seen = t.FullName + "/" + m; } public string Seen; }
+            }
+            namespace Il2Cpp { public class GlobalThing { public static int X() => 30; } }
+            """);
+        Build(interop, "Il2CppOther", """
+            namespace Il2CppGame.Moved { public class Mover { public static int M() => 40; } }
+            """);
+        var compat = Path.Combine(_dir, "compat");
+        Build(compat, "StoryKit.Foreign", """
+            [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+            namespace StoryKit.Foreign { public static class ForeignPaths { public static string AssemblyLocation(System.Reflection.Assembly a) => "where the mod was found"; } }
+            """);
+        File.Copy(_melon, Path.Combine(compat, "MelonLoader.dll"), true);
+
+        var mods = Path.Combine(_dir, "StoryMods", "SomeMod", "Mods");
+        var mod = Build(mods, "SomeMod", """
+            [assembly: MelonLoader.MelonInfo(typeof(SomeMod.Main), "Some Mod", "1.0.0", "someone")]
+            namespace SomeMod {
+              [Game.Data.Mark(typeof(Game.Data.Thing.Inner), Game.Data.Thing.Mode.B)]
+              public class Main : MelonLoader.MelonMod {
+                public static string Run() =>
+                  Game.Data.Thing.Foo() + "/" + GlobalThing.X() + "/" + Game.Moved.Mover.M() + "/" + Game.Data.Thing.Inner.I() + "/" + typeof(Main).Assembly.Location;
+                public static int UsesGone() => Game.Data.Thing.Gone();
+                public static string Mark() => ((Game.Data.MarkAttribute)System.Attribute.GetCustomAttribute(typeof(Main), typeof(Game.Data.MarkAttribute))) is var m && m != null ? "found" : "none";
+              }
+            }
+            """, game, _melon);
+        var plain = Build(mods, "PlainLib", "namespace L { public static class U { public static int One() => 1; } }");
+
+        var world = new ForeignWorld();
+        world.AddDir(interop, ForeignWorld.Kinds.Interop);
+        world.AddDir(compat, ForeignWorld.Kinds.Compat);
+        foreach (var p in ((AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            world.AddFile(p, ForeignWorld.Kinds.Framework);
+        world.AddFile(mod, ForeignWorld.Kinds.Library);
+
+        Ok(world.Find("Il2CppGameData")?.Kind == ForeignWorld.Kinds.Interop, "the interop set is indexed by name");
+        Ok(world.FindType("Il2CppGame.Moved.Mover")?.Name == "Il2CppOther", "types are found by full name across the set");
+
+        var outDir = Path.Combine(_dir, "cache");
+        Directory.CreateDirectory(outDir);
+        var output = Path.Combine(outDir, "SomeMod.x.dll");
+        RetargetResult r;
+        using (var rt = new ForeignRetarget(world)) r = rt.Run(mod, output);
+        Ok(r.Changed && File.Exists(output), "a mod built against the original names is rewritten");
+        var missing = string.Join("\n", r.MissingLines());
+        Ok(missing.Contains("Gone") && missing.Contains("UsesGone"), "preflight: the stripped method and what uses it: " + missing);
+        Ok(!missing.Contains("Foo") && !missing.Contains("Mover") && !missing.Contains("GlobalThing") && !missing.Contains("Inner"), "nothing else is missing: " + missing);
+
+        using (var md = ModuleDefinition.ReadModule(output))
+        {
+            var refs = md.AssemblyReferences.Select(a => a.Name).ToList();
+            Ok(refs.Contains("Il2CppGameData") && refs.Contains("Il2CppOther") && !refs.Contains("GameData"), "references move to the interop assemblies: " + string.Join(", ", refs));
+            Ok(md.AssemblyReferences.First(a => a.Name == "Il2CppGameData").Version == new Version(1, 0, 0, 0), "a reference newer than the interop is pinned to its version");
+            Ok(refs.Contains("StoryKit.Foreign"), "Assembly.Location goes through StoryKit.Foreign");
+            var types = md.GetTypeReferences().Select(t => t.FullName).ToList();
+            Ok(types.Contains("Il2CppGame.Data.Thing") && types.Contains("Il2Cpp.GlobalThing") && types.Contains("Il2CppGame.Moved.Mover") && types.Contains("Il2CppGame.Data.Thing/Inner"),
+                "type references: the Il2Cpp namespace, the global Il2Cpp namespace, a moved type, a nested type: " + string.Join(", ", types.Where(t => t.Contains("Il2Cpp"))));
+        }
+
+        // It runs: every call binds to the interop set; the stripped one fails on its own.
+        var alc = new AssemblyLoadContext("foreigntest", true);
+        alc.Resolving += (ctx, name) =>
+        {
+            foreach (var d in new[] { interop, compat })
+            {
+                var p = Path.Combine(d, name.Name + ".dll");
+                if (File.Exists(p)) return ctx.LoadFromAssemblyPath(p);
+            }
+            return null;
+        };
+        try
+        {
+            var asm = alc.LoadFromAssemblyPath(output);
+            var main = asm.GetType("SomeMod.Main");
+            var run = (string)main.GetMethod("Run").Invoke(null, null);
+            Ok(run == "10/30/40/50/where the mod was found", "the rewritten mod runs on the interop set: " + run);
+            string gone;
+            try { main.GetMethod("UsesGone").Invoke(null, null); gone = "ran"; }
+            catch (TargetInvocationException e) { gone = e.InnerException?.GetType().Name; }
+            Ok(gone == "MissingMethodException", "the stripped method fails only where it's used: " + gone);
+            var mark = main.GetCustomAttributesData().FirstOrDefault(a => a.AttributeType.Name == "MarkAttribute");
+            Ok(mark != null && (mark.ConstructorArguments[0].Value as Type)?.FullName == "Il2CppGame.Data.Thing+Inner" && mark.AttributeType.Assembly.GetName().Name == "Il2CppGameData",
+                "attribute arguments (a type, an enum) are retargeted too: " + mark?.ConstructorArguments[0].Value);
+        }
+        finally { alc.Unload(); }
+
+        var plainOut = Path.Combine(outDir, "PlainLib.x.dll");
+        RetargetResult pr;
+        using (var rt = new ForeignRetarget(world)) pr = rt.Run(plain, plainOut);
+        Ok(!pr.Changed && !File.Exists(plainOut) && !pr.MissingLines().Any(), "a DLL that needs no change isn't copied");
+
+        var k1 = ForeignRetarget.CacheKey(mod, "stamp a");
+        Ok(k1 == ForeignRetarget.CacheKey(mod, "stamp a") && k1 != ForeignRetarget.CacheKey(mod, "stamp b") && k1 != ForeignRetarget.CacheKey(plain, "stamp a"),
+            "the cache key follows the file and the stamp (kit, interop, stand-ins)");
+    }
+
+    static void Scanning()
+    {
+        var sm = Path.Combine(_dir, "scan", "StoryMods");
+        string Put(string rel, string source = null)
+        {
+            var path = Path.Combine(sm, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            if (source == null) File.Copy(Path.Combine(_dir, "classify", "SomeLibrary.dll"), path, true);
+            else File.Copy(source, path, true);
+            return path;
+        }
+        var melon = Path.Combine(_dir, "classify", "SomeMelon.dll");
+        var plugin = Path.Combine(_dir, "classify", "SomePlugin.dll");
+        Directory.CreateDirectory(Path.Combine(sm, "zille-war", "code"));
+        File.WriteAllText(Path.Combine(sm, "zille-war", "mod.json"), "{}");
+        Put("zille-war/code/Story.dll");
+        var unbound = Put("SuzerainUnbound-v1.9/SuzerainUnbound/SuzerainUnbound.dll", plugin);
+        var lib = Put("SuzerainUnbound-v1.9/SuzerainUnbound/Newtonsoft.Json.dll");
+        var mds = Put("MoreDecreeSlots/Mods/MoreDecreeSlots.dll", melon);
+        var userLib = Put("MoreDecreeSlots/UserLibs/Helper.dll");
+        var loose = Put("SkipSplash.dll", melon);
+        var packed = Put("Pack/BepInEx/plugins/P/P.dll", plugin);
+        Put("Pack/BepInEx/core/BepInEx.Core.dll");
+        Put("Pack/BepInEx/patchers/Patch.dll");
+        Put("MelonLoader/net6/MelonLoader.dll");
+        Put(".code/foreign/SomeMod.0123.dll", melon);
+        Put("UserData/Thing.dll");
+        var nat = Path.Combine(sm, "Speech", "UserLibs", "native.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(nat));
+        File.Copy(Path.Combine(_dir, "classify", "native.dll"), nat, true);
+
+        var notes = new List<string>();
+        var found = ForeignScan.Find(sm, notes);
+        var by = found.ToDictionary(f => f.Path);
+        Ok(found.Count == 7, "every mod DLL outside story mods, loaders' and caches' folders: " + string.Join(" | ", found.Select(f => ForeignScan.Rel(sm, f.Path))));
+        Ok(by.TryGetValue(unbound, out var u) && u.Kind == "bepinex" && u.Root == Path.Combine(sm, "SuzerainUnbound-v1.9"), "a release unzipped as it ships: its top folder is the root");
+        Ok(by.TryGetValue(lib, out var l) && l.Kind == "library" && l.Name == "SomeLibrary", "a library next to a plugin");
+        Ok(by.TryGetValue(mds, out var m) && m.Kind == "melonloader" && m.Root == Path.Combine(sm, "MoreDecreeSlots"), "a MelonLoader layout (Mods/): the folder holding Mods is the root");
+        Ok(by.TryGetValue(userLib, out var ul) && ul.Root == Path.Combine(sm, "MoreDecreeSlots"), "UserLibs belong to the same root");
+        Ok(by.TryGetValue(loose, out var lo) && lo.Root == sm, "a loose DLL: StoryMods is its root");
+        Ok(by.TryGetValue(packed, out var pk) && pk.Root == Path.Combine(sm, "Pack"), "a BepInEx layout: the folder holding BepInEx is the root");
+        Ok(by.TryGetValue(nat, out var n) && n.Kind == "native", "a native DLL is found for the native resolver");
+        Ok(!found.Any(f => f.Path.Contains("zille-war") || f.Path.Contains(".code") || f.Path.Contains("MelonLoader" + Path.DirectorySeparatorChar) || f.Path.Contains("core") || f.Path.Contains("UserData")),
+            "story mods, the kit's cache, loader installs and BepInEx's own folders are left alone");
+        Ok(notes.Any(x => x.Contains("patchers")) && notes.Any(x => x.Contains("MelonLoader")), "patchers and a copied MelonLoader are reported: " + string.Join(" | ", notes));
+        Ok(ForeignScan.RootOf(sm, Path.Combine(sm, "BepInEx", "plugins", "x.dll")) == sm && ForeignScan.RootOf(sm, Path.Combine(sm, "Mods", "x.dll")) == sm,
+            "BepInEx/ or Mods/ straight under StoryMods: StoryMods is the root");
+    }
+}

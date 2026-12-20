@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What the Story Kit runtime and the stand-in loaders share: the modules found under StoryMods, the log, the fence,
+       the per-mod folders, the coroutine scheduler and the game-side services (IForeignUnity) the runtime plugs in.
+       No game types, so it builds and tests without the game. -->
+  <PropertyGroup>
+    <AssemblyName>StoryKit.Foreign</AssemblyName>
+    <RootNamespace>StoryKit.Foreign</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModKit.Runtime" />
+    <InternalsVisibleTo Include="MelonLoader" />
+    <InternalsVisibleTo Include="BepInEx.Core" />
+    <InternalsVisibleTo Include="BepInEx.Unity.IL2CPP" />
+    <InternalsVisibleTo Include="CodeTest" />
+  </ItemGroup>
+</Project>

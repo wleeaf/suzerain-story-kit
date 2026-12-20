@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A stand-in for the SemanticVersioning library BepInEx 6 uses for plugin versions (BepInPlugin.Version,
+       BepInDependency.VersionRange). Written from scratch against its public signatures; npm-style ranges. -->
+  <PropertyGroup>
+    <AssemblyName>SemanticVersioning</AssemblyName>
+    <RootNamespace>SemanticVersioning</RootNamespace>
+    <AssemblyVersion>2.0.2.0</AssemblyVersion>
+    <FileVersion>2.0.2.0</FileVersion>
+    <Version>2.0.2</Version>
+  </PropertyGroup>
+</Project>

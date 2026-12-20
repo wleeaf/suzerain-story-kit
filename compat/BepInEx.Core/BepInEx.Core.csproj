@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A stand-in for BepInEx 6's core API (plugin attributes, logging, configuration files, paths), so BepInEx plugins
+       run on KitLoader unchanged. Written from scratch against the public signatures only; none of BepInEx's code.
+       It reads and writes BepInEx's .cfg format, so a plugin's shipped .cfg works as it is. -->
+  <PropertyGroup>
+    <AssemblyName>BepInEx.Core</AssemblyName>
+    <RootNamespace>BepInEx</RootNamespace>
+    <AssemblyVersion>6.0.0.0</AssemblyVersion>
+    <FileVersion>6.0.0.0</FileVersion>
+    <Version>6.0.0</Version>
+    <InformationalVersion>6.0.0 (Story Kit stand-in)</InformationalVersion>
+    <Product>BepInEx stand-in for the Suzerain Story Kit</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../StoryKit.Foreign/StoryKit.Foreign.csproj" Private="false" />
+    <ProjectReference Include="../SemanticVersioning/SemanticVersioning.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BepInEx.Unity.IL2CPP" />
+    <InternalsVisibleTo Include="CodeTest" />
+  </ItemGroup>
+</Project>

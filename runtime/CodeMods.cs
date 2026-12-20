@@ -35,13 +35,7 @@ static class CodeMods
         foreach (var m in mods.Where(m => m.CodeSources.Count > 0 || m.CodeLibraries.Count > 0))
             Entries.Add(new Entry { Mod = m });
         if (Entries.Count == 0) return;
-        StoryKit.KitCore.Game = GameBridge.Instance;
-        Story.Fragments = GameBridge.Instance;
-        Keys.Input = GameBridge.Instance;
-        Game.Window = CodeScreen.Instance;
-        Ui.View = CodeScreen.Instance;
-        StoryKit.KitCore.RuntimeError = s => Plugin.Log.Error("Story code: " + s);
-        StoryKit.KitCore.OnDisabled = (o, where, msg) => Plugin.Problems.Add(new(o.Mod.Id, "code", $"its code was switched off in this session: it failed in {where} ({msg})."));
+        WireApi();
         AssemblyLoadContext.Default.Resolving += ResolveFromCode;
         var refs = References();
         var stamp = Stamp();
@@ -55,6 +49,56 @@ static class CodeMods
                 catch (Exception x) { e.Build = new CodeCompiler.Result { Ok = false, Errors = { "the compiler failed: " + x.Message } }; }
             }
         });
+    }
+
+    static bool _wired;
+
+    /// <summary>Plugs the game in behind the API: for story mods' code, and for compat code that other loaders' mods run
+    /// through (a SuzerainModdingKit stand-in). Once.</summary>
+    internal static void WireApi()
+    {
+        if (_wired) return;
+        _wired = true;
+        StoryKit.KitCore.Game = GameBridge.Instance;
+        Story.Fragments = GameBridge.Instance;
+        Keys.Input = GameBridge.Instance;
+        Game.Window = CodeScreen.Instance;
+        Ui.View = CodeScreen.Instance;
+        StoryKit.KitCore.RuntimeError = s => Plugin.Log.Error("Story code: " + s);
+        StoryKit.KitCore.OnDisabled = (o, where, msg) =>
+        {
+            if (Foreign.TryGetValue(o, out var asm))
+            {
+                // A foreign mod's API calls failed too often: its fence switches the whole mod off.
+                StoryKit.Foreign.ForeignHost.FenceOf(asm)?.SwitchOff($"its Story Kit calls failed in {where} ({msg})");
+                return;
+            }
+            Plugin.Problems.Add(new(o.Mod.Id, "code", $"its code was switched off in this session: it failed in {where} ({msg})."));
+        };
+    }
+
+    static readonly Dictionary<Owner, Assembly> Foreign = new();
+
+    /// <summary>An assembly of another loader's mod (or a compat stand-in): it gets an owner, so API calls from it are
+    /// fenced and logged under its name.</summary>
+    internal static void Adopt(Assembly asm, string id, string name, string version, string folder)
+    {
+        if (asm == null || StoryKit.KitCore.Owners.ContainsKey(asm)) return;
+        var info = new ModInfo(id, name, version, folder);
+        var log = new ModLog((level, text) =>
+        {
+            var line = $"[{name}] {text}";
+            if (level == 2) Plugin.Log.Error(line); else if (level == 1) Plugin.Log.Warning(line); else Plugin.Log.Msg(line);
+        });
+        var owner = new Owner(info, log);
+        StoryKit.KitCore.Owners[asm] = owner;
+        Foreign[owner] = asm;
+    }
+
+    /// <summary>A foreign mod's fence switched it off: its API handlers stop too.</summary>
+    internal static void Disown(Assembly asm)
+    {
+        if (asm != null && StoryKit.KitCore.Owners.TryGetValue(asm, out var o) && Foreign.ContainsKey(o)) o.Disabled = true;
     }
 
     /// <summary>What a mod's code may use: the API, .NET, the game's code (KitLoader's interop assemblies) and the

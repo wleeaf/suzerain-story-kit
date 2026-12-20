@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A stand-in for MelonLoader 0.7's public API, so MelonLoader mods (Mods/*.dll) run on KitLoader unchanged.
+       Written from scratch against the public signatures only; none of MelonLoader's code. Its version is MelonLoader's,
+       so mods bind to it as they are. -->
+  <PropertyGroup>
+    <AssemblyName>MelonLoader</AssemblyName>
+    <RootNamespace>MelonLoader</RootNamespace>
+    <AssemblyVersion>0.7.3.0</AssemblyVersion>
+    <FileVersion>0.7.3.0</FileVersion>
+    <Version>0.7.3</Version>
+    <InformationalVersion>0.7.3 (Story Kit stand-in)</InformationalVersion>
+    <Product>MelonLoader stand-in for the Suzerain Story Kit</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../StoryKit.Foreign/StoryKit.Foreign.csproj" Private="false" />
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(KitLoaderDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(KitLoaderDir)/Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MonoMod.Utils"><HintPath>$(KitLoaderDir)/MonoMod.Utils.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="KitLoader.Api"><HintPath>$(KitLoaderDir)/KitLoader.Api.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Other loaders' mods without the game: finding them in StoryMods, telling what each DLL is, and retargeting a mod
+       built against one set of assemblies to another (this game's interop), on small assemblies it compiles itself.
+       Run: dotnet run -c Release, with keep as an argument to leave the files. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AssemblyName>ForeignTest</AssemblyName>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../runtime/ForeignWorld.cs" />
+    <Compile Include="../../runtime/ForeignRetarget.cs" />
+    <Compile Include="../../runtime/ForeignScan.cs" />
+    <!-- The version KitLoader ships in KitLoader/core. -->
+    <PackageReference Include="Mono.Cecil" Version="0.11.4" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.4.0" />
+  </ItemGroup>
+</Project>
