@@ -3,6 +3,21 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## Unreleased
+
+### For players
+
+- **War maps keep their city models after Load Last Checkpoint.** A mod's own cities on a war map showed only their
+  shadows once the game had loaded its scene again in the same session (the escape menu's Load Last Checkpoint, or a
+  save loaded after a war): the game had unloaded the models they share with its own cities. They are taken again
+  whenever that happens.
+
+### For mod makers
+
+- Playtest actions `"checkpoint": "make" | "load"` (a checkpoint as a map place's button makes one; the escape menu's
+  Load Last Checkpoint) and `"assault": "1,4"` (every war turn played by a greedy player taking those cities, to test a
+  war's difficulty). War probes give each token's model and the war configuration's combat settings.
+
 ## 0.6.0 (2026-12-20)
 
 ### For players
