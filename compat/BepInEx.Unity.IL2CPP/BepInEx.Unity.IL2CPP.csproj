@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A stand-in for BepInEx 6's IL2CPP chainloader API (BasePlugin, IL2CPPChainloader and the IL2CPP helpers), so
+       BepInEx IL2CPP plugins run on KitLoader unchanged. Written from scratch against the public signatures only. -->
+  <PropertyGroup>
+    <AssemblyName>BepInEx.Unity.IL2CPP</AssemblyName>
+    <RootNamespace>BepInEx.Unity.IL2CPP</RootNamespace>
+    <AssemblyVersion>6.0.0.0</AssemblyVersion>
+    <FileVersion>6.0.0.0</FileVersion>
+    <Version>6.0.0</Version>
+    <InformationalVersion>6.0.0 (Story Kit stand-in)</InformationalVersion>
+    <Product>BepInEx stand-in for the Suzerain Story Kit</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../StoryKit.Foreign/StoryKit.Foreign.csproj" Private="false" />
+    <ProjectReference Include="../SemanticVersioning/SemanticVersioning.csproj" Private="false" />
+    <ProjectReference Include="../BepInEx.Core/BepInEx.Core.csproj" Private="false" />
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(KitLoaderDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(KitLoaderDir)/Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(Il2CppDir)/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(Il2CppDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Il2CppDir)/UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

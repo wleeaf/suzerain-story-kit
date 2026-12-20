@@ -1,0 +1,31 @@
+<Project>
+  <!-- The stand-ins for other mod loaders (MelonLoader, BepInEx) and what they share (StoryKit.Foreign). Written from
+       scratch against the loaders' public signatures only: a mod built for the real loader binds to these by name.
+       Same reproducible settings as the runtime: the same source gives the same DLLs on any machine. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <OutputPath>bin/$(Configuration)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Members kept for mods built against older loader versions; the real loaders mark them obsolete too. -->
+    <NoWarn>$(NoWarn);CS0618;CS0612;CS0067;CS1591</NoWarn>
+    <GamePath Condition="'$(GamePath)' == ''">$(HOME)/.local/share/Steam/steamapps/common/Suzerain</GamePath>
+    <Il2CppDir Condition="'$(Il2CppDir)' == ''">$(GamePath)/KitLoader/Interop</Il2CppDir>
+    <KitLoaderDir Condition="'$(KitLoaderDir)' == ''">$(GamePath)/KitLoader/core</KitLoaderDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="0Harmony"><HintPath>$(KitLoaderDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
