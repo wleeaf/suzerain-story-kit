@@ -74,7 +74,7 @@ public static class LocalisationHooks
             catch (Exception e) { Plugin.Log.Warning("Translations: cannot write localisation-keys.txt: " + e.Message); }
         }
         Plugin.PatchLocalisation();
-        try { InterfaceHooks.Install(); } catch (Exception e) { Plugin.Log.Warning("Translations: interface texts: " + e.Message); }
+        try { InterfaceHooks.Install(modsDir); } catch (Exception e) { Plugin.Log.Warning("Translations: interface texts: " + e.Message); }
         if (Localisation.KitLanguage >= 0) InterfaceHooks.DescribeFallbacks();
         Plugin.Log.Msg($"Translations: hooked ({Localisation.ChangedCount} game record(s) and line(s) with texts the mods changed; mods' translations: " +
             string.Join(", ", Enumerable.Range(1, Localisation.LanguageCount - 1).Select(l => $"{Localisation.Name(l)} {Localisation.TranslationCount(l)}")) +

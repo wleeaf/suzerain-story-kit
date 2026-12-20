@@ -181,6 +181,12 @@ all, 10 to 16 µs a text. Texts already on screen when the mods load (the main m
 (`"+{0} per turn"` after the number is put in) are matched as a whole, so they need a `match` pattern. When a whole text isn't found and it has rich text tags or line breaks, each piece between them is looked up
 on its own: the game wraps its own words in tags (a speaker label `<uppercase>You</uppercase> :`).
 
+**Collecting interface texts.** A translator can let the game list its interface texts: with a kit language installed
+and an empty file `StoryMods/.interface-texts` (made in the last day), the kit writes every text TextMeshPro is given
+that has no interface translation and only English letters to `StoryMods/interface-texts.txt`, once each, one a line
+(line breaks as `\n`). Play through the screens to translate (menus, options, the map, the war, the endings); the file
+grows across runs. It also lists texts the game builds from parts, which then need a `match` pattern.
+
 **Right to left.** `"direction": "rtl"` (Arabic, Persian, Urdu, Hebrew): TextMeshPro neither joins Arabic letters nor
 orders mixed text, but it can lay a text out from the right. For every text with right-to-left letters the kit turns on
 the component's right-to-left layout (`isRightToLeftText`), aligns it right where it was aligned left, and sets its

@@ -20,6 +20,10 @@ namespace ModKit.Runtime;
 /// needed) and are put first in the fallbacks of every font asset the game uses, so a letter the game's font lacks is
 /// taken from them before the game's own fallbacks.</item>
 /// </list>
+/// For translators: a file StoryMods/.interface-texts (made in the last day) hooks the interface even when the kit
+/// language has no interface texts yet, and writes every text it is asked for that has no interface translation and
+/// only English letters (a text with accented letters or another script is taken as translated already), once, to StoryMods/interface-texts.txt (one text a line, line breaks as \n), so a
+/// translation can collect the game's menus, buttons and labels by playing.
 /// Hooked only when a kit language is shown. Its cost is counted and written to the log once a minute while texts
 /// change (texts looked at, translated, time spent).
 /// </summary>
@@ -37,15 +41,29 @@ public static class InterfaceHooks
     static readonly List<TMP_FontAsset> _modFonts = new();
     static bool _fontsMade;
     static long _seen, _translated, _ticks, _lastSay = Stopwatch.GetTimestamp();
+    static StreamWriter _collect;
+    static readonly HashSet<string> _collected = new(StringComparer.Ordinal);
 
-    public static void Install()
+    public static void Install(string modsDir = null)
     {
         if (_installed || Localisation.KitLanguage < 0) return;
         _lang = Localisation.KitLanguage;
         _info = Localisation.InfoOf(_lang);
         _rtl = _info?.RightToLeft == true;
         _shape = _rtl && _info.KitShapes;
-        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && Localisation.FontFiles.Count == 0) return;
+        var flag = modsDir == null ? null : Path.Combine(modsDir, ".interface-texts");
+        if (flag != null && File.Exists(flag) && DateTime.Now - File.GetLastWriteTime(flag) < TimeSpan.FromDays(1))
+        {
+            var path = Path.Combine(modsDir, "interface-texts.txt");
+            try
+            {
+                if (File.Exists(path)) foreach (var l in File.ReadAllLines(path)) _collected.Add(l);
+                _collect = new StreamWriter(path, true) { AutoFlush = true };
+                Plugin.Log.Msg($"Translations: collecting untranslated interface texts in interface-texts.txt ({_collected.Count} already there).");
+            }
+            catch (Exception e) { Plugin.Log.Warning("Translations: cannot write interface-texts.txt: " + e.Message); }
+        }
+        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && Localisation.FontFiles.Count == 0 && _collect == null) return;
         _installed = true;
         Plugin.PatchInterface();
         Plugin.Log.Msg($"Translations: {Localisation.Name(_lang)} on screen: {Localisation.InterfaceCount(_lang)} interface text(s)" +
@@ -118,6 +136,7 @@ public static class InterfaceHooks
         _seen++;
         var ui = Localisation.Interface(_lang, text);
         if (ui != null) { _translated++; text = ui; }
+        else if (_collect != null) Collect(text);
         if (_shape && RightToLeft.Has(text))
         {
             if (!_shaped.TryGetValue(text, out var s))
@@ -130,6 +149,22 @@ public static class InterfaceHooks
             text = s;
         }
         return text;
+    }
+
+    /// <summary>An interface text without a translation, for interface-texts.txt: letters, all of them English.</summary>
+    static void Collect(string text)
+    {
+        if (text.Length > 400) return;
+        bool latin = false;
+        foreach (var c in text)
+        {
+            if (char.IsLetter(c) && c > 0x7F) return; // accented or another script: already translated, or a name
+            if (char.IsLetter(c)) latin = true;
+        }
+        if (!latin) return;
+        var line = text.Replace("\r", "").Replace("\n", "\\n");
+        if (!_collected.Add(line)) return;
+        try { _collect.WriteLine(line); } catch { _collect = null; }
     }
 
     static void Direction(TMP_Text t, string text)
