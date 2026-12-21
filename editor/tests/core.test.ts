@@ -1008,6 +1008,13 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
       ok(one.c.errors.length === 0 && one.said.includes('Extra.') && !one.said.includes(old), `lines added ${name} a line taken out play: ` + JSON.stringify(one.said) + one.c.errors.join(' / '));
       ok(JSON.stringify(one.said) === JSON.stringify(two.said) && one.order.join() === '2,1' && two.order.join() === '1,2', `${name}: the same whichever edit was made first`);
     }
+    // The same with the two edits in two items: the added lines' edit goes out first.
+    for (const extra of [added('after', 'Extra.'), added('before', 'Extra.')]) {
+      const m = editMod([hide]), first = m.items.find(i => i.type === 'convedit')!;
+      m.items.push({ ...structuredClone(first), id: 'second', key: first.key + '_2', edits: [extra] });
+      const c2 = compile(m, ix, dxf), ids = c2.files._ConversationEdits.items.map((o: any) => o.id);
+      ok(c2.errors.length === 0 && ids.join() === `${first.key}_2/1,${first.key}/1`, `lines added ${extra.op} a line another item takes out go out first: ` + ids.join() + c2.errors.join(' / '));
+    }
     const words = at('text', 'L3', { id: 'w', text: 'New words.', rule: 'TestMod.Met == true' });
     const w = played([words, added('after', 'Extra.')], { 'TestMod.Met': true });
     ok(w.said.join('|').includes('New words.|Extra.'), 'lines added after new words with a rule play after them: ' + JSON.stringify(w.said));

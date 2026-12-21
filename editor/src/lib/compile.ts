@@ -15,6 +15,7 @@ import { langFiles, languageName, modTexts } from './translations.ts';
 import { fitProblem, imageKey, sameFile } from './images.ts';
 import { AUDIO_USE, LOOP_SUFFIX, WARN_AUDIO_BYTES, megabytes, withoutFiles } from './audio.ts';
 import { withModUnits } from './types/unittype.ts';
+import { bypassLast, editIndex } from './types/convedit.ts';
 import { parseTurnAnchor } from './types/turn.ts';
 import { hash48, withModCharacters } from './ids.ts';
 import { itemIs, itemType, newRecordFile } from './recordkinds.ts';
@@ -949,6 +950,11 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
     const seen = new Set<string>();
     const values = a.values.filter(v => { const k = typeof v === 'string' ? v : JSON.stringify(v); return !seen.has(k) && !!seen.add(k); });
     add(a.file, { NameInDatabase: a.name, $patch: true, [a.group]: { $append: { [a.field]: values } } });
+  }
+  // Two items may edit the same line of a game conversation: what one adds at a line plays though another takes it out.
+  if (files._ConversationEdits) {
+    const editsOf = new Map(mod.items.filter(i => i.type === 'convedit').map(i => [i.key, i.edits as { op: string }[]]));
+    files._ConversationEdits.items = bypassLast(files._ConversationEdits.items, op => editsOf.get(op.id.slice(0, op.id.lastIndexOf('/')))?.[editIndex(op)]?.op === 'before');
   }
   // Scene orders within a step, of conversations and items.
   // A conversation's order holds for every time it comes up.

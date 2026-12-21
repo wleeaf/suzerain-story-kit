@@ -350,7 +350,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     if (goesTo && op.to?.id && !nodes.some(n => n.OutputPins.some((p: any) => p.NextNodeIds.includes('$to')))) delete op.to;
     ops.push(op);
   });
-  return bypassLast(beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); }), item.edits as ConvEdit[]);
+  return bypassLast(beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); }), op => item.edits[editIndex(op)]?.op === 'before');
 }
 
 /** The edit's place in its item (op ids are "<item key>/<edit number>"). */
@@ -396,9 +396,10 @@ const WAYS_ON = new Set(['insertAfter', 'addScene', 'addChanges', 'redirect', 'r
  * followed the line when the runtime applied it. Lines, changes or options put after the line by a later edit would
  * not play on that way (added lines after a line taken out never played), nor lines a later edit adds before it. So
  * these edits are applied after the last edit that changes the line's way on, or adds lines before it. Among themselves
- * they keep the order the writer gave them, which decides whose rule comes first.
+ * they keep the order the writer gave them, which decides whose rule comes first. It runs over an item's edits, and over
+ * the mod's (compile.ts): two items may edit the same line.
  */
-export function bypassLast(ops: EditOp[], edits: ConvEdit[]): EditOp[] {
+export function bypassLast(ops: EditOp[], addsBefore: (op: EditOp) => boolean): EditOp[] {
   const has = (op: EditOp, key: 'copy' | 'next') => (op.nodes ?? []).some((n: any) => key === 'copy' ? n.$copyOf === '$anchor' : (n.OutputPins ?? []).some((p: any) => (p.NextNodeIds ?? []).includes('$next')));
   const passes = (op: EditOp) => RELINKS.has(op.op) && has(op, 'next');
   let out = ops;
@@ -406,7 +407,7 @@ export function bypassLast(ops: EditOp[], edits: ConvEdit[]): EditOp[] {
     const mine = out.filter(o => o.anchor === id && passes(o));
     const copies = mine.some(o => has(o, 'copy'));
     const first = (o: EditOp) => o.also?.some(a => a.id === id) || (o.anchor === id && (WAYS_ON.has(o.op) || (o.op === 'addOption' && !!o.after)
-      || (o.op === 'gate' && edits[editIndex(o)]?.op === 'before')
+      || (o.op === 'gate' && addsBefore(o))
       // (a copy of the line starts as the line is by then: its button, its stage directions)
       || (copies && (o.op === 'setCode' || (o.op === 'replaceText' && !o.nodes?.length)))));
     const last = out.findLastIndex(first);
