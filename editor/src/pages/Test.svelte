@@ -281,6 +281,7 @@
   .callout p { margin: .3rem 0; }
   table { margin: .9rem 0; }
   td:first-child { font-weight: 600; }
+  th, td { overflow-wrap: anywhere; }
   .callout ul { margin: .35rem 0 0; padding-left: 1.1rem; }
   .body > ul { padding-left: 1.2rem; }
   .body > ul li { margin: .3rem 0; }

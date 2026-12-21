@@ -3,12 +3,15 @@
   // each English text. Kept by the English it translates, so rewriting a text leaves its old translation unused (listed
   // at the end, to copy or remove) and the player reads the new English until it is translated again.
   import { app, build } from '../lib/state.svelte.ts';
-  import { LANGUAGES, type ModText } from '../lib/translations.ts';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { LANGUAGES, textsToShow, type ModText } from '../lib/translations.ts';
   import { fpText } from '../lib/fingerprint.ts';
   import DocHead from './DocHead.svelte';
 
   let lang = $state(LANGUAGES[0][0]);
   let onlyMissing = $state(false);
+  /** Texts translated since "Only texts without a translation" was ticked (or the language picked): they stay in sight. */
+  const kept = new SvelteSet<string>();
   const texts: ModText[] = $derived(build.out?.texts ?? []);
   /** One row per English text (the same words in two places share a translation), in the order of the mod. */
   const rows = $derived.by(() => {
@@ -22,7 +25,7 @@
   });
   const table = $derived(app.mod.lang?.[lang] ?? {});
   const done = $derived(rows.filter(r => (table[r.english] ?? '').trim()).length);
-  const shown = $derived(onlyMissing ? rows.filter(r => !(table[r.english] ?? '').trim()) : rows);
+  const shown = $derived(textsToShow(rows, table, onlyMissing, kept));
   /** Groups in order, each with its rows. */
   const groups = $derived.by(() => {
     const g = new Map<string, typeof rows>();
@@ -33,6 +36,7 @@
   const unused = $derived(Object.entries(table).filter(([en, tr]) => tr.trim() && !current.has(fpText(en))));
 
   function set(english: string, value: string) {
+    if (onlyMissing) kept.add(english);
     const all = (app.mod.lang ??= {});
     const t = (all[lang] ??= {});
     if (value.trim()) t[english] = value; else delete t[english];
@@ -50,10 +54,10 @@
 
   <div class="bar">
     <label class="box"><span>Language</span>
-      <select bind:value={lang}>
+      <select bind:value={() => lang, v => { lang = v; kept.clear(); }}>
         {#each LANGUAGES as [k, name]}<option value={k}>{name}{count(k) ? ` · ${count(k)} translated` : ''}</option>{/each}
       </select></label>
-    <label class="check"><input type="checkbox" bind:checked={onlyMissing} /> Only texts without a translation</label>
+    <label class="check"><input type="checkbox" bind:checked={() => onlyMissing, v => { onlyMissing = v; kept.clear(); }} /> Only texts without a translation</label>
     <p class="sum">{done} of {rows.length} text{rows.length === 1 ? '' : 's'} translated</p>
   </div>
 
@@ -98,12 +102,12 @@
   .sum { margin: 0 0 .55rem auto; color: var(--muted); font-size: .92rem; }
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; }
   .rows { display: flex; flex-direction: column; gap: .55rem; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; align-items: start; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-  .row.old { grid-template-columns: 1fr 1fr auto; }
-  .en, .was { white-space: pre-wrap; line-height: 1.45; font-size: .95rem; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .8rem; align-items: start; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .row.old { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .en, .was { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: .95rem; }
   .en { color: var(--text-2, var(--text)); }
   .was { color: var(--muted); }
   textarea { width: 100%; resize: vertical; font: inherit; line-height: 1.45; }
   .note { color: var(--muted); font-size: .92rem; }
-  @media (max-width: 700px) { .row, .row.old { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .row, .row.old { grid-template-columns: minmax(0, 1fr); } }
 </style>
