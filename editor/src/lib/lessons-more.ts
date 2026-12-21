@@ -846,19 +846,19 @@ export const MORE_LESSONS: Lesson[] = [
     minutes: 7,
     summary: 'Add lines, options and scenes to a game conversation, or show, hide and replace its lines, only while your rule holds if you like.',
     body: [
-      { p: 'A **game conversation edit** changes one of the game’s conversations without copying it. You see the conversation as a numbered script, like your own conversations; click a line, and the inspector on the right lists the edits you can attach to it.' },
+      { p: 'A **game conversation edit** changes one of the game’s conversations without copying it. You see the conversation as a numbered script, in parts: each part plays straight through, and a long branch has a part of its own (a row like **→ Part 4** says where the conversation goes on; click it to go there). Click a line, and the common edits are right under it; **More…** lists the rest.' },
       { terms: [
         ['Add lines after', 'New lines play right after the line. After an “Only if” step, pick where: where it holds, or where it doesn’t.'],
         ['Add lines before', 'New lines play just before the line, the “Only if” step or the step, then the game goes on with it.'],
         ['Add an option', 'A new answer in one of the game’s menus. Click one of its answers (the rows that say **You**): every menu that offers that answer gets yours too, on whichever path the player came. Or click the line just before a menu, and add more lines whose menus get it.'],
         ['Add a scene', 'A whole new scene, with its own lines and choices, after the line.'],
-        ['Only if / hide', 'The line plays only while a rule is true, or is skipped while it is true.'],
-        ['Replace the text', 'The line says something else.'],
+        ['Only if / take it out', 'The line plays only while a rule is true, or is skipped (while a rule is true, if you give one).'],
+        ['Change the words', 'The line says something else. You write it in the line itself; the game’s words are crossed out under yours.'],
       ] },
       { steps: [
         'Connect the dialogue index first (Set up, step 3).',
         'In the left menu, under **Make something**, open **Game edits** and click **Game conversation edit** and pick a conversation by its title. Remember a line but not its conversation? Type a few of its words under **Or find a line**.',
-        'Click a line of the script, then an edit in the inspector. The edit appears under the line as **E1**, **E2**…; the lines it adds are written there, numbered **E1.1**, **E1.2**…, in the same table and inspector as your own conversations.',
+        'Click a line of the script, then what to do with it. New words show in the line itself; the lines you add are written right under it, marked **+**, the same way as in your own conversations. Each edit is numbered (**E1**, **E2**…) at the right of its line, and listed under the script.',
       ] },
       { tip: 'Each edit remembers the line it is attached to. If a game update changes that line, the game skips your edit and the load report says so, instead of breaking the scene.' },
       { h: 'Only in your story' },

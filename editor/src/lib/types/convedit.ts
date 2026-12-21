@@ -60,8 +60,8 @@ export const STAGE_USE = 'stage-directions';
 export const isStageCall = (c: string) => /^[A-Za-z_][\w.]*\s*\([\s\S]*\)$/.test(c.trim());
 
 export const EDIT_LABELS: Record<ConvEditOp, string> = {
-  after: 'Add lines after this', before: 'Add lines before this', option: 'Add an option to this menu', menuoption: 'Add an option to the menu after this', only: 'Show only if…', text: 'Replace the text',
-  changes: 'Add changes', hide: 'Hide', goto: 'Continue to…', scene: 'Add a scene after this',
+  after: 'Add lines after', before: 'Add lines before', option: 'Add an option beside this one', menuoption: 'Add an option to the menu below', only: 'Show only if…', text: 'Change the words',
+  changes: 'Add changes', hide: 'Take it out', goto: 'Continue to…', scene: 'Add a scene after this',
   code: 'Change it', alsodo: 'Also do…', alsoif: 'Also only if…', either: 'Or if…', remove: 'Remove it',
   retarget: 'Change where it leads', link: 'Add a way on', unlink: 'Remove a way on',
   stage: 'Change the stage directions', alsostage: 'Add stage directions', unstage: 'Remove a stage direction',

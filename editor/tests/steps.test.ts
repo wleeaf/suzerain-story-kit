@@ -2,7 +2,10 @@
 // (lib/steps.ts): up and down past the step beside it, out of an option or a branch at its top or bottom (into the one
 // beside it, else above or below what holds it), options reordered, copies with ids of their own.
 import { newLine, newChoice, newIf, type Block } from '../src/lib/model.ts';
-import { locate, canMove, moveStep, moveOption, copyStep, flat, stepLabel } from '../src/lib/steps.ts';
+import { locate, canMove, moveStep, moveOption, copyStep, flat, stepLabel, lineNumbers, sectionOrder } from '../src/lib/steps.ts';
+import { newGoto, newSection } from '../src/lib/model.ts';
+import { scriptRows } from '../src/lib/script.ts';
+import type { FlowGraph, FlowNode } from '../src/lib/compile.ts';
 
 let fails = 0, passes = 0;
 function ok(cond: unknown, what: string) { if (cond) passes++; else { fails++; console.error('FAIL ' + what); } }
@@ -74,6 +77,54 @@ function mv(body: Block[], t: string, d: number) { const f = locate(body, [], id
   k.t === 'choice' && (k.options[0].menu = 'changed');
   ok(c.options[0].menu === 'A', 'changing the copy leaves the original');
   ok(stepLabel(line('“Romus. The treasury is thin. My family could lend.”')).startsWith('“Romus. The treasury') && stepLabel(c) === 'Choice', `labels: ${stepLabel(line('“Romus. The treasury is thin.”'))}`);
+}
+
+// Line numbers in reading order, and sections in the order a reader meets them.
+{
+  const { body } = script();
+  const n = lineNumbers([body]);
+  const byText = (t: string) => { let id = ''; const walk = (bs: Block[]) => bs.forEach(b => { if (b.t === 'line' && b.text === t) id = b.id; if (b.t === 'choice') b.options.forEach(o => walk(o.body)); if (b.t === 'if') { walk(b.then); walk(b.else); } }); walk(body); return n.get(id); };
+  ok(['one', 'a1', 'a2', 'b1', 't1', 'e1', 'four'].map(byText).join() === '1,2,3,4,5,6,7', 'lines are numbered 1, 2, 3… in reading order: ' + ['one', 'a1', 'a2', 'b1', 't1', 'e1', 'four'].map(byText).join());
+  const s1 = newSection('Late', [line('late')]), s2 = newSection('Early', [line('early'), newGoto('')]), s3 = newSection('Unused', [line('x')]);
+  (s2.body[1] as Extract<Block, { t: 'goto' }>).to = s1.id;
+  const main = [line('start'), newGoto(s2.id)];
+  ok(sectionOrder(main, [s1, s2, s3]).join() === '1,0,2', 'sections: the one the script goes on at first, then the one it goes on at, then unused ones');
+}
+
+// A game conversation in parts: branches that meet only at the end don't sink the script ever deeper.
+{
+  const nodes: Record<string, FlowNode> = {};
+  const P = 'PLAYER', V = 'VINA';
+  let y = 0;
+  const node = (Id: string, type: string, outs: string[][], extra: Partial<FlowNode> = {}) =>
+    (nodes[Id] = { Id, type, Parent: 'D', IsStartNode: false, IsExitNode: false, OutputPins: outs.map(o => ({ NextNodeIds: o })), Position: { x: 0, y: y++ }, ...extra });
+  const say = (Id: string, who: string, text: string, next: string[]) => node(Id, 'FlowDialogueFragment', [next], { Speaker: who, Text: text });
+  nodes.D = { Id: 'D', type: 'FlowDialogue', Parent: '', IsStartNode: false, IsExitNode: false, OutputPins: [{ NextNodeIds: [] }], Position: { x: 0, y: 0 } };
+  // L1, then a menu A/B/C; A and B have a short reply and meet at L2; C goes a long way (8 lines) and meets at END.
+  // L2, then a rule: when it holds, a long run to END; otherwise END straight away.
+  say('L1', V, 'Hello.', ['A', 'B', 'C']); nodes.L1.IsStartNode = true;
+  say('A', P, 'Yes.', ['RA']); say('RA', V, 'Good.', ['L2']);
+  say('B', P, 'No.', ['RB']); say('RB', V, 'Pity.', ['L2']);
+  say('C', P, 'Tell me more.', ['C1']);
+  for (let i = 1; i <= 8; i++) say('C' + i, V, 'More ' + i, [i < 8 ? 'C' + (i + 1) : 'END']);
+  say('L2', V, 'Anyway.', ['K']);
+  node('K', 'FlowCondition', [['K1'], ['END']], { Expression: 'X.Y == true' });
+  for (let i = 1; i <= 7; i++) say('K' + i, V, 'Rule ' + i, [i < 7 ? 'K' + (i + 1) : 'END']);
+  say('END', V, 'Bye.', []); nodes.END.IsExitNode = true;
+  const g: FlowGraph = { dialogueId: 'D', start: 'D', nodes, players: [P] };
+  const rows = scriptRows(g);
+  const show = rows.map(r => `${'  '.repeat(r.depth)}${r.kind}${r.part ? ' ' + r.part : ''}${r.text ? ' ' + r.text : ''}`).join('\n');
+  ok(Math.max(...rows.map(r => r.depth)) <= 2, 'the script stays shallow:\n' + show);
+  ok(rows.filter(r => r.kind === 'line' || r.kind === 'option').map(r => r.no).join() === Array.from({ length: rows.filter(r => r.kind === 'line' || r.kind === 'option').length }, (_, i) => i + 1).join(), 'lines and options are numbered in the order shown');
+  const iA = rows.findIndex(r => r.text === 'Good.'), iL2 = rows.findIndex(r => r.text === 'Anyway.');
+  ok(rows[iA].depth === 2 && rows.slice(iA + 1, iL2).every(r => r.kind !== 'part'), 'a short reply sits under its option: ' + rows[iA].depth);
+  const c = rows.findIndex(r => r.text === 'Tell me more.');
+  ok(rows[c + 1]?.kind === 'goto' && !!rows[c + 1].part, 'a long branch is a part of its own, pointed to from its option');
+  const partC = rows.findIndex(r => r.kind === 'part' && r.part === rows[c + 1].part);
+  ok(partC > iL2 && rows[partC + 1]?.text === 'More 1' && rows[partC + 1].depth === 0, 'and comes after the main line of the scene, unindented');
+  const end = rows.findIndex(r => r.text === 'Bye.');
+  ok(end > rows.findIndex(r => r.text === 'Rule 7') && end > rows.findIndex(r => r.text === 'More 8') && rows[end - 1]?.kind === 'part', 'where everything meets is last, a part of its own');
+  ok(rows.filter(r => r.id === 'END').length === 1 && rows.filter(r => r.kind === 'line' && r.id).length === new Set(rows.filter(r => r.kind === 'line').map(r => r.id)).size, 'no line is shown twice');
 }
 
 console.log(`steps: ${passes} passed, ${fails} failed`);

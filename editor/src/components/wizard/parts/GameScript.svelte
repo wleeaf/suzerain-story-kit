@@ -1,7 +1,7 @@
 <script lang="ts">
   import { callLabel } from '../../../lib/convtable.ts';
-  // One of the game's conversations as a script to pick from: its lines and the player's answers in order, indented
-  // under the menus and rules that lead to them, with a box to find a line by its words. Clicking a line (or an answer)
+  // One of the game's conversations as a script to pick from: its lines and the player's answers in order, in parts
+  // (lib/script.ts), with a box to find a line by its words. Clicking a line (or an answer)
   // picks it. `can` limits what can be picked (the answers of a menu, say); the rest is shown, dimmed.
   import { app } from '../../../lib/state.svelte.ts';
   import { dxConversation, dxGraph, type DxFile } from '../../../lib/dialogue.ts';
@@ -14,7 +14,7 @@
     dx: DxFile; conversation: string; picked: string; can?: (r: Row) => boolean; label?: string;
   } = $props();
   const conv = $derived(dxConversation(dx, conversation));
-  const rows = $derived(conv?.root ? scriptRows(dxGraph(dx, conv), 4000) : []);
+  const rows = $derived(conv?.root ? scriptRows(dxGraph(dx, conv), 20000) : []);
   const names = $derived(new Map([...(app.index?.entities.CharacterData ?? []), ...modCharacters(app.mod)].map(c => [c.id, c.player ? 'You' : (c.title || c.name)])));
   let find = $state(''), count = $state(200);
   const shown = $derived.by(() => {
@@ -34,11 +34,12 @@
         <button class="ln" class:on={picked === r.id} class:opt={r.kind === 'option'} disabled={!can(r)} aria-pressed={picked === r.id} onclick={() => (picked = r.id)}>
           <span class="no">{r.no}</span><span class="who">{r.kind === 'option' ? 'You' : names.get(r.speaker ?? '') ?? '—'}</span><span class="t">{said(r)}</span>
         </button>
-      {:else if r.kind === 'menu'}<span class="meta">The player picks an answer:</span>
+      {:else if r.kind === 'menu'}<span class="meta">The player chooses:</span>
       {:else if r.kind === 'if'}<span class="meta">Only if {describeCondition(r.code ?? '', friendly, callLabel)}</span>
       {:else if r.kind === 'else'}<span class="meta">Otherwise</span>
       {:else if r.kind === 'end'}<span class="meta">The conversation ends.</span>
-      {:else if r.kind === 'goto'}<span class="meta">Goes on further up.</span>
+      {:else if r.kind === 'goto'}<span class="meta">{r.part ? `→ Part ${r.part}` : '→ the same answer as above'}</span>
+      {:else if r.kind === 'part'}<span class="meta part">Part {r.part}</span>
       {/if}
     </li>
   {/each}
@@ -61,6 +62,7 @@
   .opt .who { color: var(--accent-2); }
   .t { min-width: 0; overflow-wrap: anywhere; }
   .meta { display: block; padding: 3px 8px 3px calc(2rem + 16px); color: var(--muted); font-size: .9rem; font-style: italic; }
+  .meta.part { font-style: normal; font-weight: 600; color: var(--text-2); padding-top: 10px; border-top: 1px solid var(--line-2); margin-top: 4px; }
   .none { color: var(--muted); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @media (max-width: 600px) { .ln { grid-template-columns: 1.6rem 1fr; } .ln .t { grid-column: 2; } .meta { padding-left: calc(1.6rem + 16px); } }
