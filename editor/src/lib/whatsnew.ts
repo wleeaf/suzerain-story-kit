@@ -9,6 +9,17 @@ export interface Release { version: string; players: string[]; writers: string[]
 
 export const RELEASES: Release[] = [
   {
+    version: '0.6.1',
+    players: [
+      'War maps keep their cities after Load Last Checkpoint: a mod’s cities no longer turn into bare shadows, and the map keeps following the cities you take.',
+      'A mod’s own soldiers get the mountain and fort bonuses the game gives its own.',
+    ],
+    writers: [
+      'Translators can collect the game’s menus, buttons and labels by playing: put an empty file named .interface-texts into StoryMods, and the kit lists every interface text your translation doesn’t cover yet in interface-texts.txt.',
+      'War playtests are repeatable (seeded dice) and can script a war turn by turn: deployment, moves, air strikes, air support and checkpoints.',
+    ],
+  },
+  {
     version: '0.6.0',
     players: [
       'Mods made for MelonLoader, BepInEx and the Suzerain Modding Kit run as they are: put the mod’s files into StoryMods and start the game. Don’t install MelonLoader or BepInEx; the kit stands in for them.',

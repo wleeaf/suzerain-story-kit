@@ -3,7 +3,7 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
-## Unreleased
+## 0.6.1 (2026-12-21)
 
 ### For players
 
@@ -37,6 +37,10 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   does now, and probes say when each is ready (`playerAir`).
 - Playtest action `"place": ["LandUnit_Special_HouseAzaro>80", ...]` at `"deploy P"`: those units are deployed on
   those tiles first, the rest as before.
+- **Collecting a translation's interface texts.** With a kit language installed and an empty
+  `StoryMods/.interface-texts`, the kit writes every interface text (menus, buttons, labels) that has no translation
+  yet to `StoryMods/interface-texts.txt`, once each, so a translator can gather them by playing
+  ([mod-format.md](docs/mod-format.md#languages-the-game-doesnt-have-story-kit-050)).
 - War probes also give each token's current attack and defence (supply included), `playerActions` (what each of the
   player's units can do now, to which tile: the moves an `"order"` can give), and `terrain` (the mountain and fort
   bonuses the game finds for each mod unit type and for its base).
