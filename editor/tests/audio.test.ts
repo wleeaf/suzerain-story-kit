@@ -61,6 +61,9 @@ function project(): Mod {
   ok(a === 'theme' && b === 'theme_2' && l === 'theme_Loop' && s === 'Bell', 'files get free names: ' + [a, b, l, s].join(','));
   ok(m.audio!.map(x => x.name).join(',') === 'Bell,theme,theme_2,theme_Loop', 'listed by name');
   ok(addAudio(m, 'theme.ogg', TONE, true) === 'theme' && m.audio!.length === 4, 'replacing a file keeps its name');
+  // the game runs on Windows, where theme.ogg and Theme.ogg are one file
+  const caps = project();
+  ok([addAudio(caps, 'theme.ogg', TONE), addAudio(caps, 'Theme.ogg', TONE), addAudio(caps, 'THEME.ogg', TONE, true)].join(',') === 'theme,Theme_2,theme', 'names that differ only in capitals are one name: ' + caps.audio!.map(x => x.name));
   let threw = ''; try { addAudio(m, 'song.mp3', new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0])); } catch (e: any) { threw = e.message; }
   ok(/“song.mp3” is an MP3/.test(threw) && m.audio!.length === 4, 'a refused file is not added: ' + threw);
   ok(loopOf(m, 'theme_Loop') === 'theme' && loopOf(m, 'theme') === null && loopOf(m, 'other_Loop') === null, 'a loop part goes with its track');

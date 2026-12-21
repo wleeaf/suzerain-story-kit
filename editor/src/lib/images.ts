@@ -38,13 +38,16 @@ export function fromBase64(s: string): Uint8Array {
   return b;
 }
 
+/** Whether two names are one file on Windows, where the game runs: compared without case. */
+export const sameFile = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /** Adds a PNG file to the mod under a free name; returns its name, or throws a plain reason. */
 export function addImage(mod: Mod, fileName: string, bytes: Uint8Array): string {
   const size = pngSize(bytes);
   if (typeof size === 'string') throw new Error(`“${fileName}” ${size}`);
   const base = imageName(fileName);
   let name = base;
-  for (let n = 2; mod.images.some(i => i.name === name); n++) name = `${base}_${n}`;
+  for (let n = 2; mod.images.some(i => sameFile(i.name, name)); n++) name = `${base}_${n}`;
   mod.images.push({ name, w: size.w, h: size.h, data: toBase64(bytes) });
   return name;
 }

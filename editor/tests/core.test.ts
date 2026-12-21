@@ -1729,6 +1729,17 @@ if (needIndex('Pictures: uploaded PNGs, a newspaper of the mod, a picture in an 
   const am = sampleMod();
   const added = addImage(am, 'havas bridge.png', fromBase64(artImage('havas_bridge').data));
   ok(added === 'havas_bridge_2' && am.images.length === 5, 'an upload with a name in use gets a free one');
+  ok(addImage(am, 'Havas Bridge.png', fromBase64(artImage('havas_bridge').data)) === 'Havas_Bridge_3', 'names that differ only in capitals are one name (the game runs on Windows)');
+  am.images.pop();
+  {
+    // an older project with both: each keeps its own file, and what shows it follows
+    const old = sampleMod(), art = old.items.find(i => i.type === 'news' && i.picture)!;
+    old.images.push({ ...old.images.find(i => i.name === art.picture)!, name: art.picture.toUpperCase(), data: 'AAAA' });
+    const was = art.picture; art.picture = was.toUpperCase();
+    const oo = compile(old, ix), names = Object.keys(oo.images);
+    ok(names.includes(was) && names.includes(was.toUpperCase() + '_2') && !names.includes(was.toUpperCase()) && oo.images[was.toUpperCase() + '_2'] === 'AAAA', 'two pictures whose names differ only in capitals go out as two files: ' + names);
+    ok(JSON.stringify([oo.files, oo.kit]).includes(`mod:${old.id}/${was.toUpperCase()}_2"`) && !JSON.stringify([oo.files, oo.kit]).includes(`mod:${old.id}/${was.toUpperCase()}"`) && !oo.errors.length, 'and the article shows its own: ' + oo.errors);
+  }
   let refused = '';
   try { addImage(am, 'notes.png', new TextEncoder().encode('hello')); } catch (e: any) { refused = e.message; }
   ok(refused.includes('isn’t a PNG'), 'a file that isn’t a PNG is refused: ' + refused);

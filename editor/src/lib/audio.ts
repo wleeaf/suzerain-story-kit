@@ -4,7 +4,7 @@
 // loop part is the file named like it with "_Loop" (theme and theme_Loop); a track without one loops whole.
 import type { Mod, ModAudio } from './model.ts';
 import type { PickOption } from './pick.ts';
-import { toBase64 } from './images.ts';
+import { sameFile, toBase64 } from './images.ts';
 
 /** The largest file the runtime takes (AudioKit.MaxBytes), and the size above which the editor warns. */
 export const MAX_AUDIO_BYTES = 64 << 20;
@@ -87,8 +87,8 @@ export function addAudio(mod: Mod, fileName: string, bytes: Uint8Array, replace 
   const list = (mod.audio ??= []);
   const base = audioName(fileName);
   let name = base;
-  if (replace) { const i = list.findIndex(a => a.name === name); if (i >= 0) list.splice(i, 1); }
-  for (let n = 2; list.some(a => a.name === name); n++) name = `${base}_${n}`;
+  if (replace) { const i = list.findIndex(a => sameFile(a.name, name)); if (i >= 0) name = list.splice(i, 1)[0].name; }
+  for (let n = 2; list.some(a => sameFile(a.name, name)); n++) name = `${base}_${n}`;
   list.push({ name, ext: info.ext, channels: info.channels, rate: info.rate, secs: Math.round(info.secs * 100) / 100, bytes: bytes.length, data: toBase64(bytes) });
   list.sort((a, b) => a.name.localeCompare(b.name));
   return name;
