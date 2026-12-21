@@ -36,7 +36,7 @@ export interface Row {
   part?: number;
   /** Added or attached to by an edit (its number), in the "after your edits" view. */
   edit?: number;
-  /** The node ends the conversation. */
+  /** The conversation ends after it (an exit inside a box only leaves the box, when something follows it). */
   exit?: boolean;
   /** A hub or link (with `hubs`): how many ways on it has. */
   ways?: number;
@@ -263,7 +263,7 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
     shown.add(id);
     switch (n.type) {
       case 'FlowDialogueFragment':
-        return push({ id, kind: isOption(n) ? 'option' : 'line', depth, no: ++no, speaker: n.Speaker, text: n.Text, menu: buttonText(n.MenuText, n.Text), stage: n.StageDirections || undefined, edit: edit(id), exit: n.IsExitNode });
+        return push({ id, kind: isOption(n) ? 'option' : 'line', depth, no: ++no, speaker: n.Speaker, text: n.Text, menu: buttonText(n.MenuText, n.Text), stage: n.StageDirections || undefined, edit: edit(id), exit: n.IsExitNode && !after(n).length });
       case 'FlowCondition':
         return push({ id, kind: 'if', depth, code: n.Expression ?? '', edit: edit(id) });
       case 'FlowInstruction':

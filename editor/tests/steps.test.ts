@@ -174,6 +174,8 @@ function mv(body: Block[], t: string, d: number) { const f = locate(body, [], id
   ok(startsOf(starts, 'BOX').join() === 'A,K', 'all marked starts of a box: ' + startsOf(starts, 'BOX').join());
   ok(play(starts, { 'X.Y': true }) === 'Hi [A|B] A RA After end' && play(starts) === 'Hi [A] A RA After end', 'the menu offers the answers of every start, and an exit goes on after the box: ' + play(starts, { 'X.Y': true }));
   ok(['A', 'B', 'RA', 'After'].every(x => shown(starts).has(x)), 'the script shows every start');
+  const ends = structuredClone(starts); ends.nodes.After.IsExitNode = true;
+  ok(scriptRows(ends).filter(r => r.exit).map(r => r.id).join() === 'After', 'a line is marked as the end only where the conversation ends, not where it leaves a box');
   const either = graph((say, node) => { node('BOX', 'FlowFragment', [[]], { IsStartNode: true }); node('K1', 'FlowCondition', [['State'], []], { ...inBox, IsStartNode: true, Expression: 'X.State == true' });
     node('K2', 'FlowCondition', [['Plain'], []], { ...inBox, IsStartNode: true, Expression: 'X.State == false' }); say('State', V, [], inBox); say('Plain', V, [], inBox); });
   ok(play(either, { 'X.State': true }) === 'State end' && play(either, { 'X.State': false }) === 'Plain end', 'the first start the rules let in: ' + play(either, { 'X.State': false }));
