@@ -390,7 +390,7 @@ public static class JsonMerge
     /// <summary>The item without our "$" control fields (at any depth).</summary>
     static string Clean(JsonElement item)
     {
-        var node = JsonNode.Parse(item.GetRawText())!.AsObject();
+        var node = JsonNode.Parse(item.GetRawText(), documentOptions: StoryMod.JsonOptions)!.AsObject();
         void Strip(JsonObject o)
         {
             foreach (var k in o.Select(p => p.Key).Where(k => k.StartsWith("$", StringComparison.Ordinal)).ToList()) o.Remove(k);
@@ -405,7 +405,7 @@ public static class JsonMerge
     static string Patch(string baseJson, JsonElement patch, MergeRecord rec, List<string> moved = null)
     {
         var target = JsonNode.Parse(baseJson) as JsonObject ?? throw new FormatException("the item to patch is not an object");
-        var p = JsonNode.Parse(patch.GetRawText())!.AsObject();
+        var p = JsonNode.Parse(patch.GetRawText(), documentOptions: StoryMod.JsonOptions)!.AsObject();
         DeepMerge(target, p, rec, "", moved);
         // New chapters first, so the same item's "$steps" can place scenes in them.
         if (patch.TryGetProperty("$turns", out var turnOps)) GameFlowOps.ApplyTurns(target, turnOps, rec);
