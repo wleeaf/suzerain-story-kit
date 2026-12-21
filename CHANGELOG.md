@@ -11,6 +11,11 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   shadows once the game had loaded its scene again in the same session (the escape menu's Load Last Checkpoint, or a
   save loaded after a war): the game had unloaded the models they share with its own cities. They are taken again
   whenever that happens.
+- **A mod's own unit types get their base's terrain bonuses.** The game finds its mountain and fort bonuses by the
+  exact unit type, so a mod's copy of the infantry (or of any other unit) fought on a mountain or behind a fort as if
+  on open ground. Each copy now gets its base's bonuses (checked in a playtest: an infantry copy has +1/+1 on a
+  mountain and +0/+5 behind a level-2 fort, as the game's infantry does). The game's city types have no terrain
+  bonus, so mod cities are unchanged.
 
 ### For mod makers
 

@@ -184,7 +184,58 @@ static class UnitBridge
     public static void NewGame() { _attempts.NewGame(); _dir = null; }
 
     /// <summary>When a war is set up: the war configuration's list of every unit type includes the mod's.</summary>
-    public static void OnWarSetup(WarConfiguration cfg) => AddTo(cfg?.allWarUnitTypeDatas, (_, _) => true, "war configuration");
+    public static void OnWarSetup(WarConfiguration cfg)
+    {
+        AddTo(cfg?.allWarUnitTypeDatas, (_, _) => true, "war configuration");
+        ShareTerrain(cfg);
+    }
+
+    /// <summary>
+    /// The war's terrain bonuses (mountains, fort levels 1 and 2) are listed per unit type and found by the unit type
+    /// itself, so a copy found none and fought on a mountain or behind a fort like on open ground (a mod's infantry lost
+    /// the +1/+1 its base gets on a mountain). Each copy gets its base's entry in every list that has one; the game's
+    /// city types have no entry, so a mod's cities are unchanged.
+    /// </summary>
+    static void ShareTerrain(WarConfiguration cfg)
+    {
+        if (cfg == null || _made.Count == 0) return;
+        var sets = new (string what, WarTileStatEffectsData d)[] { ("mountain", cfg.MountainStatEffectData), ("fort 1", cfg.FortLevel1StatEffectData), ("fort 2", cfg.FortLevel2StatEffectData) };
+        var told = new List<string>();
+        foreach (var (what, d) in sets)
+        {
+            var list = d?.effects;
+            if (list == null) continue;
+            foreach (var (n, spec) in Kit.UnitTypes)
+            {
+                if (!_made.TryGetValue(n, out var u) || u == null) continue;
+                WarTileStatEffectsData.WarTileEffect from = null; bool has = false;
+                foreach (var e in list)
+                {
+                    var t = e?.warUnitTypeData;
+                    if (t == null) continue;
+                    if (t.Pointer == u.Pointer) has = true;
+                    else if (t.name == spec.Base && from == null) from = e;
+                }
+                if (has || from == null) continue;
+                list.Add(new WarTileStatEffectsData.WarTileEffect
+                {
+                    effectName = from.effectName, warUnitTypeData = u, attackModifier = from.attackModifier, defenceModifier = from.defenceModifier,
+                    landSupportModifier = from.landSupportModifier, navalSupportModifier = from.navalSupportModifier,
+                });
+                told.Add($"{n} {what} (attack {from.attackModifier:+0;-0;0}, defence {from.defenceModifier:+0;-0;0}, land support {from.landSupportModifier:+0;-0;0})");
+            }
+        }
+        if (told.Count > 0) Log("war configuration: terrain bonuses of their base for " + string.Join(", ", told) + ".");
+        else if (_terrainTold.Add("none"))
+        {
+            var bases = Kit.UnitTypes.Values.Select(x => x.Base).Distinct().ToList();
+            Log($"war configuration: none of the bases of the mod's unit types ({string.Join(", ", bases)}) has a terrain bonus to share " +
+                $"(mountain lists {Count(cfg.MountainStatEffectData)}, fort 1 {Count(cfg.FortLevel1StatEffectData)}, fort 2 {Count(cfg.FortLevel2StatEffectData)} unit types).");
+        }
+    }
+    static readonly HashSet<string> _terrainTold = new(StringComparer.Ordinal);
+    static int Count(WarTileStatEffectsData d) { try { return d?.effects?.Count ?? 0; } catch { return 0; }
+    }
 }
 
 [HarmonyPatch(typeof(WarDeploymentPanel), nameof(WarDeploymentPanel.Setup))]
