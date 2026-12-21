@@ -870,9 +870,9 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
   const co = compile(editMod(all), ix, dxf);
   ok(co.errors.length === 0, 'game conversation edits compile without errors: ' + co.errors.join(' / '));
   const ops = co.files._ConversationEdits?.items ?? [];
-  ok(ops.map(o => o.op).join() === 'insertAfter,addOption,gate,hide,replaceText,replaceText,addChanges,redirect,addScene', 'one op per edit, in order: ' + ops.map(o => o.op).join());
+  ok(ops.map(o => o.op).join() === 'insertAfter,addOption,hide,replaceText,replaceText,addChanges,redirect,gate,addScene', 'one op per edit, in order, "show only if" after where its line goes on is set: ' + ops.map(o => o.op).join());
   ok(ops.every(o => o.conversation === 'Test_Conv' && o.expect === nodeOf(o.anchor).f && !JSON.stringify(o).includes('Hello')), 'each op names its anchor and fingerprint, and holds no game text');
-  const [after, opt, gate, hide, txt, txtIf, chg, go, scene] = ops;
+  const [after, opt, gate, hide, txt, txtIf, chg, go, scene] = all.map((_, i) => ops.find(o => o.id === `EditTest_Conv/${i + 1}`));
   ok(after.nodes.length === 1 && after.entry === after.nodes[0].Id && after.nodes[0].OutputPins[0].NextNodeIds[0] === '$next' && after.nodes[0].Speaker === hugo.id, 'insertAfter: the new line goes on to "$next"');
   const q = opt.nodes.find((n: any) => n.$option);
   ok(q && q.Speaker === '$player' && q.MenuText === 'Maybe.' && opt.nodes.find((n: any) => n.Id === opt.entry).$type === 'FlowCondition', 'addOption: the option is the story\'s player\'s, behind its rule');
@@ -937,7 +937,7 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ];
     const oc = compile(withOnly(es), ix, dxf);
     ok(oc.errors.length === 0, 'edits behind an "only while" rule compile: ' + oc.errors.join(' / '));
-    const [a, bf, af, g, h, m, go] = oc.files._ConversationEdits.items;
+    const [a, bf, af, g, h, m, go] = es.map((_, i) => oc.files._ConversationEdits.items.find((o: any) => o.id === `EditTest_Conv/${i + 1}`));
     const entry = (o: any) => o.nodes.find((n: any) => n.Id === o.entry);
     ok(entry(a).$type === 'FlowCondition' && entry(a).Expression === only && entry(a).OutputPins[1].NextNodeIds[0] === '$next', 'added lines wait on the rule; the game\'s own continuation plays otherwise');
     ok(bf.op === 'gate' && entry(bf).OutputPins[1].NextNodeIds[0] === '$anchor' && bf.nodes.find((n: any) => n.Text === 'Before the rule.').OutputPins[0].NextNodeIds[0] === '$anchor', 'lines before a condition: the game\'s links go to them, and they go on at the condition');
@@ -990,6 +990,38 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ok(applyEdits(g1, [oldOp('L1')], sp0)[0].applied && applyEdits(g2, [oldOp('L5')], sp0)[0].applied && [g1, g2].every(g => g.nodes.N.OutputPins[0].NextNodeIds.join() === 'L4' && !g.nodes.N.IsExitNode), 'an older export still continues at the picked line, after the last line too');
   }
 
+  // Lines, changes and options put at a line play whatever order the edits of the line were made in: "Take it out" (or
+  // "show only if", or new words with a rule) made first doesn't pass by what a later edit adds there.
+  {
+    const added = (op: 'after' | 'before' | 'scene', text: string, more: Partial<ConvEdit> = {}) => at(op, 'L3', { id: op, body: [{ t: 'line', id: 'b-' + op, speaker: 'Hugo Toras', text }], ...more });
+    const played = (es: ConvEdit[], set: Record<string, any> = {}) => {
+      const c = compile(editMod(es), ix, dxf);
+      const pv = new GamePreview(structuredClone(c.graphs['edit:EditTest_Conv']), mod.variables, id => id, set);
+      const st: any[] = [];
+      for (let i = 0; i < 12; i++) { const got = pv.advance(); st.push(...got); const c = got.find((x: any) => x.k === 'choices') as any; if (c) st.push(...pv.choose(c.options[0].id)); }
+      return { c, said: st.filter(x => x.k === 'line').map((x: any) => x.text), order: c.files._ConversationEdits.items.map((o: any) => Number(o.id.split('/')[1])) };
+    };
+    const hide = at('hide', 'L3', { id: 'h' });
+    for (const [name, extra] of [['after', added('after', 'Extra.')], ['before', added('before', 'Extra.')], ['scene', added('scene', 'Extra.')]] as const) {
+      const one = played([hide, extra]), two = played([extra, hide]);
+      const old = nodeOf('L3').t!;
+      ok(one.c.errors.length === 0 && one.said.includes('Extra.') && !one.said.includes(old), `lines added ${name} a line taken out play: ` + JSON.stringify(one.said) + one.c.errors.join(' / '));
+      ok(JSON.stringify(one.said) === JSON.stringify(two.said) && one.order.join() === '2,1' && two.order.join() === '1,2', `${name}: the same whichever edit was made first`);
+    }
+    const words = at('text', 'L3', { id: 'w', text: 'New words.', rule: 'TestMod.Met == true' });
+    const w = played([words, added('after', 'Extra.')], { 'TestMod.Met': true });
+    ok(w.said.join('|').includes('New words.|Extra.'), 'lines added after new words with a rule play after them: ' + JSON.stringify(w.said));
+    const o3 = played([at('only', 'L3', { id: 'o', rule: 'TestMod.Met == true' }), words, added('after', 'Extra.'), at('changes', 'L2', { id: 'c', code: 'TestMod.Count += 1;' })]).order.join();
+    ok(o3 === '3,1,2,4', 'the edits that take a line’s place keep their own order: ' + o3);
+    ok(played([hide, words, at('after', 'L1', { id: 'x', body: [{ t: 'line', id: 'bx', speaker: 'Hugo Toras', text: 'X' }] })]).order.join() === '1,2,3', 'and nothing moves without an edit that needs it');
+    // Each row says which edits made it: the reworded line its own first, not the last edit attached to it.
+    const both = compile(editMod([at('text', 'L3', { id: 'w', text: 'New words.' }), added('after', 'Extra.')]), ix, dxf);
+    const rows = scriptRows(both.graphs['edit:EditTest_Conv']);
+    ok(rows.find(r => r.text === 'New words.')?.edits?.join() === '0,1' && rows.find(r => r.text === 'New words.')?.edit === 0 && rows.find(r => r.text === 'Extra.')?.edits?.join() === '1', 'a line two edits change names both, its words’ first: ' + JSON.stringify(rows.map(r => [r.text, r.edits])));
+    const swapped = compile(editMod([added('after', 'Extra.'), at('text', 'L3', { id: 'w', text: 'New words.' })]), ix, dxf);
+    ok(scriptRows(swapped.graphs['edit:EditTest_Conv']).find(r => r.text === 'New words.')?.edit === 1, 'also when the words were changed later');
+  }
+
   // Lines added before a line play on every way into it, also from a later edit that goes on at that line (The Zille
   // War 2.0.1: Hugo's line went on at a condition whose added lines came first, and the conversation ended).
   {
@@ -1005,7 +1037,7 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     for (let i = 0; i < 8; i++) st.push(...pv.advance());
     ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Skip.|First.|Good|Bye', 'the added lines play on that way too: ' + JSON.stringify(st.filter(x => x.k === 'line').map((x: any) => x.text)));
     const g = bc.graphs['edit:EditTest_Conv'];
-    ok(Object.values(g.edited ?? {}).includes(0) && Object.values(g.edited ?? {}).includes(1), 'the edited nodes still name their own edits');
+    ok([0, 1].every(i => Object.values(g.edited ?? {}).some(l => l.includes(i))), 'the edited nodes still name their own edits');
     // An edit that also takes the line's links, between the two: their order decides, so it stays, and the writer is told.
     const blocked = compile(editMod([es[0], at('only', 'L3', { id: 'on', rule: 'TestMod.Met == true' }), es[1]]), ix, dxf);
     ok(blocked.files._ConversationEdits.items.map((o: any) => o.op).join() === 'gate,gate,insertAfter' && blocked.warnings.some(w => w.includes('edit 2 of the same line comes between')),

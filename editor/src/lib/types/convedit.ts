@@ -350,7 +350,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     if (goesTo && op.to?.id && !nodes.some(n => n.OutputPins.some((p: any) => p.NextNodeIds.includes('$to')))) delete op.to;
     ops.push(op);
   });
-  return beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); });
+  return bypassLast(beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); }), item.edits as ConvEdit[]);
 }
 
 /** The edit's place in its item (op ids are "<item key>/<edit number>"). */
@@ -386,6 +386,49 @@ export function beforeLast(ops: EditOp[], edits: ConvEdit[], warn: (t: string) =
     out.splice(last, 0, op);
   }
   return out;
+}
+
+/** Ops that change what follows their anchor. */
+const WAYS_ON = new Set(['insertAfter', 'addScene', 'addChanges', 'redirect', 'relink']);
+
+/**
+ * "Take it out" and "show only if" pass a line by, and new words with a rule show a copy of it: each goes on at what
+ * followed the line when the runtime applied it. Lines, changes or options put after the line by a later edit would
+ * not play on that way (added lines after a line taken out never played), nor lines a later edit adds before it. So
+ * these edits are applied after the last edit that changes the line's way on, or adds lines before it. Among themselves
+ * they keep the order the writer gave them, which decides whose rule comes first.
+ */
+export function bypassLast(ops: EditOp[], edits: ConvEdit[]): EditOp[] {
+  const has = (op: EditOp, key: 'copy' | 'next') => (op.nodes ?? []).some((n: any) => key === 'copy' ? n.$copyOf === '$anchor' : (n.OutputPins ?? []).some((p: any) => (p.NextNodeIds ?? []).includes('$next')));
+  const passes = (op: EditOp) => RELINKS.has(op.op) && has(op, 'next');
+  let out = ops;
+  for (const id of new Set(ops.filter(passes).map(o => o.anchor))) {
+    const mine = out.filter(o => o.anchor === id && passes(o));
+    const copies = mine.some(o => has(o, 'copy'));
+    const first = (o: EditOp) => o.also?.some(a => a.id === id) || (o.anchor === id && (WAYS_ON.has(o.op) || (o.op === 'addOption' && !!o.after)
+      || (o.op === 'gate' && edits[editIndex(o)]?.op === 'before')
+      // (a copy of the line starts as the line is by then: its button, its stage directions)
+      || (copies && (o.op === 'setCode' || (o.op === 'replaceText' && !o.nodes?.length)))));
+    const last = out.findLastIndex(first);
+    const early = mine.filter(o => out.indexOf(o) < last);
+    if (!early.length) continue;
+    out = [...out.slice(0, last + 1).filter(o => !early.includes(o)), ...early, ...out.slice(last + 1)];
+  }
+  return out;
+}
+
+/** The edits (their numbers) that changed or are attached to each node of the edited conversation, the one that made
+ *  the node what it reads (its words, its code, where it leads) first. */
+export function creditEdits(ops: EditOp[], results: { applied: boolean; nodes: string[] }[]): Record<string, number[]> {
+  const inPlace = (o: EditOp) => o.op === 'replaceText' && !o.nodes?.length ? 0 : o.op === 'setCode' || o.op === 'relink' ? 1 : 2;
+  const by: Record<string, { i: number; w: number }[]> = {};
+  results.forEach((r, k) => {
+    if (!r.applied) return;
+    const i = editIndex(ops[k]);
+    for (const id of r.nodes) (by[id] ??= []).push({ i, w: 0 });
+    (by[ops[k].anchor] ??= []).push({ i, w: inPlace(ops[k]) });
+  });
+  return Object.fromEntries(Object.entries(by).map(([id, l]) => [id, l.sort((a, b) => a.w - b.w || a.i - b.i).map(x => x.i)]));
 }
 
 export const convedit: ContentType = {
@@ -427,7 +470,7 @@ export const convedit: ContentType = {
     if (!ctx.dx || !conv?.root) { if (ops.some(o => o.op === 'addOption' && !o.after)) ctx.use(SEVERAL_MENUS); return; }
     const { g, results } = editsRun(ctx, conv, ops);
     if (results.some((r, k) => r.applied && ops[k].op === 'addOption' && !ops[k].after && (r.menus?.length ?? 0) > 1)) ctx.use(SEVERAL_MENUS);
-    // The ops may not be in the edits' order (beforeLast): each result is its op's edit's.
+    // The ops may not be in the edits' order (beforeLast, bypassLast): each result is its op's edit's.
     const at = ops.map(editIndex);
     results.forEach((r, k) => {
       const i = at[k];
@@ -437,7 +480,7 @@ export const convedit: ContentType = {
       ctx.err(`Edit ${i + 1} (${EDIT_LABELS[e.op]?.replace('…', '') ?? e.op}) won’t be applied: ${r.reason}.${changed ? ' Look at the line again; if your edit still fits, click “It still fits”.' : ''}`);
     });
     // The edited conversation, for the preview and the "after your edits" script.
-    g.edited = Object.fromEntries(results.flatMap((r, k) => r.applied ? [[(it.edits as ConvEdit[])[at[k]].anchor, at[k]], ...r.nodes.map(n => [n, at[k]] as [string, number])] : []));
+    g.edited = creditEdits(ops, results);
     ctx.graph(`edit:${it.key}`, g);
   },
 };

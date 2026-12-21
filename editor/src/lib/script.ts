@@ -34,8 +34,10 @@ export interface Row {
   target?: string;
   /** "part": its number; "goto": the number of the part it goes on at (none when it goes on at a line shown before). */
   part?: number;
-  /** Added or attached to by an edit (its number), in the "after your edits" view. */
+  /** Added or changed by an edit, or what one is attached to (its number), in the "after your edits" view. */
   edit?: number;
+  /** All the edits of the row, `edit` first. */
+  edits?: number[];
   /** The conversation ends after it (an exit inside a box only leaves the box, when something follows it). */
   exit?: boolean;
   /** A hub or link (with `hubs`): how many ways on it has. */
@@ -63,7 +65,7 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
   const players = new Set(g.players ?? []);
   const N = (id: string): FlowNode | undefined => g.nodes[id];
   const isOption = (n: FlowNode) => n.type === 'FlowDialogueFragment' && (players.size ? players.has(n.Speaker ?? '') : !!n.MenuText);
-  const edit = (id: string) => g.edited?.[id];
+  const by = (id: string) => { const l = g.edited?.[id]; return { edit: l?.[0], edits: l }; };
   const isBox = (n: FlowNode) => (n.type === 'FlowFragment' || n.type === 'FlowDialogue') && n.Id !== g.start;
   const outsOf = (n: FlowNode) => n.OutputPins.flatMap(p => p.NextNodeIds).filter(x => !!N(x));
 
@@ -263,17 +265,17 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
     shown.add(id);
     switch (n.type) {
       case 'FlowDialogueFragment':
-        return push({ id, kind: isOption(n) ? 'option' : 'line', depth, no: ++no, speaker: n.Speaker, text: n.Text, menu: buttonText(n.MenuText, n.Text), stage: n.StageDirections || undefined, edit: edit(id), exit: n.IsExitNode && !after(n).length });
+        return push({ id, kind: isOption(n) ? 'option' : 'line', depth, no: ++no, speaker: n.Speaker, text: n.Text, menu: buttonText(n.MenuText, n.Text), stage: n.StageDirections || undefined, ...by(id), exit: n.IsExitNode && !after(n).length });
       case 'FlowCondition':
-        return push({ id, kind: 'if', depth, code: n.Expression ?? '', edit: edit(id) });
+        return push({ id, kind: 'if', depth, code: n.Expression ?? '', ...by(id) });
       case 'FlowInstruction':
-        return push({ id, kind: n.IsExitNode && /\bEnd\s*\(/.test(n.Expression ?? '') ? 'end' : 'do', depth, code: n.Expression ?? '', edit: edit(id), exit: n.IsExitNode });
+        return push({ id, kind: n.IsExitNode && /\bEnd\s*\(/.test(n.Expression ?? '') ? 'end' : 'do', depth, code: n.Expression ?? '', ...by(id), exit: n.IsExitNode });
       case 'FlowJump':
-        return !hubs || push({ id, kind: 'goto', depth, target: n.Target, part: n.Target ? number.get(n.Target) : undefined, edit: edit(id) });
+        return !hubs || push({ id, kind: 'goto', depth, target: n.Target, part: n.Target ? number.get(n.Target) : undefined, ...by(id) });
       case 'FlowFragment': case 'FlowDialogue':
-        return push({ id, kind: 'scene', depth, text: n.DisplayName || '', edit: edit(id) });
+        return push({ id, kind: 'scene', depth, text: n.DisplayName || '', ...by(id) });
       default:   // hubs and connectors pass the flow on
-        return !(hubs && (n.type === 'FlowHub' || n.type === 'FlowConnector')) || push({ id, kind: 'hub', depth, text: n.DisplayName || '', ways: outsOf(n).length, edit: edit(id) });
+        return !(hubs && (n.type === 'FlowHub' || n.type === 'FlowConnector')) || push({ id, kind: 'hub', depth, text: n.DisplayName || '', ways: outsOf(n).length, ...by(id) });
     }
   };
   /** The steps of a part (from `id`, owned by part `h`) at a depth, up to where it goes on at another part. */
