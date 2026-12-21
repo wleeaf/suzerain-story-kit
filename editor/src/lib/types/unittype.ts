@@ -1,10 +1,10 @@
-// A new unit type for the war map (Rizia only): a copy of one of the game's unit types (its model and sounds) with its
+// A new unit type for the war map (Rizia's war table, laid out by the kit in the other stories): a copy of one of the game's unit types (its model and sounds) with its
 // own name, description, side, stats, abilities, training costs and pictures, and its own count memory (how many the
 // player has, how many died, ...). Compiles to a kit item (kit/UnitType.json); war operations can place it as an enemy
 // unit or a city, the player can deploy it and train more.
 import { keyBody, modSet, type Item, type Mod } from '../model.ts';
 import { flagName, type ContentType, type Source } from './schema.ts';
-import { WAR_PACK, getWar, unitLabel, type WarIndex, type WarUnitType } from '../warindex.ts';
+import { getWar, unitLabel, type WarIndex, type WarUnitType } from '../warindex.ts';
 
 export const UNIT_CLASSES: [string, string][] = [['LandUnit', 'Land unit'], ['NavalUnit', 'Ship'], ['City', 'City']];
 export const UNIT_SIDES: [string, string][] = [['RizianArmy', 'The army'], ['HouseToras', 'House Toras'], ['HouseAzaro', 'House Azaro'], ['HouseSazon', 'House Sazon']];
@@ -102,7 +102,6 @@ export const unittype: ContentType = {
     value: v.type === 'Boolean' ? 'False' : k === 'total' ? String(Math.max(0, Math.round(Number(it.count) || 0))) : '0' })),
   summary: it => `${UNIT_CLASSES.find(c => c[0] === it.class)?.[1] ?? it.class} · copy of ${unitLabel(getWar(), it.base)}`,
   check(it, ctx) {
-    if (ctx.pack !== WAR_PACK) ctx.err(`Unit types are for the war map, which only the Rizia story has. This mod is for ${ctx.storyName}.`);
     if (!UNIT_CLASSES.some(c => c[0] === it.class)) ctx.err('Pick what kind of unit it is.');
     if (!it.base) ctx.err('Pick the game unit it is a copy of (under “Copy of”).');
     else if (ctx.war) {

@@ -1365,7 +1365,7 @@ if (needIndex('Wars (milestone 3)')) {
   ok(has(probs(m => { wop(m).board.layouts[1].units.push({ tile: '5', unit: 'LandUnit_Unicorn', side: 'Enemy' }); }), '“LandUnit_Unicorn” isn’t a unit type'), 'an unknown unit type is an error');
   ok(has(probs(m => { wop(m).board.tiles.push('77'); }), 'Tile 77 isn’t on the Pales war map'), 'a tile not on the map is an error');
   ok(has(probs(m => { wop(m).winReport = 'BridgeMod_Gone'; }), 'is neither in your mod nor in'), 'a missing report is an error');
-  ok(has(probs(m => { m.pack = 'StoryPack_Main'; }), 'the war table of the Rizia story'), 'a war outside Rizia is an error, said plainly');
+  ok(!probs(m => { m.pack = 'StoryPack_Main'; }).some(x => /war table|war map, which only/.test(x)), 'a war outside Rizia is allowed (the kit lays out Rizia’s war table there)');
   ok(has(probs(() => {}, null), 'The war index isn’t connected'), 'without the war index the board can’t be checked (a warning)');
   ok(has(probs(m => { wop(m).events[0].on = 'turn'; wop(m).events[0].phase = 3; }), 'happens in phase 3, but the operation has 2 phases'), 'an event in a phase that doesn’t exist');
   ok(has(probs(m => { m.items.push({ ...structuredClone(wop(m)), id: 'w2', key: 'BridgeMod_IronGate_Phase1', title: 'Clash' }); }), 'same internal name “BridgeMod_IronGate_Phase1”'), 'a phase’s name can clash with another item');

@@ -182,9 +182,7 @@
   const OWNER_LABEL: Record<string, string> = { Player: 'Us', Enemy: 'The enemy', EmptySea: 'Nobody (open sea)' };
 </script>
 
-{#if app.mod.pack !== 'StoryPack_Rizia'}
-  <div class="callout bad"><b>Only the Rizia story has a war map.</b> Pick Rizia on the Overview page to set up the board.</div>
-{:else if !w}
+{#if !w}
   <div class="callout warn"><b>The war index isn’t connected.</b> The board is drawn from <code>war-index.json</code>, which the runtime writes next to the game index when the game starts with the kit (or <code>tools/war-index.py</code> makes it from the game files). Connect it on the <a href="#/setup">Set up</a> page. Until then the operation uses the board of the game’s {b.template.replace('_', ' ')} as it is.</div>
 {:else}
 {#if !knowsGame(w)}

@@ -1,11 +1,11 @@
-// A war operation on the game's Pales war map (Rizia only): its phases in the story, the board (tiles, owners, forts,
+// A war operation on the game's Pales war map (Rizia's war table, laid out by the kit in the other stories): its phases in the story, the board (tiles, owners, forts,
 // units, supply lines) and the events during the fight, how it is won, and its reports. Compiles to the game's
 // OperationData, one WarFragmentData per phase and a result ConditionalInstructionData, plus a kit item
 // (kit/WarOperation.json) that the runtime builds the board from.
 import { keyBody, modMigrators, modSet, uid, type Item, type Mod } from '../model.ts';
 import { flagName, ofStory, sources, type ContentType, type Ctx, type Source } from './schema.ts';
 import { MAP_PREFIX, boardWar, type MapTile } from './warmap.ts';
-import { ACTIONS, WAR_PACK, boardCities, boardLayouts, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, knowsGame, newBoard, tileOf, unitLabel, type Board, type WarIndex } from '../warindex.ts';
+import { ACTIONS, boardCities, boardLayouts, boardProblems, boardTiles, boardToKit, compareTiles, effectiveTile, getWar, knowsGame, newBoard, tileOf, unitLabel, type Board, type WarIndex } from '../warindex.ts';
 import { withModUnits } from './unittype.ts';
 import { LOOP_SUFFIX, audioKey, audioOptions } from '../audio.ts';
 
@@ -153,7 +153,7 @@ const num = (key: string, label: string, hint: string, max = 999) => ({ key, kin
 
 export const warop: ContentType = {
   id: 'warop', label: 'war operation', plural: 'War operations', icon: 'W', formNo: '7W', formName: 'Operation order',
-  help: 'A war operation is fought on the war table of the Rizia story (the game’s Pales map, or a war map of your mod), so it belongs to Rizia only. It has phases that come up in the story like decisions do; each phase opens the war map with the board you set up here.',
+  help: 'A war operation is fought on Rizia’s war table (the game’s Pales map, or a war map of your mod). Sordland and The Neutral Lens have no war table of their own: there the kit lays out Rizia’s when a phase opens. It has phases that come up in the story like decisions do; each phase opens the war map with the board you set up here.',
   title: { label: 'Name of the operation', hint: 'Shown on the war map and in the reports, e.g. “Operation: Iron Gate”.', placeholder: 'e.g. Operation: Iron Gate', fresh: 'New operation' },
   keyWord: 'Operation',
   parts: [
@@ -308,7 +308,6 @@ export const warop: ContentType = {
   summary: it => `${it.phases.length} phase${it.phases.length === 1 ? '' : 's'}${it.phases.some((p: any) => p.placement?.fragment) ? '' : ' · not placed'}`,
 
   check(it, ctx) {
-    if (ctx.pack !== WAR_PACK) ctx.err(`War operations are fought on the war table of the Rizia story. This mod is for ${ctx.storyName}; pick Rizia on the Overview page, or remove the operation.`);
     if (!it.phases.length) ctx.err('It has no phases, so it never comes up. Add at least one under “Phases”.');
     const places = new Set(sources.places(ctx.ix, ctx.mod).map(p => p.value));
     it.phases.forEach((p: any, i: number) => {

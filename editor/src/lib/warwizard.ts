@@ -34,14 +34,18 @@ function anchorAt(ix: GameIndex, pack: string, turn: number): Anchor | null {
   const f = t?.Steps.find(s => s.Fragments.length)?.Fragments[0];
   return f ? { mode: 'with', fragment: f } : null;
 }
-/** The map place a war is opened from: the game's own war place when the story has one. */
+/** The map place a war is opened from: the game's own war place when the story has one (Rizia's invasion of Pales);
+ *  in the other stories, Pales itself, whose war map the war is fought on. */
 function warPlace(ix: GameIndex, mod: Mod): string {
   const places = sources.places(ix, mod).map(p => p.value);
-  return places.find(p => /InvasionOfPales/i.test(p)) ?? places.find(p => /Event.*(War|Pales)/i.test(p)) ?? places.find(p => /Pales/i.test(p)) ?? places[0] ?? '';
+  return places.find(p => /InvasionOfPales/i.test(p)) ?? places.find(p => /Country_Pales$/i.test(p)) ?? places.find(p => /Event.*(War|Pales)/i.test(p))
+    ?? places.find(p => /Pales/i.test(p)) ?? places[0] ?? '';
 }
+/** Where the war is declared: the story's seat of government (Porte Drazon, Lachaven), or the war's own place in a
+ *  story without cities on its map (The Neutral Lens). */
 function capital(ix: GameIndex, mod: Mod): string {
   const places = sources.places(ix, mod).map(p => p.value);
-  return places.find(p => /PorteDrazon/i.test(p)) ?? places.find(p => /City/i.test(p)) ?? places[0] ?? '';
+  return places.find(p => /PorteDrazon/i.test(p)) ?? places.find(p => /City_Lachaven$/i.test(p)) ?? places.find(p => /City/i.test(p)) ?? warPlace(ix, mod);
 }
 
 /** What the wizard would make, without changing the mod: the items in order and the memory items. */

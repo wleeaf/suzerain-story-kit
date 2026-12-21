@@ -4,7 +4,7 @@
 // "Start war objective" (StartObjective).
 import { type Item } from '../model.ts';
 import { type ContentType } from './schema.ts';
-import { WAR_PACK, tileOf } from '../warindex.ts';
+import { tileOf } from '../warindex.ts';
 import { tiles } from './warop.ts';
 
 /** The war operations of the mod that start an objective with them. */
@@ -33,7 +33,6 @@ export const objective: ContentType = {
     return `${it.tile ? `tile ${it.tile}` : 'no tile'}${n ? ` · started by ${n} operation${n === 1 ? '' : 's'}` : ''}`;
   },
   check(it, ctx) {
-    if (ctx.pack !== WAR_PACK) ctx.err(`War objectives are on the war table of the Rizia story. This mod is for ${ctx.storyName}.`);
     if (!it.tile) ctx.err('It has no tile. Pick the tile the player has to take.');
     else if (ctx.war && !tileOf(ctx.war, it.tile) && !ctx.mod.items.some(m => m.type === 'warmap' && (m.tiles ?? []).some((t: any) => t.name === it.tile)))
       ctx.err(`Tile ${it.tile} isn’t on the Pales war map or on a war map of your mod. Pick another.`);

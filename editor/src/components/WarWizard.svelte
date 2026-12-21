@@ -19,9 +19,8 @@
   const w = $derived(warNow());
   const turnList = $derived(storyTurns(app.index, app.mod.pack));
   const cityList = $derived((w?.unitTypes ?? []).filter(u => u.class === 'City' && u.capturedVariable));
-  const rizia = $derived(app.mod.pack === 'StoryPack_Rizia');
   const plan = $derived.by(() => {
-    if (!app.index || !rizia) return null;
+    if (!app.index) return null;
     try { return planWar($state.snapshot(app.mod) as any, app.index, w, { name, enemy, turns, win, cities, city }); } catch { return null; }
   });
 
@@ -41,11 +40,12 @@
   <h1>Write a war</h1>
   <p class="lead">Answer a few questions and the editor writes the whole war: the operation with its phases on the Pales war map, the reports for winning and losing, a decision that declares the war, and news of how it ended. You can change everything afterwards.</p>
 
-  {#if !rizia}
-    <div class="callout bad"><b>Only the Rizia story has a war map.</b> Wars are fought on the Pales war map, so they can only be added to Rizia. Pick Rizia on the <a href="#/write">Overview</a> page first.</div>
-  {:else if !app.index}
+  {#if !app.index}
     <div class="callout warn"><b>Your game isn’t connected yet.</b> <a href="#/setup">Finish setting up</a> first.</div>
   {:else}
+    {#if app.mod.pack !== 'StoryPack_Rizia'}
+      <div class="callout"><b>This story has no war table of its own.</b> When the war opens, the kit lays out Rizia’s: the Pales war map, with the Rizian army’s units to deploy. It plays the same as in Rizia, whether or not it fits your story.</div>
+    {/if}
     <div class="boxes form">
       <label class="box"><span>1. Name of the operation</span><input bind:value={name} placeholder="e.g. Operation: Iron Gate" /><small>Shown on the war map and in the reports.</small></label>
       <label class="box"><span>2. The enemy</span><input bind:value={enemy} placeholder="e.g. Pales" /><small>Who you fight, in the words of your texts.</small></label>

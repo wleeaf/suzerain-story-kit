@@ -111,7 +111,6 @@ export const warmap: ContentType = {
     return `${n} tile${n === 1 ? '' : 's'}${used ? ` · used by ${used} operation${used === 1 ? '' : 's'}` : ''}`;
   },
   check(it, ctx) {
-    if (ctx.pack !== WAR_PACK) ctx.err(`War maps are laid on the war table of the Rizia story. This mod is for ${ctx.storyName}.`);
     if (!it.picture) ctx.err('It has no picture. Upload the map under “The picture”.');
     const tiles = it.tiles as MapTile[];
     if (!tiles.length) ctx.err('It has no tiles. Draw them on the picture under “The tiles”.');

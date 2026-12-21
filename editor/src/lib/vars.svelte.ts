@@ -58,7 +58,8 @@ export interface WarFact { name: string; type: string; label: string; descriptio
 function factsOf(): { list: WarFact[]; byName: Map<string, WarFact> } {
   const w = warNow();
   const list: WarFact[] = modWarFacts(app.mod).map(f => ({ ...f, game: false }));
-  if (app.mod.pack === 'StoryPack_Rizia' && app.index) {
+  // Rizia's war values; the other stories have them too (one database) once a war of the mod lays out Rizia's war table.
+  if ((app.mod.pack === 'StoryPack_Rizia' || app.mod.items.some(i => i.type === 'warop')) && app.index) {
     const known = shared.game;
     if (known.has(CAPTURED_CITIES))
       list.push({ name: CAPTURED_CITIES, type: 'Integer', label: 'War: cities held', description: 'The game’s count of the war map’s cities that Rizia holds, its own border cities included (2 before any war). Compare it with its value when your war began.', game: true });
