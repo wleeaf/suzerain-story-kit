@@ -377,7 +377,7 @@ const gameForms = memo<string>();
 /**
  * A rule or changes (articy style) so that the game reads them as the editor does; the text is returned as it is when
  * it already does. Brackets go round the value of "X -= 2 + 3" (see needsBrackets), and "True" is written "true" (Lua
- * knows no "True": a rule that asks for it would never hold). A text that can't be read is left alone.
+ * knows no "True": a rule that asks for it would never hold). A text that isn't code is left alone.
  */
 export function gameForm(src: string): string {
   if (!/[-+*/]=/.test(src) && !(src.match(YESNO) ?? []).some(w => w !== w.toLowerCase())) return src;
@@ -387,7 +387,8 @@ export function gameForm(src: string): string {
   r = src;
   try {
     const toks = tokenize(src), p = new Parser(toks);
-    p.statements();
+    // (a part of a rule, as an "also" adds to one of the game's, can't be read on its own; its words can)
+    try { p.statements(); } catch { p.assigns = []; }
     const cuts: { at: number; put: string; len: number }[] = [];
     for (const t of toks) if (t.k === 'id' && /^(?:true|false)$/i.test(t.v) && t.v !== t.v.toLowerCase()) cuts.push({ at: t.from, put: t.v.toLowerCase(), len: t.v.length });
     const bracketed = (a: { from: number; to: number }) => {   // the whole value stands in one pair already

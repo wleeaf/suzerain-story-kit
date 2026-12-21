@@ -280,10 +280,10 @@ if (needIndex('names checked against the game index')) {
   const same: [string, string][] = [
     ['X.C -= 2 + 3', 'X.C -= (2 + 3)'], ['X.C -= 1; X.C *= 2 + 3; // 1 + 2', 'X.C -= 1; X.C *= (2 + 3); // 1 + 2'], ['X.C /= 2 * 3;', 'X.C /= (2 * 3);'],
     ['X.C *= 7 % 2;', 'X.C *= (7 % 2);'], ['X.C -= (1) + (2);', 'X.C -= ((1) + (2));'], ['X.F = True;', 'X.F = true;'],
-    ['X.F == TRUE && X.S == "True"', 'X.F == true && X.S == "True"'], ['X.F != False', 'X.F != false'],
+    ['X.F == TRUE && X.S == "True"', 'X.F == true && X.S == "True"'], ['X.F != False', 'X.F != false'], [') || (X.F == True)', ') || (X.F == true)'],
   ];
   for (const [from, to] of same) ok(gameForm(from) === to, `${from} goes out as ${to}: ${gameForm(from)}`);
-  for (const t of ['X.C -= 2;', 'X.C -= (2 + 3);', 'X.C += 2 - 3;', 'X.C *= 3 / 4;', 'X.C -= X.D * 2;', 'X.C -= f(1 + 2);', 'X.C++', 'X.True == 1', 'X.F = true;', 'True to his word, he left', 'Variable["X.F"] = True'])
+  for (const t of ['X.C -= 2;', 'X.C -= (2 + 3);', 'X.C += 2 - 3;', 'X.C *= 3 / 4;', 'X.C -= X.D * 2;', 'X.C -= f(1 + 2);', 'X.C++', 'X.True == 1', 'X.F = true;', 'True, #1 “day”', 'Variable["X.F"] = True'])
     ok(gameForm(t) === t, `${t} goes out as typed: ${gameForm(t)}`);
   // what the game's own conversion makes of it comes to what the preview shows
   for (const src of ['X.C -= 2 + 3', 'X.C /= 2 * 5', 'X.C *= 7 % 4', 'X.C += 2 - 3', 'X.C *= 3 / 2', 'X.C -= X.C - 1']) {
