@@ -57,12 +57,8 @@ static class ForeignMods
         ForeignHost.StoryMods = Plugin.ModsDir;
         ForeignHost.KitVersion = Plugin.Version;
         ForeignHost.ProcessName = "Suzerain";
-        ForeignHost.LogFactory = name => new HostLog(Plugin.Host.CreateLog(name));
         _cache = Path.Combine(Plugin.ModsDir, ".code", "foreign");
-        // Before any of them can patch: a patch that fails (even one the mod catches itself) is taken back whole, so
-        // it can't break later patches of the same method by other mods or by the kit.
-        if (PatchGuard.Install(out var guardError) && guardError != null) Log.Warning("Other loaders' mods: " + guardError);
-        else if (guardError != null) Log.Warning("Other loaders' mods: a Harmony patch that fails can't be taken back (" + guardError + "); one may break later patches of the same method.");
+        GuardPatches();
 
         // What this game and kit provide; a player's copy of one of those (MelonLoader.dll, 0Harmony.dll, an old
         // SuzerainModdingKit.dll) is never loaded over ours.
@@ -180,6 +176,20 @@ static class ForeignMods
 
         sw.Stop(); // the kit's own hooks go on between Begin and Start: not counted
         _sw = sw;
+    }
+
+    static bool _patchesGuarded;
+
+    /// <summary>Before any mod can patch (a story mod's code or another loader's mod): a Harmony patch that fails, even one
+    /// the mod catches itself, is taken back whole, so it can't break later patches of the same method by other mods or by
+    /// the kit. Once.</summary>
+    internal static void GuardPatches()
+    {
+        if (_patchesGuarded) return;
+        _patchesGuarded = true;
+        ForeignHost.LogFactory = name => new HostLog(Plugin.Host.CreateLog(name));
+        if (PatchGuard.Install(out var error) && error != null) Log.Warning("Mods' Harmony patches: " + error);
+        else if (error != null) Log.Warning("Mods' Harmony patches: one that fails can't be taken back (" + error + "); it may break later patches of the same method.");
     }
 
     static System.Diagnostics.Stopwatch _sw;

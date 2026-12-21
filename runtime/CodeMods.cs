@@ -36,6 +36,7 @@ static class CodeMods
             Entries.Add(new Entry { Mod = m });
         if (Entries.Count == 0) return;
         WireApi();
+        ForeignMods.GuardPatches();
         AssemblyLoadContext.Default.Resolving += ResolveFromCode;
         var refs = References();
         var stamp = Stamp();
