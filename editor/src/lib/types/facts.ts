@@ -51,7 +51,7 @@ export const facts: ContentType = {
               return { name: `${modSet(mod)}.${word}_${n}`, description: 'A fact, kept up to date from its rules.' };
             } },
           { key: 'rule', kind: 'rule', label: 'Rule', hint: 'When the fact is true (for a copy: while it is copied; empty: always).', empty: 'Pick a rule', show: f => YESNO.has(f.mode) || f.mode === 'copy' },
-          { key: 'value', kind: 'text', label: 'Copy of', hint: 'A memory item or a sum of them, e.g. ZilleWar.Losses - ZilleWar.LossesBefore.', placeholder: 'e.g. Set.Total - Set.Before', show: f => f.mode === 'copy' },
+          { key: 'value', kind: 'text', code: true, label: 'Copy of', hint: 'A memory item or a sum of them, e.g. ZilleWar.Losses - ZilleWar.LossesBefore.', placeholder: 'e.g. Set.Total - Set.Before', show: f => f.mode === 'copy' },
           { key: 'rows', kind: 'list', label: 'Values', hint: 'Each value with the rule that puts it in. A value may show memory values, like {Set.Name}.', addLabel: '+ Add a value', itemLabel: 'Value', make: newFactRow, show: f => f.mode === 'list' || f.mode === 'first',
             fields: [
               { key: 'value', kind: 'text', label: 'Value', hint: 'A name or a few words; a number for a number item.', placeholder: 'e.g. Zille' },

@@ -2,7 +2,7 @@
 import { type Anchor, type Block, type ChoiceOption, type Conversation, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats, canHold, refs, type Node as ExprNode } from './expr.ts';
+import { parse, changesHaveIf, gameForm, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats, canHold, refs, type Node as ExprNode } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -12,7 +12,7 @@ import { MUSIC_USUAL, conversationTrack, musicInstruction } from './music.ts';
 import { isNarration, joinHeading, splitHeading } from './kinds.ts';
 import { requiredKit } from './kitversion.ts';
 import { langFiles, languageName, modTexts } from './translations.ts';
-import { fitProblem, imageKey } from './images.ts';
+import { fitProblem, imageKey, sameFile } from './images.ts';
 import { AUDIO_USE, LOOP_SUFFIX, WARN_AUDIO_BYTES, megabytes, withoutFiles } from './audio.ts';
 import { withModUnits } from './types/unittype.ts';
 import { parseTurnAnchor } from './types/turn.ts';
@@ -275,6 +275,25 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       const clash = mod.handFiles.filter(h => made.has(h.toLowerCase()));
       if (clash.length) err(`Your download has ${clash.join(', ')}, and so does this mod’s folder, written by hand: putting the download in the game folder would replace ${clash.length === 1 ? 'that file' : 'those files'}. Keep what you make here in files of other names (for example, the memory items in Story memory make data/_Variables.json: declare them in the hand-written one instead), or move the hand-written data into the editor.`);
     }
+    // Two pictures or sounds whose names differ only in capitals are one file on Windows, where the second would replace
+    // the first. (New uploads get names of their own, lib/images.ts.) A picture of an older project goes out under a
+    // free name, with everything that shows it; a sound can be uploaded again.
+    const used = new Set<string>(), sounds = Object.entries(audioFiles ?? {}), renamed = new Map<string, string>();
+    for (const n of Object.keys(images)) {
+      let name = n;
+      if (used.has(n.toLowerCase())) for (let i = 2; used.has(name.toLowerCase()) || Object.keys(images).some(o => sameFile(o, name)); i++) name = `${n}_${i}`;
+      if (name !== n) { renamed.set(imageKey(mod, n), imageKey(mod, name)); images[name] = images[n]; delete images[n]; }
+      used.add(name.toLowerCase());
+    }
+    if (renamed.size) {
+      const re = new RegExp(`mod:${mod.id}/[A-Za-z0-9_-]+`, 'g');
+      const walk = (o: any) => { for (const [k, v] of Object.entries(o)) if (typeof v === 'string') { if (!/Music|Sound|Audio/i.test(k)) o[k] = v.replace(re, m => renamed.get(m) ?? m); } else if (v && typeof v === 'object') walk(v); };
+      walk(files); walk(kit);
+    }
+    sounds.forEach(([n, a], i) => {
+      const other = sounds.slice(0, i).find(([o, b]) => sameFile(o, n) && b.ext === a.ext);
+      if (other) err(`Your mod has two sound files, ${other[0]}.${a.ext} and ${n}.${a.ext}, whose names differ only in capitals. Windows keeps only one of them. Remove one under Music and sounds and upload it again under another name.`);
+    });
     const seen = new Set<string>();
     const uniq = problems.filter(p => { const k = p.level + p.text + p.conv + p.item + p.code; if (seen.has(k)) return false; seen.add(k); return true; });
     const out: Compiled = { files, kit, manifest, problems: uniq, errors: uniq.filter(p => p.level === 'error').map(p => p.text),
@@ -318,6 +337,21 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       }
     };
     for (const f of Object.values(kit)) kitWalk(f.items);
+  };
+  // Rules and changes are written so the game reads them as the editor and the preview do (brackets, "true"); one it
+  // reads the same way already goes out as it was typed.
+  const RULE_FIELD = /(?:Condition|Expression|Instruction|Enabled|SignVariables|VetoVariables|OperationFinishedEarly|DecreeEnact)$/;
+  const KIT_RULES = new Set(['rule', 'only', 'when', 'expression', 'instruction', 'onStart', 'onComplete']);
+  const formPass = () => {
+    const walk = (o: any) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(walk); return; }
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v !== 'string') walk(v);
+        else if (RULE_FIELD.test(k) || KIT_RULES.has(k)) { const g = gameForm(v); if (g !== v) o[k] = g; }
+      }
+    };
+    for (const f of [...Object.values(files), ...Object.values(kit)]) walk(f.items);
   };
   const kit: Record<string, { format: 1; items: any[] }> = {};
   const graphs: Record<string, FlowGraph> = {};
@@ -988,6 +1022,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 
   luaPass();
+  formPass();
   return finish(manifest);
 
   function node(type: string, nid: string, parent: string, x: number, y: number, pins: string[][], extra: any) {

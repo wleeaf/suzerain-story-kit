@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { FNS, KINDS, OLD_ROWS, checkCall, kindOptions, offeredFns, rowsByGroup, specOf, callLua, describeCall, type CallLookups } from '../src/lib/luafns.ts';
 import { parseChanges, formatChanges, parseCondition, formatCondition, describeChanges } from '../src/lib/rules.ts';
-import { parse } from '../src/lib/expr.ts';
+import { gameForm, parse, run, toLua } from '../src/lib/expr.ts';
 import { compile, portraitsOnLines } from '../src/lib/compile.ts';
 import { newMod, newConversation, keyFor, migrateMod } from '../src/lib/model.ts';
 import { modFiles } from '../src/lib/exporter.ts';
@@ -272,6 +272,37 @@ if (needIndex('names checked against the game index')) {
     }
   }
   ok(bad.length === 0, 'every offered function makes the same row again: ' + bad.join(', '));
+}
+
+// --- written so the game reads it as the editor does ---
+{
+  // the game runs "X op= value" as "X = X op value", with no brackets of its own (LuaEngine.ConvertStatement)
+  const same: [string, string][] = [
+    ['X.C -= 2 + 3', 'X.C -= (2 + 3)'], ['X.C -= 1; X.C *= 2 + 3; // 1 + 2', 'X.C -= 1; X.C *= (2 + 3); // 1 + 2'], ['X.C /= 2 * 3;', 'X.C /= (2 * 3);'],
+    ['X.C *= 7 % 2;', 'X.C *= (7 % 2);'], ['X.C -= (1) + (2);', 'X.C -= ((1) + (2));'], ['X.F = True;', 'X.F = true;'],
+    ['X.F == TRUE && X.S == "True"', 'X.F == true && X.S == "True"'], ['X.F != False', 'X.F != false'], [') || (X.F == True)', ') || (X.F == true)'],
+  ];
+  for (const [from, to] of same) ok(gameForm(from) === to, `${from} goes out as ${to}: ${gameForm(from)}`);
+  for (const t of ['X.C -= 2;', 'X.C -= (2 + 3);', 'X.C += 2 - 3;', 'X.C *= 3 / 4;', 'X.C -= X.D * 2;', 'X.C -= f(1 + 2);', 'X.C++', 'X.True == 1', 'X.F = true;', 'True, #1 “day”', 'Variable["X.F"] = True'])
+    ok(gameForm(t) === t, `${t} goes out as typed: ${gameForm(t)}`);
+  // what the game's own conversion makes of it comes to what the preview shows
+  for (const src of ['X.C -= 2 + 3', 'X.C /= 2 * 5', 'X.C *= 7 % 4', 'X.C += 2 - 3', 'X.C *= 3 / 2', 'X.C -= X.C - 1']) {
+    const play = (code: string) => { let v: any = 10; run(code, { get: () => v, set: (_n, x) => { v = x; }, call: () => undefined }); return v; };
+    const [, op, rest] = /^X\.C (.)= (.*)$/.exec(gameForm(src))!;
+    ok(play(src) === play(`X.C = X.C ${op} ${rest}`), `${src} gives the same in the game: ${play(src)}, ${play(`X.C = X.C ${op} ${rest}`)}`);
+    const lua = toLua(`if X.F == True then ${src}; end`);
+    ok(play(src) === play(/= (.*)\n/.exec(lua.slice(lua.indexOf('then')))![1].replace(/Variable\["X\.C"\]/g, 'X.C').replace(/^/, 'X.C = ')), `and inside an "if": ${lua}`);
+  }
+  if (needIndex('rules and changes as a mod exports them')) {
+    const m = newMod('StoryPack_Rizia'); m.id = 'form-mod'; m.idSeed = 'F0F0';
+    m.variables = [{ name: 'FormMod.Coins', type: 'Integer', value: '10', description: '' }, { name: 'FormMod.Flag', type: 'Boolean', value: 'False', description: '' }];
+    const c = newConversation('FormMod_Talk'); c.title = 'True'; c.condition = 'FormMod.Flag == True';
+    c.body = [{ t: 'set', id: 's1', code: 'FormMod.Coins -= 2 + 3' }, { t: 'line', id: 'l1', speaker: 'Narrator', text: 'True' }];
+    m.conversations = [c];
+    const o = compile(m, ix), out = JSON.stringify(o.files);
+    ok(out.includes('"FormMod.Coins -= (2 + 3)"') && out.includes('FormMod.Flag == true') && !out.includes('== True'), 'a mod exports them in that form');
+    ok(o.files.FlowDialogueFragmentData.items.some((n: any) => n.Text === 'True') && c.condition === 'FormMod.Flag == True', 'words the player reads, and what the writer typed, stay as they are');
+  }
 }
 
 if (skipped.length) console.log('skipped (no game index given):', skipped.join('; '));

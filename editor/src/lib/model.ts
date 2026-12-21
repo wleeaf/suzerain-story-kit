@@ -131,8 +131,9 @@ export interface Mod {
   /** The library DLLs (code/*.dll) the mod's folder or zip had when it was opened here: the editor doesn't carry them,
    *  so the Code page reminds the writer to keep them in the game folder. */
   codeDlls?: string[];
-  /** Files of a mod made without the editor (opened from its mod.json, no project file) that the editor can't turn back
-   *  into what it edits, such as data/ written by hand: they stay in the game folder; the download doesn't hold them. */
+  /** Files the mod's folder or zip had when it was opened here that the editor can't turn back into what it edits: all
+   *  of a mod made without the editor (its mod.json, no project file), such as data/ written by hand, or those added by
+   *  hand beside a project's own. They stay in the game folder; the download doesn't hold them. */
   handFiles?: string[];
 }
 

@@ -4,6 +4,7 @@
 import { Builder, LISTS, type ListKey, type ModMessage } from './builder.ts';
 import { kv, picturesSig, saveProject, type SavedIds, type SavedMeta } from './idb.ts';
 import { savedFiles } from './audio.ts';
+import type { Mod } from './model.ts';
 import { TabSync, diff, elRoot, getAt, LIST_ROOT, loadGid, newTabId, syncChannel, type Op, type ListChange } from './tabsync.ts';
 import { warStore } from './warindex.ts';
 import { rxFiles } from './records.ts';
@@ -22,6 +23,8 @@ export type ToWorker =
   | { t: 'graph'; key: string; v: number }
   | { t: 'files'; req: number }
   | { t: 'zip'; req: number; name: string; prefix: string }
+  /** The names of the files a project about to be opened builds to. */
+  | { t: 'names'; req: number; mod: Mod }
   /** The page applies another tab's edits (batch `n`): what it sends between begin and end is their echo. */
   | { t: 'begin'; n: number }
   | { t: 'end'; n: number }
@@ -44,6 +47,7 @@ export type FromWorker =
   | { t: 'saveError'; n: number; message: string }
   | { t: 'files'; req: number; files: Record<string, string | Uint8Array> | null; error?: string }
   | { t: 'zip'; req: number; blob: Blob | null; error?: string }
+  | { t: 'names'; req: number; names: string[] | null; error?: string }
   | { t: 'error'; message: string }
   /** Another tab's edits to apply (batch `n`). */
   | { t: 'remote'; n: number; ops: PageOp[] }
@@ -281,6 +285,10 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       post({ t: 'graph', key: m.key, v: m.v, g: out?.graphs[m.key] ?? null });
       break;
     }
+    case 'names':
+      try { post({ t: 'names', req: m.req, names: b.namesOf(m.mod) }); }
+      catch (x: any) { post({ t: 'names', req: m.req, names: null, error: x?.message ?? String(x) }); }
+      break;
     case 'files': case 'zip': {
       if (timer !== undefined) { clearTimeout(timer); run(); }
       try {

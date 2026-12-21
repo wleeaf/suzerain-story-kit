@@ -4,12 +4,12 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { modFiles } from '../src/lib/exporter.ts';
+import { modFileNames, modFiles } from '../src/lib/exporter.ts';
 import { zip } from '../src/lib/zip.ts';
 import { addImage } from '../src/lib/images.ts';
 import { newMod, newConversation, migrateMod, keyFor } from '../src/lib/model.ts';
 import { Builder } from '../src/lib/builder.ts';
-import { readZip, modFromFiles, modFromPick, parseProject, OpenError, type Picked } from '../src/lib/openmod.ts';
+import { readZip, cameWithFiles, modFromFiles, modFromPick, noteHandFiles, parseProject, OpenError, type Picked } from '../src/lib/openmod.ts';
 import '../src/lib/types/index.ts';
 
 let fails = 0, passes = 0;
@@ -79,6 +79,31 @@ z.close()`, zp, join(dir, 'p.json')]);
   const two = [...picked, ...picked.map(f => ({ ...f, path: f.path.replace('picture-test/', 'other/') }))].map(f => ({ ...f, path: 'StoryMods/' + f.path }));
   await throwsOpen(modFromFiles(two, 'folder'), 'several mods (picture-test, other)', 'StoryMods itself: says to pick one mod');
   await throwsOpen(modFromFiles([{ path: 'x/readme.txt', read: async () => new Uint8Array() }], 'folder'), 'no project.modkit.json', 'a folder without a project');
+}
+// files beside the project's own that it doesn't make: noted, so the writer knows the download doesn't hold them
+{
+  const built = { ...out, files: { NewsData: { items: [] } }, kit: { MapPlace: { items: [] } } };
+  const mine = modFiles(mod, built), extra = { 'data/BillData.json': '{"items":[]}', 'images/crest.png': png, 'lang/Czech.json': '{}', 'data/.old.json': '{}', 'README.md': 'x' };
+  const open = async (f: Record<string, string | Uint8Array>, what: 'zip' | 'folder') => {
+    const m = await modFromFiles(await readZip(await zipBytes(under('picture-test/', f))), what);
+    return m;
+  };
+  ok(modFileNames(built).join() === Object.keys(mine).filter(k => k.includes('/')).join(), 'the names of the files a mod builds to: ' + modFileNames(built));
+  const own = await open(mine, 'folder');
+  ok(cameWithFiles(own), 'its folder has data to look at');
+  noteHandFiles(own, modFileNames(built));
+  ok(own.handFiles === undefined, 'a folder with only the project’s own files: nothing to note');
+  const m = await open({ ...mine, ...extra }, 'folder');
+  noteHandFiles(m, modFileNames(built));
+  ok(JSON.stringify(m.handFiles) === '["data/BillData.json","images/crest.png","lang/Czech.json"]', 'files added by hand are noted: ' + JSON.stringify(m.handFiles));
+  const blind = await open({ ...mine, ...extra }, 'folder');
+  noteHandFiles(blind, null);
+  ok(JSON.stringify(blind.handFiles) === '["images/crest.png"]', 'without the game index, those that are surely not the project’s: ' + JSON.stringify(blind.handFiles));
+  // the note goes along in the project file: kept from a zip (it holds none of them), checked against a folder
+  const noted = { ...mine, 'project.modkit.json': JSON.stringify({ ...mod, handFiles: ['data/BillData.json', 'data/NewsData.json'] }) };
+  const z = await open(noted, 'zip'), f = await open(noted, 'folder');
+  noteHandFiles(z, modFileNames(built)); noteHandFiles(f, modFileNames(built));
+  ok(z.handFiles?.length === 2 && JSON.stringify(f.handFiles) === '["data/NewsData.json"]', 'an older note: kept from a zip, and what is still there from a folder: ' + JSON.stringify([z.handFiles, f.handFiles]));
 }
 // the picked file itself: a zip or the project file (File objects as the browser gives them)
 {

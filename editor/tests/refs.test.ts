@@ -2,6 +2,8 @@
 // reference to it across the project (lib/refs.ts), and deleting one says what still uses it.
 import { newMod, newConversation, newChoice, type Mod } from '../src/lib/model.ts';
 import { TYPES, newItem, typeById } from '../src/lib/types/index.ts';
+import { turnAnchor } from '../src/lib/types/turn.ts';
+import { MAP_PREFIX } from '../src/lib/types/warmap.ts';
 import { madeNames, renameElement, renameVariable, usersOfElement, usersOfVariable, keyProblem, varProblem } from '../src/lib/refs.ts';
 
 let fails = 0, passes = 0;
@@ -77,6 +79,57 @@ function project() {
   ok(c.repeats![0].condition === 'SordTest.TrustsHugo == true', 'a repeat’s rule follows');
   ok(!renameVariable(mod, v, 'SordTest.MetHugo2') && v.name === 'SordTest.TrustsHugo', 'the name of another memory item is refused');
   ok(!renameVariable(mod, v, 'SordTest.') && varProblem(mod, v, 'SordTest.') !== '', 'an empty name is refused');
+}
+{
+  // names inside other names: a step of a new turn, a war map of the mod
+  const { mod, c, later } = project();
+  const turn = newItem(mod, typeById('turn')!, 'Three weeks later'), map = newItem(mod, typeById('warmap')!, 'The river'), op = newItem(mod, typeById('warop')!, 'Crossing');
+  mod.items.push(turn, map, op);
+  c.placement = { mode: 'with', fragment: turnAnchor(turn.key, 2) };
+  later.placement = { mode: 'with', fragment: turnAnchor(turn.key + '2', 1) };
+  op.board.template = MAP_PREFIX + map.key;
+  ok(usersOfElement(mod, turn).join() === [c].join() && usersOfElement(mod, turn)[0] === c && usersOfElement(mod, map)[0] === op, 'a scene placed in a new turn uses it; an operation fought on a war map uses it');
+  const wasLater = later.placement.fragment;
+  ok(renameElement(mod, turn, 'SordTest_AfterTheStrike') && c.placement.fragment === '$turn:SordTest_AfterTheStrike:2', 'a scene placed in a new turn follows its new name: ' + c.placement.fragment);
+  ok(later.placement.fragment === wasLater, 'a scene in a turn with a longer name stays: ' + later.placement.fragment);
+  ok(renameElement(mod, map, 'SordTest_Delta') && op.board.template === 'map:SordTest_Delta', 'an operation’s board follows its war map: ' + op.board.template);
+}
+{
+  // words the player reads are never references
+  const { mod, news, c, ch } = project();
+  renameElement(mod, news, 'Visit');
+  c.title = 'Visit'; c.subtitle = 'Visit';
+  c.body.push({ t: 'line', id: 'w', speaker: 'Visit', text: 'Visit' } as any);
+  ch.options[0].menu = 'Visit'; ch.options[0].text = 'He said "Visit" and left ("Visit").';
+  ch.options[1].cond = 'SordTest.Mood == "Visit" && (SordTest.Mood != "Visit") && IsNewsEnabled("Visit")';
+  news.title = 'Visit'; news.text = 'Visit'; news.variants = { text: [{ id: 'v', rule: 'IsNewsEnabled("Visit")', text: 'Visit' }] };
+  ok(renameElement(mod, news, 'SordTest_Headline'), 'renamed from a plain word');
+  ok(c.title === 'Visit' && c.subtitle === 'Visit' && (c.body.at(-1) as any).text === 'Visit' && ch.options[0].menu === 'Visit' && ch.options[0].text === 'He said "Visit" and left ("Visit").', 'lines, options and titles that say the same word stay');
+  ok(news.title === 'Visit' && news.text === 'Visit' && news.variants.text[0].text === 'Visit', 'an item’s own title, text and versions stay');
+  ok(news.variants.text[0].rule === 'IsNewsEnabled("SordTest_Headline")' && ch.options[0].effects.includes('EnableNews("SordTest_Headline")'), 'rules and changes that name it follow');
+  ok(ch.options[1].cond === 'SordTest.Mood == "Visit" && (SordTest.Mood != "Visit") && IsNewsEnabled("SordTest_Headline")', 'a text a rule compares with stays: ' + ch.options[1].cond);
+  (c.body[0] as any).text = 'SordTest.MetHugo is {SordTest.MetHugo}, {SordTest.MetHugo2}.';
+  renameVariable(mod, mod.variables[0], 'SordTest.Friend');
+  ok((c.body[0] as any).text === 'SordTest.MetHugo is {SordTest.Friend}, {SordTest.MetHugo2}.', 'in words, a memory item is only what a {…} shows: ' + (c.body[0] as any).text);
+}
+{
+  // translations are kept by the English text: they go along
+  const { mod, news } = project();
+  mod.lang = { Czech: { 'You met him: {SordTest.MetHugo}.': 'Potkal jsi ho: {SordTest.MetHugo}.', 'Hello': 'Ahoj', [`On: {${madeNames(mod, news)[0]}:N0}`]: 'Ano' }, Japanese: { 'Hello': 'X' } };
+  const japanese = mod.lang.Japanese;
+  renameVariable(mod, mod.variables[0], 'SordTest.TrustsHugo');
+  renameElement(mod, news, 'SordTest_Paper');
+  ok(JSON.stringify(mod.lang.Czech) === JSON.stringify({ 'Hello': 'Ahoj', 'You met him: {SordTest.TrustsHugo}.': 'Potkal jsi ho: {SordTest.TrustsHugo}.', 'On: {SordTest.News_Paper:N0}': 'Ano' }), 'a text’s translation follows the memory items it shows: ' + JSON.stringify(mod.lang.Czech));
+  ok(mod.lang.Japanese === japanese, 'a language without the name is left as it is');
+}
+{
+  // an older save's own names stay as that save has them
+  const { mod } = project();
+  const old = newItem(mod, typeById('saveimport')!, 'Older saves');
+  old.rows = [{ name: 'SordTest.MetHugo', value: 'Old("SordTest.MetHugo") && !SordTest.MetHugo' }];
+  mod.items.push(old);
+  renameVariable(mod, mod.variables[0], 'SordTest.TrustsHugo');
+  ok(old.rows[0].name === 'SordTest.TrustsHugo' && old.rows[0].value === 'Old("SordTest.MetHugo") && !SordTest.TrustsHugo', 'Old("…") keeps the older save’s name: ' + old.rows[0].value);
 }
 {
   // Every type's made memory items can be worked out for a fresh item (renames pair them up by position).

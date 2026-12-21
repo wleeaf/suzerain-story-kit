@@ -896,8 +896,9 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
   for (let i = 0; i < 6 && !st.some(x => x.k === 'choices'); i++) st.push(...pv.advance());
   const menu: any = st.find(x => x.k === 'choices');
   ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Added.|Question?' && menu?.options.map((o: any) => o.menu).join('|') === 'Yes|Maybe.', 'the preview plays the edits by the game\'s rules: ' + JSON.stringify(st).slice(0, 200));
+  ok(st.findIndex(x => x.k === 'set') > 0 && st.findIndex(x => x.k === 'set') < st.indexOf(menu), 'changes added to a line run with it, before its menu');
   st = pv.choose(menu.options[0].id);
-  ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Yes|Good' && st.some(x => x.k === 'set'), 'a gated line shows while its rule holds; crossed changes run when the option is picked');
+  ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Yes|Good', 'a gated line shows while its rule holds');
 
   // An option added to the menus after two lines, whose steps share a section and go on at lines of the game.
   {
@@ -1773,6 +1774,17 @@ if (needIndex('Pictures: uploaded PNGs, a newspaper of the mod, a picture in an 
   const am = sampleMod();
   const added = addImage(am, 'havas bridge.png', fromBase64(artImage('havas_bridge').data));
   ok(added === 'havas_bridge_2' && am.images.length === 5, 'an upload with a name in use gets a free one');
+  ok(addImage(am, 'Havas Bridge.png', fromBase64(artImage('havas_bridge').data)) === 'Havas_Bridge_3', 'names that differ only in capitals are one name (the game runs on Windows)');
+  am.images.pop();
+  {
+    // an older project with both: each keeps its own file, and what shows it follows
+    const old = sampleMod(), art = old.items.find(i => i.type === 'news' && i.picture)!;
+    old.images.push({ ...old.images.find(i => i.name === art.picture)!, name: art.picture.toUpperCase(), data: 'AAAA' });
+    const was = art.picture; art.picture = was.toUpperCase();
+    const oo = compile(old, ix), names = Object.keys(oo.images);
+    ok(names.includes(was) && names.includes(was.toUpperCase() + '_2') && !names.includes(was.toUpperCase()) && oo.images[was.toUpperCase() + '_2'] === 'AAAA', 'two pictures whose names differ only in capitals go out as two files: ' + names);
+    ok(JSON.stringify([oo.files, oo.kit]).includes(`mod:${old.id}/${was.toUpperCase()}_2"`) && !JSON.stringify([oo.files, oo.kit]).includes(`mod:${old.id}/${was.toUpperCase()}"`) && !oo.errors.length, 'and the article shows its own: ' + oo.errors);
+  }
   let refused = '';
   try { addImage(am, 'notes.png', new TextEncoder().encode('hello')); } catch (e: any) { refused = e.message; }
   ok(refused.includes('isn’t a PNG'), 'a file that isn’t a PNG is refused: ' + refused);

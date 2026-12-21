@@ -10,6 +10,9 @@ import { type Mod } from './model.ts';
 import { typeById } from './types/index.ts';
 import { variantMemory } from './textvariants.ts';
 import { warFacts } from './types/warop.ts';
+import { MAP_PREFIX } from './types/warmap.ts';
+import { parseTurnAnchor, turnAnchor } from './types/turn.ts';
+import type { Field } from './types/schema.ts';
 
 /** A conversation, a repeat of one, or an item: anything with an internal name. */
 type Named = { key: string; [k: string]: any };
@@ -17,46 +20,102 @@ type Named = { key: string; [k: string]: any };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A memory item's name where it stands as a name, not as part of a longer one ("A.B" in "A.B2" or "X.A.B"). */
 const varPattern = (name: string) => new RegExp(`(?<![A-Za-z0-9_.])${esc(name)}(?![A-Za-z0-9_])`, 'g');
-/** An internal name as a text in quotes, the way changes name it ("EnableNews(\"X\")"). */
-const keyPattern = (key: string) => new RegExp(`(["'])${esc(key)}\\1`, 'g');
 
 /**
- * Calls `f` on every text of the project's conversations and items (rules, changes, lines, fields, lists), and puts
- * back what it returns. The elements' own internal names and ids are left alone: they are what is renamed, not
- * references.
+ * What a text of the project is. "words": the player reads them (a line, a title, a description), so a name in them is
+ * a name of the story, not a reference; only a {Set.Name} in them shows a memory item. Everything else (rules, changes,
+ * picked names) is made of references.
  */
-function eachText(mod: Mod, f: (s: string) => string) {
-  const own = new Set<object>();
-  for (const c of mod.conversations ?? []) { if (c) own.add(c); for (const r of c?.repeats ?? []) if (r) own.add(r); }
-  for (const i of mod.items ?? []) if (i) own.add(i);
-  const walk = (o: any) => {
-    if (Array.isArray(o)) {
-      for (let i = 0; i < o.length; i++) {
-        const v = o[i];
-        if (typeof v === 'string') { const n = f(v); if (n !== v) o[i] = n; } else if (v && typeof v === 'object') walk(v);
-      }
-      return;
+type Visit = (s: string, words: boolean) => string;
+
+/** The names words go by where no form's field says so: conversations, their lines and options, texts' versions and
+ *  parts, conversation edits. */
+const WORDS = new Set(['text', 'menu', 'title', 'subtitle', 'heading', 'description', 'name']);
+const fieldsOf = new WeakMap<object, Map<string, Field>>();
+function fieldMap(fields: Field[], owner: object): Map<string, Field> {
+  let m = fieldsOf.get(owner);
+  if (!m) fieldsOf.set(owner, m = new Map(fields.map(f => [f.key, f])));
+  return m;
+}
+const formOf = (el: any): Map<string, Field> | undefined => {
+  const ty = typeof el?.type === 'string' ? typeById(el.type) : undefined;
+  return ty && fieldMap(ty.parts.flatMap(p => p.fields), ty);
+};
+const wordsAt = (k: string, f: Field | undefined) => f ? (f.kind === 'text' || f.kind === 'longtext') && !f.code : WORDS.has(k);
+
+/** Calls `f` on every text of `o` and puts back what it returns; `own`: `o` is an element, whose own internal name and
+ *  id are left alone (they are what is renamed, not references); `form`: the fields `o` holds, when a form says. */
+function visit(o: any, f: Visit, own: boolean, form?: Map<string, Field>, words = false) {
+  if (!o || typeof o !== 'object') return;
+  const list = Array.isArray(o);
+  for (const k of list ? o.keys() : Object.keys(o)) {
+    if (own && (k === 'key' || k === 'id')) continue;
+    const v = o[k];
+    const at = list ? undefined : form?.get(k as string);
+    const w = list ? words : wordsAt(k as string, at);
+    if (typeof v === 'string') { const n = f(v, w); if (n !== v) o[k] = n; }
+    else if (v && typeof v === 'object') {
+      if (own && k === 'repeats' && Array.isArray(v)) v.forEach(r => visit(r, f, true));
+      else visit(v, f, false, list ? form : at?.kind === 'list' ? fieldMap(at.fields, at) : undefined, w);
     }
-    const mine = own.has(o);
-    for (const k of Object.keys(o)) {
-      if (mine && (k === 'key' || k === 'id')) continue;
-      const v = o[k];
-      if (typeof v === 'string') { const n = f(v); if (n !== v) o[k] = n; } else if (v && typeof v === 'object') walk(v);
-    }
-  };
-  walk(mod.conversations ?? []);
-  walk(mod.items ?? []);
+  }
+}
+
+/** Calls `f` on every text of the project's conversations and items (rules, changes, lines, fields, lists), and puts
+ *  back what it returns. */
+function eachText(mod: Mod, f: Visit) {
+  for (const c of mod.conversations ?? []) visit(c, f, true);
+  for (const i of mod.items ?? []) visit(i, f, true, formOf(i));
 }
 
 /** The conversations and items with a text that passes `test` (their own internal names and ids left out). */
-function textsOf(mod: Mod, test: (s: string) => boolean): Named[] {
-  const has = (o: any, own: boolean): boolean => {
-    if (typeof o === 'string') return test(o);
-    if (!o || typeof o !== 'object') return false;
-    if (Array.isArray(o)) return o.some(x => has(x, false));
-    return Object.keys(o).some(k => !(own && (k === 'key' || k === 'id')) && (k === 'repeats' && Array.isArray(o[k]) ? o[k].some((r: any) => has(r, true)) : has(o[k], false)));
-  };
-  return [...(mod.conversations ?? []), ...(mod.items ?? [])].filter(el => el && has(el, true)) as Named[];
+function textsOf(mod: Mod, test: (s: string, words: boolean) => boolean): Named[] {
+  return ([...(mod.conversations ?? []), ...(mod.items ?? [])].filter(Boolean) as Named[]).filter(el => {
+    let hit = false;
+    visit(el, (s, w) => { hit ||= test(s, w); return s; }, true, formOf(el));
+    return hit;
+  });
+}
+
+/** What an older save holds goes by its older names, whatever they are called now: Old("Set.Name") in an “older saves”
+ *  row is never rewritten. */
+const OLD = /(\bOld\(\s*(?:"[^"]*"|'[^']*')\s*\))/;
+const exceptOld = (s: string, f: (part: string) => string) => s.includes('Old(') ? s.split(OLD).map((p, i) => i % 2 ? p : f(p)).join('') : f(s);
+
+/** Rewrites the texts in quotes that are `from` and stand among a function's values, the way changes name an element
+ *  (EnableNews("X")). A text a rule compares with (Set.Mood == "X") is the writer's own. */
+function renameArgs(s: string, from: string, to: string): string {
+  if (!s.includes(from)) return s;
+  const open: boolean[] = [];
+  let out = '', call = '';
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < s.length && s[j] !== c) j += s[j] === '\\' ? 2 : 1;
+      out += open.at(-1) && s.slice(i + 1, j) === from ? c + to + c : s.slice(i, j + 1);
+      i = j + 1; call = '';
+      continue;
+    }
+    if (/[A-Za-z0-9_.]/.test(c)) call = /[A-Za-z0-9_.]/.test(s[i - 1] ?? '') ? call + c : c;
+    else if (c === '(') { open.push(!!call && !/^(?:if|elseif|and|or|not|while|return|\d.*)$/.test(call)); call = ''; }
+    else { if (c === ')') open.pop(); if (!/\s/.test(c)) call = ''; }
+    out += c; i++;
+  }
+  return out;
+}
+
+/** The texts that name an element as a part of them: a step of a new turn ("$turn:X:2"), a war map ("map:X"). */
+function renameKeyIn(s: string, from: string, to: string): string {
+  if (s === from) return to;
+  if (s === MAP_PREFIX + from) return MAP_PREFIX + to;
+  const t = parseTurnAnchor(s);
+  if (t) return t.key === from ? turnAnchor(to, t.step) : s;
+  return exceptOld(s, p => renameArgs(p, from, to));
+}
+/** A memory item's new name in a text; in words, only where a {…} shows it. */
+function renameVarIn(s: string, re: RegExp, to: string, words: boolean): string {
+  return words ? s.replace(/\{[^{}]*\}/g, m => m.replace(re, () => to)) : exceptOld(s, p => p.replace(re, () => to));
 }
 
 /** The memory items an item makes that are named after its internal name, in a fixed order (renamed in pairs). */
@@ -72,21 +131,28 @@ export function madeNames(mod: Mod, el: Named): string[] {
   } catch { return []; }
 }
 
-const keyTest = (key: string) => { const re = keyPattern(key); return (s: string) => s === key || (s.includes(key) && (re.lastIndex = 0, re.test(s))); };
-const varTest = (name: string) => { const re = varPattern(name); return (s: string) => s.includes(name) && (re.lastIndex = 0, re.test(s)); };
+const keyTest = (key: string) => (s: string, words: boolean) => !words && s.includes(key) && renameKeyIn(s, key, key + '_') !== s;
+const varTest = (name: string) => { const re = varPattern(name); return (s: string, words: boolean) => s.includes(name) && renameVarIn(s, re, name + '_', words) !== s; };
 
-/** Rewrites every reference to the internal name `from` (a whole text, or a text in quotes in a rule or change). */
+/** Rewrites every reference to the internal name `from`: a picked name, or a text in quotes a rule or change gives a
+ *  function. Words the player reads are left as they are, whatever they say. */
 export function renameKeyRefs(mod: Mod, from: string, to: string) {
   if (!from || from === to) return;
-  const re = keyPattern(from);
-  eachText(mod, s => s === from ? to : s.includes(from) ? s.replace(re, (_m, q) => `${q}${to}${q}`) : s);
+  eachText(mod, (s, words) => words || !s.includes(from) ? s : renameKeyIn(s, from, to));
 }
 
-/** Rewrites every use of the memory item `from` (in rules, changes, texts' {values} and pickers). */
+/** Rewrites every use of the memory item `from` (in rules, changes, texts' {values} and pickers), and the {values} of
+ *  the translations: they are kept by the English text, so a text whose English changes with the name keeps its own. */
 export function renameVarRefs(mod: Mod, from: string, to: string) {
   if (!from || from === to) return;
   const re = varPattern(from);
-  eachText(mod, s => s.includes(from) ? s.replace(re, to) : s);
+  eachText(mod, (s, words) => s.includes(from) ? renameVarIn(s, re, to, words) : s);
+  for (const [lang, table] of Object.entries(mod.lang ?? {})) {
+    if (!Object.entries(table).some(([en, tr]) => en.includes(from) || tr.includes(from))) continue;
+    const now = Object.entries(table).map(([en, tr]) => [renameVarIn(en, re, to, true), renameVarIn(tr, re, to, true), en] as const);
+    // (should the new text be in the table already, the one the mod's text had wins)
+    mod.lang![lang] = Object.fromEntries([...now.filter(([e, , en]) => e === en), ...now.filter(([e, tr, en]) => e !== en && tr.trim())].map(([e, tr]) => [e, tr]));
+  }
 }
 
 /** Why `key` can't be this element's new internal name, or '' when it can. */
@@ -137,7 +203,7 @@ export function renameVariable(mod: Mod, v: { name: string }, to: string): boole
 export function usersOfElement(mod: Mod, el: Named): Named[] {
   const keys = [el.key, ...((el as any).repeats ?? []).map((r: Named) => r.key)].filter(Boolean);
   const tests = [...keys.map(keyTest), ...madeNames(mod, el).map(varTest)];
-  return textsOf(mod, s => tests.some(t => t(s))).filter(o => o !== el);
+  return textsOf(mod, (s, w) => tests.some(t => t(s, w))).filter(o => o !== el);
 }
 
 /** The conversations and items that use a memory item. */

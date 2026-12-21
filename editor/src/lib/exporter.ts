@@ -21,6 +21,12 @@ export function modFiles(mod: Mod, out: Compiled): Record<string, string | Uint8
   return files;
 }
 
+/** The names of the files a mod builds to, without writing them (its project file, mod.json and code left out). */
+export function modFileNames(out: Pick<Compiled, 'files' | 'kit' | 'images' | 'audio' | 'lang'>): string[] {
+  return [...Object.keys(out.files).map(n => `data/${n}.json`), ...Object.keys(out.kit ?? {}).map(n => `kit/${n}.json`), ...Object.keys(out.images ?? {}).map(n => `images/${n}.png`),
+    ...Object.entries(out.audio ?? {}).map(([n, a]) => `audio/${n}.${a.ext}`), ...Object.keys(out.lang ?? {}).map(n => `lang/${n}.json`)];
+}
+
 export function download(name: string, blob: Blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

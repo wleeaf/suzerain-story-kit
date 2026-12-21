@@ -5,6 +5,8 @@ import { newLine, newChoice, newIf, type Block } from '../src/lib/model.ts';
 import { locate, canMove, moveStep, moveOption, copyStep, flat, stepLabel, lineNumbers, sectionOrder } from '../src/lib/steps.ts';
 import { newGoto, newSection } from '../src/lib/model.ts';
 import { scriptRows, buttonText } from '../src/lib/script.ts';
+import { GamePreview, type Step } from '../src/lib/preview.ts';
+import { startsOf } from '../src/lib/dialogue.ts';
 import type { FlowGraph, FlowNode } from '../src/lib/compile.ts';
 
 let fails = 0, passes = 0;
@@ -125,6 +127,73 @@ function mv(body: Block[], t: string, d: number) { const f = locate(body, [], id
   const end = rows.findIndex(r => r.text === 'Bye.');
   ok(end > rows.findIndex(r => r.text === 'Rule 7') && end > rows.findIndex(r => r.text === 'More 8') && rows[end - 1]?.kind === 'part', 'where everything meets is last, a part of its own');
   ok(rows.filter(r => r.id === 'END').length === 1 && rows.filter(r => r.kind === 'line' && r.id).length === new Set(rows.filter(r => r.kind === 'line').map(r => r.id)).size, 'no line is shown twice');
+}
+
+// The game's flow rules, in the script and in "Try it": boxes with several starts, exits, menus after answers, loops.
+{
+  const P = 'PLAYER', V = 'VINA';
+  const graph = (add: (say: (id: string, who: string, next: string[], x?: Partial<FlowNode>) => void, node: (id: string, type: string, outs: string[][], x?: Partial<FlowNode>) => void) => void): FlowGraph => {
+    const nodes: Record<string, FlowNode> = {};
+    let y = 1;
+    const node = (Id: string, type: string, outs: string[][], x: Partial<FlowNode> = {}) => {
+      nodes[Id] = { Id, type, Parent: 'D', IsStartNode: false, IsExitNode: false, OutputPins: outs.map(o => ({ NextNodeIds: o })), Position: { x: 0, y: y++ }, ...x };
+    };
+    node('D', 'FlowDialogue', [[]], { Parent: '' });
+    add((id, who, next, x = {}) => node(id, 'FlowDialogueFragment', [next], { Speaker: who, Text: id, ...x }), node);
+    return { dialogueId: 'D', start: 'D', nodes, players: [P] };
+  };
+  const said = (st: Step[]) => st.map(s => s.k === 'line' ? s.text : s.k === 'choices' ? `[${s.options.map(o => o.menu).join('|')}]` : s.k === 'set' ? `set ${s.code}` : s.k).join(' ');
+  /** Plays on, picking the first option of every menu. */
+  const play = (g: FlowGraph, vars: Record<string, any> = {}, picks: string[] = []) => {
+    const p = new GamePreview(g, [], x => x, vars), out: Step[] = [];
+    for (let i = 0; i < 20 && !p.done; i++) {
+      let st = p.advance();
+      out.push(...st);
+      for (let m = st.find(s => s.k === 'choices'); m && m.k === 'choices'; m = st.find(s => s.k === 'choices')) { st = p.choose(picks.shift() ?? m.options[0].id); out.push(...st); }
+    }
+    return said(out);
+  };
+  const shown = (g: FlowGraph) => new Set(scriptRows(g).filter(r => r.id).map(r => r.id));
+
+  // an answer that leads straight to more answers shows them; one reached on its own is an option too
+  const again = graph(say => { say('Hi', V, ['A', 'B'], { IsStartNode: true }); say('A', P, ['A1', 'A2']); say('B', P, []); say('A1', P, ['Bye']); say('A2', P, ['Bye']); say('Bye', V, []); });
+  ok(play(again) === 'Hi [A|B] A [A1|A2] A1 Bye end', 'an answer that leads to answers is followed by their menu: ' + play(again));
+  const alone = graph((say, node) => { node('S', 'FlowInstruction', [['A', 'B']], { Expression: 'X.N = 1;', IsStartNode: true }); say('A', P, []); say('B', P, []); });
+  ok(play(alone) === 'set X.N = 1; [A|B] A end', 'answers reached after a change, with no line before them, are a menu: ' + play(alone));
+
+  // changes that follow a line straight on count for the rules of its answers; those on the way to one answer run when it is picked
+  const ruled = graph((say, node) => { say('Hi', V, ['S'], { IsStartNode: true }); node('S', 'FlowInstruction', [['K', 'S2']], { Expression: 'X.N = 1;' });
+    node('K', 'FlowCondition', [['A'], ['B']], { Expression: 'X.N == 1' }); node('S2', 'FlowInstruction', [['C']], { Expression: 'X.N = 2;' }); say('A', P, []); say('B', P, []); say('C', P, []); });
+  ok(play(ruled, { 'X.N': 0 }, ['C']) === 'Hi set X.N = 1; [A|C] set X.N = 2; C end', 'changes before a menu run before it: ' + play(ruled, { 'X.N': 0 }, ['C']));
+
+  // a box with several starts: every start's answers are offered; without answers the first it can enter plays
+  const inBox = { Parent: 'BOX' };
+  const starts = graph((say, node) => { say('Hi', V, ['BOX'], { IsStartNode: true }); node('BOX', 'FlowFragment', [['After']]);
+    say('A', P, ['RA'], { ...inBox, IsStartNode: true }); node('K', 'FlowCondition', [['B'], []], { ...inBox, IsStartNode: true, Expression: 'X.Y == true' }); say('B', P, [], inBox); say('RA', V, [], { ...inBox, IsExitNode: true });
+    say('After', V, []); });
+  ok(startsOf(starts, 'BOX').join() === 'A,K', 'all marked starts of a box: ' + startsOf(starts, 'BOX').join());
+  ok(play(starts, { 'X.Y': true }) === 'Hi [A|B] A RA After end' && play(starts) === 'Hi [A] A RA After end', 'the menu offers the answers of every start, and an exit goes on after the box: ' + play(starts, { 'X.Y': true }));
+  ok(['A', 'B', 'RA', 'After'].every(x => shown(starts).has(x)), 'the script shows every start');
+  const ends = structuredClone(starts); ends.nodes.After.IsExitNode = true;
+  ok(scriptRows(ends).filter(r => r.exit).map(r => r.id).join() === 'After', 'a line is marked as the end only where the conversation ends, not where it leaves a box');
+  const either = graph((say, node) => { node('BOX', 'FlowFragment', [[]], { IsStartNode: true }); node('K1', 'FlowCondition', [['State'], []], { ...inBox, IsStartNode: true, Expression: 'X.State == true' });
+    node('K2', 'FlowCondition', [['Plain'], []], { ...inBox, IsStartNode: true, Expression: 'X.State == false' }); say('State', V, [], inBox); say('Plain', V, [], inBox); });
+  ok(play(either, { 'X.State': true }) === 'State end' && play(either, { 'X.State': false }) === 'Plain end', 'the first start the rules let in: ' + play(either, { 'X.State': false }));
+  ok(shown(either).has('State') && shown(either).has('Plain'), 'the script shows both');
+  // (today's index gives no position to most starts: they keep the order of the index)
+  const bare0 = structuredClone(either); for (const n of Object.values(bare0.nodes)) n.Position = { x: 0, y: 0 };
+  ok(startsOf(bare0, 'BOX').join() === 'K1,K2', 'starts without a position keep their order');
+  const free = graph((say, node) => { node('BOX', 'FlowFragment', [[]], { IsStartNode: true }); say('R', V, [], { ...inBox, Position: { x: 9, y: 1 } }); say('L', V, [], { ...inBox, Position: { x: 2, y: 5 } }); });
+  ok(startsOf(free, 'BOX').join() === 'L', 'with no start marked, the leftmost one');
+
+  // a part that loops back to its own first step, through an "End()" with a link left on it
+  const loop = graph((say, node) => { say('Hi', V, ['K'], { IsStartNode: true }); node('K', 'FlowCondition', [['One'], ['Two']], { Expression: 'X.Y == true' });
+    say('One', V, ['E']); say('Two', V, ['E']); node('E', 'FlowInstruction', [['S']], { Expression: 'End();', IsExitNode: true }); node('S', 'FlowInstruction', [['E']], { Expression: 'X.N = 1;' }); });
+  const lr = scriptRows(loop);
+  ok(lr.length < 12 && lr.at(-1)?.kind !== 'more' && ['One', 'Two'].every(x => lr.some(r => r.id === x)), 'End() goes nowhere: ' + lr.length);
+  const ring = graph((say) => { say('Hi', V, ['R1'], { IsStartNode: true }); say('R1', V, ['R2']); say('R2', V, ['R1']); });
+  const rr = scriptRows(ring);
+  ok(rr.length < 10 && rr.filter(r => r.kind === 'line').length === 3, 'a part that leads back to its own first line is shown once: ' + rr.map(r => r.kind).join());
 }
 
 // An option's button text is shown only when it says something its spoken line doesn't start with.

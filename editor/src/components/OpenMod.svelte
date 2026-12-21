@@ -3,8 +3,9 @@
   // inside them. For a writer whose work in this browser is gone, or who works on another computer.
   import { app } from '../lib/state.svelte.ts';
   import { forgetToggles, goNow } from '../lib/write.svelte.ts';
-  import { canPickFolder, madeFromManifest, modFromPick, OpenError } from '../lib/openmod.ts';
+  import { cameWithFiles, canPickFolder, madeFromManifest, modFromPick, noteHandFiles, OpenError } from '../lib/openmod.ts';
   import { openProject } from '../lib/history.svelte.ts';
+  import { fileNamesOf } from '../lib/sync.svelte.ts';
 
   /** `line`: the one-line explanation above the buttons. */
   let { line = true }: { line?: boolean } = $props();
@@ -19,10 +20,12 @@
     try {
       const m = await modFromPick(files, app.mod.pack);
       if ((app.mod.conversations.length || app.mod.items.length || app.mod.code?.length) && !confirm(`Open “${m.name}”? It replaces the mod you are editing now (Undo brings that one back).`)) return;
+      if (cameWithFiles(m)) noteHandFiles(m, await fileNamesOf(m));
       openProject(m); forgetToggles(); goNow('/write');
       opened = `Opened “${m.name}”: ${m.conversations.length} conversation${m.conversations.length === 1 ? '' : 's'}, ${m.items.length} other item${m.items.length === 1 ? '' : 's'}${m.images?.length ? `, ${m.images.length} picture${m.images.length === 1 ? '' : 's'}` : ''}${m.audio?.length ? `, ${m.audio.length} music and sound file${m.audio.length === 1 ? '' : 's'}` : ''}${m.code?.length ? `, ${m.code.length} code file${m.code.length === 1 ? '' : 's'}` : ''}.`
         + (m.codeDlls?.length ? ` Its ${m.codeDlls.length === 1 ? 'library' : `${m.codeDlls.length} libraries`} in code/ (${m.codeDlls.join(', ')}) can’t be carried here: keep ${m.codeDlls.length === 1 ? 'it' : 'them'} in the game folder (see Code).` : '')
-        + (madeFromManifest.has(m) ? ' It had no project file, so it opened from its mod.json' + (m.handFiles?.length ? `; the ${m.handFiles.length} file${m.handFiles.length === 1 ? '' : 's'} it has that were written by hand (${m.handFiles.slice(0, 2).join(', ')}${m.handFiles.length > 2 ? ', …' : ''}) stay in the game folder.` : '.') : '');
+        + (madeFromManifest.has(m) ? ' It had no project file, so it opened from its mod.json' + (m.handFiles?.length ? `; the ${m.handFiles.length} file${m.handFiles.length === 1 ? '' : 's'} it has that were written by hand (${m.handFiles.slice(0, 2).join(', ')}${m.handFiles.length > 2 ? ', …' : ''}) stay in the game folder.` : '.')
+          : m.handFiles?.length ? ` ${m.handFiles.length === 1 ? 'A file' : `${m.handFiles.length} files`} of its folder ${m.handFiles.length === 1 ? 'isn’t' : 'aren’t'} part of the project (${m.handFiles.slice(0, 2).join(', ')}${m.handFiles.length > 2 ? ', …' : ''}): keep ${m.handFiles.length === 1 ? 'it' : 'them'} in the game folder, the download doesn’t hold ${m.handFiles.length === 1 ? 'it' : 'them'}.` : '');
     } catch (x) {
       error = x instanceof OpenError ? x.message : 'That couldn’t be opened: ' + ((x as Error)?.message ?? x);
     } finally { busy = false; }

@@ -4,6 +4,7 @@
 // the player gets a menu. Variables start at their defaults and can be changed before a run.
 import type { FlowGraph, FlowNode } from './compile.ts';
 import { type Env, type Value, isTrue, parseDefault, run } from './expr.ts';
+import { startsOf } from './dialogue.ts';
 import { cueText } from './rules.ts';
 
 export type Step =
@@ -132,15 +133,20 @@ const fmt = (v: Value) => v === undefined ? 'nil' : String(v);
 
 /**
  * Plays a game conversation (from the dialogue index, after a mod's edits) by the game's own rules (FlowRunner in
- * 4.0): a line by a player character is an option, gathered after a line through conditions, hubs, instructions and
- * jumps, and listed in canvas order (top to bottom, then left to right); instructions crossed on the way run when the
- * option is picked. Otherwise the flow takes the first output it can enter. Containers start at their start node and,
- * when a node has no way on, are left through their own output; leaving the conversation's dialogue ends it.
+ * 4.0). A line by a player character is an option. Options are gathered after a line, after a picked option, and
+ * wherever else the flow comes to a place that leads to some: through conditions, hubs, instructions, jumps and boxes
+ * (from every start of a box), and listed in canvas order (top to bottom, then left to right). Instructions that follow
+ * a line or a picked option straight on run before its menu is gathered; those crossed on the way to an option run when
+ * it is picked. Otherwise the flow takes the first output it can enter (at a box, its first start it can enter). When a
+ * node has no way on, or a line is marked as an exit, the flow leaves the box through the box's own output; leaving the
+ * conversation's dialogue ends it.
  */
 export class GamePreview {
   vars = new Map<string, Value>();
   done = false;
   private at: string | null = null;
+  /** The node the flow came from, and its pin: an option reached that way shows with the others that follow it. */
+  private from: { id: string; pin: number } | null = null;
   private menu = new Map<string, string[]>();   // option → instructions crossed on the way to it
   private guard = 0;
   private g: FlowGraph;
@@ -157,7 +163,7 @@ export class GamePreview {
     this.isAction = isAction;
     for (const v of defaults) this.vars.set(v.name, parseDefault(v.type, v.value));
     for (const [k, v] of Object.entries(overrides)) this.vars.set(k, v);
-    this.at = this.startOf(g.start) ?? null;
+    this.at = this.start(g.start) ?? null;
   }
 
   private n(id: string): FlowNode | undefined { return this.g.nodes[id]; }
@@ -171,50 +177,101 @@ export class GamePreview {
     };
   }
 
-  /** Where a container starts: its start nodes, or the nodes nothing beside them links to; the first on the canvas. */
-  private startOf(container: string): string | undefined {
-    const kids = Object.values(this.g.nodes).filter(n => n.Parent === container && n.Id !== container);
-    let starts = kids.filter(n => n.IsStartNode);
-    if (!starts.length) { const linked = new Set(kids.flatMap(pins)); starts = kids.filter(n => !linked.has(n.Id)); }
-    return starts.sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x)[0]?.Id;
+  /** Where the flow goes on from a condition right now. */
+  private taken(n: FlowNode): string[] { return n.OutputPins[this.test(n.Expression ?? '') ? 0 : 1]?.NextNodeIds ?? []; }
+  /** Whether the flow can enter a node: a condition only when its way for the current values leads to a node it can. */
+  private enterable(id: string, seen = new Set<string>()): boolean {
+    const n = this.n(id);
+    if (!n || n.type !== 'FlowCondition') return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return this.taken(n).some(x => this.enterable(x, seen));
   }
-  /** The first output the flow can enter (a condition only when its pin for the current values leads somewhere). */
-  private first(ids: string[]): string | undefined {
-    return ids.find(id => {
-      const n = this.n(id);
-      if (!n || n.type !== 'FlowCondition') return true;
-      return (n.OutputPins[this.test(n.Expression ?? '') ? 0 : 1]?.NextNodeIds.length ?? 0) > 0;
-    });
+  /** The first output the flow can enter. */
+  private first(ids: string[]): string | undefined { return ids.find(id => this.enterable(id)); }
+  /** Where a box (or the conversation) starts: its first start the flow can enter, else its first. */
+  private start(container: string): string | undefined {
+    const starts = startsOf(this.g, container);
+    return this.first(starts) ?? starts[0];
   }
-  /** Where the flow goes after a node: its first enterable output, or out of its container. */
-  private after(id: string): string | null {
-    let cur = id;
-    for (let i = 0; i < 64; i++) {
-      const n = this.n(cur);
-      if (!n) return null;
-      const nx = this.first(pins(n));
+  /** Out of the box a node is in: on through the box's own output, or that of the box around it. */
+  private leave(id: string): string | null {
+    let p = this.n(id)?.Parent;
+    for (let i = 0; i < 64 && p && p !== this.g.start; i++) {
+      const box = this.n(p);
+      if (!box) return null;
+      const nx = this.first(pins(box));
       if (nx) return nx;
-      const p = n.Parent;
-      if (!p || p === this.g.start || !this.n(p)) return null;
-      cur = p;
+      p = box.Parent;
     }
     return null;
   }
-  /** The options that follow a line, with the instructions crossed on the way to each. */
+  /** Where the flow goes after a node: its first enterable output, or out of its box (always, for a line marked as an exit). */
+  private after(id: string): string | null {
+    const n = this.n(id);
+    if (!n) return null;
+    if (n.type === 'FlowDialogueFragment' && n.IsExitNode) return this.leave(id);
+    return this.first(pins(n)) ?? this.leave(id);
+  }
+  /** The options that follow, with the instructions crossed on the way to each. */
   private gather(ids: string[], crossed: string[] = [], seen = new Set<string>(), out = new Map<string, string[]>()): Map<string, string[]> {
     for (const id of ids) {
       if (seen.has(id)) continue;
       seen.add(id);
       const n = this.n(id);
       if (!n) continue;
-      if (n.type === 'FlowDialogueFragment') { if (this.isOption(n) && !out.has(id)) out.set(id, crossed); }
-      else if (n.type === 'FlowCondition') this.gather(n.OutputPins[this.test(n.Expression ?? '') ? 0 : 1]?.NextNodeIds ?? [], crossed, seen, out);
+      if (n.type === 'FlowDialogueFragment') {
+        if (!this.isOption(n)) continue;
+        if (label(n)) { if (!out.has(id)) out.set(id, crossed); } else this.gather(pins(n), crossed, seen, out);
+      }
+      else if (n.type === 'FlowCondition') this.gather(this.taken(n), crossed, seen, out);
       else if (n.type === 'FlowInstruction') this.gather(pins(n), [...crossed, id], seen, out);
       else if (n.type === 'FlowJump') { if (n.Target) this.gather([n.Target], crossed, seen, out); }
       else if (n.type === 'FlowHub' || n.type === 'FlowConnector') this.gather(pins(n), crossed, seen, out);
+      else if (n.type === 'FlowFragment' || n.type === 'FlowDialogue') this.gather(startsOf(this.g, id), crossed, seen, out);
     }
     return out;
   }
+  /** The lines, instructions and boxes the flow comes to right now, past the conditions, hubs, links and jumps. */
+  private landings(ids: string[], seen = new Set<string>(), out = new Set<string>()): Set<string> {
+    for (const id of ids) {
+      const n = this.n(id);
+      if (!n || seen.has(id)) continue;
+      seen.add(id);
+      if (n.type === 'FlowCondition') this.landings(this.taken(n), seen, out);
+      else if (n.type === 'FlowJump') { if (n.Target) this.landings([n.Target], seen, out); }
+      else if (n.type === 'FlowHub' || n.type === 'FlowConnector') this.landings(pins(n), seen, out);
+      else out.add(id);
+    }
+    return out;
+  }
+  /** Shows a menu, when there is an option. */
+  private ask(opts: Map<string, string[]>, out: Step[]): boolean {
+    if (!opts.size) return false;
+    this.menu = opts;
+    this.at = null;
+    const list = [...opts.keys()].map(i => this.n(i)!).sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x);
+    out.push({ k: 'choices', options: list.map(o => ({ id: o.Id, menu: label(o), action: this.isAction(o.Speaker ?? '') })) });
+    return true;
+  }
+  /** The menu after a line or a picked option. The instructions that follow it straight on run first (what they change
+   *  counts for the options' rules); true when a menu shows or the conversation ends. */
+  private askAfter(id: string, out: Step[]): boolean {
+    let cur = this.n(id)!;
+    if (cur.IsExitNode || !this.gather(pins(cur)).size) return false;
+    for (const ran = new Set<string>(); ;) {
+      const on = this.landings(pins(cur)), nx = on.size === 1 ? this.n([...on][0])! : undefined;
+      if (nx?.type !== 'FlowInstruction' || ran.has(nx.Id)) break;
+      ran.add(nx.Id);
+      if (this.run(nx.Id, out)) return true;
+      cur = nx;
+    }
+    if (this.ask(this.gather(pins(cur)), out)) return true;
+    this.go(cur.Id);
+    return false;
+  }
+  /** On to what follows a node. */
+  private go(id: string) { this.at = this.after(id); this.from = { id, pin: 0 }; }
 
   advance(): Step[] {
     const out: Step[] = [];
@@ -233,11 +290,15 @@ export class GamePreview {
     const out: Step[] = [];
     for (const ins of this.menu.get(id) ?? []) if (this.run(ins, out)) return out;
     this.menu.clear();
+    this.say(id, out);
+    this.go(id);
+    if (this.askAfter(id, out)) return out;
+    return [...out, ...this.advance()];
+  }
+
+  private say(id: string, out: Step[]) {
     const n = this.n(id)!;
     out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: n.StageDirections || undefined, id: n.Id });
-    if (n.IsExitNode) return this.stop(out, { k: 'end', reason: 'the conversation ends here' });
-    this.at = this.after(id);
-    return [...out, ...this.advance()];
   }
 
   /** Runs an instruction; true when it ends the conversation. */
@@ -248,50 +309,54 @@ export class GamePreview {
     try { r = run(n.Expression ?? '', this.env(out, changes)); }
     catch (e: any) { out.push({ k: 'error', message: `${n.Expression?.trim()}: ${e.message}` }); }
     if (changes.length) out.push({ k: 'set', code: n.Expression ?? '', changes });
-    if (r! === END || n.IsExitNode) { this.stop(out, { k: 'end', reason: 'the conversation ends here' }); return true; }
+    if (r! === END) { this.stop(out, { k: 'end', reason: 'the conversation ends here' }); return true; }
     return false;
   }
 
   /** Handles one node; true when the player should look at the result before going on. */
   private step(id: string, n: FlowNode, out: Step[]): boolean {
+    if (n.type === 'FlowDialogueFragment') {
+      if (this.isOption(n) && label(n)) {
+        // reached, not gathered: it shows as an option, with the others that follow where the flow came from
+        const src = this.from && this.n(this.from.id);
+        const opts = src ? this.gather(src.OutputPins[this.from!.pin]?.NextNodeIds ?? []) : new Map<string, string[]>();
+        return this.ask(opts.has(id) ? opts : new Map([[id, []]]), out);
+      }
+      if (!(n.Text ?? '').trim()) { this.go(id); return false; }   // an empty line passes the flow on
+      this.say(id, out);
+      this.go(id);
+      this.askAfter(id, out);
+      return true;
+    }
+    if (n.type === 'FlowInstruction') {
+      if (this.run(id, out)) return true;
+      this.go(id);
+      return false;
+    }
+    if (this.ask(this.gather([id]), out)) return true;
     switch (n.type) {
-      case 'FlowDialogueFragment': {
-        out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: n.StageDirections || undefined, id: n.Id });
-        if (n.IsExitNode) { this.stop(out, { k: 'end', reason: 'the conversation ends here' }); return true; }
-        const opts = this.gather(pins(n));
-        if (opts.size) {
-          this.menu = opts;
-          this.at = null;
-          const list = [...opts.keys()].map(i => this.n(i)!).sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x);
-          out.push({ k: 'choices', options: list.map(o => ({ id: o.Id, menu: (o.MenuText ?? '').trim() ? o.MenuText! : o.Text ?? '', action: this.isAction(o.Speaker ?? '') })) });
-          return true;
-        }
-        this.at = this.after(id);
-        return true;
-      }
-      case 'FlowCondition': {
-        const ids = n.OutputPins[this.test(n.Expression ?? '') ? 0 : 1]?.NextNodeIds ?? [];
-        const nx = this.first(ids);
-        this.at = nx ?? (n.Parent && n.Parent !== this.g.start ? this.after(n.Parent) : null);
-        return false;
-      }
-      case 'FlowInstruction':
-        if (this.run(id, out)) return true;
-        this.at = this.after(id);
+      case 'FlowCondition':
+        this.at = this.first(this.taken(n)) ?? this.leave(id);
+        this.from = { id, pin: this.test(n.Expression ?? '') ? 0 : 1 };
         return false;
       case 'FlowJump':
         this.at = n.Target ?? null;
+        this.from = null;
         if (this.at && !this.n(this.at)) { this.stop(out, { k: 'end', reason: 'it jumps to another part of the game' }); return true; }
         return false;
-      case 'FlowFragment': case 'FlowDialogue':
-        this.at = this.startOf(id) ?? this.after(id);
+      case 'FlowFragment': case 'FlowDialogue': {
+        const s = this.start(id);
+        if (s) { this.at = s; this.from = null; } else this.go(id);
         return false;
+      }
       default:
-        if (n.IsExitNode) { this.stop(out, { k: 'end', reason: 'the conversation ends here' }); return true; }
-        this.at = this.after(id);
+        this.go(id);
         return false;
     }
   }
 
   private stop(out: Step[], s: Step): Step[] { out.push(s); this.done = true; this.at = null; return out; }
 }
+
+/** What an option's button says. */
+const label = (n: FlowNode) => (n.MenuText ?? '').trim() ? n.MenuText! : (n.Text ?? '').trim() ? n.Text! : '';

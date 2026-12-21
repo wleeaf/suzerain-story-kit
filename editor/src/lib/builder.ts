@@ -12,7 +12,7 @@ import type { Mod } from './model.ts';
 import type { GameIndex } from './gameindex.ts';
 import type { DxFile } from './dialogue.ts';
 import type { WarIndex } from './warindex.ts';
-import { modFiles } from './exporter.ts';
+import { modFileNames, modFiles } from './exporter.ts';
 import { withoutFiles } from './audio.ts';
 
 /** The lists sent one element at a time. */
@@ -168,6 +168,11 @@ export class Builder {
     const mod = this.project();
     return { problems: out.problems, errors: out.errors, warnings: out.warnings, graphs, variables: out.files._Variables?.items ?? [], requires: out.requires,
       texts: mod ? modTexts(mod, out) : [] };
+  }
+
+  /** The names of the files another project builds to (one about to be opened), or null without the game index. */
+  namesOf(mod: Mod): string[] | null {
+    return this.ix ? modFileNames(compile(mod, this.ix, this.dx[mod.pack] ?? null, this.war)) : null;
   }
 
   /** The files of the mod folder. */
