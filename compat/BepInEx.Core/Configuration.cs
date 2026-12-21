@@ -437,7 +437,8 @@ namespace BepInEx.Configuration
         public Func<string, Type, object> ConvertToObject { get; set; }
     }
 
-    /// <summary>How setting values are written in a .cfg: strings escaped, numbers in invariant culture, bools as
+    /// <summary>How setting values are written in a .cfg: strings escaped as BepInEx does (quotes around one are
+    /// part of it), numbers in invariant culture, bools as
     /// true/false, enums by name.</summary>
     public static class TomlTypeConverter
     {
@@ -446,11 +447,8 @@ namespace BepInEx.Configuration
             [typeof(string)] = new TypeConverter
             {
                 ConvertToString = (obj, type) => Escape((string)obj),
-                ConvertToObject = (str, type) =>
-                {
-                    if (str.Length >= 2 && str[0] == '"' && str[^1] == '"') str = str[1..^1];
-                    return Unescape(str);
-                },
+                // A Windows path written by hand with single backslashes (C:\Users\me, quoted or not) is taken as it is.
+                ConvertToObject = (str, type) => BarePath.IsMatch(str) ? str : Unescape(str),
             },
             [typeof(bool)] = new TypeConverter
             {
@@ -474,6 +472,9 @@ namespace BepInEx.Configuration
                 ConvertToObject = (str, type) => Enum.Parse(type, str, true),
             },
         };
+
+        /// <summary>A drive and one backslash, with no doubled backslash later on (then it is escaped after all).</summary>
+        static readonly System.Text.RegularExpressions.Regex BarePath = new(@"^""?\w:\\(?!\\)(?!.+\\\\)");
 
         static TypeConverter Numeric(Func<string, object> parse) => new()
         {
@@ -554,18 +555,19 @@ namespace BepInEx.Configuration
                 var c = s[i];
                 if (c != '\\' || i + 1 >= s.Length) { sb.Append(c); continue; }
                 var n = s[++i];
-                sb.Append(n switch
+                switch (n)
                 {
-                    '0' => '\0',
-                    'a' => '\a',
-                    'b' => '\b',
-                    't' => '\t',
-                    'n' => '\n',
-                    'v' => '\v',
-                    'f' => '\f',
-                    'r' => '\r',
-                    _ => n,
-                });
+                    case '0': sb.Append('\0'); break;
+                    case 'a': sb.Append('\a'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'n': sb.Append('\n'); break;
+                    case 'v': sb.Append('\v'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case '\'' or '"' or '\\': sb.Append(n); break;
+                    default: sb.Append('\\').Append(n); break;   // no escape (a pattern like \d+): both characters stay
+                }
             }
             return sb.ToString();
         }

@@ -141,6 +141,8 @@ namespace BepInEx.Unity.IL2CPP
             }
 
             var byGuid = usable.ToDictionary(x => x.info.Metadata.GUID);
+            // Plugins that are here but don't run: what needs one of them doesn't run either.
+            var notRunning = new HashSet<string>();
             var ok = new List<(PluginInfo info, ForeignModule module, Type type, ForeignStatus status)>();
             foreach (var p in usable)
             {
@@ -163,6 +165,7 @@ namespace BepInEx.Unity.IL2CPP
                 if (why != null)
                 {
                     chain.DependencyErrors.Add($"Could not load [{p.info}] because {why}");
+                    notRunning.Add(p.info.Metadata.GUID);
                     Skip(p.status, why);
                     continue;
                 }
@@ -185,6 +188,15 @@ namespace BepInEx.Unity.IL2CPP
 
             foreach (var p in order)
             {
+                var needs = p.info.Dependencies.FirstOrDefault(d => (d.Flags & BepInDependency.DependencyFlags.HardDependency) != 0 && notRunning.Contains(d.DependencyGUID));
+                if (needs != null)
+                {
+                    var why = $"it needs {needs.DependencyGUID}, which is installed but isn't running (see its error above)";
+                    chain.DependencyErrors.Add($"Could not load [{p.info}] because {why}");
+                    notRunning.Add(p.info.Metadata.GUID);
+                    Skip(p.status, why);
+                    continue;
+                }
                 var asm = p.module.Assembly;
                 var fence = ForeignHost.FenceOf(asm);
                 if (fence == null)
@@ -198,6 +210,9 @@ namespace BepInEx.Unity.IL2CPP
                 bool loaded = fence.Run($"{p.info.Metadata.Name} Load", () => chain.LoadPlugin(p.info, asm));
                 if (!loaded)
                 {
+                    // As BepInEx does: a plugin that failed isn't in the list other plugins look in.
+                    notRunning.Add(p.info.Metadata.GUID);
+                    chain.Plugins.Remove(p.info.Metadata.GUID);
                     p.status.Problem ??= "its Load() failed (see the error above); whatever it set up before that stays on";
                     continue;
                 }
