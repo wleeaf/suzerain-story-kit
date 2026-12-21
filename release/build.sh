@@ -114,7 +114,9 @@ cp "$NUGET/microsoft.codeanalysis.common/4.4.0/ThirdPartyNotices.rtf" "$K/KitLoa
 cp "$WORK/LICENSE" "$K/KitLoader/licenses/ModKit-LICENSE.txt"
 cp "$WORK/compat/smk/LICENSE-SMK.txt" "$K/KitLoader/licenses/SuzerainModdingKit-LICENSE.txt"
 cp "$WORK/runtime/ThirdParty/NVorbis/LICENSE" "$K/KitLoader/licenses/NVorbis-LICENSE.txt"   # compiled into the runtime (mod audio)
-cp "$WORK/release/README-kit.txt" "$K/README - Suzerain Story Kit.txt"
+# The README's version is the kit's: @KIT_VER@ in the text.
+grep -q '@KIT_VER@' "$WORK/release/README-kit.txt" || die "release/README-kit.txt has no @KIT_VER@: its version would go stale."
+sed "s/@KIT_VER@/$KIT_VER/g" "$WORK/release/README-kit.txt" > "$K/README - Suzerain Story Kit.txt"
 cp "$WORK/release/README-StoryMods.txt" "$K/StoryMods/README.txt"
 SOURCE_DATE_EPOCH="$(max "$LOADER_EPOCH" "$(epoch "$KIT" "$KIT_REF" LICENSE api runtime compat release/README-kit.txt release/README-StoryMods.txt release/build.sh)")" \
   python3 "$LOADER/tools/zip_reproducible.py" "$K" "$K.zip"

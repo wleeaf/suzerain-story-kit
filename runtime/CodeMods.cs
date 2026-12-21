@@ -24,6 +24,7 @@ static class CodeMods
 
     static readonly List<Entry> Entries = new();
     static Task _building;
+    static CodeLibraries _libraries;
     static bool _started;
 
     /// <summary>Mods with code (for the save slots the merge declares).</summary>
@@ -36,6 +37,8 @@ static class CodeMods
             Entries.Add(new Entry { Mod = m });
         if (Entries.Count == 0) return;
         WireApi();
+        ForeignMods.GuardPatches();
+        _libraries = new CodeLibraries(Entries.SelectMany(e => e.Mod.CodeLibraries));
         AssemblyLoadContext.Default.Resolving += ResolveFromCode;
         var refs = References();
         var stamp = Stamp();
@@ -65,6 +68,11 @@ static class CodeMods
         Game.Window = CodeScreen.Instance;
         Ui.View = CodeScreen.Instance;
         StoryKit.KitCore.RuntimeError = s => Plugin.Log.Error("Story code: " + s);
+        // What mods go on with after an await comes back to this thread, the game's (Pump), behind their fences.
+        MainThread.Error = s => Plugin.Log.Error("Story code: " + s);
+        MainThread.Attach(KitCore.Ambient);
+        StoryKit.Foreign.ForeignHost.EnterAsync = f => MainThread.Enter((ModContext)(f.Async ??= new ModContext(run => f.Run(KitCore.AfterAwait, run), () => f.Off)));
+        StoryKit.Foreign.ForeignHost.LeaveAsync = MainThread.Leave;
         StoryKit.KitCore.OnDisabled = (o, where, msg) =>
         {
             if (Foreign.TryGetValue(o, out var asm))
@@ -125,14 +133,8 @@ static class CodeMods
         return $"runtime {Plugin.Version}\napi {CodeCompiler.ModuleIdOf(typeof(StoryCode).Assembly.Location)}\ngame {CodeCompiler.ModuleIdOf(game)}";
     }
 
-    static Assembly ResolveFromCode(AssemblyLoadContext ctx, AssemblyName name)
-    {
-        foreach (var e in Entries)
-            foreach (var lib in e.Mod.CodeLibraries)
-                if (string.Equals(Path.GetFileNameWithoutExtension(lib), name.Name, StringComparison.OrdinalIgnoreCase))
-                    return ctx.LoadFromAssemblyPath(lib);
-        return null;
-    }
+    static Assembly ResolveFromCode(AssemblyLoadContext ctx, AssemblyName name) =>
+        _libraries.FileOf(name.Name) is { } lib ? ctx.LoadFromAssemblyPath(lib) : null;
 
     /// <summary>From the database's load (before the load report): waits for the compiler, loads each mod's code and
     /// calls its Start.</summary>
@@ -142,7 +144,10 @@ static class CodeMods
         _started = true;
         try
         {
-            if (_building != null && !_building.Wait(TimeSpan.FromMinutes(3)))
+            // In short waits, each a sign that it is the kit that waits, not a mod for its own async code (MainThread).
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (_building != null && !_building.Wait(MainThread.StuckMs / 4) && sw.Elapsed < TimeSpan.FromMinutes(3)) MainThread.Beat();
+            if (_building is { IsCompleted: false })
                 Plugin.Log.Error("Story code: compiling the mods' code took over 3 minutes; mods whose code isn't ready run without it.");
         }
         catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
@@ -197,9 +202,12 @@ static class CodeMods
         {
             try
             {
-                var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(f);
+                string note = null;
+                var asm = b != null && f == b.Dll ? AssemblyLoadContext.Default.LoadFromAssemblyPath(f) : _libraries.Load(f, AssemblyLoadContext.Default, out note);
+                if (note != null) Plugin.Log.Msg($"{m.Id}: {note}");
                 e.Assemblies.Add(asm);
-                StoryKit.KitCore.Owners[asm] = e.Owner;
+                // A library two mods share is the first one's.
+                StoryKit.KitCore.Owners.TryAdd(asm, e.Owner);
             }
             catch (Exception x)
             {
@@ -238,8 +246,7 @@ static class CodeMods
         {
             if (e.Owner.Disabled) break;
             // A Start that throws leaves the mod half set up: its code goes off at once.
-            try { c.Start(); }
-            catch (Exception x) { e.Owner.Fail(x, $"{c.GetType().Name}.Start", fatal: true); }
+            StoryKit.KitCore.Guard(e.Owner, $"{c.GetType().Name}.Start", c.Start, fatal: true);
         }
         if (e.Owner.Disabled) return;
         Plugin.Log.Msg($"{m.Id}: {e.Codes.Count} code class(es) started: {string.Join(", ", e.Codes.Select(c => c.GetType().Name))}.");
@@ -263,6 +270,7 @@ static class CodeMods
     {
         if (!_started) return;
         Game.FireQuitting();
+        MainThread.Pump();   // no frame comes after this one
         Settings.FlushAll();
     }
 

@@ -52,12 +52,20 @@ sealed class GameBridge : IGame, IFragments, IInput
     {
         var r = VeinsLuaHelper.GetVariable(name);
         if (r == null || r.IsNil) return null;
-        // LuaResult knows its value only through its As... views: a bool is a bool, a number a number, else text.
-        var text = r.AsString;
-        if (text == "true") return true;
-        if (text == "false") return false;
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
-        return text ?? "";
+        var value = Managed(r.value);
+        // A variable declared as something else than a text may still hold its value as one.
+        return value is string s && !IsText(name) ? StoryKit.Vars.Untyped(s) : value ?? "";
+    }
+
+    /// <summary>Whether a variable holds text: declared as one, or not declared (then what Lua holds is all there is).</summary>
+    static bool IsText(string name)
+    {
+        try
+        {
+            var vars = VeinsRuntimeManager.Variables;
+            return vars == null || !vars.TryGetValue(name, out var v) || v.Type == VariableValue.VarType.String;
+        }
+        catch { return true; }
     }
 
     public void SetVar(string name, object value)
@@ -79,9 +87,12 @@ sealed class GameBridge : IGame, IFragments, IInput
     public void Run(string code) => VeinsLuaHelper.RunInstant(code);
     public bool Check(string rule) => VeinsLuaHelper.IsTrue(rule);
 
-    public object Eval(string expression)
+    public object Eval(string expression) => VeinsRuntimeManager.Lua.TryEval(expression, out var result) ? Managed(result) : null;
+
+    /// <summary>A Lua value as the API gives it: a bool, a double (every number), a string or null.</summary>
+    static object Managed(Il2CppSystem.Object result)
     {
-        if (!VeinsRuntimeManager.Lua.TryEval(expression, out var result) || result == null) return null;
+        if (result == null) return null;
         var t = result.GetIl2CppType().FullName;
         return t switch
         {
@@ -150,6 +161,7 @@ sealed class GameBridge : IGame, IFragments, IInput
     {
         if (f.Owner != null && f.Owner.Disabled) return DynValue.Nil;
         object result = null;
+        var outer = MainThread.Enter(f.Owner?.Context);
         try
         {
             var a = new object[args.Count];
@@ -162,6 +174,7 @@ sealed class GameBridge : IGame, IFragments, IInput
             else Plugin.Log.Error($"{f.Name}: {e.Message}");
             return DynValue.Nil;
         }
+        finally { MainThread.Leave(outer); }
         return result switch
         {
             null => DynValue.Nil,
@@ -201,8 +214,16 @@ sealed class GameBridge : IGame, IFragments, IInput
         var text = GetVar(name) as string ?? "";
         if (text.Length == 0) return "";
         try { return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(text)); }
-        catch { owner.Log.Warn("The saved data in this game is damaged; starting empty."); return ""; }
+        catch
+        {
+            if (!Damaged.TryGetValue(owner, out var told) || told != text) owner.Log.Warn("The saved data in this game is damaged; starting empty.");
+            Damaged[owner] = text;
+            return "";
+        }
     }
+
+    /// <summary>The damaged saved data already warned about (it is read at every use).</summary>
+    static readonly Dictionary<Owner, string> Damaged = new();
 
     public void SetSaveSlot(Owner owner, string json)
     {
@@ -241,11 +262,7 @@ sealed class GameBridge : IGame, IFragments, IInput
     {
         if (string.IsNullOrEmpty(name)) return null;
         if (KeyNames.TryGetValue(name, out var k)) return k;
-        var n = name.Trim().Replace(" ", "");
-        // A few names people write: Ctrl, Shift, Alt, Enter, Esc, 0-9.
-        n = n.ToLowerInvariant() switch { "ctrl" or "control" => "LeftCtrl", "shift" => "LeftShift", "alt" => "LeftAlt", "esc" => "Escape", "return" => "Enter", _ => n };
-        if (n.Length == 1 && char.IsDigit(n[0])) n = "Digit" + n;
-        k = Enum.TryParse<UnityEngine.InputSystem.Key>(n, true, out var key) && key != UnityEngine.InputSystem.Key.None ? key : null;
+        k = KeyText.TryParse<UnityEngine.InputSystem.Key>(name, out var key) && key != UnityEngine.InputSystem.Key.None ? key : null;
         KeyNames[name] = k;
         return k;
     }

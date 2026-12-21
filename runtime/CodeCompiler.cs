@@ -50,7 +50,7 @@ public static class CodeCompiler
         var r = new Result();
         var texts = sources.Select(p => (path: p, rel: Rel(modDir, p), text: StoryMod.ReadText(p))).ToList();
         var asmName = AssemblyNameOf(modId);
-        var hash = Hash(texts.Select(t => (t.rel, t.text)), libraries.Select(Rel(modDir)), stamp);
+        var hash = Hash(texts.Select(t => (t.rel, t.text)), libraries.Select(l => (Rel(modDir, l), ModuleIdOf(l))), stamp);
         Directory.CreateDirectory(cacheDir);
         var dll = Path.Combine(cacheDir, $"{SafeFile(modId)}.{hash}.dll");
         r.Dll = dll;
@@ -112,8 +112,7 @@ public static class CodeCompiler
         if (r.Ok)
         {
             // Older builds of this mod go; the new one takes their place.
-            foreach (var old in Directory.GetFiles(cacheDir, SafeFile(modId) + ".*.dll"))
-                if (!string.Equals(old, dll, StringComparison.Ordinal)) try { File.Delete(old); File.Delete(old + ".info"); } catch { }
+            CodeCache.DropOthers(cacheDir, SafeFile(modId), Path.GetFileNameWithoutExtension(dll));
             WriteInfo(r, dll);
             File.Move(tmp, dll, true);
         }
@@ -163,15 +162,15 @@ public static class CodeCompiler
 
     static string SafeFile(string modId) => new string((modId ?? "mod").Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.' ? c : '_').ToArray());
 
-    static Func<string, string> Rel(string modDir) => p => Rel(modDir, p);
     static string Rel(string modDir, string p) => Path.GetRelativePath(modDir, p).Replace('\\', '/');
 
-    static string Hash(IEnumerable<(string rel, string text)> sources, IEnumerable<string> libs, string stamp)
+    static string Hash(IEnumerable<(string rel, string text)> sources, IEnumerable<(string rel, string id)> libs, string stamp)
     {
         using var sha = SHA256.Create();
         var sb = new StringBuilder();
         sb.Append("scheme ").Append(Scheme).Append('\n').Append(stamp).Append('\n');
-        foreach (var l in libs) sb.Append("lib ").Append(l).Append('\n');
+        // A library by its module id too: an update keeps the file's name, and the code must be checked against it again.
+        foreach (var (rel, id) in libs) sb.Append("lib ").Append(rel).Append(' ').Append(id).Append('\n');
         foreach (var (rel, text) in sources) sb.Append("file ").Append(rel).Append(' ').Append(text.Length).Append('\n').Append(text).Append('\n');
         var h = sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()));
         return Convert.ToHexString(h, 0, 8).ToLowerInvariant();

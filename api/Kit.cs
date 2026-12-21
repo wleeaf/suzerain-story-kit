@@ -38,7 +38,15 @@ internal sealed class Owner
     /// <summary>After this many exceptions the mod's code is switched off for the session.</summary>
     public const int MaxErrors = 5;
 
-    public Owner(ModInfo mod, ModLog log) { Mod = mod; Log = log; }
+    /// <summary>Where what follows an <c>await</c> in the mod's code goes on (<see cref="MainThread"/>).</summary>
+    public readonly ModContext Context;
+
+    public Owner(ModInfo mod, ModLog log)
+    {
+        Mod = mod;
+        Log = log;
+        Context = new ModContext(run => KitCore.Posted(this, run), () => Disabled);
+    }
 
     /// <summary>An exception from the mod's code: logged with where it happened; the mod is switched off after
     /// <see cref="MaxErrors"/>, or at once when <paramref name="fatal"/>.</summary>
@@ -82,16 +90,50 @@ internal static class KitCore
 
     internal static Owner OwnerOf(Assembly caller) => caller != null && Owners.TryGetValue(caller, out var o) ? o : null;
 
-    /// <summary>Runs a mod's code behind the fence.</summary>
-    internal static void Guard(Owner owner, string where, Action run)
+    /// <summary>Runs a mod's code behind the fence. What it goes on with after an <c>await</c> comes back to the main
+    /// thread, behind the same fence (<see cref="MainThread"/>).</summary>
+    /// <param name="fatal">An exception switches the mod's code off at once (Start: the mod is half set up).</param>
+    internal static void Guard(Owner owner, string where, Action run, bool fatal = false)
     {
         if (owner != null && owner.Disabled) return;
+        var outer = MainThread.Enter(owner?.Context);
         try { run(); }
         catch (Exception e)
         {
-            if (owner != null) owner.Fail(e, where);
+            if (owner != null) owner.Fail(e, where, fatal);
             else RuntimeError?.Invoke($"{where}: {e}");
         }
+        finally { MainThread.Leave(outer); }
+    }
+
+    /// <summary>The place named for an exception in code that ran after an <c>await</c>.</summary>
+    internal const string AfterAwait = "async code (after an await)";
+
+    /// <summary>For mod code the game calls itself (a Harmony patch, a Unity component): an exception after an
+    /// <c>await</c> counts against the mod named by its stack.</summary>
+    internal static readonly ModContext Ambient = new(run => Posted(null, run), () => false);
+
+    /// <summary>Runs code that waited for the main thread. An exception counts against the mod its stack names, else the
+    /// one that was running when the await began: a patch of one mod may be called while another's code runs.</summary>
+    internal static void Posted(Owner owner, Action run)
+    {
+        var outer = MainThread.Enter(owner?.Context);
+        try { run(); }
+        catch (Exception e)
+        {
+            owner = OwnerOf(e) ?? owner;
+            if (owner != null) owner.Fail(e, AfterAwait, quiet: owner.Disabled);
+            else RuntimeError?.Invoke($"{AfterAwait}: {e}");
+        }
+        finally { MainThread.Leave(outer); }
+    }
+
+    /// <summary>The mod whose code an exception came out of: the first of its frames that is a mod's.</summary>
+    internal static Owner OwnerOf(Exception e)
+    {
+        foreach (var f in new System.Diagnostics.StackTrace(e, false).GetFrames())
+            if (f?.GetMethod()?.DeclaringType?.Assembly is { } a && Owners.TryGetValue(a, out var o)) return o;
+        return null;
     }
 
     /// <summary>A stack trace without the runtime's and the API's own frames, a few lines long.</summary>
@@ -102,7 +144,7 @@ internal static class KitCore
         foreach (var line in stack.Split('\n'))
         {
             var l = line.TrimEnd('\r');
-            if (l.Contains(" StoryKit.KitCore.") || l.Contains(" StoryKit.Hook`") || l.Contains(" ModKit.Runtime.")) continue;
+            if (l.Contains(" StoryKit.KitCore.") || l.Contains(" StoryKit.Hook`") || l.Contains(" StoryKit.MainThread.") || l.Contains(" StoryKit.ModContext.") || l.Contains(" ModKit.Runtime.")) continue;
             keep.Add(l);
             if (keep.Count >= 6) break;
         }

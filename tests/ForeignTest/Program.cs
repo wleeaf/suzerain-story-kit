@@ -32,6 +32,11 @@ static class Program
             Context();
             FailedPatches();
             Adapters();
+            Coroutines();
+            Async();
+            CacheCleanup();
+            BepInExConfig();
+            BepInExDependencies();
         }
         catch (Exception e) { _failed++; Console.WriteLine("FAIL: " + e); }
         finally
@@ -577,6 +582,146 @@ static class Program
                 .Select(i => ((MethodReference)i.Operand).DeclaringType.FullName + "::" + ((MethodReference)i.Operand).Name).Where(c => c.Contains("Method")).ToList();
             Ok(calls.Count == 3 && calls.All(c => c.StartsWith("StoryKit.Foreign.ForeignReflection::")), "lookups by parameter types go through ForeignReflection: " + string.Join(", ", calls));
         }
+    }
+
+    static System.Collections.IEnumerator Inner(List<string> log) { yield return null; yield return null; log.Add("inner done"); }
+    static System.Collections.IEnumerator Outer(List<string> log, object other) { yield return other; log.Add("outer goes on"); }
+    static object _self;
+    static System.Collections.IEnumerator Self(List<string> log) { yield return null; yield return _self; log.Add("self goes on"); }
+
+    /// <summary><c>yield return MelonCoroutines.Start(Other())</c> waits until the other coroutine has ended.</summary>
+    static void Coroutines()
+    {
+        var log = new List<string>();
+        void Ticks(int n) { for (int i = 0; i < n; i++) StoryKit.Foreign.ForeignCoroutines.Tick(StoryKit.Foreign.ForeignCoroutines.Phase.Update); }
+        StoryKit.Foreign.ForeignCoroutines.Start(Outer(log, StoryKit.Foreign.ForeignCoroutines.Start(Inner(log))));
+        Ticks(1);
+        Ok(log.Count == 0, "the outer coroutine waits: " + string.Join(", ", log));
+        Ticks(5);
+        Ok(log.SequenceEqual(new[] { "inner done", "outer goes on" }), "a coroutine that yields another one goes on after it: " + string.Join(", ", log));
+        log.Clear();
+        var stopped = StoryKit.Foreign.ForeignCoroutines.Start(Inner(log));
+        StoryKit.Foreign.ForeignCoroutines.Start(Outer(log, stopped));
+        StoryKit.Foreign.ForeignCoroutines.Stop(stopped);
+        Ticks(3);
+        Ok(log.SequenceEqual(new[] { "outer goes on" }), "it goes on when the other one is stopped");
+        log.Clear();
+        _self = StoryKit.Foreign.ForeignCoroutines.Start(Self(log));
+        Ticks(4);
+        Ok(log.Count == 1, "a coroutine that yields itself doesn't wait forever");
+    }
+
+    /// <summary>As the runtime wires it (CodeMods.WireApi): a foreign mod's awaits come back to the main thread, behind
+    /// its fence, and blocking on a task doesn't hang.</summary>
+    static void Async()
+    {
+        var log = new LogBook();
+        var fence = new StoryKit.Foreign.Fence("Async Mod", log, typeof(Program).Assembly);
+        var seen = new List<string>();
+        string result = null;
+        var t = new Thread(() =>
+        {
+            int me = Environment.CurrentManagedThreadId;
+            StoryKit.MainThread.Attach(null);
+            StoryKit.Foreign.ForeignHost.EnterAsync = f => StoryKit.MainThread.Enter((StoryKit.ModContext)(f.Async ??= new StoryKit.ModContext(run => f.Run("async", run), () => f.Off)));
+            StoryKit.Foreign.ForeignHost.LeaveAsync = StoryKit.MainThread.Leave;
+            async void Boom() { await Task.Delay(5); seen.Add((Environment.CurrentManagedThreadId == me) + " " + StoryKit.Foreign.ForeignHost.Current?.Where); throw new InvalidOperationException("async boom"); }
+            async Task<int> Load() { await Task.Delay(5); return 42; }
+            fence.Run("OnUpdate", Boom);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (fence.Errors == 0 && clock.ElapsedMilliseconds < 5000) { StoryKit.MainThread.Pump(); Thread.Yield(); }
+            bool clean = SynchronizationContext.Current == null;
+            fence.Run("OnUpdate", () => seen.Add("got " + Load().Result));
+            // A coroutine's step too.
+            System.Collections.IEnumerator Step() { seen.Add("step " + (SynchronizationContext.Current is StoryKit.ModContext)); yield break; }
+            StoryKit.Foreign.ForeignCoroutines.Start(Step(), fence);
+            result = $"{clean} " + string.Join(", ", seen);
+            StoryKit.MainThread.Detach();
+        }) { IsBackground = true };
+        t.Start();
+        bool ended = t.Join(20000);
+        StoryKit.Foreign.ForeignHost.EnterAsync = null;
+        StoryKit.Foreign.ForeignHost.LeaveAsync = null;
+        Ok(ended, "a mod that blocks on .Result doesn't hang the game");
+        Ok(result == "True True async, got 42, step True", "after an await the mod is on the main thread and current; the context is put back: " + result);
+        Ok(fence.Errors == 1 && log.Errors.Any(e => e.Contains("async boom")), "an async void method's exception counts against its mod: " + string.Join(" | ", log.Errors));
+    }
+
+    /// <summary>Preparing MyMod must not delete the retargeted copy of its own library MyMod.Core, prepared just before.</summary>
+    static void CacheCleanup()
+    {
+        var dir = Path.Combine(_dir, "drop-others");
+        Directory.CreateDirectory(dir);
+        const string Old = "0123456789abcdef", New = "fedcba9876543210";
+        foreach (var f in new[] { $"MyMod.{Old}.dll", $"MyMod.{Old}.info", $"MyMod.{New}.dll", $"MyMod.Core.{Old}.dll", $"MyMod.Core.{Old}.info", $"MyMod.{Old}.dll.info", "MyMod.notes.info", "MyMod2.dll" })
+            File.WriteAllText(Path.Combine(dir, f), "");
+        CodeCache.DropOthers(dir, "MyMod", "MyMod." + New);
+        var left = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        Ok(left.SequenceEqual(new[] { $"MyMod.Core.{Old}.dll", $"MyMod.Core.{Old}.info", $"MyMod.{New}.dll", "MyMod.notes.info", "MyMod2.dll" }), "only the mod's own old builds go: " + string.Join(", ", left));
+    }
+
+    static void BepInExConfig()
+    {
+        var path = Path.Combine(_dir, "test.cfg");
+        File.WriteAllText(path, """
+            [A]
+            Path = C:\Users\me\new\table
+            Quoted = "D:\temp\x"
+            Escaped = C:\\new\\table
+            Regex = \d+\s
+            Text = "hello"
+            Lines = one\ntwo
+            """);
+        var c = new BepInEx.Configuration.ConfigFile(path, false);
+        string Get(string key) => c.Bind("A", key, "", "").Value;
+        Ok(Get("Path") == @"C:\Users\me\new\table", "a Windows path with single backslashes is read as it is: " + Get("Path"));
+        Ok(Get("Quoted") == @"""D:\temp\x""", "a quoted one too, with its quotes: " + Get("Quoted"));
+        Ok(Get("Escaped") == @"C:\new\table", "an escaped path is unescaped: " + Get("Escaped"));
+        Ok(Get("Regex") == @"\d+\s", "a backslash that starts no escape stays: " + Get("Regex"));
+        Ok(Get("Text") == "\"hello\"" && Get("Lines") == "one\ntwo", "quotes are part of a text; an escaped line break is one");
+        c.Save();
+        var again = new BepInEx.Configuration.ConfigFile(path, false);
+        Ok(new[] { "Path", "Quoted", "Escaped", "Regex", "Text", "Lines" }.All(k => again.Bind("A", k, "", "").Value == Get(k)), "every value reads back the same after the file is written");
+    }
+
+    static void BepInExDependencies()
+    {
+        string Plugin(string name, string deps, string load) => $$"""
+              [BepInEx.BepInPlugin("t.{{name}}", "{{name}}", "1.0.0")] {{deps}}
+              public class {{name}} : BepInEx.Unity.IL2CPP.BasePlugin { public override void Load() { {{load}} Ran.List.Add("{{name}}"); } }
+            """;
+        string Needs(string id, bool soft = false) => $"[BepInEx.BepInDependency(\"t.{id}\", BepInEx.BepInDependency.DependencyFlags.{(soft ? "SoftDependency" : "HardDependency")})]";
+        var dir = Path.Combine(_dir, "bepinex", "StoryMods");
+        StoryKit.Foreign.ForeignHost.StoryMods = dir;
+        var ran = Build(dir, "Ran", "public static class Ran { public static System.Collections.Generic.List<string> List = new System.Collections.Generic.List<string>(); }");
+        var modules = new List<StoryKit.Foreign.ForeignModule>();
+        void Add(string name, string deps, string load = "")
+        {
+            var path = Build(dir, "Dep" + name, Plugin(name, deps, load), ran, typeof(Program).Assembly.Location);
+            var m = new StoryKit.Foreign.ForeignModule { Original = path, Loaded = path, Root = dir, Kind = "bepinex", Assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(path) };
+            StoryKit.Foreign.ForeignHost.Register(m);
+            modules.Add(m);
+        }
+        var list = (List<string>)AssemblyLoadContext.Default.LoadFromAssemblyPath(ran).GetType("Ran").GetField("List").GetValue(null);
+        Add("OnMissing", Needs("Missing"));
+        Add("OnOnMissing", Needs("OnMissing"));
+        Add("Broken", "", "if (Ran.List != null) throw new System.InvalidOperationException(\"load boom\");");
+        Add("OnBroken", Needs("Broken"));
+        Add("OnOnBroken", Needs("OnBroken"));
+        Add("SoftOnBroken", Needs("Broken", soft: true));
+        Add("OnFine", Needs("Fine"));
+        Add("Fine", "");
+        var loader = new BepInEx.Unity.IL2CPP.ChainloaderStandIn();
+        var logs = StoryKit.Foreign.ForeignHost.LogFactory;
+        StoryKit.Foreign.ForeignHost.LogFactory = _ => new NullLog();
+        try { loader.Start(modules); }
+        finally { StoryKit.Foreign.ForeignHost.LogFactory = logs; }
+        Ok(list.OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "Fine", "OnFine", "SoftOnBroken" }) && list.IndexOf("Fine") < list.IndexOf("OnFine"),
+            "a plugin whose required dependency doesn't run isn't loaded, however far down; a soft one is no reason: " + string.Join(", ", list));
+        string Why(string n) => loader.Status.First(s => s.Name == n).Problem ?? "";
+        Ok(Why("OnMissing").Contains("isn't installed") && Why("OnOnMissing").Contains("t.OnMissing") && Why("OnBroken").Contains("t.Broken") && Why("OnOnBroken").Contains("t.OnBroken"), "each says which: " + Why("OnOnBroken"));
+        var plugins = BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins;
+        Ok(!plugins.ContainsKey("t.Broken") && !plugins.ContainsKey("t.OnBroken") && plugins.ContainsKey("t.Fine"), "only the plugins that run are in the chainloader's list");
     }
 
     sealed class LogBook : StoryKit.Foreign.IForeignLog

@@ -22,7 +22,7 @@ namespace StoryKit;
 public static class Saved
 {
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = false };
-    static readonly Dictionary<Owner, JsonObject> Cache = new();
+    static readonly Dictionary<Owner, (string text, JsonObject data)> Cache = new();
 
     /// <summary>A value the mod saved under <paramref name="key"/>, or <paramref name="fallback"/> when there is none
     /// in this game.</summary>
@@ -60,20 +60,28 @@ public static class Saved
         return KitCore.OwnerOf(caller) ?? throw new InvalidOperationException($"{what}: only a story mod's code has saved data.");
     }
 
+    /// <summary>The mod's data, parsed once for as long as the game holds the same text: when another save is loaded (at
+    /// whatever moment the game puts its variables in place), the old game's data is never read or written back.</summary>
     static JsonObject Data(Owner owner)
     {
+        var text = KitCore.G.SaveSlot(owner) ?? "";
         lock (Cache)
         {
-            if (Cache.TryGetValue(owner, out var d)) return d;
-            var text = KitCore.G.SaveSlot(owner);
-            try { d = string.IsNullOrEmpty(text) ? new JsonObject() : JsonNode.Parse(text) as JsonObject ?? new JsonObject(); }
+            if (Cache.TryGetValue(owner, out var c) && c.text == text) return c.data;
+            JsonObject d;
+            try { d = text.Length == 0 ? new JsonObject() : JsonNode.Parse(text) as JsonObject ?? new JsonObject(); }
             catch (JsonException e) { owner.Log.Warn($"The saved data in this game can't be read ({e.Message}); starting empty."); d = new JsonObject(); }
-            Cache[owner] = d;
+            Cache[owner] = (text, d);
             return d;
         }
     }
 
-    static void Store(Owner owner, JsonObject data) => KitCore.G.SetSaveSlot(owner, data.ToJsonString(Json));
+    static void Store(Owner owner, JsonObject data)
+    {
+        var text = data.ToJsonString(Json);
+        KitCore.G.SetSaveSlot(owner, text);
+        lock (Cache) Cache[owner] = (text, data);
+    }
 
     /// <summary>The runtime: another game was started or loaded, so every mod's data is read again.</summary>
     internal static void Forget() { lock (Cache) Cache.Clear(); }

@@ -1,4 +1,4 @@
-SUZERAIN STORY KIT 0.3.0 (UNOFFICIAL)
+SUZERAIN STORY KIT @KIT_VER@ (UNOFFICIAL)
 A free, fan-made kit that lets Suzerain 4.0 load story mods.
 
 This is a fan project. It is not made, endorsed or supported by Torpor Games.
@@ -21,7 +21,7 @@ WHAT IS IN THIS ZIP
   open-source mod loader for Suzerain (MIT licence). It brings its own .NET
   runtime (KitLoader\dotnet), so nothing is installed
   on your system and nothing is downloaded.
-- KitLoader\Mods\ModKit.Runtime.dll: ModKit Runtime 0.3.0, which loads the
+- KitLoader\Mods\ModKit.Runtime.dll: ModKit Runtime @KIT_VER@, which loads the
   story mods into the game's own story database.
 - KitLoader\Mods\libs\compat: the kit's own stand-ins for MelonLoader and
   BepInEx 6, so mods made for those loaders run from StoryMods (see
@@ -31,22 +31,20 @@ WHAT IS IN THIS ZIP
   own (for example StoryMods\zille-war).
 - This file.
 
-WHAT'S NEW IN 0.3.0 (SINCE 0.1.0)
-For players:
-- Story mods can now play their own music and sounds, add chapters with
-  chapter cards, new characters, keepsakes in the Collections, stats in the
-  top bar, and change the game's own conversations, decrees, decisions, bills,
-  wars and starting numbers.
-- Story mods can be translated: a mod's texts show in your game language when
-  the mod brings a translation, and a text a mod changed never shows the
-  game's old translation instead.
-- The Neutral Lens story is supported as well as Kingdom of Rizia.
-- A story mod can say which Story Kit it needs. If yours is older, the mod is
-  left out and the main menu tells you to update, instead of the mod running
-  without what it needs.
-- Top-bar lines added by mods made with 0.1.0's editor count every turn.
-Everything that worked in 0.1.0 still works: mods made for 0.1.0, such as
-The Zille War 2.0.1, load as before. KitLoader is unchanged (0.1.0).
+WHAT'S NEW SINCE 0.3.0
+- 0.6.2: story mods' wars on the war map play in Sordland and The Neutral
+  Lens too, not only in Rizia.
+- 0.6.1: a war mod's own cities stay on the map after Load Last Checkpoint,
+  and its own units get the game's mountain and fort bonuses.
+- 0.6.0: mods made for MelonLoader, BepInEx 6 and the Suzerain Modding Kit
+  run from StoryMods as they are (see MELONLOADER AND BEPINEX MODS).
+- 0.5.0: translation mods can put the game into a language it doesn't have,
+  right-to-left ones included. With several installed, pick one in
+  StoryMods\.kit-settings.json, for example {"language": "Italian"}.
+- 0.4.0: story mods can carry code, with their own settings in
+  StoryMods\.settings, and can replace the game's pictures (portrait packs).
+Mods made for older versions of the kit load as before. Every version's full
+notes: github.com/wleeaf/suzerain-story-kit/releases
 
 REQUIREMENTS
 - Suzerain on Steam, game version 4.0 (tested with 4.0.0.1.218).
@@ -73,7 +71,7 @@ On Steam Deck, do the install in Desktop Mode, then play in Game Mode.
 
 CHECKING THAT IT WORKS
 The main menu shows a small label in the top-left corner of the screen:
-"Suzerain Story Kit 0.3.0" and your story mods by name and version (more than
+"Suzerain Story Kit @KIT_VER@" and your story mods by name and version (more than
 two: their number). If a story mod failed to load or had problems, a second
 line says so and points to StoryMods\load-report.json. If a story mod needs a
 newer Story Kit than this one, it is not loaded, and a line says which

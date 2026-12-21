@@ -31,34 +31,39 @@ public static class Vars
     /// <summary>A variable's value: a bool, a double (every number), a string, or null when there is none.</summary>
     public static object Get(string name) => Has(name) ? KitCore.G.GetVar(name) : null;
 
+    /// <summary>The bool or number a text stands for ("true", "12.5"); any other text as it is.</summary>
+    internal static object Untyped(string s) =>
+        s == "true" ? true : s == "false" ? false
+        : double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : s;
+
+    /// <summary>A variable's value for the getters that want a bool or a number: a text variable that holds one counts.</summary>
+    static object Plain(string name) => Get(name) is var v && v is string s ? (bool.TryParse(s, out var b) ? b : Untyped(s)) : v;
+
     /// <summary>A true/false variable (a number is true when it isn't 0).</summary>
-    public static bool Bool(string name, bool fallback = false) => Get(name) switch
+    public static bool Bool(string name, bool fallback = false) => Plain(name) switch
     {
         bool b => b,
         double d => d != 0,
-        string s => bool.TryParse(s, out var b) ? b : fallback,
         _ => fallback,
     };
 
     /// <summary>A whole-number variable (rounded when it holds a fraction).</summary>
-    public static int Int(string name, int fallback = 0) => Get(name) switch
+    public static int Int(string name, int fallback = 0) => Plain(name) switch
     {
         double d => (int)Math.Round(d),
         bool b => b ? 1 : 0,
-        string s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : fallback,
         _ => fallback,
     };
 
     /// <summary>A number variable.</summary>
-    public static double Number(string name, double fallback = 0) => Get(name) switch
+    public static double Number(string name, double fallback = 0) => Plain(name) switch
     {
         double d => d,
         bool b => b ? 1 : 0,
-        string s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback,
         _ => fallback,
     };
 
-    /// <summary>A text variable (other kinds as text).</summary>
+    /// <summary>A text variable, as it was written ("007" stays "007"); other kinds as text.</summary>
     public static string Text(string name, string fallback = "") => Get(name) switch
     {
         null => fallback,

@@ -41,6 +41,9 @@ public sealed class Fence
         finally { ForeignHost.Leave(outer); }
     }
 
+    /// <summary>The runtime's: this mod's StoryKit.ModContext (<see cref="ForeignHost.EnterAsync"/>).</summary>
+    internal object Async = null;
+
     ForeignContext _context;
     /// <summary>This mod's context (<see cref="ForeignHost.Current"/> while it runs).</summary>
     public ForeignContext Context => _context ??= new ForeignContext(this, ForeignHost.ModuleOf(Assembly), Assembly);

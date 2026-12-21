@@ -19,13 +19,14 @@ static class CodeHooks
     internal static void Started(bool loaded)
     {
         GameBridge.Playing = true;
+        Saved.Forget();
         _last = (-1, -1);
         if (!loaded) { _newGame = _created = true; _loaded = false; return; }
         if (_created) { _created = false; return; }
         _loaded = true; _newGame = false;
     }
 
-    internal static void MainMenu() { GameBridge.Playing = false; _newGame = _loaded = _created = false; _last = (-1, -1); }
+    internal static void MainMenu() { GameBridge.Playing = false; Saved.Forget(); _newGame = _loaded = _created = false; _last = (-1, -1); }
 
     /// <summary>Before the game evaluates the current step: the first of a game fires NewGame or GameLoaded, the first
     /// of a turn TurnStarted, the first of a step StepStarted; every one StepEvaluating.</summary>

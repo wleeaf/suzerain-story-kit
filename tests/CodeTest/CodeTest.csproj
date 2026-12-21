@@ -42,6 +42,9 @@
     <Compile Include="../../runtime/AudioKit.cs" />
     <Compile Include="../../runtime/CodeCompiler.cs" />
     <Compile Include="../../runtime/CodeFence.cs" />
+    <Compile Include="../../runtime/CodeCache.cs" />
+    <Compile Include="../../runtime/CodeLibraries.cs" />
+    <Compile Include="../../runtime/KeyText.cs" />
     <Compile Include="../../runtime/ThirdParty/NVorbis/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
