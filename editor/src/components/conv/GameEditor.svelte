@@ -820,7 +820,7 @@
   .seg button.on { background: var(--surface); color: var(--text); font-weight: 500; }
   .right .seg button { flex: 1; }
   .find input { min-width: 14rem; }
-  .pickbar { position: sticky; top: var(--topbar); z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 24px 8px 56px; background: var(--accent-soft); border-top: 1px solid var(--accent-line); border-bottom: 1px solid var(--accent-line); color: var(--text); font-weight: 500; }
+  .pickbar { position: sticky; top: calc(var(--topbar) + var(--guide, 0px)); z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 24px 8px 56px; background: var(--accent-soft); border-top: 1px solid var(--accent-line); border-bottom: 1px solid var(--accent-line); color: var(--text); font-weight: 500; }
   .viewnote { margin: 0; padding: 2px 24px 6px 56px; color: var(--muted); }
 
   /* the table: the game's rows, as a conversation's (LineTable), with the edits under their lines */
@@ -892,7 +892,7 @@
   .erow-l .at { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* the inspector (the right column, or under the row) */
-  .right { position: sticky; top: var(--topbar); align-self: start; height: calc(100vh - var(--topbar) - var(--statusbar)); overflow: auto; overscroll-behavior: contain;
+  .right { position: sticky; top: calc(var(--topbar) + var(--guide, 0px)); align-self: start; height: calc(100vh - var(--topbar) - var(--guide, 0px) - var(--statusbar)); overflow: auto; overscroll-behavior: contain;
            border-left: 1px solid var(--line); padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
   .insp { display: flex; flex-direction: column; gap: 12px; }
   .insp.inline { padding: 12px; }

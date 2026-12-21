@@ -296,7 +296,7 @@
   .hint { color: var(--muted); margin: 0 0 8px; }
   .field { margin-bottom: 18px; }
 
-  .right { position: sticky; top: var(--topbar); align-self: start; height: calc(100vh - var(--topbar) - var(--statusbar)); overflow: auto; overscroll-behavior: contain;
+  .right { position: sticky; top: calc(var(--topbar) + var(--guide, 0px)); align-self: start; height: calc(100vh - var(--topbar) - var(--guide, 0px) - var(--statusbar)); overflow: auto; overscroll-behavior: contain;
            border-left: 1px solid var(--line); padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
   .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex: none; }
   .seg button { flex: 1; min-height: 0; height: 26px; border: none; border-radius: 0; background: var(--bg); color: var(--muted); font-weight: 400; }

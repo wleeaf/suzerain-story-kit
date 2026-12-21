@@ -11,6 +11,12 @@
   const step = $derived(steps[at]);
   const next = $derived(i >= 0 ? LESSONS[i + 1] : undefined);
   let folded = $state(false);
+  // what else stays at the top while the page scrolls (the right column, "pick a line") stays under the bar
+  let height = $state(0);
+  $effect(() => {
+    document.documentElement.style.setProperty('--guide', `${lesson ? height : 0}px`);
+    return () => document.documentElement.style.removeProperty('--guide');
+  });
   function done() {
     if (!lesson) return;
     markLesson(lesson.id);
@@ -19,7 +25,7 @@
 </script>
 
 {#if lesson}
-  <section class="guide" aria-label="The lesson you are following">
+  <section class="guide" bind:offsetHeight={height} aria-label="The lesson you are following">
     <div class="gh">
       <span class="gl">Lesson {i + 1} · <a href="#/learn/{lesson.id}">{lesson.title}</a></span>
       {#if steps.length}<span class="gn">Step {at + 1} of {steps.length}{step?.head ? ` · ${step.head}` : ''}</span>{/if}

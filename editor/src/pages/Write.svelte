@@ -253,7 +253,7 @@
   .box .note { display: block; margin-top: .4rem; padding: .35rem .6rem; border-left: 3px solid var(--warn-mark); background: var(--warn-soft); color: var(--text); border-radius: 3px; }
 
   /* the preview and problems, beside the form */
-  .side { position: sticky; top: var(--topbar); height: calc(100vh - var(--topbar) - var(--statusbar)); overflow: auto; overscroll-behavior: contain; padding: .9rem 1rem 2rem; display: flex; flex-direction: column; gap: .5rem; background: var(--surface); border-left: 1px solid var(--line); }
+  .side { position: sticky; top: calc(var(--topbar) + var(--guide, 0px)); height: calc(100vh - var(--topbar) - var(--guide, 0px) - var(--statusbar)); overflow: auto; overscroll-behavior: contain; padding: .9rem 1rem 2rem; display: flex; flex-direction: column; gap: .5rem; background: var(--surface); border-left: 1px solid var(--line); }
   .sidehead { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   .sidehead b { font-size: 1.04rem; font-weight: 600; }
   .sub { margin: -.4rem 0 .2rem; color: var(--muted); }
