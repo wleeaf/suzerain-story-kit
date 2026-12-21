@@ -156,12 +156,17 @@ public static class RightToLeft
     }
 
     static bool StrongLtr(char c) => char.IsLetterOrDigit(c) && !IsRtl(c);
+    /// <summary>The digits Arabic and Persian write with: they stand in the right-to-left blocks, but a number of them reads
+    /// left to right like any other.</summary>
+    static bool ArabicDigit(char c) => c is >= '\u0660' and <= '\u0669' or >= '\u06F0' and <= '\u06F9';
+    /// <summary>What may stand inside a number, between two digits: a decimal or thousands mark, a date's or time's.</summary>
+    static bool InNumber(char c) => c is '.' or ',' or '/' or ':' or '\u066B' or '\u066C';
     static char Mirror(char c) => c switch { '(' => ')', ')' => '(', '[' => ']', ']' => '[', '{' => '}', '}' => '{', '«' => '»', '»' => '«', _ => c };
 
     /// <summary>A text written left to right in memory, made ready for TextMeshPro's right-to-left layout: each run of
     /// left-to-right characters (from its first letter or digit to its last, with the spaces and punctuation between,
     /// a sign before a number and a % after it) is turned round, and brackets outside such runs are mirrored. Runs end
-    /// at a line break, a tag and a right-to-left letter.</summary>
+    /// at a line break, a tag and a right-to-left letter. A number in Arabic or Persian digits is a run of its own.</summary>
     public static string ForTmp(string s)
     {
         if (string.IsNullOrEmpty(s)) return s;
@@ -171,6 +176,14 @@ public static class RightToLeft
         {
             int t = TagEnd(s, i);
             if (t > 0) { i = t; continue; }
+            if (ArabicDigit(a[i]))
+            {
+                int e = i + 1;
+                while (e < a.Length && (ArabicDigit(a[e]) || InNumber(a[e]) && e + 1 < a.Length && ArabicDigit(a[e + 1]))) e++;
+                Array.Reverse(a, i, e - i);
+                i = e;
+                continue;
+            }
             if (!StrongLtr(a[i])) { a[i] = Mirror(a[i]); i++; continue; }
             int start = i, last = i, j = i + 1;
             while (j < a.Length && a[j] != '\n' && !IsRtl(a[j]) && TagEnd(s, j) < 0)
