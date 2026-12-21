@@ -74,6 +74,32 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## Release 0.6.1 (2026-12-21)
+
+War map fixes for The Zille War 2.0.3, and a collector for translators' interface texts; what changed is in
+`CHANGELOG.md`. KitLoader is unchanged (0.1.0). The zip has the same files as 0.6.0 (only ModKit.Runtime.dll changes),
+so extracting over 0.6.0 is a clean update.
+
+Built from modkit 920d558, loader 296760b, zille-war 769705e; game index 4.0.0.1.220; war index `daf5a28d1c97…`.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.6.1.zip | 40,671,534 | 131b7af3c616bba910cd41853668cb0ba24185d376e7147fd1448656c117bf9e |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | | 1939a5e2fab6f29b5040fd9d6eb0a28d28ef8f4536a41f0a8e92e57de226d943 |
+
+VirusTotal (2026-12-21): kit zip 0 / 65 and ModKit.Runtime.dll 0 / 67 (uploaded); every other file 0 detections.
+
+Checks before release, on main: MergeTest `--selftest` 760 passed; SmkTest 36; ForeignTest 83; CodeTest 57; editor
+`npm test` 0 failed, `npm run check` 0 errors; the layout and Code page e2e suites in Google Chrome and Firefox at
+1422 px (1.35 scale) and 390 px, all passed, screenshots looked at.
+
+In the game (headless, isolated copy; the player's saves kept `94e3bc3fe383032a`), from the release zips with The
+Zille War 2.0.3's build: a scripted Phase I of Operation Northern Crown on the medium board, won ("Zille is in Rizian
+hands"); the territorial-integrity, House of Delegates and Heljiland checks of 2.0.3 as on its branch. Earlier, on the
+branch: city models present after two Load Last Checkpoint loads (before the fix: shadows only), terrain bonuses of a
+mod infantry copy equal to the game's infantry, and the interface-text collector (656 texts on a Sordland turn 3 with a
+Turkish test translation, whose letters the game's fonts draw).
+
 ## Release 0.6.0 (2026-12-20)
 
 Mods made for MelonLoader, BepInEx 6 and the Suzerain Modding Kit run as they are, from StoryMods: stand-ins for the
