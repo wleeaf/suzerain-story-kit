@@ -4,7 +4,7 @@
 import { newLine, newChoice, newIf, type Block } from '../src/lib/model.ts';
 import { locate, canMove, moveStep, moveOption, copyStep, flat, stepLabel, lineNumbers, sectionOrder } from '../src/lib/steps.ts';
 import { newGoto, newSection } from '../src/lib/model.ts';
-import { scriptRows } from '../src/lib/script.ts';
+import { scriptRows, buttonText } from '../src/lib/script.ts';
 import type { FlowGraph, FlowNode } from '../src/lib/compile.ts';
 
 let fails = 0, passes = 0;
@@ -125,6 +125,14 @@ function mv(body: Block[], t: string, d: number) { const f = locate(body, [], id
   const end = rows.findIndex(r => r.text === 'Bye.');
   ok(end > rows.findIndex(r => r.text === 'Rule 7') && end > rows.findIndex(r => r.text === 'More 8') && rows[end - 1]?.kind === 'part', 'where everything meets is last, a part of its own');
   ok(rows.filter(r => r.id === 'END').length === 1 && rows.filter(r => r.kind === 'line' && r.id).length === new Set(rows.filter(r => r.kind === 'line').map(r => r.id)).size, 'no line is shown twice');
+}
+
+// An option's button text is shown only when it says something its spoken line doesn't start with.
+{
+  ok(buttonText('“Lileas, can you explain the situation?”', '"Lileas, can you explain the situation?"') === undefined, 'other quote marks: the same sentence, shown once');
+  ok(buttonText('"O Lord, bless the blasphemers..."', '"O Lord, bless the blasphemers, for they too stand"') === undefined, 'a button cut short with … is the start of the line');
+  ok(buttonText('"Deal."\r\n', '"Deal."') === undefined && buttonText('. ', 'Anything.') === undefined, 'trailing spaces and an empty button');
+  ok(buttonText('Bow.', "I returned Duke Reinhart's bow.") === 'Bow.' && buttonText('Go faster yourself.', 'I urged my own horse on.') === 'Go faster yourself.', 'a button that says something else is kept');
 }
 
 console.log(`steps: ${passes} passed, ${fails} failed`);

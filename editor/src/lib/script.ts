@@ -44,6 +44,18 @@ export interface Row {
 
 /** Lines a short follow-up may have and still be shown under its answer or rule. */
 const SHORT = 5;
+/** A letters-and-digits form of a text, to compare two texts past their quote marks, spaces and punctuation. */
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * An option's button text, when it says something its spoken line doesn't start with (a "Bow." button before
+ * "I returned his bow."). A button that only repeats the line's first words (other quote marks, a trailing space,
+ * cut short with "…") is left out, so the script doesn't show the same sentence twice.
+ */
+export function buttonText(menu: string | undefined, text: string | undefined): string | undefined {
+  const m = bare(menu ?? '');
+  if (!m) return undefined;
+  return bare(text ?? '').startsWith(m) ? undefined : menu!.trim();
+}
 
 /** The rows of a conversation, up to `limit`; the last row is "more" when there were more. With `hubs`, hubs, links
  *  and jumps (which only pass the flow on) get a row of their own too, so an edit can be attached to them. */
@@ -250,7 +262,7 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
     shown.add(id);
     switch (n.type) {
       case 'FlowDialogueFragment':
-        return push({ id, kind: isOption(n) ? 'option' : 'line', depth, no: ++no, speaker: n.Speaker, text: n.Text, menu: n.MenuText && n.MenuText !== n.Text ? n.MenuText : undefined, stage: n.StageDirections || undefined, edit: edit(id), exit: n.IsExitNode });
+        return push({ id, kind: isOption(n) ? 'option' : 'line', depth, no: ++no, speaker: n.Speaker, text: n.Text, menu: buttonText(n.MenuText, n.Text), stage: n.StageDirections || undefined, edit: edit(id), exit: n.IsExitNode });
       case 'FlowCondition':
         return push({ id, kind: 'if', depth, code: n.Expression ?? '', edit: edit(id) });
       case 'FlowInstruction':

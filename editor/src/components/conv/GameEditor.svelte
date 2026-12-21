@@ -803,7 +803,7 @@
   .tx { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; color: var(--text); }
   .tx.soft { color: var(--muted); }
   .still .tx, .still .kind { color: var(--faint); }
-  .btn-text { color: var(--text-2); }
+  .btn-text { color: var(--text-2); margin-right: 0.35em; }
   .tag { margin-left: 8px; color: var(--muted); font-size: .85rem; }
   .mk { padding-left: 12px; color: var(--accent-2); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* an edit's row: its number E1 in the accent, under its line, one step in */
