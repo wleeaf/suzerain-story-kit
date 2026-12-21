@@ -3,11 +3,11 @@
   // (lib/search.ts). Arrow keys move, Enter opens, Escape closes.
   import { tick } from 'svelte';
   import { app } from '../../lib/state.svelte.ts';
-  import { go } from '../../lib/router.svelte.ts';
+  import { go, mayLeave } from '../../lib/router.svelte.ts';
   import { search, type Hit } from '../../lib/search.ts';
   import { addConversation, addItem } from '../../lib/write.svelte.ts';
   import { typeById } from '../../lib/types/index.ts';
-  import { ui, openWizard } from '../../lib/workbench.svelte.ts';
+  import { ui, closeWizard, openWizard } from '../../lib/workbench.svelte.ts';
 
   let query = $state('');
   let active = $state(0);
@@ -15,12 +15,14 @@
   let list = $state<HTMLUListElement>();
   const hits = $derived(ui.search ? search(app.mod, query) : []);
   $effect(() => { void query; active = 0; });
-  $effect(() => { if (ui.search) { query = ''; tick().then(() => input?.focus()); } });
+  /** What had the cursor when the search opened: it gets it back when the search closes without going anywhere. */
+  let back: HTMLElement | null = null;
+  $effect(() => { if (ui.search) { query = ''; back = document.activeElement as HTMLElement | null; tick().then(() => input?.focus()); } });
 
-  function close() { ui.search = false; }
+  function close() { ui.search = false; const b = back; back = null; tick().then(() => { if (b?.isConnected && b !== document.body) b.focus({ preventScroll: true }); }); }
   function open(h: Hit) {
-    close();
-    if (h.href) { go(h.href.slice(1)); return; }
+    ui.search = false; back = null;
+    if (h.href) { if (ui.wizard) { if (!mayLeave()) return; closeWizard(); } go(h.href.slice(1)); return; }
     if (h.run?.startsWith('wizard:')) { openWizard(h.run.slice(7)); return; }
     const what = h.run?.replace(/^new:/, '') ?? '';
     if (what === 'conversation') addConversation();
@@ -41,7 +43,7 @@
   function global(e: KeyboardEvent) {
     if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
       e.preventDefault();
-      ui.search = !ui.search;
+      if (ui.search) close(); else ui.search = true;
     }
   }
 </script>

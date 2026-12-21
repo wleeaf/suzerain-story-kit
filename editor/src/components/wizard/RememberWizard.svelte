@@ -60,7 +60,7 @@
     'Later, something answers that choice, only if the player made it.', '', 'This is what will be added to your mod. Undo takes it all back in one go.'];
 </script>
 
-<WizardDialog title="Remember a choice" steps={STEPS} bind:step canNext={can} finishLabel="Add it" onclose={closeWizard}
+<WizardDialog title="Remember a choice" steps={STEPS} answers={a} start={newRememberAnswers()} bind:step canNext={can} finishLabel="Add it" onclose={closeWizard}
   onfinish={() => finishWizard(rememberWizard(app.index, $state.snapshot(a)))} subtitle={n => (n === 3 ? (a.reaction === 'news' ? 'The newspaper, the headline and the article.' : 'Who talks, and what they say first.') : SUBS[n])}>
   {#snippet children(n)}
     {#if n === 0}

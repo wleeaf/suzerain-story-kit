@@ -65,7 +65,7 @@
     decision: 'The decision gets your option after its own.', panel: 'Pick the panel, then the page your option goes on.' };
 </script>
 
-<WizardDialog title="Add an option to a game menu or panel" steps={STEPS} bind:step canNext={can} finishLabel="Add the option" onclose={closeWizard}
+<WizardDialog title="Add an option to a game menu or panel" steps={STEPS} answers={a} start={newMenuOptionAnswers()} filled={['target', 'page']} bind:step canNext={can} finishLabel="Add the option" onclose={closeWizard}
   onfinish={() => finishWizard(menuOptionWizard(app.index, dx, $state.snapshot(a)))} subtitle={k => (k === 1 ? WHICH[a.target] : SUBS[k])}>
   {#snippet children(k)}
     {#if k === 0}

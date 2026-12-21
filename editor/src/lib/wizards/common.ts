@@ -177,3 +177,20 @@ export function addEditOf(mod: Mod, type: string, title: string, pick: (it: Item
 
 /** "Only while the story remembers <a yes/no memory item>", as the rule rows write it ('' for none). */
 export const whileYes = (name: string) => (name.trim() ? `${name.trim()} == true` : '');
+
+/** Answers a wizard fills in or starts with a choice for (who speaks, which newspaper, the kind of thing): they alone
+ *  don't make a wizard one with something entered in it. */
+const FILLED = new Set(['speaker', 'replySpeaker', 'newspaper', 'kind', 'source', 'reaction', 'action', 'change', 'when', 'mode', 'op', 'part']);
+/** Whether a wizard's answers hold something the writer entered: anything that differs from the answers it opened with
+ *  (`start`), but for empty boxes and what the wizard fills in itself (`filled` names more of those). */
+export function entered(answers: unknown, start: unknown, filled: string[] = []): boolean {
+  const skip = new Set([...FILLED, ...filled]);
+  const walk = (v: unknown, was: unknown): boolean => {
+    if (v === was || v === undefined || v === null) return false;
+    if (typeof v === 'string') return v.trim() !== (typeof was === 'string' ? was.trim() : '');
+    if (typeof v !== 'object') return was === undefined ? !!v : v !== was;
+    if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return true;
+    return Object.entries(v).some(([k, x]) => !skip.has(k) && walk(x, (was as Record<string, unknown> | undefined)?.[k]));
+  };
+  return walk(answers, start);
+}

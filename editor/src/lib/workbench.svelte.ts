@@ -3,6 +3,7 @@
 import { app, build } from './state.svelte.ts';
 import { newMod } from './model.ts';
 import { forgetToggles, goNow } from './write.svelte.ts';
+import { leaving, mayLeave } from './router.svelte.ts';
 import { download } from './exporter.ts';
 import { modZipNow } from './sync.svelte.ts';
 import { typeById } from './types/index.ts';
@@ -108,13 +109,15 @@ export function whenText(at: number): string {
 // the wizard went on to another page (finishing it opens what it made).
 let wizardFrom = { y: 0, hash: '' };
 export const openWizard = (id: string) => {
+  // another wizard over one that has something entered: asked first; the same one just stays
+  if (ui.wizard && (ui.wizard === id || !mayLeave())) { ui.search = false; ui.drawer = false; return; }
   if (!ui.wizard) wizardFrom = { y: window.scrollY, hash: location.hash };
   ui.wizard = id; ui.search = false; ui.drawer = false;
   window.scrollTo(0, 0);
 };
 export const closeWizard = () => {
   if (!ui.wizard) return;
-  ui.wizard = '';
+  ui.wizard = ''; leaving.ask = null;
   const { y, hash } = wizardFrom;
   requestAnimationFrame(() => { if (location.hash === hash) window.scrollTo(0, y); });
 };

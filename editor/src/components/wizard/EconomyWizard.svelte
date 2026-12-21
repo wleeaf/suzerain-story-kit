@@ -51,7 +51,7 @@
   const statName = (n: string) => stats.find(s => s.value === n)?.label ?? n;
 </script>
 
-<WizardDialog title="Change the economy" steps={STEPS} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
+<WizardDialog title="Change the economy" steps={STEPS} answers={a} start={newEconomyAnswers()} filled={['v']} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
   onfinish={() => finishWizard(economyWizard(app.index, { ...$state.snapshot(a), amount: a.kind === 'line' ? lineAmount : Number(a.amount) || 0, whileYes: onlyWhile ? a.whileYes : '' }))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}
