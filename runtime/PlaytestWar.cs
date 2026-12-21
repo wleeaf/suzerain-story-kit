@@ -201,11 +201,37 @@ static class PlaytestWar
     {
         var parts = order.Split('>', StringSplitOptions.TrimEntries);
         if (parts.Length != 2) return $"{order}: write it as \"from>to\"";
+        if (parts.Length == 2 && (parts[0] == "bomb" || parts[0] == "air")) return Air(parts[0] == "bomb", parts[1]);
         var a = TileNamed(parts[0]); var b = TileNamed(parts[1]);
         if (a == null || b == null) return $"{order}: no tile {(a == null ? parts[0] : parts[1])} on the board";
         var tok = a.GetCurrentToken();
         if (tok == null || tok.allegiance != WarToken.WarAllegiance.Player) return $"{order}: no player unit on tile {parts[0]} ({Describe(tok)})";
         return Act(tok, b);
+    }
+
+    /// <summary>"bomb>T": an air strike on the enemy unit on tile T; "air>T": air support for the player's unit on T
+    /// (in a battle), both as the game's buttons give them (cooldown and anti-air checked by the game).</summary>
+    static string Air(bool bomb, string tile)
+    {
+        var t = TileNamed(tile);
+        var tok = t?.GetCurrentToken();
+        if (tok == null) return $"{(bomb ? "bomb" : "air")}>{tile}: no unit on tile {tile}";
+        var wf = Mgr.WarFlowManager;
+        bool ready, can = false;
+        if (bomb)
+        {
+            ready = wf.CanPlayerAirStrike() && wf.currentAirStrikeCooldown <= 0;
+            if (!ready) return $"bomb>{tile}: no air strike ready (cooldown {wf.currentAirStrikeCooldown} turn(s))";
+            try { Mgr.WarTokenManager.ToggleBombingMode(true); can = tok.IsBombableByPlayer(); if (can) tok.Bomb(); }
+            finally { try { Mgr.WarTokenManager.ToggleBombingMode(false); } catch { } }
+            return can ? $"bomb>{tile}: air strike on {Describe(tok)}" : $"bomb>{tile}: {Describe(tok)} can't be bombed (anti-air)";
+        }
+        ready = wf.CanPlayerAirSupport() && wf.currentAirSupportCooldown <= 0;
+        if (!ready) return $"air>{tile}: no air support ready (cooldown {wf.currentAirSupportCooldown} turn(s))";
+        int v = wf.GetPlayerAirSupportValue();
+        try { Mgr.WarTokenManager.ToggleAirSupportMode(true); can = tok.IsAirSupportableByPlayer(); if (can) tok.AirSupport(); }
+        finally { try { Mgr.WarTokenManager.ToggleAirSupportMode(false); } catch { } }
+        return can ? $"air>{tile}: air support +{v} for {Describe(tok)}" : $"air>{tile}: no air support for {Describe(tok)} (anti-air)";
     }
 
     static string Act(WarToken tok, WarTile b)
@@ -406,7 +432,7 @@ static class PlaytestAssault
             // open a city the units next to it can't beat, unless anti-air covers it.
             if (atk <= def && a0 != null && ap >= 2 && own > 0 && atk > def - own)
             {
-                bool strike = false; try { strike = wf.CanPlayerAirStrike() && wf.AirStrikeCooldown <= 0; } catch { }
+                bool strike = false; try { strike = wf.CanPlayerAirStrike() && wf.currentAirStrikeCooldown <= 0; } catch { }
                 if (strike)
                 {
                     bool can = false;
@@ -421,7 +447,7 @@ static class PlaytestAssault
             if (atk <= def && a0 != null && ap >= 2)
             {
                 int air = 0; bool can = false;
-                try { if (wf.CanPlayerAirSupport() && wf.AirSupportCooldown <= 0) air = wf.GetPlayerAirSupportValue(); } catch { }
+                try { if (wf.CanPlayerAirSupport() && wf.currentAirSupportCooldown <= 0) air = wf.GetPlayerAirSupportValue(); } catch { }
                 if (air > 0 && atk + air > def)
                 {
                     try { Mgr.WarTokenManager.ToggleAirSupportMode(true); can = a0.IsAirSupportableByPlayer(); if (can) a0.AirSupport(); }

@@ -676,7 +676,7 @@ static class PlaytestProbe
         }
         catch (Exception e) { terr.Add("terrain unreadable: " + e.Message); }
         o["terrain"] = terr;
-        try { o["playerAir"] = $"air strike {(wf.CanPlayerAirStrike() ? "ready" : "not ready")}, air support {(wf.CanPlayerAirSupport() ? "ready" : "not ready")}"; } catch { }
+        try { o["playerAir"] = $"air strike {(!wf.CanPlayerAirStrike() ? "none left" : wf.currentAirStrikeCooldown > 0 ? $"in {wf.currentAirStrikeCooldown} turn(s)" : "ready")}, air support {(!wf.CanPlayerAirSupport() ? "none" : wf.currentAirSupportCooldown > 0 ? $"in {wf.currentAirSupportCooldown} turn(s)" : $"ready (+{wf.GetPlayerAirSupportValue()})")}"; } catch { }
         var objs = new JsonArray();
         var om = mgr.WarObjectiveManager;
         var list = om?.GetAllObjectives();

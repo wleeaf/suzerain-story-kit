@@ -31,6 +31,10 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   bomb it and how many tiles next to it take a paratrooper drop, by the game's own checks.
 - War playtests are repeatable: the dice are seeded from the run's `"seed"` and the phase when the deployment begins,
   so the same actions give the same war, turn by turn, and a scripted war can be written one turn at a time.
+- War orders `"bomb>9"` (an air strike on the enemy unit on tile 9) and `"air>22"` (air support for the player's
+  unit on tile 22), checked by the game as its buttons are (bombs left, cooldown, anti-air). The `"assault"` driver
+  read the air strike's and air support's cooldown length instead of the turns left, so it never used either; it
+  does now, and probes say when each is ready (`playerAir`).
 - Playtest action `"place": ["LandUnit_Special_HouseAzaro>80", ...]` at `"deploy P"`: those units are deployed on
   those tiles first, the rest as before.
 - War probes also give each token's current attack and defence (supply included), `playerActions` (what each of the
