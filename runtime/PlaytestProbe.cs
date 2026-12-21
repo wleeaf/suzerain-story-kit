@@ -568,7 +568,7 @@ static class PlaytestProbe
                 {
                     ["tile"] = d.tileName, ["owner"] = t.GetTileAllegiance().ToString(), ["type"] = t.GetTileType().ToString(), ["ground"] = d.groundType.ToString(),
                     ["fort"] = t.fortLevel, ["defence"] = t.GetTileDefenceType().ToString(), ["flags"] = Strs(flags), ["supplied"] = t.IsSupplied(),
-                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization(), ["model"] = Model(tok) },
+                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization(), ["attack"] = tok.GetCurrentAttack(), ["defence"] = tok.GetCurrentDefence(), ["model"] = Model(tok) },
                 });
             }
         o["tiles"] = tiles;
@@ -601,7 +601,6 @@ static class PlaytestProbe
         var tm = mgr.WarTokenManager;
         try
         {
-            int supplyDef = c?.supplyDefenceModifier ?? 0;
             bool CanSup(WarToken k) { try { return k.CanSupport(); } catch { return false; } }
             foreach (var t in mgr.WarTileManager.allTiles.ToArray())
             {
@@ -623,7 +622,7 @@ static class PlaytestProbe
                 cover.Add(new JsonObject
                 {
                     ["tile"] = t.currentWarTileData?.tileName, ["city"] = k.warUnitTypeData?.name, ["organization"] = k.GetRemainingOrganization(),
-                    ["defence"] = k.GetCurrentDefence() + (t.IsSupplied() ? supplyDef : 0), ["supporters"] = sup, ["guardShips"] = Strs(guards),
+                    ["defence"] = k.GetCurrentDefence(), ["supplied"] = t.IsSupplied(), ["supporters"] = sup, ["guardShips"] = Strs(guards),
                     ["antiAirCover"] = t.IsInAntiAirProtection() || t.IsAntiAirTile(), ["coastalArtillery"] = t.IsCoastalArtilleryTile(),
                     ["bombableByPlayer"] = bomb, ["paratrooperDropTilesNextToIt"] = drops,
                 });
@@ -631,6 +630,52 @@ static class PlaytestProbe
         }
         catch (Exception e) { cover.Add("city cover unreadable: " + e.Message); }
         o["cityCover"] = cover;
+        // What each of the player's units can do now (target tile and action), for writing a war's "order" actions.
+        var can = new JsonObject();
+        try
+        {
+            foreach (var k in tm.GetWarTokens().ToArray())
+            {
+                if (k == null || k.allegiance != WarToken.WarAllegiance.Player || k.IsCity() || k.IsDead()) continue;
+                k.SetAvailableActions();
+                var l = new List<string>();
+                if (k.currentAvailableActions != null)
+                    foreach (var a in k.currentAvailableActions.ToArray())
+                        if (a?.tile != null && a.actionType != WarToken.TokenActionType.None) l.Add($"{a.actionType} {a.tile.currentWarTileData?.tileName}");
+                can[$"{k.currentWarTile?.currentWarTileData?.tileName} {k.warUnitTypeData?.name}"] = Strs(l);
+            }
+            tm.DeselectAllTokens();
+        }
+        catch (Exception e) { can["error"] = e.Message; }
+        o["playerActions"] = can;
+        // Terrain bonuses as the game finds them for each mod unit type and for its base, on the board's first
+        // mountain and fort tiles: a copy should get what its base gets.
+        var terr = new JsonArray();
+        try
+        {
+            var board = mgr.WarTileManager.allTiles.ToArray().Where(t => t != null && t.currentWarTileData != null).ToList();
+            var spots = new List<(string what, WarTile t)>();
+            var m = board.FirstOrDefault(t => t.currentWarTileData.groundType.ToString() == "Mountain"); if (m != null) spots.Add(("mountain", m));
+            var f1 = board.FirstOrDefault(t => t.fortLevel == 1); if (f1 != null) spots.Add(("fort 1", f1));
+            var f2 = board.FirstOrDefault(t => t.fortLevel == 2); if (f2 != null) spots.Add(("fort 2", f2));
+            string Sum(WarTile t, WarUnitTypeData u)
+            {
+                var fx = t.GetAllWarTileEffects(u);
+                if (fx == null || fx.Count == 0) return "none";
+                int a = 0, d = 0, ls = 0;
+                foreach (var e in fx) if (e != null) { a += e.attackModifier; d += e.defenceModifier; ls += e.landSupportModifier; }
+                return $"attack {a:+0;-0;0}, defence {d:+0;-0;0}, land support {ls:+0;-0;0}";
+            }
+            foreach (var (n, spec) in Kit.UnitTypes)
+            {
+                var u = UnitBridge.Get(n); var b = UnitBridge.GameUnit(spec.Base);
+                if (u == null || b == null) continue;
+                foreach (var (what, t) in spots)
+                    terr.Add($"{n} on {what} ({t.currentWarTileData.tileName}): {Sum(t, u)}; its base {spec.Base}: {Sum(t, b)}");
+            }
+        }
+        catch (Exception e) { terr.Add("terrain unreadable: " + e.Message); }
+        o["terrain"] = terr;
         try { o["playerAir"] = $"air strike {(wf.CanPlayerAirStrike() ? "ready" : "not ready")}, air support {(wf.CanPlayerAirSupport() ? "ready" : "not ready")}"; } catch { }
         var objs = new JsonArray();
         var om = mgr.WarObjectiveManager;

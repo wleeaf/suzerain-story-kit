@@ -29,6 +29,13 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   war configuration's combat settings, and `cityCover`: for each enemy city its organization, defence (with supply),
   the support its neighbours can give, the ships guarding it, anti-air and coastal artillery, whether the player can
   bomb it and how many tiles next to it take a paratrooper drop, by the game's own checks.
+- War playtests are repeatable: the dice are seeded from the run's `"seed"` and the phase when the deployment begins,
+  so the same actions give the same war, turn by turn, and a scripted war can be written one turn at a time.
+- Playtest action `"place": ["LandUnit_Special_HouseAzaro>80", ...]` at `"deploy P"`: those units are deployed on
+  those tiles first, the rest as before.
+- War probes also give each token's current attack and defence (supply included), `playerActions` (what each of the
+  player's units can do now, to which tile: the moves an `"order"` can give), and `terrain` (the mountain and fort
+  bonuses the game finds for each mod unit type and for its base).
 
 ## 0.6.0 (2026-12-20)
 

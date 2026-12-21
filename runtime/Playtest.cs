@@ -62,6 +62,7 @@ public static class Playtest
     /// tools/run-headless.sh, which holds only the saves seeded into it).</summary>
     static string _loadFile;
     static int _seed, _choice, _stage, _idle, _shot;
+    internal static int Seed => _seed;
     static float _at, _deadline;
     static StreamWriter _tx;
     static MonoBehaviour _handler;
@@ -113,6 +114,8 @@ public static class Playtest
         public List<string> Lose = new();
         /// <summary>War orders "A>B": the player's token on tile A does what it can to tile B (move, attack, ...).</summary>
         public List<string> Order = new();
+        /// <summary>"place": ["Unit>Tile"] at "deploy P": those units deployed on those tiles first, the rest as usual.</summary>
+        public List<string> Place = new();
         /// <summary>War: every player token of these unit types attacks or advances (an adjacent enemy first).</summary>
         public List<string> Fight = new();
         public bool Save, Stop, Done, End;
@@ -172,7 +175,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Checkpoint = S("checkpoint"), Assault = S("assault"), Pan = S("pan") ?? (B("pan") ? "front" : null), Key = S("key"), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Place = StrList(a, "place"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Checkpoint = S("checkpoint"), Assault = S("assault"), Pan = S("pan") ?? (B("pan") ? "front" : null), Key = S("key"), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -878,6 +881,7 @@ public static class Playtest
             try { Say("  capture " + PlaytestWar.Capture(t)); } catch (Exception e) { Say($"  capture {t} failed: {e.Message}"); }
         foreach (var t in a.Lose)
             try { Say("  lose " + PlaytestWar.Lose(t)); } catch (Exception e) { Say($"  lose {t} failed: {e.Message}"); }
+        if (a.Place.Count > 0) { PlaytestWar.Placements.Clear(); PlaytestWar.Placements.AddRange(a.Place); Say($"  place: {string.Join(", ", a.Place)}"); }
         foreach (var o in a.Order)
             try { Say("  order " + PlaytestWar.Order(o)); } catch (Exception e) { Say($"  order {o} failed: {e.Message}"); }
         foreach (var u in a.Fight)

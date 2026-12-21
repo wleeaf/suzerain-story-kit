@@ -94,7 +94,10 @@ static class PlaytestWar
                 int n = Deploy(dp, say);
                 shot("deployed");
                 probe("deployed");
-                say($"War: deployed {n} unit(s); begin the operation");
+                // The war's dice (an attack's random swing, a supporter that doesn't come) from the run's seed, so a
+                // scripted war plays the same way every run.
+                UnityEngine.Random.InitState(Playtest.Seed * 100 + Phase);
+                say($"War: deployed {n} unit(s); begin the operation (dice seeded {Playtest.Seed * 100 + Phase})");
                 wait = 3;
                 return true;
             }
@@ -134,12 +137,28 @@ static class PlaytestWar
         return true;
     }
 
+    /// <summary>"place" action: units put on chosen deployment tiles before the rest are deployed.</summary>
+    public static readonly List<string> Placements = new();
+
     static int Deploy(WarDeploymentPanel dp, Action<string> say)
     {
         var tiles = Mgr?.WarTileManager?.allTiles;
         var units = dp.availableDeploymentUnits;
         if (tiles == null || units == null) return 0;
         int placed = 0;
+        // The run's own placements first ("place": ["LandUnit_Special_HouseAzaro>80"]), as a player picks who stands where.
+        foreach (var pl in Placements)
+        {
+            var parts = pl.Split('>', StringSplitOptions.TrimEntries);
+            var u = parts.Length == 2 ? units.ToArray().FirstOrDefault(x => x != null && x.name == parts[0]) : null;
+            var t = parts.Length == 2 ? TileNamed(parts[1]) : null;
+            if (u == null || t == null) { say($"War: place {pl}: no {(u == null ? "such unit to deploy" : "such tile")}"); continue; }
+            dp.OnDeploymentUnitSelected(u);
+            if (t.GetCurrentToken() != null || !t.IsInitialDeploymentTile() || !t.IsSelectedDeploymentUnitDeployableToTile()) { say($"War: place {pl}: the tile doesn't take it"); continue; }
+            dp.DeployToken(u, t);
+            if (t.GetCurrentToken() != null) { placed++; say($"War: placed {u.name} on {parts[1]}"); }
+        }
+        Placements.Clear();
         // The mods' own unit types first, so a test sees them on the board.
         foreach (var u in units.ToArray().OrderBy(x => x != null && Kit.UnitTypes.ContainsKey(x.name) ? 0 : 1))
         {
@@ -359,7 +378,6 @@ static class PlaytestAssault
         // and every enemy next to it that could support it. A city is only attacked when that wins; until then the units
         // gather round it and the enemies that would support it are fought first.
         bool CanSup(WarToken k) { try { return k.CanSupport(); } catch { return false; } }
-        int supplyDef = 0; try { supplyDef = wf.warConfiguration?.supplyDefenceModifier ?? 0; } catch { }
         var ready = new HashSet<IntPtr>();
         var near = new HashSet<IntPtr>();   // tiles next to a target city
         foreach (var c in tiles.Where(Target))
@@ -369,7 +387,7 @@ static class PlaytestAssault
             foreach (var x in adj) near.Add(x.Pointer);
             if (ct == null) { ready.Add(c.Pointer); continue; }
             bool bombed = false; try { bombed = ct.IsBombed(); } catch { }
-            int own = bombed ? 0 : ct.GetCurrentDefence() + (c.IsSupplied() ? supplyDef : 0);
+            int own = bombed ? 0 : ct.GetCurrentDefence();   // supply's bonus included
             int def = own, atk = 0;
             var mine = new List<WarToken>();
             foreach (var x in adj)
