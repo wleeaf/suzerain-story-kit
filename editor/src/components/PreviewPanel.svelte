@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Plays the conversation the way the game does, in a panel that looks like the game's.
+  // Plays the conversation the way the game does, in a panel that looks like the game's. With `onpick`, a line that
+  // was played (or a choice that was taken) can be clicked to find it in the form beside it (the game conversation edit).
   import { modCharacters } from '../lib/ids.ts';
   import { Preview, GamePreview, type Step } from '../lib/preview.ts';
   import { app, build } from '../lib/state.svelte.ts';
@@ -10,7 +11,7 @@
   import Typed from './Typed.svelte';
   import { NARRATION } from '../lib/kinds.ts';
 
-  let { convKey }: { convKey: string } = $props();
+  let { convKey, onpick }: { convKey: string; onpick?: (id: string) => void } = $props();
   let log = $state<Step[]>([]);
   let p: Preview | GamePreview | null = null;
   let waiting = $state<'continue' | 'choice' | 'done' | 'idle'>('idle');
@@ -100,15 +101,18 @@
       {#key run}
       {#each log as s, i}
         {#if s.k === 'line'}
-          <div class="tx-line">
-            {#if s.speaker !== 'Narrator'}<div class="tx-who"><Typed text={`${s.speaker}:`} delay={delays[i] ?? 0} /></div>{/if}
-            <div class:tx-narr={s.speaker === 'Narrator'} class="tx-text"><Typed text={s.text} delay={(delays[i] ?? 0) + (s.speaker !== 'Narrator' ? ms(60 + s.speaker.length * CHAR) : 0)} /></div>
-          </div>
+          {#snippet said()}
+            {#if s.speaker !== 'Narrator'}<span class="tx-who"><Typed text={`${s.speaker}:`} delay={delays[i] ?? 0} /></span>{/if}
+            <span class:tx-narr={s.speaker === 'Narrator'} class="tx-text"><Typed text={s.text} delay={(delays[i] ?? 0) + (s.speaker !== 'Narrator' ? ms(60 + s.speaker.length * CHAR) : 0)} /></span>
+          {/snippet}
+          {#if onpick && s.id}
+            <button class="tx-line pick" title="Show this line in the list" onclick={() => onpick(s.id!)}>{@render said()}</button>
+          {:else}<div class="tx-line">{@render said()}</div>{/if}
         {:else if s.k === 'choices'}
           {@const live = waiting === 'choice' && s === lastChoices}
           <ol class="choices tx-ballot" class:decided={!live} style="--d: {delays[i] ?? 0}ms" onanimationend={focusPrinted}>
             {#each s.options as o}
-              <li class:picked={!live}><button disabled={waiting !== 'choice' || s !== lastChoices} onclick={() => choose(o.id)}>{#if o.action}<em>{o.menu}</em>{:else}{o.menu}{/if}</button></li>
+              <li class:picked={!live}><button disabled={!live && !onpick} title={live ? undefined : 'Show this choice in the list'} onclick={() => (live ? choose(o.id) : onpick?.(o.id))}>{#if o.action}<em>{o.menu}</em>{:else}{o.menu}{/if}</button></li>
             {/each}
           </ol>
         {:else if s.k === 'set'}
@@ -172,6 +176,11 @@
   .choices button:hover:not(:disabled), .choices button:focus-visible { background: var(--accent-soft); }
   .choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .choices button:disabled { cursor: default; }
+  /* a played line that can be found in the list */
+  .pick { all: unset; box-sizing: border-box; display: block; width: calc(100% + .8rem); margin-left: -.4rem; padding: 0 .4rem; border-radius: 4px; cursor: pointer; }
+  .pick:hover, .pick:focus-visible { background: var(--accent-soft); }
+  .pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .tx-line > span { display: block; }
   .choices.decided li::before { content: "✓"; display: grid; place-items: center; font: 700 .8rem/1 var(--body); color: var(--accent); }
   @keyframes print { from { visibility: hidden; } }
   .mem { margin: 0 0 .5rem; font: 600 .82rem/1.4 var(--body); color: var(--good); animation: print .01s var(--d, 0ms) backwards; }

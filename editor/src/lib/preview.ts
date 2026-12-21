@@ -7,7 +7,7 @@ import { type Env, type Value, isTrue, parseDefault, run } from './expr.ts';
 import { cueText } from './rules.ts';
 
 export type Step =
-  | { k: 'line'; speaker: string; text: string; stage?: string }
+  | { k: 'line'; speaker: string; text: string; stage?: string; /** the node said */ id?: string }
   | { k: 'choices'; options: { id: string; menu: string; action?: boolean }[] }
   | { k: 'set'; code: string; changes: string[] }
   | { k: 'call'; text: string }
@@ -103,7 +103,7 @@ export class Preview {
     const n = this.n(id)!;
     this.next = pins(n);
     if (n.type === 'FlowDialogueFragment') {
-      out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: (n as any).StageDirections || undefined });
+      out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: (n as any).StageDirections || undefined, id: n.Id });
       // A picked response is said and the story goes straight on; other lines wait for "continue",
       // except when a menu follows (the game shows the line together with the menu).
       if (picked) return false;
@@ -234,7 +234,7 @@ export class GamePreview {
     for (const ins of this.menu.get(id) ?? []) if (this.run(ins, out)) return out;
     this.menu.clear();
     const n = this.n(id)!;
-    out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: n.StageDirections || undefined });
+    out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: n.StageDirections || undefined, id: n.Id });
     if (n.IsExitNode) return this.stop(out, { k: 'end', reason: 'the conversation ends here' });
     this.at = this.after(id);
     return [...out, ...this.advance()];
@@ -256,7 +256,7 @@ export class GamePreview {
   private step(id: string, n: FlowNode, out: Step[]): boolean {
     switch (n.type) {
       case 'FlowDialogueFragment': {
-        out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: n.StageDirections || undefined });
+        out.push({ k: 'line', speaker: this.speakerName(n.Speaker ?? ''), text: n.Text ?? '', stage: n.StageDirections || undefined, id: n.Id });
         if (n.IsExitNode) { this.stop(out, { k: 'end', reason: 'the conversation ends here' }); return true; }
         const opts = this.gather(pins(n));
         if (opts.size) {

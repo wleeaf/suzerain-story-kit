@@ -1,6 +1,9 @@
 // A game conversation as a readable script: its flow graph walked from the start, one row per node, indented under
-// the rules and menus that lead to it. A node reached a second time is not repeated; a row says where the flow goes
-// on instead ("continues at line 12"). Used by the game conversation edit form.
+// the rules and menus that lead to it, in the order the game plays it. Where the flow splits (a menu, a rule with an
+// "otherwise", lines behind several rules) each branch is shown only up to where the branches meet again, and the
+// conversation then goes on at the depth it split from, as the player reads it; a menu's choices are in the order
+// the game shows them (by canvas position). A node reached a second time is not repeated; a row says where the flow
+// goes on instead ("continues at line 12"). Used by the game conversation edit form.
 import type { FlowGraph, FlowNode } from './compile.ts';
 import { startOf } from './dialogue.ts';
 
@@ -44,22 +47,73 @@ export function scriptRows(g: FlowGraph, limit = 4000, hubs = false): Row[] {
   /** A node seen before: say where the flow goes on. */
   const ref = (id: string, depth: number) => push({ id: '', kind: 'goto', depth, target: id });
 
-  // Depth-first through the graph. `walk` follows a list of next ids at a depth.
+  // Where the flow goes from a node, for finding where branches meet (a container is passed over: what follows it).
+  const succ = (id: string): string[] => {
+    const n = N(id);
+    if (!n) return [];
+    if (n.type === 'FlowJump') return n.Target ? [n.Target] : [];
+    return n.OutputPins.flatMap(p => p.NextNodeIds);
+  };
+  /** Where branches meet again: the node every branch reaches, the nearest for the branch farthest from it. */
+  const joinOf = (ids: string[]): string | undefined => {
+    if (ids.length < 2) return undefined;
+    const dist = ids.map(start => {
+      const d = new Map<string, number>([[start, 0]]);
+      const q = [start];
+      for (let i = 0; i < q.length && d.size < 5000; i++) for (const y of succ(q[i])) if (!d.has(y)) { d.set(y, d.get(q[i])! + 1); q.push(y); }
+      return d;
+    });
+    let best: string | undefined, far = Infinity;
+    for (const k of dist[0].keys()) {
+      if (ids.includes(k)) continue;
+      let m = 0;
+      for (const d of dist) { const v = d.get(k); if (v === undefined) { m = Infinity; break; } m = Math.max(m, v); }
+      if (m < far) { far = m; best = k; }
+    }
+    return best;
+  };
+  /** The nodes a branch stops at: where an enclosing split meets again (shown after that split, at its depth). */
+  const stops: string[] = [];
+  /** Shows the branches (`each`) up to where `heads` meet again, then the flow from there at `depth`. */
+  const split = (heads: string[], depth: number, guard: number, each: () => void) => {
+    const j = joinOf(heads);
+    if (j) stops.push(j);
+    each();
+    if (j) { stops.pop(); node(j, depth, guard + 1); }
+  };
+  // The game shows a menu's choices by canvas position (top to bottom, then left to right); a choice behind a rule
+  // sits where the choice itself is.
+  const at = (id: string, seen = new Set<string>()): { x: number; y: number } => {
+    const n = N(id);
+    if (!n) return { x: 0, y: 0 };
+    if (n.type === 'FlowCondition' && !seen.has(id)) {
+      seen.add(id);
+      const ps = succ(id).map(x => at(x, seen));
+      if (ps.length) return ps.reduce((a, b) => (b.y < a.y || b.y === a.y && b.x < a.x ? b : a));
+    }
+    return n.Position ?? { x: 0, y: 0 };
+  };
+  const byCanvas = (ids: string[]) => ids.map(id => [id, at(id)] as const).sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x).map(([id]) => id);
+
+  // Through the graph from the start. `walk` follows a list of next ids at a depth.
   const walk = (ids: string[], depth: number, guard = 0): void => {
     if (stop || guard > 400) return;
     const opts = ids.filter(id => N(id) && isOption(N(id)!));
     const rest = ids.filter(id => !opts.includes(id));
     if (opts.length && rest.length === 0 && ids.length > 1) { menu(ids, depth, guard); return; }
-    for (const id of ids) node(id, depth, guard + 1);
+    if (ids.length > 1) split(ids, depth, guard, () => { for (const id of ids) node(id, depth, guard + 1); });
+    else for (const id of ids) node(id, depth, guard + 1);
   };
   const menu = (ids: string[], depth: number, guard: number) => {
     push({ id: '', kind: 'menu', depth });
-    for (const id of ids) node(id, depth + 1, guard + 1);
+    const order = byCanvas(ids);
+    split(order, depth, guard, () => { for (const id of order) node(id, depth + 1, guard + 1); });
   };
   const node = (id: string, depth: number, guard: number): void => {
     if (stop) return;
     const n = N(id);
     if (!n) { push({ id, kind: 'goto', depth, target: id, text: 'another part of the game' }); return; }
+    if (stops.includes(id)) return;   // where an enclosing split meets again: shown after it
     if (shown.has(id)) { ref(id, depth); return; }
     shown.set(id, rows.length);
     const outs = n.OutputPins.flatMap(p => p.NextNodeIds);
@@ -76,9 +130,14 @@ export function scriptRows(g: FlowGraph, limit = 4000, hubs = false): Row[] {
       }
       case 'FlowCondition': {
         if (!push({ id, kind: 'if', depth, code: n.Expression ?? '', edit: edit(id) })) return;
-        walk(n.OutputPins[0]?.NextNodeIds ?? [], depth + 1, guard);
-        const no2 = n.OutputPins[1]?.NextNodeIds ?? [];
-        if (no2.length) { push({ id: '', kind: 'else', depth }); walk(no2, depth + 1, guard); }
+        const yes = n.OutputPins[0]?.NextNodeIds ?? [], no2 = n.OutputPins[1]?.NextNodeIds ?? [];
+        // the branches meet again where the "yes" lines and the "otherwise" lines (or the flow when there are none) go on
+        split(yes.length && no2.length ? [yes[0], no2[0]] : [], depth, guard, () => {
+          walk(yes, depth + 1, guard);
+          // an "otherwise" that only goes straight on to where the branches meet has nothing of its own to show
+          const own = no2.filter(x => !stops.includes(x));
+          if (own.length) { push({ id: '', kind: 'else', depth }); walk(own, depth + 1, guard); }
+        });
         return;
       }
       case 'FlowInstruction':

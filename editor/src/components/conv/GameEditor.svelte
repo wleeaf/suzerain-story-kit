@@ -256,6 +256,13 @@
     selectRow(id);
     queueMicrotask(() => document.getElementById(`row-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }
+  /** A line played in the preview, found in the list: the game's line, or the edit that added it. */
+  function findPlayed(id: string) {
+    const ei = graphOf(`edit:${item.key}`)?.edited?.[id];
+    if (nodes?.get(id)) { showLine(id); side = 'sel'; return; }
+    const e = ei !== undefined ? edits[ei] : undefined;
+    if (e) { view = 'game'; find = ''; selectEdit(e.id); side = 'sel'; queueMicrotask(() => document.getElementById(`edit-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })); }
+  }
   function showEdit(e: ConvEdit) {
     view = 'game'; find = '';
     const i = rows.findIndex(r => r.id === e.anchor);
@@ -489,7 +496,7 @@
 {/snippet}
 
 {#snippet tryIt()}
-  {#if build.out?.graphs[`edit:${item.key}`]}<div class="pvbox"><PreviewPanel convKey={`edit:${item.key}`} /></div>
+  {#if build.out?.graphs[`edit:${item.key}`]}<div class="pvbox"><PreviewPanel convKey={`edit:${item.key}`} onpick={findPlayed} /></div>
   {:else}<p class="none">{dx ? 'Pick a conversation to play it here, with your edits.' : 'Connect the dialogue index (Set up, step 3), then pick a conversation to play it here, with your edits.'}</p>{/if}
   <h4>Problems in these edits</h4>
   <Problems item={item.id} compact />
@@ -651,15 +658,17 @@
           {#if picking}<p class="pickside">{note || picking.hint}</p>
           {:else if anySel}{@render inspector()}
           {:else}<p class="none">Click a line of the game’s script to see what you can do with it, or one of your edits (E1, E2…) to change it. <b>↑</b> and <b>↓</b> move through the rows.</p>{/if}
-        {:else}
-          {@render tryIt()}
         {/if}
+        <!-- kept while "Selected" shows, so a play goes on where it was after a played line is looked up -->
+        <div class="trykeep" class:off={side !== 'try'}>{@render tryIt()}</div>
       </aside>
     {/if}
   </div>
 </article>
 
 <style>
+  .trykeep { display: contents; }
+  .trykeep.off { display: none; }
   .dochead { padding: 16px 24px 0; border-bottom: 1px solid var(--line); }
   .kind { margin: 0 0 2px; color: var(--muted); display: flex; align-items: center; }
   .help { color: var(--text-2); margin: 4px 0 8px; max-width: 46rem; padding: .5rem .75rem; border-left: 2px solid var(--accent); background: var(--surface-2); }
