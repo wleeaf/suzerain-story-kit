@@ -83,39 +83,33 @@ function enumerate(dims: Dim[], run: (e: Env1) => string, ok: (e: Env1) => boole
     for (const c of combos) for (const v of d.vals) next.push({ ...c, [d.name]: v.key });
     combos.splice(0, combos.length, ...next);
   }
-  const key = (e: Env1) => dims.map(d => e[d.name]).join('|');
-  const textOf = new Map<string, string>();
-  for (const c of combos) {
-    if (!ok(c)) continue;
+  // Combinations by number: the first thing's values step slowest, as `combos` lists them.
+  const step: number[] = [];
+  for (let i = dims.length - 1, n = 1; i >= 0; i--) { step[i] = n; n *= dims[i].vals.length; }
+  const textOf: (string | undefined)[] = combos.map(c => {
+    if (!ok(c)) return undefined;
     stats.runs++;
-    textOf.set(key(c), run(c).replace(/\s+/g, ' ').trim());
-  }
-  const byText = new Map<string, Env1[]>();
-  for (const c of combos) { const t = textOf.get(key(c)); if (t === undefined) continue; (byText.get(t) ?? byText.set(t, []).get(t)!).push(c); }
-  // A combination is "free" for a text when it gives that text or can't happen.
-  const free = (t: string, e: Env1) => { const x = textOf.get(key(e)); return x === undefined || x === t; };
+    return run(c).replace(/\s+/g, ' ').trim();
+  });
+  const byText = new Map<string, number[]>();
+  textOf.forEach((t, i) => { if (t !== undefined) (byText.get(t) ?? byText.set(t, []).get(t)!).push(i); });
   const choices: TextChoice[] = [];
   for (const [text, list] of byText) {
     if (!text) continue;
-    let cubes = list.map(e => new Map(dims.map(d => [d.name, new Set([e[d.name]])])));
-    // Widen each cube on one thing at a time while every combination it then covers is free.
-    const covers = (cube: Map<string, Set<string>>): Env1[] => {
-      let out: Env1[] = [{}];
-      for (const d of dims) out = out.flatMap(e => [...cube.get(d.name)!].map(v => ({ ...e, [d.name]: v })));
-      return out;
+    // A combination is "free" for a text when it gives that text or can't happen.
+    const free = textOf.map(t => t === undefined || t === text);
+    /** Whether every combination of a cube (per thing, the numbers of its values) is free, with `vals` for thing `at`. */
+    const allFree = (cube: number[][], at: number, vals: number[]): boolean => {
+      const go = (d: number, n: number): boolean => d === dims.length ? free[n] : (d === at ? vals : cube[d]).every(v => go(d + 1, n + v * step[d]));
+      return go(0, 0);
     };
-    cubes = cubes.map(c => {
-      for (const d of dims) {
-        if (c.get(d.name)!.size === d.vals.length) continue;
-        const wide = new Map(c); wide.set(d.name, new Set(d.vals.map(v => v.key)));
-        if (covers(wide).every(e => free(text, e))) c = wide;
-        else for (const v of d.vals) {
-          if (c.get(d.name)!.has(v.key)) continue;
-          const w = new Map(c); w.set(d.name, new Set([...c.get(d.name)!, v.key]));
-          if (covers(w).every(e => free(text, e))) c = w;
-        }
-      }
-      return c;
+    // Widen each cube on one thing at a time while every combination it then covers is free. (What it covers already is.)
+    const cubes = list.map(n => {
+      const c = dims.map((d, i) => [Math.floor(n / step[i]) % d.vals.length]);
+      dims.forEach((d, i) => {
+        for (let v = 0; v < d.vals.length; v++) if (!c[i].includes(v) && allFree(c, i, [v])) c[i].push(v);
+      });
+      return new Map(dims.map((d, i) => [d.name, new Set(c[i].map(v => d.vals[v].key))]));
     });
     // Drop cubes another cube covers.
     const sig = (c: Map<string, Set<string>>) => dims.map(d => [...c.get(d.name)!].sort().join(',')).join('|');

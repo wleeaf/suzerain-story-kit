@@ -133,16 +133,14 @@ const PREC: Record<string, number> = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 
 /** Lua function names 3.1 used that 4.0 calls differently. */
 export const LUA_RENAME: Record<string, string> = { PlayLoopedMusic: 'PlayMusic' };
 
+/** `vars` gives a 3.1 variable's 4.0 name, where it has another. */
 function show(e: Ex, vars: Map<string, string>, problems: string[], parent = 0): string {
   switch (e.e) {
-    case 'var': return e.name;
+    case 'var': return vars.get(e.name) ?? e.name;
     case 'lit': return e.v;
     case 'or0': {
-      const type = vars.get(e.name);
-      const plain = e.def === '0' || e.def === 'false' || e.def === '""';
-      const own = type === 'Integer' ? '0' : type === 'Boolean' ? 'false' : type === 'String' ? '""' : null;
-      if (!plain || (own && own !== e.def)) problems.push(`reads ${e.name} with the default ${e.def}`);
-      return e.name;
+      if (e.def !== '0' && e.def !== 'false' && e.def !== '""') problems.push(`reads ${e.name} with the default ${e.def}`);
+      return vars.get(e.name) ?? e.name;
     }
     case 'un': return e.op + show(e.a, vars, problems, 6);
     case 'call': return `${LUA_RENAME[e.fn] ?? e.fn}(${e.args.map(a => show(a, vars, problems)).join(', ')})`;
@@ -199,8 +197,8 @@ export function luaScript(src: string, vars: Map<string, string> = new Map()): L
       const v = p.expr();
       // X = (X or 0) + (n)   ->  X += n
       if (v.e === 'bin' && (v.op === '+' || v.op === '-') && ((v.a.e === 'or0' && v.a.name === name) || (v.a.e === 'var' && v.a.name === name)))
-        return `${name} ${v.op}= ${show(v.b, vars, problems)};`;
-      return `${name} = ${show(v, vars, problems)};`;
+        return `${vars.get(name) ?? name} ${v.op}= ${show(v.b, vars, problems)};`;
+      return `${vars.get(name) ?? name} = ${show(v, vars, problems)};`;
     }
     const e = p.expr();
     if (e.e !== 'call') throw new Error('a statement that is not an assignment or a call');

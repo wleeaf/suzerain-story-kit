@@ -641,7 +641,7 @@ export class Interp {
       }
       case 'type': {
         if (v == null) return false;
-        const ok = p.type === 'object' || (p.type === 'string' && typeof v === 'string') || (p.type === 'int' && typeof v === 'number') || (p.type === 'bool' && typeof v === 'boolean')
+        const ok = p.type === 'object' || (p.type.endsWith('[]') && Array.isArray(v)) || (p.type === 'string' && typeof v === 'string') || (p.type === 'int' && typeof v === 'number') || (p.type === 'bool' && typeof v === 'boolean')
           || (v instanceof Instance && v.cls.name === p.type) || (v instanceof Rec && v.type === p.type);
         if (ok && p.name) env.def(p.name, v);
         return ok;
