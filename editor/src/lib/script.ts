@@ -13,7 +13,7 @@
 // A menu's answers are in the order the game shows them (by canvas position); an answer behind a rule sits under that
 // rule. Lines and answers are numbered in the order shown. Used by the game conversation edit form and the wizards.
 import type { FlowGraph, FlowNode } from './compile.ts';
-import { startOf } from './dialogue.ts';
+import { startsOf } from './dialogue.ts';
 
 export type RowKind = 'line' | 'option' | 'menu' | 'if' | 'else' | 'do' | 'scene' | 'goto' | 'end' | 'more' | 'hub' | 'part';
 export interface Row {
@@ -67,12 +67,14 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
   const isBox = (n: FlowNode) => (n.type === 'FlowFragment' || n.type === 'FlowDialogue') && n.Id !== g.start;
   const outsOf = (n: FlowNode) => n.OutputPins.flatMap(p => p.NextNodeIds).filter(x => !!N(x));
 
-  /** Where the flow goes after a node: a jump's target; into a box's (a scene inside the conversation) own start;
-   *  from the end of a box's inside, on after the box. */
+  /** Where the flow goes after a node: a jump's target; into a box's (a scene inside the conversation) own starts;
+   *  from the end of a box's inside, on after the box. "End()" goes nowhere, and a line marked as an exit leaves its
+   *  box, whatever links they still have. */
   const after = (n: FlowNode): string[] => {
     if (n.type === 'FlowJump') return n.Target && N(n.Target) ? [n.Target] : [];
-    if (isBox(n)) { const s = startOf(g, n.Id); if (s) return [s]; }
-    const outs = outsOf(n);
+    if (n.type === 'FlowInstruction' && /^\s*End\s*\(\s*\)\s*;?\s*$/.test(n.Expression ?? '')) return [];
+    if (isBox(n)) { const s = startsOf(g, n.Id); if (s.length) return s; }
+    const outs = n.type === 'FlowDialogueFragment' && n.IsExitNode ? [] : outsOf(n);
     if (outs.length) return outs;
     // the end of a box's inside (an exit there leaves the box, not the conversation): on after the box
     for (let p = N(n.Parent); p && isBox(p); p = N(p.Parent)) { const o = outsOf(p); if (o.length) return o; }
@@ -137,8 +139,7 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
   const answerNext = (a: string) => toSteps(after(N(a)!));
 
   // the entries: the start, then parts no other part leads to (entered by jumps from elsewhere)
-  const first = g.nodes[g.start]?.type === 'FlowDialogue' || g.nodes[g.start]?.type === 'FlowFragment' ? startOf(g, g.start) : g.start;
-  const entries: string[] = first ? [first] : [];
+  const entries: string[] = g.nodes[g.start]?.type === 'FlowDialogue' || g.nodes[g.start]?.type === 'FlowFragment' ? toSteps(startsOf(g, g.start)) : [g.start];
   const reach = new Set<string>();
   const order: string[] = [];        // the steps in depth-first order from the entries (story order, roughly)
   /** The ways into each step: from a step, from each answer of a menu, from each way of a rule ("<rule>#<pin>"), so
@@ -163,7 +164,7 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
       for (let i = nx.length - 1; i >= 0; i--) if (!reach.has(nx[i])) stack.push(nx[i]);
     }
   };
-  if (first) visit(first);
+  for (const e of entries) visit(e);
   const linked = new Set(Object.values(g.nodes).flatMap(n => outsOf(n)));
   for (const n of Object.values(g.nodes)) {
     if (reach.has(n.Id) || n.Id === g.start || n.Parent !== g.start || n.type === 'FlowComment' || n.type === 'FlowDialogue' || linked.has(n.Id)) continue;
@@ -278,8 +279,9 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
   /** The steps of a part (from `id`, owned by part `h`) at a depth, up to where it goes on at another part. */
   const run = (id: string, h: string, depth: number) => {
     let cur: string | undefined = id;
-    while (cur && !stop) {
-      if (cur !== id && heads.has(cur)) { goOn(cur, h, depth); return; }
+    // (a part whose end leads back to its own first step goes on there, it doesn't start again)
+    for (let first = true; cur && !stop; first = false) {
+      if (!first && heads.has(cur)) { goOn(cur, h, depth); return; }
       if (cur.startsWith('menu:')) { menu(cur, h, depth); return; }
       const n = N(cur);
       if (!n) return;

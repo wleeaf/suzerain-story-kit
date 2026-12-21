@@ -118,18 +118,23 @@ export function childrenOf(g: FlowGraph, parent: string): FlowNode[] {
 }
 
 /**
- * Where the game starts a container (FlowRunner.FindStartNodes): its nodes marked as start, or else the nodes no
- * sibling links to; the first by canvas position (top to bottom, then left to right).
+ * Where the game can start a container (FlowRunner.FindStartNodes): every node marked as a start, by canvas position
+ * (top to bottom, then left to right); with none marked, one node: the leftmost of those no sibling links to (or of
+ * all, when each is linked to). The index gives a position only to the player's lines, so starts without one keep the
+ * order the game lists them in.
  */
-export function startOf(g: FlowGraph, container: string): string | undefined {
+export function startsOf(g: FlowGraph, container: string): string[] {
   const kids = childrenOf(g, container);
-  let starts = kids.filter(n => n.IsStartNode);
-  if (starts.length === 0) {
-    const linked = new Set(kids.flatMap(n => n.OutputPins.flatMap(p => p.NextNodeIds)));
-    starts = kids.filter(n => !linked.has(n.Id));
-  }
-  return starts.sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x)[0]?.Id;
+  const placed = (l: FlowNode[]) => l.every(n => n.Position && (n.Position.x || n.Position.y));
+  const marked = kids.filter(n => n.IsStartNode);
+  if (marked.length) return (placed(marked) ? marked.sort((a, b) => a.Position.y - b.Position.y || a.Position.x - b.Position.x) : marked).map(n => n.Id);
+  const linked = new Set(kids.flatMap(n => n.OutputPins.flatMap(p => p.NextNodeIds)));
+  let free = kids.filter(n => !linked.has(n.Id));
+  if (!free.length) free = kids;
+  return (placed(free) ? free.sort((a, b) => a.Position.x - b.Position.x) : free).slice(0, 1).map(n => n.Id);
 }
+/** The first place a container can start at, whatever the rules there say. */
+export const startOf = (g: FlowGraph, container: string): string | undefined => startsOf(g, container)[0];
 
 /** The nodes that hold a link to `id` (beside it), with the pin. */
 export function holdersOf(g: FlowGraph, id: string): { id: string; pin: number }[] {
