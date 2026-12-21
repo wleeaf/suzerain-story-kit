@@ -2,7 +2,8 @@
 //   BaseGame.Economy >= 3 && !RiziaDLC.Flag     RiziaDLC.Count += 1; Some.Flag = true;
 // Used by the browser preview and to list the variables an expression reads or writes.
 
-type Tok = { k: 'num' | 'str' | 'id' | 'op' | 'end'; v: string };
+/** A token, with where it stands in the text. */
+type Tok = { k: 'num' | 'str' | 'id' | 'op' | 'end'; v: string; from: number; to: number };
 
 const OPS = ['++', '--', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '&&', '||', '~=', '=', '<', '>', '!', '+', '-', '*', '/', '%', '(', ')', ',', ';'];
 const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r' };
@@ -28,7 +29,7 @@ export function tokenize(src: string): Tok[] {
       let j = i + 1;
       while (j < n && isDigit(src.charCodeAt(j))) j++;
       if (src.charCodeAt(j) === 46 && isDigit(src.charCodeAt(j + 1))) { j += 2; while (j < n && isDigit(src.charCodeAt(j))) j++; }
-      out.push({ k: 'num', v: src.slice(i, j) }); i = j; continue;
+      out.push({ k: 'num', v: src.slice(i, j), from: i, to: j }); i = j; continue;
     }
     const c = src[i];
     if (c === '"' || c === "'") {
@@ -37,12 +38,12 @@ export function tokenize(src: string): Tok[] {
         if (src[j] === '\\' && j + 1 < n) { j++; s += ESC[src[j]] ?? src[j]; j++; } else s += src[j++];
       }
       if (src[j] !== c) throw new Error(`a text in quotes has no closing ${c}`);
-      out.push({ k: 'str', v: s }); i = j + 1; continue;
+      out.push({ k: 'str', v: s, from: i, to: j + 1 }); i = j + 1; continue;
     }
     if (isStart(code)) {
       let j = i + 1;
       while (j < n) { const d = src.charCodeAt(j); if (isWord(d) || d === 46) j++; else break; }
-      out.push({ k: 'id', v: src.slice(i, j) }); i = j; continue;
+      out.push({ k: 'id', v: src.slice(i, j), from: i, to: j }); i = j; continue;
     }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) throw new Error(`unexpected "${c}"`);
@@ -51,13 +52,13 @@ export function tokenize(src: string): Tok[] {
       let r = i + 2;
       while (r < n && (src.charCodeAt(r) === 32 || src.charCodeAt(r) === 9)) r++;
       const ends = r >= n || src[r] === ';' || src[r] === '\n' || src.startsWith('//', r);
-      if (out.at(-1)?.k === 'id' && ends) { out.push({ k: 'op', v: op }); i += 2; continue; }
+      if (out.at(-1)?.k === 'id' && ends) { out.push({ k: 'op', v: op, from: i, to: i + 2 }); i += 2; continue; }
       if (op === '--') { toEol(); continue; }
-      out.push({ k: 'op', v: '+' }); i++; continue;
+      out.push({ k: 'op', v: '+', from: i, to: i + 1 }); i++; continue;
     }
-    out.push({ k: 'op', v: op }); i += op.length;
+    out.push({ k: 'op', v: op, from: i, to: i + op.length }); i += op.length;
   }
-  out.push({ k: 'end', v: '' });
+  out.push({ k: 'end', v: '', from: n, to: n });
   return out;
 }
 
@@ -78,6 +79,8 @@ export type Node =
 class Parser {
   p = 0;
   t: Tok[];
+  /** The changes of the form "X op= value", with where the value stands in the text (see gameForm). */
+  assigns: { op: string; v: Node; from: number; to: number }[] = [];
   constructor(t: Tok[]) { this.t = t; }
   peek(v?: string) { const x = this.t[this.p]; return v === undefined ? x : (x.k === 'op' || x.k === 'id') && x.v === v; }
   next() { return this.t[this.p++]; }
@@ -99,7 +102,9 @@ class Parser {
     }
     if (a.k === 'id' && b.k === 'op' && ['=', '+=', '-=', '*=', '/='].includes(b.v)) {
       this.p += 2;
-      return { n: 'assign', op: b.v, name: a.v, v: this.expr() };
+      const from = this.t[this.p].from, v = this.expr();
+      if (b.v !== '=') this.assigns.push({ op: b.v, v, from, to: this.t[this.p - 1].to });
+      return { n: 'assign', op: b.v, name: a.v, v };
     }
     return this.expr();
   }
@@ -312,7 +317,7 @@ function showNode(n: Node, lua: boolean, prec: number, sub?: (n: Node) => string
     }
     case 'assign': {
       if (!lua) return `${n.name} ${n.op} ${show(n.v)}`;
-      const v = n.op === '=' ? show(n.v, true) : `${name(n.name)} ${n.op[0]} ${show(n.v, true, 5)}`;
+      const v = n.op === '=' ? show(n.v, true) : `${name(n.name)} ${n.op[0]} ${show(n.v, true, needsBrackets(n.op, n.v) ? 9 : 5)}`;
       return `${name(n.name)} = ${v}`;
     }
     case 'if': return showIf(n, lua, '');
@@ -350,6 +355,54 @@ export const hasIf = (stmts: Node[]): boolean => stmts.some(s => s.n === 'if');
 export function toLua(src: string, isEnum: (name: string) => boolean = () => false): string {
   enumRef = isEnum;
   try { return parse(src).map(s => showStmt(s, true)).join('\n'); } finally { enumRef = () => false; }
+}
+
+/**
+ * Whether the value of "X op= value" must stand in brackets once it is written "X = X op value", which is how the game
+ * runs it (LuaEngine.ConvertStatement puts no brackets): "X -= 2 + 3" would take 2 and then add 3.
+ */
+function needsBrackets(op: string, v: Node): boolean {
+  if (v.n !== 'bin') return false;
+  const p = PREC[v.op] ?? 3;
+  if (op === '+=') return p < 4;
+  if (op === '-=') return p <= 4;
+  if (op === '/=') return true;
+  // "X * a * b" and "X * a / b" come to the same; "X * a % b" takes the rest of the whole product
+  const rest = (n: Node): boolean => n.n === 'bin' && PREC[n.op] === 5 && (n.op === '%' || rest(n.a));
+  return p < 5 || rest(v);
+}
+
+const YESNO = /\b(?:true|false)\b/gi;
+const gameForms = memo<string>();
+/**
+ * A rule or changes (articy style) so that the game reads them as the editor does; the text is returned as it is when
+ * it already does. Brackets go round the value of "X -= 2 + 3" (see needsBrackets), and "True" is written "true" (Lua
+ * knows no "True": a rule that asks for it would never hold). A text that can't be read is left alone.
+ */
+export function gameForm(src: string): string {
+  if (!/[-+*/]=/.test(src) && !(src.match(YESNO) ?? []).some(w => w !== w.toLowerCase())) return src;
+  let r = gameForms.get(src);
+  if (r !== undefined) return r;
+  forgetIfFull();
+  r = src;
+  try {
+    const toks = tokenize(src), p = new Parser(toks);
+    p.statements();
+    const cuts: { at: number; put: string; len: number }[] = [];
+    for (const t of toks) if (t.k === 'id' && /^(?:true|false)$/i.test(t.v) && t.v !== t.v.toLowerCase()) cuts.push({ at: t.from, put: t.v.toLowerCase(), len: t.v.length });
+    const bracketed = (a: { from: number; to: number }) => {   // the whole value stands in one pair already
+      let d = 0;
+      for (const t of toks) {
+        if (t.from < a.from || t.to > a.to || t.k !== 'op') { if (t.from >= a.from && t.to <= a.to && d === 0) return false; continue; }
+        if (t.v === '(') d++; else if (d === 0) return false; else if (t.v === ')' && --d === 0 && t.to < a.to) return false;
+      }
+      return true;
+    };
+    for (const a of p.assigns) if (needsBrackets(a.op, a.v) && !bracketed(a)) cuts.push({ at: a.from, put: '(', len: 0 }, { at: a.to, put: ')', len: 0 });
+    for (const c of cuts.sort((a, b) => b.at - a.at)) r = r!.slice(0, c.at) + c.put + r!.slice(c.at + c.len);
+  } catch { r = src; }
+  gameForms.set(src, r!);
+  return r!;
 }
 
 /** A rule (articy style) as a MoonSharp Lua expression, memory items written Variable["Set.Name"] (for Lua the editor

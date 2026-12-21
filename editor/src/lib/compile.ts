@@ -2,7 +2,7 @@
 import { type Anchor, type Block, type ChoiceOption, type Conversation, type Mod, type Section, type VarType, migrateMod, modSet, decreeFlag, hasOrder, sceneKeys } from './model.ts';
 import type { DxFile } from './dialogue.ts';
 import { type GameIndex, FRAGMENT_TYPES, packDef, packRoot, playerOf, actionPlayerOf, scheduleOf } from './gameindex.ts';
-import { parse, changesHaveIf, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats, canHold, refs, type Node as ExprNode } from './expr.ts';
+import { parse, changesHaveIf, gameForm, toLua, exprLua, sharedRules, show, neverTaken, repeatedChoices, fallbackRepeats, canHold, refs, type Node as ExprNode } from './expr.ts';
 import { typeById } from './types/index.ts';
 import type { Ctx } from './types/schema.ts';
 import type { WarIndex } from './warindex.ts';
@@ -318,6 +318,21 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
       }
     };
     for (const f of Object.values(kit)) kitWalk(f.items);
+  };
+  // Rules and changes are written so the game reads them as the editor and the preview do (brackets, "true"); one it
+  // reads the same way already goes out as it was typed.
+  const RULE_FIELD = /(?:Condition|Expression|Instruction|Enabled|SignVariables|VetoVariables|OperationFinishedEarly|DecreeEnact)$/;
+  const KIT_RULES = new Set(['rule', 'only', 'when', 'expression', 'instruction', 'onStart', 'onComplete']);
+  const formPass = () => {
+    const walk = (o: any) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(walk); return; }
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v !== 'string') walk(v);
+        else if (RULE_FIELD.test(k) || KIT_RULES.has(k)) { const g = gameForm(v); if (g !== v) o[k] = g; }
+      }
+    };
+    for (const f of [...Object.values(files), ...Object.values(kit)]) walk(f.items);
   };
   const kit: Record<string, { format: 1; items: any[] }> = {};
   const graphs: Record<string, FlowGraph> = {};
@@ -988,6 +1003,7 @@ export function compile(source: Mod, ix: GameIndex, dx: DxFile | null = null, wa
   if (newSets.length && def) add('_StoryPacks', { NameInDatabase: mod.pack, $patch: true, $append: { VariableSets: newSets } });
 
   luaPass();
+  formPass();
   return finish(manifest);
 
   function node(type: string, nid: string, parent: string, x: number, y: number, pins: string[][], extra: any) {

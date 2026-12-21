@@ -896,8 +896,9 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
   for (let i = 0; i < 6 && !st.some(x => x.k === 'choices'); i++) st.push(...pv.advance());
   const menu: any = st.find(x => x.k === 'choices');
   ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Added.|Question?' && menu?.options.map((o: any) => o.menu).join('|') === 'Yes|Maybe.', 'the preview plays the edits by the game\'s rules: ' + JSON.stringify(st).slice(0, 200));
+  ok(st.findIndex(x => x.k === 'set') > 0 && st.findIndex(x => x.k === 'set') < st.indexOf(menu), 'changes added to a line run with it, before its menu');
   st = pv.choose(menu.options[0].id);
-  ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Yes|Good' && st.some(x => x.k === 'set'), 'a gated line shows while its rule holds; crossed changes run when the option is picked');
+  ok(st.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Yes|Good', 'a gated line shows while its rule holds');
 
   // An option added to the menus after two lines, whose steps share a section and go on at lines of the game.
   {
