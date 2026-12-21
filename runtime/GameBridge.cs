@@ -203,7 +203,12 @@ sealed class GameBridge : IGame, IFragments, IInput
         var text = GetVar(name) as string ?? "";
         if (text.Length == 0) return "";
         try { return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(text)); }
-        catch { owner.Log.Warn("The saved data in this game is damaged; starting empty."); return ""; }
+        catch
+        {
+            if (!Damaged.TryGetValue(owner, out var told) || told != text) owner.Log.Warn("The saved data in this game is damaged; starting empty.");
+            Damaged[owner] = text;
+            return "";
+        }
     }
 
     public void SetSaveSlot(Owner owner, string json)
@@ -217,6 +222,9 @@ sealed class GameBridge : IGame, IFragments, IInput
         new string((owner.Mod.Id ?? "").Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.' ? c : '_').ToArray()).TrimStart('.') + ".json");
 
     // ---- Story fragments ----
+    /// <summary>The damaged saved data already warned about (it is read at every use).</summary>
+    static readonly Dictionary<Owner, string> Damaged = new();
+
 
     public bool Enable(string name)
     {
