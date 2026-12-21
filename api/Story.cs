@@ -62,7 +62,7 @@ public static class Story
     /// <summary>A new campaign has started (its first step is about to be played; variables have their starting values).</summary>
     public static event Action NewGame { add => _newGame.Add(value, Assembly.GetCallingAssembly()); remove => _newGame.Remove(value); }
 
-    /// <summary>A saved game has been loaded (variables and <see cref="Saved"/> hold the save's values).</summary>
+    /// <summary>A saved game or the last checkpoint has been loaded (variables and <see cref="Saved"/> hold the save's values).</summary>
     public static event Action GameLoaded { add => _loaded.Add(value, Assembly.GetCallingAssembly()); remove => _loaded.Remove(value); }
 
     /// <summary>A turn has started (after the turn's own start instructions ran, before its first step); the argument is

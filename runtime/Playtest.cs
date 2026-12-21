@@ -1441,7 +1441,9 @@ public static class Playtest
                 var file = made.OrderByDescending(f => f.LastModified).First();
                 Say($"Save: written {file.fileName} (campaign {file.saveData?.campaignName}, turn {file.saveData?.turnNo}); loading it");
                 Shot("before_reload");
-                pm.LoadSaveFile(file);
+                // As the game's own load page does it: the scene again, then the save (LoadSaveFile alone only puts the
+                // variables back, and the step is never evaluated again).
+                UnityEngine.Object.FindObjectOfType<GameManager>().LoadScene(file.saveData.sceneBuildIndex, (UnityEngine.Events.UnityAction)(() => { pm.ResetProloguePlayerPrefs(); pm.LoadSaveFile(file); }));
                 _saveStage = 3; _saveAt = now; _at = now + 20; return;
             }
             case 3:

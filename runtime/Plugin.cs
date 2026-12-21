@@ -66,7 +66,7 @@ public static class Plugin
         Patch(typeof(KeepsakeCardOnInspect));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
         if (CodeMods.WithCode.Any() || ForeignMods.Any)
-            Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
+            Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnLoadCheckpoint), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
                 typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLineContinue), typeof(CodeLine2), typeof(CodeLine3));
     }
 

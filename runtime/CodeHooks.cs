@@ -14,7 +14,7 @@ static class CodeHooks
     static bool _newGame, _loaded, _created;
     static (int turn, int step) _last = (-1, -1);
 
-    /// <summary>A campaign was made (CreateNewCampaign) or a save loaded (LoadSaveFile). A new campaign loads its own new
+    /// <summary>A campaign was made (CreateNewCampaign), or a save (LoadSaveFile) or the last checkpoint loaded. A new campaign loads its own new
     /// file right after it is made (see NewGameStart): that load is still the new game.</summary>
     internal static void Started(bool loaded)
     {
@@ -125,6 +125,11 @@ static class CodeOnNewCampaign { static void Postfix() { try { CodeHooks.Started
 
 [HarmonyPatch(typeof(PersistenceManager), nameof(PersistenceManager.LoadSaveFile))]
 static class CodeOnLoad { static void Postfix() { try { CodeHooks.Started(true); } catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); } } }
+
+/// <summary>The escape menu's Load Last Checkpoint puts an earlier point of the game back without LoadSaveFile: to a
+/// mod it is a load like any other (its saved data and everything it keeps in memory must go back too).</summary>
+[HarmonyPatch(typeof(PersistenceManager), nameof(PersistenceManager.LoadLastCheckpoint))]
+static class CodeOnLoadCheckpoint { static void Postfix() { try { CodeHooks.Started(true); } catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); } } }
 
 [HarmonyPatch(typeof(MainMenuPanel), nameof(MainMenuPanel.Show))]
 static class CodeOnMainMenu { static void Postfix() => CodeHooks.MainMenu(); }

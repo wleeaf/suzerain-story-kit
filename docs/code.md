@@ -94,7 +94,7 @@ features it uses, such as 0.5.0 for translations).
 | `InGame`, `Turn`, `Step`, `Pack`, `IsSordland`, `IsRizia` | Where the story is; `InGame` is false in the main menu. |
 | `Enable("Fragment")` | Makes a conversation, decision, bill, narration, report or war fragment available now, as the game's `Enable...` instructions do. Make the fragment in the editor; code decides when. |
 | `IsDone("Fragment")`, `IsWaiting("Fragment")` | Whether the player finished it in this game; whether it is available and not done. |
-| `NewGame`, `GameLoaded` | A campaign started (variables have their starting values) or a save was loaded. |
+| `NewGame`, `GameLoaded` | A campaign started (variables have their starting values) or a save was loaded (Load Last Checkpoint counts: drop what you keep in memory). |
 | `TurnStarted(turn)`, `TurnEnded(turn)` | A turn began (also turn 1 of a new game; not the turn a save was loaded into) or ended. `TurnStarted` comes before the turn's first step is played, with the numbers the top bar shows as the turn opens; in a new game it comes after `NewGame`. |
 | `StepStarted` | Once per step, before its fragments are offered: the place to `Enable` a fragment or set the variables that gate one. |
 | `StepEvaluating` | Before every check of the step (the game checks again after each finished fragment). |

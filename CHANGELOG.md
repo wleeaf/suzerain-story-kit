@@ -13,6 +13,8 @@ A bug-fix release: a full read through the kit, its C# support and the editor.
   the mod's part stops.
 - **Another campaign's data stays out.** What a mod keeps in a save is never read into, or written over, a different
   game after a load or a new game in the same session.
+- **Load Last Checkpoint counts as a load** for mods with C# code: what a mod keeps goes back with the game, and it is
+  told (`Story.GameLoaded`).
 - **War saves.** A war in The Neutral Lens is kept in saves; what a mod does once when a city falls happens once, also
   after loading; mod units come back after one of the game's own wars.
 - A new campaign saved during the prologue starts its first turn properly when continued.
