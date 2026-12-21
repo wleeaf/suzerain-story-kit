@@ -331,7 +331,8 @@ public static class DialogueIndex
         sb.Append(']');
         if (FlowItems.True(n, "IsStartNode")) sb.Append(",\"st\":1");
         if (FlowItems.True(n, "IsExitNode")) sb.Append(",\"ex\":1");
-        if (kind == "line" && players.Contains(speaker) && n.TryGetProperty("Position", out var pos) && pos.ValueKind == JsonValueKind.Object)
+        // where it stands on the game's canvas: the order of a menu's answers, and which of a box's starts is tried first
+        if (((kind == "line" && players.Contains(speaker)) || FlowItems.True(n, "IsStartNode")) && n.TryGetProperty("Position", out var pos) && pos.ValueKind == JsonValueKind.Object)
         {
             double Get(string k) => pos.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
             sb.Append(",\"pos\":[").Append(((long)Math.Floor(Get("x"))).ToString(CultureInfo.InvariantCulture)).Append(',')

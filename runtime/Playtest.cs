@@ -651,7 +651,16 @@ public static class Playtest
             if (opts.Length > 0)
             {
                 var dname = dec.currentDecisionData?.NameInDatabase ?? "?";
-                string Text(TemplateDecisionOptionButton b) { try { return b.currentDecisionOption?.Text ?? "?"; } catch { return "?"; } }
+                // As the button shows it: a text with {memory items} is filled when the panel opens.
+                string Text(TemplateDecisionOptionButton b)
+                {
+                    string raw; try { raw = b.currentDecisionOption?.Text ?? "?"; } catch { return "?"; }
+                    if (!raw.Contains('{')) return raw;
+                    try { foreach (var t in b.GetComponentsInChildren<Il2CppTMPro.TMP_Text>()) if ((t.text ?? "").Trim().Length > 1) return t.text.Trim(); } catch { }
+                    return raw;
+                }
+                if (_decisionShot != dname && (_targets.Contains(dname) || _play.Contains(dname) || _picks.ContainsKey(dname) || PlaytestProbe.Watch.Any(w => dname.StartsWith(w, StringComparison.Ordinal))))
+                { _decisionShot = dname; Shot("decision"); _at = now + 1; _idle = 0; return; }
                 if (dname != _current && dname != _lastDecision) Say($"Decision {dname} opened by the game (the driver opened {_current})");
                 _lastDecision = dname;
                 int n = -1;
@@ -659,7 +668,6 @@ public static class Playtest
                     n = int.TryParse(want, out var k) ? Math.Clamp(k - 1, 0, opts.Length - 1)
                         : Array.FindIndex(opts, b => System.Text.RegularExpressions.Regex.IsMatch(Text(b), want, Rx));
                 if (n < 0) n = (_seed + _choice++) % opts.Length;
-                if (_targets.Contains(dname) || _play.Contains(dname) || PlaytestProbe.Watch.Any(w => dname.StartsWith(w, StringComparison.Ordinal))) Shot("decision");
                 Say($"Decision {dname}: [{string.Join(" | ", opts.Select(Text))}] -> option {n + 1} {Text(opts[n])}");
                 opts[n].OnClick();
                 _at = now + 6; _idle = 0; return;
@@ -1520,7 +1528,7 @@ public static class Playtest
     static float _lastLineAt, _stallShotAt, _warWaitSince, _warWaitSaid;
     static int _pagedTurns, _retries, _summaryStage;
     static readonly HashSet<string> _pagedTicked = new(), _pagedShot = new();
-    static string _billShot;
+    static string _decisionShot, _billShot;
 
     /// <summary>Ticks options of the paged panel's current page: "1,3" (by number, among the page's options); a
     /// carousel page turns to the first number.</summary>

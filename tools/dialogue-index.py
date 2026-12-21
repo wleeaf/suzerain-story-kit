@@ -275,7 +275,7 @@ def outline(n, typ, kind, parent, players):
         o.append(('st', 1))
     if n.get('IsExitNode') is True:
         o.append(('ex', 1))
-    if kind == 'line' and speaker in players and isinstance(n.get('Position'), dict):
+    if ((kind == 'line' and speaker in players) or n.get('IsStartNode') is True) and isinstance(n.get('Position'), dict):
         g = lambda k: n['Position'].get(k) if isinstance(n['Position'].get(k), (int, float)) and not isinstance(n['Position'].get(k), bool) else 0
         o.append(('pos', [math.floor(g('x')), math.floor(g('y'))]))
     o.append(('f', fp_node(typ, speaker, s('Text'), s('MenuText'), s('Expression'), s('StageDirections') if kind == 'line' else None)))
