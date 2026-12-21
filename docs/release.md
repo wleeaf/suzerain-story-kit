@@ -74,6 +74,29 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## The Zille War 2.0.3 (2026-12-21)
+
+Fixes from players' reports on Nexus (territorial integrity with Zille and Pales won back, the House of Delegates'
+lines about Zille, Sordland's bond talks during the war, Hegel after the Zille war and the Heljiland vote, three lost
+Turn 4 reports); needs Story Kit 0.6.1 for the war map's cities after Load Last Checkpoint. The war's balance is
+2.0.2's: a harder Phase I was tried (anti-air, coastal guns, guard ships) but scripted playtests could not show it fair
+on every board, so it waits (variant and scripts kept privately).
+
+Built with `release/build.sh` from modkit v0.6.1 (94a7b5a), loader 296760b and zille-war d01962a; the kit zip that build
+makes is byte for byte the released 0.6.1 (`131b7af3…`).
+
+| File | Bytes | sha256 |
+|---|---|---|
+| Suzerain-The-Zille-War-2.0.3.zip | 12,454,767 | 64f53f98996b050310df3a453d86ccc50443487fd836ba1f1eb0b028aae8c942 |
+
+VirusTotal 0/64. In the game (headless, isolated copy, from the release zips with kit 0.6.1; the player's saves kept
+`94e3bc3fe383032a`): the load report names zille-war 2.0.3 with no problems; a war game with Zille liberated and Pales
+annexed keeps Territorial Integrity Reclaimed (the same state without the war shows the game's PartiallyRestored); at the
+Heljiland vote the King's interruption plays and Valgsland's negotiating power goes −5 → −6; on the war board, after
+two Load Last Checkpoint loads, the kit takes the cities' models again (logged for Zille, Nanta, Isor, Auremina and Mave
+Nortus) and the screenshots show Nanta's model. Published on GitHub (v2.0.3) and Nexus mods/20 as an update of the 2.0.2
+file.
+
 ## Release 0.6.1 (2026-12-21)
 
 War map fixes for The Zille War 2.0.3, and a collector for translators' interface texts; what changed is in
