@@ -58,12 +58,13 @@ public static class SmkLua
                 i = j + 1;
                 continue;
             }
-            if (char.IsDigit(c))
+            if (c is >= '0' and <= '9')
             {
                 var m = Regex.Match(src.Substring(i), "^[0-9]+(\\.[0-9]+)?");
                 o.Add(new Tok(K.Num, m.Value)); i += m.Length; continue;
             }
-            if (char.IsLetter(c) || c == '_')
+            // Lua's names are ASCII letters; any other letter (outside a text) is no Lua, and is said below.
+            if (c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or '_')
             {
                 var m = Regex.Match(src.Substring(i), "^[A-Za-z_][A-Za-z0-9_]*");
                 o.Add(new Tok(K.Id, m.Value)); i += m.Length; continue;
@@ -136,7 +137,7 @@ public static class SmkLua
         {
             var t = Cur;
             if (t.K == K.Var) { P++; return new VarEx(t.V); }
-            if (t.K == K.Str) { P++; return new Lit(Quote(Regex.Replace(t.V, "\\\\(.)", "$1"))); }
+            if (t.K == K.Str) { P++; return new Lit(Quote(Unescape(t.V))); }
             if (t.K == K.Num) { P++; return new Lit(t.V); }
             if (t.K == K.Id)
             {
@@ -177,6 +178,9 @@ public static class SmkLua
             throw new FormatException($"unexpected \"{t.V}\"");
         }
     }
+
+    /// <summary>What a Lua text says: \n and \t are a line break and a tab, any other escaped character is itself.</summary>
+    static string Unescape(string s) => Regex.Replace(s, @"\\(.)", m => m.Groups[1].Value switch { "n" => "\n", "t" => "\t", var c => c }, RegexOptions.Singleline);
 
     static string Quote(string s)
     {

@@ -69,6 +69,20 @@ static class SelfTest
             var d = SmkLua.Script("Variable[\"S.T\"] = \"a\" .. \"b\"", Types);
             Ok(!d.Ok && d.Code == "S.T = \"a\" + \"b\";", "declared only: still the game's form, \"..\" reported: " + d.Code);
         }
+        Case("lua: letters and digits that are not ASCII are refused, in a text they are kept");
+        {
+            var c = SmkLua.Condition("Variable[\"S.N\"] > é", Types);
+            Ok(!c.Ok && c.Problems.Any(p => p.Contains("é")), "a letter: " + string.Join("; ", c.Problems));
+            var n = SmkLua.Condition("Variable[\"S.N\"] > \u0663", Types);
+            Ok(!n.Ok, "a digit: " + string.Join("; ", n.Problems));
+            var t = SmkLua.Script("Variable[\"S.T\"] = \"Günaydın\"", Types);
+            Ok(t.Ok && t.Code == "S.T = \"Günaydın\";", "in a text: " + t.Code);
+        }
+        Case("lua: a text's line breaks and tabs");
+        {
+            var t = SmkLua.Script("Variable[\"S.T\"] = \"one\\ntwo\\tthree \\\"four\\\" \\\\n\"", Types);
+            Ok(t.Ok && t.Code == "S.T = \"one\\ntwo\tthree \\\"four\\\" \\\\n\";", "got: " + t.Code);
+        }
         Case("lua: sequences and text");
         {
             var s = SmkLua.Sequence("AddConversant(Minister); PlaySceneMusic(Tense); WaitForMessage(Continue); Continue()");
@@ -201,6 +215,25 @@ static class SelfTest
             Ok(AllApplied(recs) && c.Edits == 1, "applied");
             Ok(n != null && Out(db, "0xL1").Count == 1 && Node(db, Out(db, "0xL1")[0])?["Expression"]?.GetValue<string>() == "S.N = 3;", "L1 → the NPC's script first: " + Outs(db, "0xL1"));
             Ok(Outs(db, n) == "0xL2" && Node(db, n)?["Speaker"]?.GetValue<string>() == "0xC4", "then the line, then L2: " + Outs(db, n));
+        }
+
+        Case("compile: a story fragment two mods both make is the first one's, and the second is told");
+        {
+            SmkHost.Reset();
+            // (any two assemblies: which mod a fragment is of goes by the assembly that made it)
+            var a = typeof(SelfTest).Assembly; var b = typeof(SmkCompile).Assembly == a ? typeof(JsonNode).Assembly : typeof(SmkCompile).Assembly;
+            lock (SmkHost.Constructed)
+            {
+                for (int i = 0; i < 3; i++) _ = new CustomDecisionFragment("Dec_Same", new StoryPackInfo("StoryPack_X"), "Token_X", "Title", "Desc", "Hub", "HubDesc");
+                var made3 = SmkHost.Constructed.Select(x => x.fragment).ToList();
+                SmkHost.Constructed.Clear();
+                foreach (var (owner, f) in new[] { a, a, b }.Zip(made3)) SmkHost.Constructed.Add((owner, f));
+            }
+            var made = SmkCompile.Compile(Game(), m => m == a ? ("a", "Mod A") : ("b", "Mod B"));
+            Ok(made.Single(c => c.MelonId == "a") is { Refused.Count: 0, Decisions: 1 }, "Mod A's, made twice (a field read again): one record, nothing to tell");
+            var second = made.Single(c => c.MelonId == "b");
+            Ok(second.Decisions == 0 && second.Refused.Count == 1 && second.Refused[0].Contains("Dec_Same") && second.Refused[0].Contains("Mod A"), "Mod B is told: " + string.Join("; ", second.Refused));
+            SmkHost.Reset();
         }
 
         Case("compile: a condition-gated player line on a menu becomes an option shown while its condition holds");

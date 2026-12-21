@@ -43,7 +43,7 @@ public static class SaveImportBridge
                 bool found = smk != null && File.Exists(smk);
                 // The active save's file is SuzerainModdingKit's active.json, written with every save of the active
                 // game: one written long before or after the save is left from another game.
-                if (found && active && Math.Abs((File.GetLastWriteTimeUtc(smk) - File.GetLastWriteTimeUtc(file.path)).TotalMinutes) > 10) found = false;
+                if (found && active && !SaveImportKit.WrittenTogether(smk, file.path)) found = false;
                 var why = SaveImportKit.Skip(s, data.currentStoryPack, variables, newGame, found);
                 if (why != null) { if (newGame || found || s.From == "save") Plugin.Log.Msg($"Older saves ({s.Mod}): {file.fileName}: not carried over ({why})."); continue; }
                 List<KeyValuePair<string, string>> old;

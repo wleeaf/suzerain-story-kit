@@ -25,6 +25,11 @@ public static class SaveImportKit
     public const string FileType = "SaveImport";
     public static readonly string[] Sources = { "moddingkit", "save" };
 
+    /// <summary>Whether SuzerainModdingKit's active.json belongs to the active save: it was written with it (within ten
+    /// minutes). There is one active.json for all games, so it may be another game's.</summary>
+    public static bool WrittenTogether(string moddingKitFile, string save) =>
+        Math.Abs((File.GetLastWriteTimeUtc(moddingKitFile) - File.GetLastWriteTimeUtc(save)).TotalMinutes) <= 10;
+
     public static List<SaveImportSpec> Parse(JsonElement root, string modId, List<string> problems) =>
         KitDoc.Each(KitDoc.Items(root, FileType, Format), "older saves", modId, problems, (o, p) =>
         {

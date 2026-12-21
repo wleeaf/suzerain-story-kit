@@ -69,12 +69,18 @@ public static class SmkCompile
         List<(Assembly owner, object fragment)> constructed;
         lock (SmkHost.Constructed) constructed = SmkHost.Constructed.ToList();
         var records = new Dictionary<string, Dictionary<string, JsonArray>>(StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new Dictionary<string, SmkCompiled>(StringComparer.Ordinal);
         foreach (var (owner, f) in constructed)
         {
             var c = For(owner);
             string name = f is CustomStoryFragmentData sf ? sf.Name : ((CustomReportData)f).Name;
-            if (!seen.Add(name)) continue;   // the same fragment made twice (a field read again): one record
+            if (seen.TryGetValue(name, out var first))
+            {
+                // the same fragment made twice (a field read again): one record; another mod's of that name can't be told apart
+                if (first != c) c.Refused.Add($"{name}: {first.MelonName} already has a story fragment or report of this name; left out");
+                continue;
+            }
+            seen[name] = c;
             var (file, record) = Record(f, c.MelonName);
             if (file == null) { c.Refused.Add($"{name}: a kind of story fragment the stand-in doesn't know ({f.GetType().FullName})"); continue; }
             if (!records.TryGetValue(c.MelonId, out var files)) records[c.MelonId] = files = new(StringComparer.Ordinal);

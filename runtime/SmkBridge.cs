@@ -423,14 +423,15 @@ sealed class SmkBridge : ISmkHost
     /// <summary>A new campaign: nothing carried over from a 3.1 save.</summary>
     internal static void NewGame() { _sidecar = null; Defaults(); }
 
-    static string _loadingFile;
+    static string _loadingFile, _loadingPath;
     static bool _loadingActive, _loadingHasSlot;
 
     internal static void Loading(SaveFile file)
     {
         try
         {
-            _loadingFile = Path.GetFileName(file?.path ?? "");
+            _loadingPath = file?.path ?? "";
+            _loadingFile = Path.GetFileName(_loadingPath);
             _loadingActive = file?.saveData?.saveFileType == PersistenceManager.SaveFileType.Active;
             _loadingHasSlot = (file?.saveData?.variables ?? "").Contains(Slot, StringComparison.Ordinal);
         }
@@ -460,7 +461,8 @@ sealed class SmkBridge : ISmkHost
     }
 
     /// <summary>After a save made without the slot loaded: a save from 3.1 with SMK keeps its registered variables in
-    /// moddingkit/&lt;file&gt;.json (moddingkit/active.json for the active save); taken over.</summary>
+    /// moddingkit/&lt;file&gt;.json (moddingkit/active.json for the active save); taken over. The active save's is written
+    /// with every save of the active game, so one from long before or after the save is another game's, and is left.</summary>
     internal static void Loaded()
     {
         _sidecar = null; _sidecarReloaded = false; _sidecarSteps = 0;
@@ -470,6 +472,11 @@ sealed class SmkBridge : ISmkHost
             var dir = Path.Combine(UnityEngine.Application.persistentDataPath, "moddingkit");
             var path = Path.Combine(dir, _loadingActive ? "active.json" : _loadingFile);
             if (!File.Exists(path)) return;
+            if (_loadingActive)
+            {
+                var save = Path.IsPathRooted(_loadingPath) ? _loadingPath : Path.Combine(UnityEngine.Application.persistentDataPath, _loadingPath);
+                if (!SaveImportKit.WrittenTogether(path, save)) { Plugin.Log.Msg("SMK: moddingkit/active.json wasn't written with this save (another game's); not used."); return; }
+            }
             var vars = JsonNode.Parse(File.ReadAllText(path))?["Variables"] as JsonObject;
             if (vars == null) return;
             Restore(vars, "the Suzerain Modding Kit's file of this 3.1 save (" + Path.GetFileName(path) + ")");
