@@ -38,7 +38,9 @@ static class NewGameStart
 
     public static void BeforeTurnStart()
     {
-        if (!_pending || GameFlow.CurrentTurnNo != 1 || GameFlow.CurrentStepNo != 1) return;
+        // Whatever step the turn is in: the game runs turn 1's start at the end of the prologue's fade (or the skipped
+        // prologue's), and step 1's scene may be finished before that.
+        if (!_pending || GameFlow.CurrentTurnNo != 1) return;
         _pending = false;
         var pack = ChapterCards.Pack();
         foreach (var f in GameFlowOps.FirstStarts)

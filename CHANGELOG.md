@@ -17,7 +17,8 @@ A bug-fix release: a full read through the kit, its C# support and the editor.
   told (`Story.GameLoaded`).
 - **War saves.** A war in The Neutral Lens is kept in saves; what a mod does once when a city falls happens once, also
   after loading; mod units come back after one of the game's own wars.
-- A new campaign saved during the prologue starts its first turn properly when continued.
+- What a mod does as the first turn begins happens in every new game: also when it is continued from a save made in the
+  prologue, and when the first scene is over quickly.
 - SMK mods: a letter outside English no longer freezes the loader, line breaks show in texts, and two mods that use the
   same scene are reported.
 - BepInEx mods: Windows paths in settings files are kept as written, and a plugin whose required plugin doesn't run
