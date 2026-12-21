@@ -175,7 +175,7 @@
       <div class="card game-look report">
         <div class="dtop"><span class="cat">{GAME_FILES[rec.file] ?? rec.file}</span><span class="place">{fieldLabel(item.field || 'text')}</span></div>
         {#if item.field && /Title$/.test(item.field)}<h5>{afterText || '(empty)'}</h5>{#each paras(gv(item.field.replace(/Title$/, 'Description'))) as p}<p class="txt">{p}</p>{/each}
-        {:else}<h5>{gv(item.field.replace(/Description$/, 'Title')) || rec.name}</h5>{#each paras(afterText) as p}<p class="txt">{p}</p>{/each}{/if}
+        {:else}<h5>{(/Description$/.test(item.field) && gv(item.field.replace(/Description$/, 'Title'))) || gv(item.field.replace(/(Options\.\d+\.)?[^.]+$/, 'Title')) || rec.name}</h5>{#each paras(afterText) as p}<p class="txt">{p}</p>{/each}{/if}
         <p class="foot">{item.when === 'rule' ? `Your ${item.mode === 'append' ? 'addition' : 'text'} while ${rule(item.rule) || '…'}; the game’s text otherwise` : item.mode === 'append' ? 'The game’s text, then yours' : 'Your text replaces the game’s'}</p>
       </div>
     {/if}
@@ -366,7 +366,7 @@
   .cond { color: var(--k-if); font-size: .78rem; }
   .chg { color: var(--k-set); font-size: .78rem; }
   .card { position: relative; background: #fffdf6; color: var(--text); padding: .9rem 1rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
-  h5 { margin: .35rem 0 .6rem; font: 700 1.15rem/1.25 var(--type); }
+  h5 { overflow-wrap: anywhere; margin: .35rem 0 .6rem; font: 700 1.15rem/1.25 var(--type); }
   .txt { font: 400 .9rem/1.5 var(--type); margin: 0 0 .6rem; }
   .dtop { display: flex; justify-content: space-between; gap: .5rem; font: 700 .7rem/1 var(--caps); letter-spacing: .16em; text-transform: uppercase; color: var(--form); }
   .lock { color: var(--violet); }
