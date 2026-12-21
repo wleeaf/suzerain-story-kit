@@ -10,7 +10,7 @@
 
   let menuEl = $state<HTMLDivElement>();
   function outside(e: MouseEvent) { if (ui.modMenu && menuEl && !menuEl.contains(e.target as Node)) ui.modMenu = false; }
-  function esc(e: KeyboardEvent) { if (e.key === 'Escape' && ui.modMenu) ui.modMenu = false; }
+  function esc(e: KeyboardEvent) { if (e.key === 'Escape' && ui.modMenu && !e.defaultPrevented) { e.preventDefault(); ui.modMenu = false; } }
 </script>
 
 <svelte:window onmousedown={outside} onkeydown={esc} />

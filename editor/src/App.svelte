@@ -2,6 +2,7 @@
   // The Workbench: a top bar (the mod, search, undo and redo, Download, Test in game), a sidebar (the pages, the kinds
   // of content the mod has and what was opened lately), the page, and a status bar (the game, saving, problems, the
   // Story Kit the mod needs). The document scrolls; the bars and the sidebar stay where they are. On a narrow screen the sidebar is a drawer.
+  import { untrack } from 'svelte';
   import { app, build, loadIndex } from './lib/state.svelte.ts';
   import { startSync } from './lib/sync.svelte.ts';
   import { route } from './lib/router.svelte.ts';
@@ -44,6 +45,9 @@
   ];
   // a new page closes the drawer
   $effect(() => { void route.path; ui.drawer = false; });
+  // and a wizard left open (a link in the sidebar was followed); only a change of page does it, not the wizard opening
+  let shownPath = route.path;
+  $effect(() => { const p = route.path; if (p !== shownPath) { shownPath = p; untrack(() => { if (ui.wizard) ui.wizard = ''; }); } });
   // what was opened, for the start screen's Recent
   $effect(() => {
     const w = writeParts();
@@ -81,6 +85,9 @@
 
   <main class="content" class:wide={section === 'write'} id="main" tabindex="-1">
     {#if app.status}<div class="notice" role="status"><span>{app.status}</span><button class="ghost small" onclick={() => (app.status = '')}>Dismiss</button></div>{/if}
+    <!-- an open wizard is a page of its own here; the page under it stays as it was, hidden, until the wizard closes -->
+    {#if ui.wizard}<WizardHost />{/if}
+    <div class="routed" hidden={!!ui.wizard}>
     {#key routeKey}
       {#if section === 'setup'}<Setup />
       {:else if section === 'learn' && parts[1]}<Lesson id={parts[1]} />
@@ -91,12 +98,12 @@
       {:else if section === 'contents'}<Contents />
       {:else}<Home />{/if}
     {/key}
+    </div>
   </main>
 
   <StatusBar />
 </div>
 <SearchPalette />
-<WizardHost />
 
 <style>
   .skip { position: absolute; left: -999rem; top: .5rem; z-index: 100; background: var(--surface); padding: .5rem .8rem; border: 2px solid var(--focus); border-radius: var(--radius); }

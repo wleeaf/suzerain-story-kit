@@ -37,11 +37,11 @@ with sync_playwright() as p:
     pg.goto(BASE + '#/contents'); pg.wait_for_timeout(800)
     pg.get_by_role('button', name='New…').click(); pg.wait_for_timeout(400)
     pg.get_by_role('menuitem', name='A new decision whose choices change the numbers').click(); pg.wait_for_timeout(800)
-    pg.locator('.wz-shade input').first.fill('A Bridge for Havas'); pg.locator('.wz-shade textarea').first.fill('The engineers ask.')
+    pg.locator('.wz input').first.fill('A Bridge for Havas'); pg.locator('.wz textarea').first.fill('The engineers ask.')
     pg.get_by_role('button', name='Next').click(); pg.wait_for_timeout(500)
-    ins = pg.locator('.wz-shade input:visible'); ins.nth(0).fill('Fund the bridge'); ins.nth(1).fill('Not now')
+    ins = pg.locator('.wz input:visible'); ins.nth(0).fill('Fund the bridge'); ins.nth(1).fill('Not now')
     for _ in range(3):
-        pg.locator('.wz-shade').get_by_role('button', name=re.compile('^(Next|Add)')).first.click(); pg.wait_for_timeout(700)
+        pg.locator('.wz').get_by_role('button', name=re.compile('^(Next|Add)')).first.click(); pg.wait_for_timeout(700)
     pg.wait_for_timeout(800)
     def item(): return [i for i in json.loads(pg.evaluate(GET))['items'] if i['type'] == 'decision'][0]
     def names(): return [o['text'] for o in item()['options']]

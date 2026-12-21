@@ -1,4 +1,4 @@
-// Finishing a wizard on the page: its changes to the project are one undo step, the dialog closes and what it made
+// Finishing a wizard on the page: its changes to the project are one undo step, the wizard closes and what it made
 // opens in the editor, so the writer can keep going there.
 import { app, keepUploaded } from '../state.svelte.ts';
 import { histOneStep } from '../history.svelte.ts';

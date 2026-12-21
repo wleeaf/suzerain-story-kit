@@ -8,7 +8,7 @@ import { modZipNow } from './sync.svelte.ts';
 import { typeById } from './types/index.ts';
 import { isNarration } from './kinds.ts';
 
-/** The chrome's pop-ups: the search (Ctrl K), the sidebar as a drawer on a narrow screen, the mod menu, a wizard. */
+/** The chrome's pop-ups (the search, Ctrl K; the sidebar as a drawer on a narrow screen; the mod menu) and the wizard open in place of the page. */
 export const ui = $state({ search: false, drawer: false, modMenu: false, wizard: '' });
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -102,7 +102,19 @@ export function whenText(at: number): string {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
-// --- wizards (lib/wizards): the one open is shown over the page by components/wizard/WizardHost ---
+// --- wizards (lib/wizards): the one open is shown in place of the page by components/wizard/WizardHost ---
 
-export const openWizard = (id: string) => { ui.wizard = id; ui.search = false; ui.drawer = false; };
-export const closeWizard = () => { ui.wizard = ''; };
+// A wizard is a page of its own: it opens at the top, and closing it goes back to where the page under it was, unless
+// the wizard went on to another page (finishing it opens what it made).
+let wizardFrom = { y: 0, hash: '' };
+export const openWizard = (id: string) => {
+  if (!ui.wizard) wizardFrom = { y: window.scrollY, hash: location.hash };
+  ui.wizard = id; ui.search = false; ui.drawer = false;
+  window.scrollTo(0, 0);
+};
+export const closeWizard = () => {
+  if (!ui.wizard) return;
+  ui.wizard = '';
+  const { y, hash } = wizardFrom;
+  requestAnimationFrame(() => { if (location.hash === hash) window.scrollTo(0, y); });
+};

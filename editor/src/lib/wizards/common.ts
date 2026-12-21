@@ -1,6 +1,6 @@
 // What the wizards (layer 3) share: they ask a few plain questions, then make or change the mod's items with the same
 // types, fields and pickers a writer uses in the forms, so what a wizard makes is exactly what the forms would make by
-// hand (tests/wizards.test.ts compiles both). Nothing here needs a browser: the dialogs (components/wizard) gather the
+// hand (tests/wizards.test.ts compiles both). Nothing here needs a browser: the wizard pages (components/wizard) gather the
 // answers, and each wizard's `make` (lib/wizards/*.ts) changes the project.
 import { newConversation, newLine, uid, uniqueKey, type Anchor, type Block, type Conversation, type Item, type Mod } from '../model.ts';
 import { newItem, typeById } from '../types/index.ts';
