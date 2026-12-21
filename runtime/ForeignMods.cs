@@ -274,8 +274,7 @@ static class ForeignMods
             var r = _retarget.Run(f.Path, baseName + ".dll");
             missing.AddRange(r.MissingLines());
             Directory.CreateDirectory(_cache);
-            foreach (var old in Directory.EnumerateFiles(_cache, f.Name + ".*").Where(p => !p.StartsWith(baseName + ".", StringComparison.Ordinal)))
-                try { File.Delete(old); } catch { }
+            CodeCache.DropOthers(_cache, f.Name, Path.GetFileName(baseName));
             var text = new List<string> { r.Changed ? "changed" : "unchanged", "file " + rel };
             text.AddRange(r.Notes.Select(n => "note " + n));
             text.AddRange(missing.Select(m => "missing " + m));
