@@ -23,9 +23,10 @@ public readonly struct CoroutineWait
 
 /// <summary>
 /// Coroutines run in managed code, as MelonLoader runs them on IL2CPP games: an IEnumerator started here is stepped by
-/// the kit every frame. Yielding null waits a frame; another IEnumerator runs it to its end first; the game's wait
-/// objects (WaitForSeconds, WaitForEndOfFrame, WaitForFixedUpdate, AsyncOperation, CustomYieldInstruction) are read by
-/// the runtime (<see cref="IForeignUnity.Classify"/>). An exception ends that coroutine and counts against its mod.
+/// the kit every frame. Yielding null waits a frame; another IEnumerator runs it to its end first; what
+/// <see cref="Start"/> gave for another coroutine waits until that one has ended; the game's wait objects
+/// (WaitForSeconds, WaitForEndOfFrame, WaitForFixedUpdate, AsyncOperation, CustomYieldInstruction) are read by the
+/// runtime (<see cref="IForeignUnity.Classify"/>). An exception ends that coroutine and counts against its mod.
 /// </summary>
 public static class ForeignCoroutines
 {
@@ -138,8 +139,11 @@ public static class ForeignCoroutines
             if (current == null) { r.Wait = CoroutineWait.NextFrame; return; }
             if (current is IEnumerator nested) { r.Stack.Push(nested); continue; }
             CoroutineWait w;
-            try { w = ForeignHost.Unity?.Classify(current) ?? CoroutineWait.NextFrame; }
-            catch { w = CoroutineWait.NextFrame; }
+            // `yield return MelonCoroutines.Start(Other())`: until that one has ended (or was stopped).
+            if (current is Routine other) w = other == r ? CoroutineWait.NextFrame : CoroutineWait.Until(() => other.Done);
+            else
+                try { w = ForeignHost.Unity?.Classify(current) ?? CoroutineWait.NextFrame; }
+                catch { w = CoroutineWait.NextFrame; }
             if (w.Kind == CoroutineWait.Kinds.Until && w.Done is { } nestedDone && nestedDone()) continue;
             r.Wait = w;
             if (w.Kind == CoroutineWait.Kinds.Seconds) r.Until = Time() + w.Seconds;
