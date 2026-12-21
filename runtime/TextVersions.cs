@@ -11,14 +11,13 @@ namespace ModKit.Runtime;
 /// {Set.Text_...}, which a repeating conditional instruction of the mod sets to the version whose rule holds. The game
 /// runs such instructions only after a step or a scene, so a text shown in the middle of one (a decision a war event
 /// opens, say) would show the version of the last step. Here, every time the game fills a text's {…} values, each value
-/// that such an instruction keeps is brought up to date first. An instruction counts when every row of it does nothing
-/// but set the same variable (Variable["X"] = …), which is how the editor writes them. A text written once (a text made
+/// that such an instruction keeps is brought up to date first. An instruction counts when it repeats and every row of it
+/// does nothing but set the same variable (<see cref="TextVersionRow"/>), which is how the editor writes them. A text written once (a text made
 /// of parts, kept as it was first written) is written only while its rule holds and it is not written yet; the mod's
 /// facts are checked first, so it reads them as they stand.
 /// </summary>
 public static class TextVersions
 {
-    static readonly Regex Slot = new(@"^\s*Variable\[""([^""]+)""\]\s*=", RegexOptions.Compiled);
     static readonly Regex Placeholder = new(@"\{([^{}]*)\}", RegexOptions.Compiled);
     static Dictionary<string, ConditionalInstructionData> _byVariable;
     static int _builtFrom = -1;
@@ -33,15 +32,18 @@ public static class TextVersions
         if (all != null)
             foreach (var ci in all)
             {
-                var rows = ci?.ConditionalInstructionProperties?.ConditionalInstructions;
+                var p = ci?.ConditionalInstructionProperties;
+                var rows = p?.ConditionalInstructions;
                 if (rows == null || rows.Count == 0) continue;
+                // One that runs once, or only in a turn or step of its own, waits for the game.
+                if (p.IsOneTime || p.CheckOnTurnNo >= 0 || p.CheckOnStepNo >= 0) continue;
                 string variable = null;
                 bool ok = true;
                 foreach (var r in rows)
                 {
-                    var m = Slot.Match(r?.Instruction ?? "");
-                    if (!m.Success || (variable != null && variable != m.Groups[1].Value)) { ok = false; break; }
-                    variable = m.Groups[1].Value;
+                    var keeps = TextVersionRow.Keeps(r?.Instruction);
+                    if (keeps == null || (variable != null && variable != keeps)) { ok = false; break; }
+                    variable = keeps;
                 }
                 if (ok && variable != null) map[variable] = ci;
             }
@@ -49,13 +51,10 @@ public static class TextVersions
         return map;
     }
 
-    /// <summary>The editor marks the instruction of a text written once with this Lua comment.</summary>
-    public const string WrittenOnceMark = "-- written once";
-
     static bool WrittenOnce(ConditionalInstructionData ci)
     {
         var rows = ci.ConditionalInstructionProperties?.ConditionalInstructions;
-        return rows != null && rows.Count > 0 && (rows[0]?.Instruction ?? "").Contains(WrittenOnceMark);
+        return rows != null && rows.Count > 0 && (rows[0]?.Instruction ?? "").Contains(TextVersionRow.WrittenOnceMark);
     }
 
     static string Value(string name)
