@@ -83,6 +83,8 @@
   let help = $state(false);
 </script>
 
+<!-- the label with its "?" kept on the label's last word, so a label that wraps never leaves the "?" alone on a line -->
+{#snippet lab()}{#if f.hint}{@const cut = f.label.lastIndexOf(' ')}{f.label.slice(0, cut + 1)}<span class="nowrap">{f.label.slice(cut + 1)}{@render q()}</span>{:else}{f.label}{/if}{/snippet}
 {#snippet q()}{#if f.hint}<button class="qmark" type="button" aria-expanded={help} aria-label="Help: {f.label}" title={f.hint} onclick={e => { e.preventDefault(); help = !help; }}>?</button>{/if}{/snippet}
 
 {#if f.kind === 'placement'}
@@ -90,22 +92,22 @@
     word={f.word ?? typeById(item.type)?.label ?? 'item'} openedBy={f.openedBy} />
 {:else if f.kind === 'warboard'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <WarBoard bind:item />
   </div>
 {:else if f.kind === 'warmap'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <WarMapEditor bind:item />
   </div>
 {:else if f.kind === 'mappaint'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <MapPaintPreview bind:item />
   </div>
 {:else if f.kind === 'list'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     {#if item[f.key].length === 0}<p class="none">None yet.</p>{/if}
     <ol class="rows">
       {#each item[f.key] as row, i (row)}
@@ -132,34 +134,34 @@
   <!-- the edits are made in the game conversation editor (components/conv/GameEditor), which Write opens instead of this form -->
 {:else if f.kind === 'recordedit'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <RecordEdit bind:item />
   </div>
 {:else if f.kind === 'original'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <GameOriginal bind:item paths={f.path(item).split('|')} />
   </div>
 {:else if f.kind === 'recshow'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <RecShow top={self} at={f.at(item, parent)} empty={f.empty} />
   </div>
 {:else if f.kind === 'preview'}
   {@const rows = f.rows(item, app.index, app.mod)}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     {#if rows.length}<ul class="preview">{#each rows as r}<li class:on={r.on}><code>{r.text}</code></li>{/each}</ul>{:else}<p class="none">{f.empty}</p>{/if}
   </div>
 {:else if f.kind === 'reactions'}
   <div class="band">
-    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
+    <div class="bandhead"><span class="slab-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{#if help}<small>{f.hint}</small>{/if}</div>
     <Reactions bind:reactions={item[f.key]} />
   </div>
 {:else}
   <div class="srow" class:tall={f.kind === 'rule' || f.kind === 'changes' || f.kind === 'longtext'}>
-    {#if typed}<label class="slab" for="{uid}-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</label>
-    {:else}<span class="slab"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{f.label}{@render q()}</span>{/if}
+    {#if typed}<label class="slab" for="{uid}-in"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</label>
+    {:else}<span class="slab"><i aria-hidden="true">{n}{n ? '.' : ''}</i>{@render lab()}</span>{/if}
     <div class="sctl">
       {#if f.kind === 'text'}
         <input id="{uid}-in" bind:value={item[f.key]} placeholder={f.placeholder} />

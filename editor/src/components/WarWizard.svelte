@@ -38,7 +38,6 @@
 
 <section class="wiz">
   <DocHead label="New war" />
-  <p class="eyebrow">New war</p>
   <h1>Write a war</h1>
   <p class="lead">Answer a few questions and the editor writes the whole war: the operation with its phases on the Pales war map, the reports for winning and losing, a decision that declares the war, and news of how it ended. You can change everything afterwards.</p>
 
@@ -54,10 +53,12 @@
         <ol class="turns">
           {#each turns as _, i}
             <li>Phase {i + 1} comes up in
-              <select bind:value={turns[i]} aria-label="Turn of phase {i + 1}">
-                {#each turnList as [n, label]}<option value={n}>{label}</option>{/each}
-              </select>
-              {#if turns.length > 1}<button class="ghost small" aria-label="Remove phase {i + 1}" onclick={() => turns.splice(i, 1)}>✕</button>{/if}
+              <span class="inline">
+                <select bind:value={turns[i]} aria-label="Turn of phase {i + 1}">
+                  {#each turnList as [n, label]}<option value={n}>{label}</option>{/each}
+                </select>
+                {#if turns.length > 1}<button class="ghost small" aria-label="Remove phase {i + 1}" onclick={() => turns.splice(i, 1)}>✕</button>{/if}
+              </span>
             </li>
           {/each}
         </ol>
@@ -92,9 +93,12 @@
 </section>
 
 <style>
+  /* space between the questions and what will be written */
+  h2.part { margin-top: 2rem; }
   .turns { margin: .2rem 0 .4rem; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .3rem; }
   .inline { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; }
   .inline :global(input) { width: 5rem; }
+  .inline select { flex: 1; min-width: 0; }
   .plan { margin: 0 0 1rem; padding-left: 1.2rem; }
   .bad { color: var(--bad); }
   .row { margin-top: 1rem; }

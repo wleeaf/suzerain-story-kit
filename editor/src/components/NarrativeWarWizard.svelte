@@ -35,7 +35,6 @@
 
 <section class="wiz">
   <DocHead label="New war, told in decisions" />
-  <p class="eyebrow">New war told in decisions</p>
   <h1>Write a war without a war map</h1>
   <p class="lead">Some wars are told, not fought on a board: the player reads news from the front and gives orders in decisions, and a war score decides how it ends. Answer a few questions and the editor writes the decision that declares the war, one decision for each front, a card in the overview while the war lasts, and the decision that ends it in victory or defeat, with news of each. It works in any story. You can change everything afterwards.</p>
 
@@ -82,6 +81,8 @@
 </section>
 
 <style>
+  /* space between the questions and what will be written */
+  h2.part { margin-top: 2rem; }
   .turns { margin: .2rem 0 .4rem; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .3rem; }
   .inline { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; }
   .inline select { flex: 1; min-width: 0; }

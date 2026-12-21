@@ -272,6 +272,7 @@ h2.part, h3.part { display: flex; align-items: baseline; gap: .6rem; margin: 0 0
 .sctl > input, .sctl > textarea { flex: 1; min-width: 12rem; }
 
 /* help behind a "?": a small round button beside a caption that shows or hides the help under it */
+.nowrap { white-space: nowrap; }
 .qmark { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: .35rem; vertical-align: 1px;
          border-radius: 50%; border: 1px solid var(--faint); color: var(--muted); font: 600 10px/1 var(--body); cursor: pointer; }
 .qmark:hover, .qmark[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
