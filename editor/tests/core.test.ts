@@ -967,9 +967,9 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
       for (let i = 0; i < 8 && !st.some(x => x.k === 'choices'); i++) st.push(...pv.advance());
       return st.filter(x => x.k === 'line').map((x: any) => x.text).join('|');
     };
-    const run = (anchor: string, target: string, more: Partial<ConvEdit> = {}) => {
+    const run = (anchor: string, target: string, more: Partial<ConvEdit> = {}, only = 'TestMod.Met == true') => {
       const m = editMod([at('after', anchor, { id: 'gt', then: 'goto', target, targetExpect: nodeOf(target).f, body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'Added.' }], ...more })]);
-      (m.items[0] as any).only = 'TestMod.Met == true';
+      (m.items[0] as any).only = only;
       const c = compile(m, ix, dxf);
       return { c, op: c.files._ConversationEdits.items[0], g: c.graphs['edit:EditTest_Conv'] };
     };
@@ -983,6 +983,9 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ok(sc.c.errors.length === 0 && sc.op.nodes.find((n: any) => n.$type === 'FlowFragment').OutputPins[0].NextNodeIds.join() === '$to' && lines(sc.g, false) === 'Hello|Question?', 'a scene that continues at another line too: ' + lines(sc.g, false));
     const un = run('L1', 'L4', { body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'Added.' }, { t: 'end', id: 'e1' } as any] });
     ok(un.c.errors.length === 0 && !un.op.to && lines(un.g, false) === 'Hello|Question?', 'a picked line no step goes on to is left out: ' + lines(un.g, false) + un.c.errors.join(' / '));
+    const kit = (more: Partial<ConvEdit>, only?: string) => run('L1', 'L4', more, only).c.manifest.requiresKit;
+    ok(kit({}) === '0.6.3' && kit({ op: 'scene' }) === '0.6.3' && kit({ op: 'scene', then: 'on', target: '' } as any) === '0.6.3', `with a rule, lines that go on elsewhere and scenes need Story Kit 0.6.3 (older ones refuse or misread them): ${kit({})}, ${kit({ op: 'scene' })}, ${kit({ op: 'scene', then: 'on', target: '' } as any)}`);
+    ok(kit({}, '') === FIRST_KIT && kit({ op: 'scene' }, '') === FIRST_KIT && kit({ then: 'on', target: '' } as any) === FIRST_KIT, `without a rule, or going on where the line went, any kit does: ${kit({}, '')}, ${kit({ op: 'scene' }, '')}, ${kit({ then: 'on', target: '' } as any)}`);
     const sp0 = { player: P, check: () => null };
     const oldOp = (anchor: string) => ({ id: 'x', op: 'insertAfter' as const, conversation: 'Test_Conv', anchor, expect: nodeOf(anchor).f, to: { id: 'L4', expect: nodeOf('L4').f }, entry: 'N',
       nodes: [{ $type: 'FlowDialogueFragment', Id: 'N', Speaker: H, Text: 'x', OutputPins: [{ NextNodeIds: ['$next'] }] }] });

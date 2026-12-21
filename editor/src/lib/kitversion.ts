@@ -10,7 +10,7 @@ import type { Mod } from './model.ts';
 import type { Compiled } from './compile.ts';
 import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
-import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE } from './types/convedit.ts';
+import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE, WAY_ON_USE } from './types/convedit.ts';
 import { RECORD_OPS } from './types/recordedit.ts';
 import { TURN_CODE_USE } from './types/turncode.ts';
 import { GAME_WAR_USE } from './types/gamewar.ts';
@@ -78,6 +78,9 @@ export const KIT_FEATURES: KitFeature[] = [
   // Runtime 0.6.2 (WarStage): a story whose scene has no war table gets Rizia's when a mod war is in it; older kits
   // leave such a war without a map.
   { version: '0.6.2', what: 'a war on the war map outside Rizia', uses: mod => mod.pack !== 'StoryPack_Rizia' && mod.items.some(i => i.type === 'warop') },
+  // Runtime 0.6.3 (ConversationEdits): an added scene may wait on a rule, and "$next" beside "$to" is where the line went.
+  { version: '0.6.3', what: 'scenes, or lines that go on somewhere else, that play only while a rule holds, in the game’s conversations',
+    uses: (_mod, out) => !!out.uses?.includes(WAY_ON_USE) },
 ];
 
 /**

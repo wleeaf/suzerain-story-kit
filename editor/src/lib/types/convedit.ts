@@ -52,6 +52,9 @@ export interface ConvEdit {
 export const SEVERAL_MENUS = 'option-in-several-menus';
 /** Compiled.uses: an edit that changes the game's own instructions, conditions or links in place (Story Kit 0.3.0). */
 export const IN_PLACE_USE = 'flow-in-place';
+/** Compiled.uses: a scene, or lines that go on at a picked line, that wait on a rule (Story Kit 0.6.3). Older kits refuse
+ * such a scene, and go on at the picked line while the rule doesn't hold too. */
+export const WAY_ON_USE = 'rule-with-way-on';
 /** Compiled.uses: an edit of a story's prologue (Story Kit 0.3.0 lists them). */
 export const PROLOGUE_USE = 'prologue-edit';
 /** Compiled.uses: an edit of a line's stage directions (Story Kit 0.3.0, setCode on StageDirections). */
@@ -348,6 +351,8 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     // No step runs off the end of the added lines (each ends the conversation or goes elsewhere): the picked line isn't
     // used, and a "to" no node links to is how older edits say that "$next" is that line.
     if (goesTo && op.to?.id && !nodes.some(n => n.OutputPins.some((p: any) => p.NextNodeIds.includes('$to')))) delete op.to;
+    const goes = (to: string) => nodes.some(n => n.OutputPins.some((p: any) => p.NextNodeIds.includes(to)));
+    if (op.op === 'addScene' && nodes.find(n => n.Id === op.entry)?.$type === 'FlowCondition' || op.to && op.op !== 'redirect' && goes('$to') && goes('$next')) ctx.use(WAY_ON_USE);
     ops.push(op);
   });
   return bypassLast(beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); }), op => item.edits[editIndex(op)]?.op === 'before');
