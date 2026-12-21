@@ -101,7 +101,7 @@ export const LESSONS: Lesson[] = [
         'Start the game, find your conversation and see the result.',
         'Change it and install it again.',
       ] },
-      { tip: 'You can keep a lesson in view while you work: on any lesson, click **Follow along in Write**. Write opens with the lesson’s steps in a bar at the top, one step at a time.' },
+      { tip: 'You can keep a lesson in view while you work: on any lesson, click **Follow along in your mod**. Your mod opens with the lesson’s steps in a bar at the top, one step at a time.' },
       { h: 'Words you will see' },
       { terms: [
         ['Conversation', 'A scene where characters talk and the player picks answers. Players open it from the map.'],
@@ -219,7 +219,7 @@ export const LESSONS: Lesson[] = [
       { h: 'Publish it from the answer' },
       { steps: [
         'Open your conversation again: click it under **Recent** in the left sidebar.',
-        'On option A, under **When picked, change memory** (in **More options**), open the list **+ Add an action…** and pick **Publish news article**.',
+        'On option A, under **When picked, change memory**, open the list **+ Add an action…** and pick **Publish news article**.',
         'Click **Pick which one** and pick your article.',
       ] },
       { see: 'Option A has two rows now: **Budget goes up by 5**, and **Publish news article ▸** with your headline. The article’s problem is gone.' },
@@ -309,7 +309,7 @@ export const LESSONS: Lesson[] = [
     body: [
       { p: 'The game reads your mod only when it starts. After each change, install the new version and start the game again.' },
       { steps: [
-        'In **Write**, change something, for example Hugo’s reply or the Budget change.',
+        'In your mod, change something, for example Hugo’s reply or the Budget change.',
         'Quit the game.',
         'Delete the old `{zip}` from your Downloads folder, so the new one gets the same name (otherwise your browser adds a number, like `(1)`).',
         'Click **Download** in the top bar again.',

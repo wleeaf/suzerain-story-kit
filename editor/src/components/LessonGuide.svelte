@@ -46,12 +46,11 @@
 
 <style>
   :global(.guide code.line), :global(code.line) { display: block; margin: .3rem 0; padding: .35rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .guide { position: sticky; top: 0; z-index: 15; max-width: 56rem; margin: -1rem auto 1.4rem; padding: .5rem .9rem .6rem; background: var(--surface); border: 1px solid var(--accent-line); border-left: 4px solid var(--accent); border-radius: 0 0 8px 8px; box-shadow: 0 4px 14px #0001; }
+  .guide { position: sticky; top: var(--topbar); z-index: 15; max-width: 56rem; margin: 0 auto 1.4rem; padding: .5rem .9rem .6rem; background: var(--surface); border: 1px solid var(--accent-line); border-left: 4px solid var(--accent); border-radius: 0 0 8px 8px; box-shadow: 0 4px 14px #0001; }
   .gh { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .8rem; }
   .gl { font-weight: 650; font-size: .92rem; }
   .gn { font-size: .85rem; color: var(--muted); }
   .gb { margin-left: auto; display: flex; gap: .3rem; }
   .gt { margin: .35rem 0 0; font-size: 1rem; line-height: 1.5; }
   .gsee { margin: .3rem 0 0; padding: .25rem .6rem; font-size: .88rem; line-height: 1.45; border-left: 3px solid var(--good); background: var(--good-soft); border-radius: 4px; }
-  @media (max-width: 900px) { .guide { top: 3.4rem; } }
 </style>

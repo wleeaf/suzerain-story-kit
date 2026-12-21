@@ -63,9 +63,9 @@
   <p class="lead">{lesson.summary}</p>
   {#if doable}
     <div class="follow">
-      <button class="primary small" onclick={followAlong}>Follow along in Write</button>
-      <a href="#/write" target="_blank" rel="noopener">Open Write in a new tab</a>
-      <span class="hint">Write opens with this lesson’s steps in a bar at the top, one at a time.</span>
+      <button class="primary small" onclick={followAlong}>Follow along in your mod</button>
+      <a href="#/write" target="_blank" rel="noopener">Open your mod in a new tab</a>
+      <span class="hint">Your mod opens with this lesson’s steps in a bar at the top, one at a time.</span>
     </div>
   {/if}
 
@@ -94,7 +94,7 @@
   {#if lesson.tryIt}
     <div class="try">
       <h3>Try it</h3>
-      <p>Adds this lesson’s finished example to your mod and opens it in Write. Play it in the panel on the right, then change anything you like.</p>
+      <p>Adds this lesson’s finished example to your mod and opens it. Play it in the panel on the right, then change anything you like.</p>
       <button class="primary" onclick={tryIt} disabled={!app.index}>{lesson.tryIt.label}</button>
       {#if !app.index}<p class="hint">Connect your game first, in <a href="#/setup">Set up</a>.</p>{/if}
     </div>
