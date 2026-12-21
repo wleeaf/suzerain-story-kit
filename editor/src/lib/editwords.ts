@@ -26,7 +26,8 @@ export function writeWords(e: { text: string; menu: string }, text: string, g: G
 export function readsAs(e: { text: string; menu: string }, g: GameWords | undefined): { text: string; button?: string; oldText?: string; oldButton?: string } {
   const text = e.text.trim() ? e.text : g?.t ?? '';
   const menu = e.menu.trim() ? e.menu : g?.m ?? '';
-  const button = buttonText(menu, text), was = buttonText(g?.m, g?.t);
+  // (a button the writer gave other words shows even when the line starts with them)
+  const button = e.menu.trim() && !same(e.menu, text) ? e.menu.trim() : buttonText(menu, text), was = buttonText(g?.m, g?.t);
   return { text, button, ...(same(text, g?.t ?? '') ? {} : { oldText: g?.t ?? '' }), ...(was !== undefined && !same(menu, g?.m ?? '') ? { oldButton: was } : {}) };
 }
 
