@@ -1,0 +1,57 @@
+{
+  "_about": "How the game's texts are laid out for translating the whole game, in the order a player meets them. Read by the editor and by translation tools. A text is placed by its story (the longest of a story's folders its path starts with, or its story pack), then by the first rule that matches it; a rule's 'path' is a regular expression tested on the folder path without the story folder ('Turn07/Meeting', 'News/Turn 3'), 'types' lists record files ('dialogue' for conversation lines). A text no rule places goes to the story's 'turn' section when it has a turn number (a 'Turn N' folder; else its record's TurnNo, when above 0; else a name starting 'TurnNN_'; the folder comes first because a few records' TurnNo is wrong), else to 'anyturn' when it is news, a report, a journal entry or a conversation, else to 'panels'. Sections show in the order listed; 'turn' is one section per turn.",
+  "version": 1,
+  "stories": [
+    { "id": "game", "title": "Game-wide", "folders": ["Setup", "Shared"],
+      "sections": [
+        { "id": "interface", "title": "Main menu and interface" },
+        { "id": "stories", "title": "Choosing a story" },
+        { "id": "shared", "title": "Shared codex and collection" }
+      ] },
+    { "id": "sordland", "title": "Sordland", "pack": "StoryPack_Main", "folders": ["Sordland"],
+      "sections": [
+        { "id": "prologue", "title": "Prologue and character creation" },
+        { "id": "panels", "title": "Panels: policies, decrees, bills, situations, map" },
+        { "id": "turn", "title": "Turn {n}" },
+        { "id": "anyturn", "title": "News and reports of any turn" },
+        { "id": "epilogue", "title": "Epilogue and legacy" },
+        { "id": "codex", "title": "Codex" }
+      ] },
+    { "id": "rizia", "title": "Rizia", "pack": "StoryPack_Rizia", "folders": ["Rizia"],
+      "sections": [
+        { "id": "prologue", "title": "Prologue" },
+        { "id": "panels", "title": "Panels: decisions, situations, characters, tutorial" },
+        { "id": "turn", "title": "Turn {n}" },
+        { "id": "decrees", "title": "Royal decrees and the council" },
+        { "id": "war", "title": "The war" },
+        { "id": "anyturn", "title": "News, reports and conversations of any turn" },
+        { "id": "epilogue", "title": "Epilogue" },
+        { "id": "codex", "title": "Codex" }
+      ] },
+    { "id": "neutrallens", "title": "The Neutral Lens", "pack": "StoryPack_Stories_NeutralLens", "folders": ["Stories/NeutralLens", "Stories/Story 1", "Stories"],
+      "sections": [
+        { "id": "prologue", "title": "Prologue" },
+        { "id": "panels", "title": "Panels: broadcast, compass, assignments" },
+        { "id": "turn", "title": "Turn {n}" },
+        { "id": "anyturn", "title": "Reports of any turn" },
+        { "id": "epilogue", "title": "Epilogue and summary" },
+        { "id": "codex", "title": "Codex" }
+      ] }
+  ],
+  "rules": [
+    { "story": "game", "path": "^Story Packs", "section": "stories" },
+    { "story": "game", "section": "shared" },
+    { "path": "(^|/)Codex", "section": "codex" },
+    { "path": "Prologue Epilogue/Prologue Timeline", "section": "prologue" },
+    { "path": "Prologue Epilogue/Tooltips", "section": "panels" },
+    { "path": "(^|/)(Epilogue|Legacy|Summary)\\b", "section": "epilogue" },
+    { "story": "rizia", "path": "Royal Decree|CouncilRoyalDecrees", "section": "decrees" },
+    { "story": "rizia", "path": "^(War |WarFragment|Operations)|Journal Entries/War Mechanics", "section": "war" },
+    { "path": "(^|/)Prologue", "section": "prologue" },
+    { "story": "sordland", "path": "^(Customization Panel|Archetypes|Character Details)", "section": "prologue" }
+  ],
+  "turnFolder": "Turn[ _]?0*(\\d+)",
+  "turnName": "^Turn0*(\\d+)_",
+  "anyturnTypes": ["dialogue", "NewsData", "ReportData", "JournalEntryData", "ConversationData"],
+  "typeOrder": ["dialogue", "DecisionData", "NewsData", "ReportData", "JournalEntryData"]
+}
