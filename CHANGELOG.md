@@ -3,6 +3,44 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## 0.6.3 (2026-12-22)
+
+A bug-fix release: a full read through the kit, its C# support and the editor.
+
+### For players
+
+- **A mod's C# code can no longer close the game** by failing after it waited for something; the error is logged and
+  the mod's part stops.
+- **Another campaign's data stays out.** What a mod keeps in a save is never read into, or written over, a different
+  game after a load or a new game in the same session.
+- **War saves.** A war in The Neutral Lens is kept in saves; what a mod does once when a city falls happens once, also
+  after loading; mod units come back after one of the game's own wars.
+- A new campaign saved during the prologue starts its first turn properly when continued.
+- SMK mods: a letter outside English no longer freezes the loader, line breaks show in texts, and two mods that use the
+  same scene are reported.
+- BepInEx mods: Windows paths in settings files are kept as written, and a plugin whose required plugin doesn't run
+  isn't started.
+- Arabic and Persian numbers read the right way round in translated texts.
+- Fewer stalls and crashes while the war index and keepsakes load.
+- KitLoader tries again when another program (often an antivirus) holds the folder it is replacing.
+
+### For mod makers
+
+- **Decision options can be reworded.** A "game text edit" lists a decision's options beside its text, always or
+  while a rule holds.
+- **Conversation edits:** a jump follows edits made after it, a line that continues elsewhere can wait on a rule, and
+  "Take it out" together with "Add lines after" on one line plays the added lines.
+- **"Try it" and the script follow the game's own rules** for menus after answers, boxes with several starts, exits and
+  loops, and changes and rules go out so the game reads them as the preview does.
+- **Renaming** something follows into new turns, war maps and translations, and leaves alone the words players read.
+- Pictures and sounds whose names differ only in capitals get names of their own (Windows keeps one file).
+- Files added to a mod's folder by hand are noted when it is opened, so a download doesn't lose them silently.
+- Lessons for the six content types that had none.
+- A text with versions no longer reruns a counter, a routine or a decree's changes when it is shown.
+- C#: what follows an `await` runs on the game's main thread; `Vars.Text` gives text as written (`007`, `1.50`); story
+  mods with different versions of a library get the highest; failed Harmony patches are taken back.
+- Comments and trailing commas inside an item of a mod's JSON no longer drop the whole file.
+
 ## 0.6.2 (2026-12-21)
 
 ### For players

@@ -32,6 +32,9 @@ WHAT IS IN THIS ZIP
 - This file.
 
 WHAT'S NEW SINCE 0.3.0
+- 0.6.3: a bug-fix release. A mod's C# code can no longer close the game when
+  it fails, a mod's saved data stays in its own campaign, wars in The Neutral
+  Lens are kept in saves, and SMK and BepInEx mods load more reliably.
 - 0.6.2: story mods' wars on the war map play in Sordland and The Neutral
   Lens too, not only in Rizia.
 - 0.6.1: a war mod's own cities stay on the map after Load Last Checkpoint,

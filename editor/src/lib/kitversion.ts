@@ -18,7 +18,7 @@ import { AUDIO_USE } from './audio.ts';
 import { CODE_KIT } from './code.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
-export const KIT_VERSION = '0.6.2';
+export const KIT_VERSION = '0.6.3';
 /** The Story Kit the player's game runs, from an index's stamp ("…|runtime 0.1.0|index 9"); '' when it doesn't say. */
 export const stampKit = (stamp: string | undefined) => /\|runtime (\d+\.\d+\.\d+)/.exec(stamp ?? '')?.[1] ?? '';
 /** The game's Story Kit when it is older than this editor's, so the writer should update it; '' otherwise. */

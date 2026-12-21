@@ -9,6 +9,20 @@ export interface Release { version: string; players: string[]; writers: string[]
 
 export const RELEASES: Release[] = [
   {
+    version: '0.6.3',
+    players: [
+      'A bug-fix release. A mod’s C# code can no longer close the game when it fails, and what a mod keeps in one campaign never leaks into another.',
+      'Wars in The Neutral Lens are kept in saves, and what a mod does when a city falls happens once, also after loading.',
+      'Older mods (SMK, BepInEx) load more reliably.',
+    ],
+    writers: [
+      'Decision options can be reworded: a game text edit lists them beside the decision’s own text.',
+      '“Try it” follows the game’s own rules for menus, exits and loops, so what you play there is what players get.',
+      'Renaming something follows into new turns, war maps and translations.',
+      'Edits of one line work together: jumps, added lines and lines taken out no longer cancel each other.',
+    ],
+  },
+  {
     version: '0.6.2',
     players: [
       'Wars on the war map now play in Sordland and The Neutral Lens too: the kit lays out Rizia’s war table (the Pales map and its army) for them.',
