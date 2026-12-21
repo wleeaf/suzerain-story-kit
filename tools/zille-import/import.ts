@@ -46,6 +46,8 @@ import { measure, summary, type Db31 } from './refs.ts';
 import { dispatchParts, SEQUENCE } from './dispatch.ts';
 import { portPress } from './press.ts';
 import { portDecrees, DECREE_FILES } from './decrees.ts';
+import { portScenes } from './books.ts';
+import { checkRx, rxFiles } from '../../editor/src/lib/records.ts';
 import { portLate } from './late.ts';
 import { portVanilla, type VanillaStats } from './vanilla.ts';
 import { portGates } from './gates.ts';
@@ -79,6 +81,9 @@ const WAR = opt('--war', `${process.env.HOME}/Desktop/Projects/suzerain/lab/war-
 const DB31 = opt('--db31', `${process.env.HOME}/Desktop/Projects/suzerain/lab/zille-port/db31.json`);
 const json = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 const ix: GameIndex = json(IX), dx = json(DX), war = checkWar(json(WAR));
+// The records index, beside the dialogue index (what the game's decisions hold, for the edits of their options).
+const rx = checkRx(json(opt('--records', DX.replace('dialogue-index-', 'records-'))));
+rxFiles[rx.pack] = rx;
 /** The game's dialogue nodes by id (from the player's dialogue index: ids and fingerprints, never copied out). */
 const dxNodes = new Map<string, any>();
 for (const d of dx.dialogues) for (const n of d.nodes) dxNodes.set(n.id, n);
@@ -1037,7 +1042,6 @@ for (let p = 1; p <= 3; p++) ownVars.set(phaseObjective(p), 'String');
       }
     }
     report.notConverted.push({ what: 'the lever news and reports, the supply lines of the resource panel (Rumburg’s credit, the Lespian gas, Valgsland’s ports), the ceasefire terms kept for the papers', where: 'SupplyWar.ReportNewLevers, SupplyModifiers, GasContract, CeasefireTerms, SupplyNews', why: 'news and the resource panel come with slices 5 and 6; the levers themselves are counted by the calls and read by the council and the landings' });
-    report.notConverted.push({ what: 'the guarantee Hegel’s call checks (Valgsland_Breach)', where: 'ReactionsForeign.Breach (ReactionsForeign.cs:308-347)', why: 'kept up to date by the home and foreign reactions (a later slice); until then it reads as never broken' });
 
     // Foreign attitudes (F15): Valgsland turns against a King at war; Lespia's grievance costs standing once.
     const commie = 'RiziaDLC.Trait_CommieKing';
@@ -1124,6 +1128,8 @@ if (!process.env.NO_PRESS) portPress(slice5, s5);
 // Slice 7: the treaty, the victory scenes, the war's end and the national map.
 stage('press');
 portLate(slice5, s5, { op, captured, rename, gameLink, tokenName, scenes, cur: CUR, declared, active, mapDir: MAPDIR, here: HERE, repo: REPO });
+// Slice 10: the scenes 3.1 added from C# (its bookkeeping and texts run inside the press slice).
+portScenes(slice5, s5, { op, captured, rename, gameLink, tokenName, scenes, cur: CUR, declared, active, mapDir: MAPDIR, here: HERE, repo: REPO });
 // Slice 8: the war's lines inside the game's own conversations (F16, F27), every edit only while the war is declared.
 let vanillaStats: VanillaStats | null = null;
 if (refs && db31) {

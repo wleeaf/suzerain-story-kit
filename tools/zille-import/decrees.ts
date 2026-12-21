@@ -22,6 +22,7 @@ import { newEdit } from '../../editor/src/lib/types/convedit.ts';
 import type { Item, Mod } from '../../editor/src/lib/model.ts';
 import type { GameIndex } from '../../editor/src/lib/gameindex.ts';
 import { recountOf } from '../../editor/src/lib/types/lasting.ts';
+import { noteRecord } from '../../editor/src/lib/types/gamerec.ts';
 import { Tr, NoTr, Sym, Paras, Cat, shownText, piecesToParts, liveRows, ClassRef, par, setLines, casesOf, chainOf, chainLines, and, not, or, lift, choice, isSelf, type Hooks } from './csx.ts';
 import { EnumVal, Instance, Rec, Tuple, TypeRef } from './interp.ts';
 import type { Zille31 } from './zille31.ts';
@@ -362,6 +363,16 @@ export function portDecrees(c: Slice5) {
     let n = 0;
     for (const r of rows) {
       const [ci, cond, instr] = r.items.map(String);
+      // a row that only says yes or no: a row of the mod's at the end of the game's recount, as 3.1 added it
+      const says = instr.split(';').map(s => s.trim()).filter(Boolean);
+      if (says.every(s => /^[\w.]+\s*=\s*(true|false)$/.test(s))) {
+        const expects: Record<string, string> = {};
+        noteRecord(expects, mod.pack, 'ConditionalInstructionData', ci);
+        if (Object.keys(expects).length) {
+          made.push(add('routineedit', `${label}: ${ci}`, `ZilleWar_RoutineEdit_${ci}_${label.replace(/\W/g, '')}`, { record: ci, expects, added: [{ cond: rw(cond), effects: rw(says.map(s => `${s};`).join('\n')) }] }));
+          continue;
+        }
+      }
       for (const st of instr.split(';').map(s => s.trim()).filter(Boolean)) {
         const m = /^([\w.]+)\s*(\+=|-=|=)\s*(-?\d+)$/.exec(st);
         if (!m) { report.notConverted.push({ what: `a row of the recount ${ci}: ${st}`, where: source, why: 'not a change of a number by a whole amount' }); continue; }

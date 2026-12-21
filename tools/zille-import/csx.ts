@@ -707,6 +707,18 @@ export class Tr {
       return r;
     }
     if (full && /^(Core\.)?Log\.|^LuaLint\.|^MelonLogger\./.test(full)) return undefined;
+    if (full === 'Array.IndexOf' && e.args.length === 2) {
+      const [list, x] = args();
+      if (!Array.isArray(list) || typeof x !== 'string' || list.some(v => typeof v !== 'string')) this.fail('a place in a list of the game');
+      return list.indexOf(x);
+    }
+    // "book.TryGetValue(key, out T x)" of a table the mod wrote, with a key known here: x is the entry
+    if (e.f.t === 'mem' && e.f.name === 'TryGetValue' && e.args.length === 2 && e.args[1].ref === 'out' && e.args[1].v.t === 'decl') {
+      const book = this.ev(e.f.o, sc), key = this.ev(e.args[0].v, sc);
+      if (!(book instanceof Map) || typeof key !== 'string') this.fail('a table read by a key of the game');
+      sc.vars.set(e.args[1].v.name, { v: book.get(key) ?? null });
+      return book.has(key);
+    }
     // the function: a local (a lambda passed in), a member of the mod, or a method of a value (a list, a text)
     let fn: any;
     if (e.f.t === 'id' && (find(sc, e.f.name) || sc.ienv?.get(e.f.name))) fn = (find(sc, e.f.name) ?? sc.ienv!.get(e.f.name))!.v;
@@ -1014,7 +1026,7 @@ export class Tr {
       case 'new': {
         const args = e.args.map(a => this.ev(a.v, sc));
         if (args.some(x => x instanceof Sym)) this.fail('a new object from a value read from the game');
-        if (e.init && e.init.length) { const items = e.init.map(x => this.ev(x, sc)); if (items.some(x => x instanceof Sym)) this.fail('a list of values read from the game'); return items; }
+        if (e.init && e.init.length) { const items = e.init.map(x => this.ev(x, sc)); if (items.some(x => x instanceof Sym && !(x.k === 'c' && x.cases.every((c: any) => typeof c.v === 'string') && typeof x.other === 'string'))) this.fail('a list of values read from the game'); return items; }
         if (/^List|^\?$/.test(e.type)) return [];
         this.fail(`a new ${e.type}`);
       }

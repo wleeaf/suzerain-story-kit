@@ -36,6 +36,9 @@ export interface Zille31 {
 export function load31(dir: string): Zille31 {
   const files: Record<string, string> = {};
   for (const f of readdirSync(dir).filter(f => f.endsWith('.cs')).sort()) files[f] = readFileSync(`${dir}/${f}`, 'utf8');
+  // Smolak's ceasefire: the towns held, joined by hand there; as Front.Join does, which the port knows (line breaks kept)
+  const byHand = /\(heldTowns\.Count == 1 \? heldTowns\[0\] : string\.Join\(", ", heldTowns\.Take\(heldTowns\.Count - 1\)\) \+(\s*)" and " \+ heldTowns\[\^1\]\)/;
+  files['SupplyNews.cs'] = (files['SupplyNews.cs'] ?? '').replace(byHand, 'Front.Join($1heldTowns)').replace('string.Join(" and ", occupied)', 'Front.Join(occupied)');
   const decls: ClassDecl[] = [];
   for (const [f, src] of Object.entries(files)) decls.push(...parseFile(src, f));
   const out: Zille31 = { talks: [], variables: [], vanilla: [], skips: [], parseSkips: parseSkipped, files, decls, interp: null as any, callSites: {} };

@@ -9,13 +9,20 @@
 // (WorldPress, PalesIncidentPress, WorldText, Vanilla.Hide*) become game text edits while a rule holds; the codex entries
 // of the war (WorldCodex) become codex entries, and the game's entries amended become text edits.
 import type { Item } from '../../editor/src/lib/model.ts';
-import { Tr, Sym, Paras, Cat, Each, and, or, not, lift, chainOf, casesOf, chainLines, piecesToParts, liveRows, type Hooks } from './csx.ts';
+import { Tr, Sym, Paras, Cat, Each, and, or, not, lift, choice, chainOf, casesOf, chainLines, piecesToParts, liveRows, type Hooks } from './csx.ts';
 import { EnumVal, TypeRef } from './interp.ts';
 import { phaseHooks, phaseKeeps, perValue, paperHooks } from './phases.ts';
 import { keptName, warFacts } from '../../editor/src/lib/types/warop.ts';
 import { units, guardOf, paras, type Slice5, type portDecrees } from './decrees.ts';
+import { fieldText } from '../../editor/src/lib/types/textedit.ts';
+import { portBooks } from './books.ts';
+import { markGuards } from './rules.ts';
+import { gameRecord } from '../../editor/src/lib/types/schema.ts';
 
 type S5 = ReturnType<typeof portDecrees>;
+
+/** A yes/no read from a rule. */
+const yes = (rule: string) => Object.assign(new Sym('b'), { e: rule });
 
 export function portPress(c: Slice5, s5: S5) {
   const { z, report, rewrite: rw } = c;
@@ -172,6 +179,40 @@ export function portPress(c: Slice5, s5: S5) {
   {
     const flagOf = (key: string) => `ZilleWar.SupNews_${key}`;
     let ok = 0, failed = 0;
+    // The price of Smolak's ceasefire: 3.1 listed in words the demands he made that the King had not met already. Here a
+    // list fact names them, and the story is told two ways: he asked for something, or for nothing new.
+    const quietPrice = (publish: any, t: Tr, o: { lines: string[] }) => {
+      const V = (n: string): string => K('SupplyWar', n), kind = V('VarCeasefireTerms'), snapped = V('VarPreSnapped');
+      const open = (pre: string) => `(${snapped} == false || ${V(pre)} == false)`;
+      const told = (asked: { kind: string; yes: string[] }, words: ((s: string) => string) | null) => {
+        const str = hooks.calls!['SupplyWar.Str'], get = hooks.calls!['Variables.GetBool'], P = hooks.calls!['SupplyNews.P'], pub = hooks.calls!['NewsWire.Publish'];
+        const deep = (v: any): any => typeof v === 'string' ? words!(v) : v instanceof Cat ? new Cat(v.segs.map(deep))
+          : v instanceof Sym && v.k === 'c' ? choice(v.cases.map((x: any) => ({ when: x.when, v: deep(x.v) })), deep(v.other)) : v;
+        const out = { lines: [] as string[] };
+        try {
+          hooks.calls!['SupplyWar.Str'] = (a, x) => a[0] === kind ? asked.kind : str(a, x);
+          hooks.calls!['Variables.GetBool'] = (a, x) => /Ceasefire_Pre/.test(String(a[0])) ? asked.yes.includes(a[0]) : get(a, x);
+          if (words) {
+            hooks.calls!['SupplyNews.P'] = (a, x) => P(a.flat().map(deep), x);
+            hooks.calls!['NewsWire.Publish'] = ([k, ...rest], x) => pub([`${k}Price`, ...rest], x);
+          }
+          t.callEffect(publish, [], out);
+        } finally { Object.assign(hooks.calls!, { 'SupplyWar.Str': str, 'Variables.GetBool': get, 'SupplyNews.P': P, 'NewsWire.Publish': pub }); }
+        return out.lines;
+      };
+      const terms: { value: string; rule: string }[] = [], src = z.files['SupplyNews.cs'] ?? '';
+      for (const [start, rule] of [['the extradition of Ricardus Toras', `${kind} == "full" && ${snapped} == true && ${V('VarPreRico')} == true`],
+        ['the closure of Rizia', `(${kind} == "full" || ${kind} == "reduced") && ${open('VarPreBan')}`], ['full civil rights for Wehzeks', `${kind} == "rights" || ${open('VarPreRights')}`]]) {
+        const value = new RegExp(`asked\\.Add\\("(${start}[^"]*)"\\)`).exec(src)?.[1];
+        if (!value) t.fail('a demand of Smolak’s not found in the source');
+        terms.push({ value: value!, rule: rw(rule) });
+      }
+      const words = own('ZilleWar.Ceasefire_AskedWords', 'String');
+      made.push(s5.add('facts', 'What Smolak asked for his ceasefire, in words', 'ZilleWar_Facts_CeasefireAsked', { facts: [{ flag: words, mode: 'list', rule: '', rows: terms, otherwise: '', value: '', join: 'and' }] }));
+      const nothing = told({ kind: 'full', yes: [snapped, V('VarPreBan'), V('VarPreRights')] }, null);
+      const price = told({ kind: 'rights', yes: [] }, x => x.replaceAll(terms[2].value, `{${words}}`));
+      o.lines.push(...chainLines([{ when: terms.map(x => `(${x.rule})`).join(' || '), lines: price }, { when: 'true', lines: nothing }]));
+    };
     const onceHook = ([key, when, publish]: any[], t: Tr) => {
       if (typeof key !== 'string') t.fail('a story named at run time');
       const flag = own(flagOf(key), 'Boolean');
@@ -180,14 +221,16 @@ export function portPress(c: Slice5, s5: S5) {
       try {
         const r = s5.attempt(`the supply war’s story “${key}”`, at('SupplyNews', 'OnStep'), () => {
           const o = { lines: [] as string[] };
-          t.callEffect(publish, [], o);
+          if (key === 'SmolakAccepted') quietPrice(publish, t, o); else t.callEffect(publish, [], o);
           return routine(`ZilleWar_Routine_SupNews_${key}`, `The papers on the supply war: ${key}`, 'step' as any, rw(rule), rw([`${flag} = true;`, ...o.lines].join('\n')));
         });
         if (r) { made.push(r); counts.routines++; ok++; } else failed++;
       } finally { t.path.push(...saved); }
       return [];
     };
-    withHooks({ 'SupplyNews.Once': onceHook }, {}, () => {
+    // the Rizian towns the Wehzek army holds, read from the war's own record of them (3.1 looked at the tiles)
+    withHooks({ 'SupplyNews.Once': onceHook, 'ZilleCampaign.CurrentOwners': () => null,
+      'ZilleCampaign.IsEnemy': ([, tile]) => { const town = (it.statics.get('ZilleData.Towns')!.v as any[]).find(x => it.member(x, 'Tile') === tile); return yes(`${it.runStatic('WarFlags', 'Occupied', [it.member(town, 'Name')])} == true`); } }, { 'ZilleData.Towns': () => it.statics.get('ZilleData.Towns')!.v }, () => {
       for (const fn of ['Rumburg', 'Lespia', 'Navy', 'Others', 'Surprises']) {
         try { tr.where = at('SupplyNews', fn); tr.changes(tr.method('SupplyNews', fn)); }
         catch (e) { skip(`the supply war’s stories (SupplyNews.${fn})`, e, at('SupplyNews', fn)); }
@@ -563,6 +606,22 @@ export function portPress(c: Slice5, s5: S5) {
     });
     if (st) made.push(st);
     const stateSym = Object.assign(new Sym('s'), { e: stateV });
+    // the winery gala: a paragraph 3.1 added only if the King drank to the soldiers
+    const toast: string = K('EarlyT4', 'VarToastSoldiers'), gala = 'SweepEarlyT5Family.WineryGossip';
+    hooks.calls![gala] = ([lucita], t) => {
+      const hook = hooks.calls![gala], get = hooks.calls!['Variables.GetBool'];
+      delete hooks.calls![gala];
+      try {
+        const told = (yes: boolean): any[] => {
+          hooks.calls!['Variables.GetBool'] = (a, x) => a[0] === toast ? yes : get(a, x);
+          return (t.callValue(t.method('SweepEarlyT5Family', 'WineryGossip'), [lucita]) as Paras).items;
+        };
+        const plain = new Set(told(false).filter(x => typeof x === 'string'));
+        return paras(told(true).map(x => typeof x === 'string' && !plain.has(x) ? choice([{ when: `${toast} == true`, v: x }], null) : x));
+      } finally { hooks.calls![gala] = hook; hooks.calls!['Variables.GetBool'] = get; }
+    };
+    // what 3.1 noted the day it printed the report ("Latch"): the text is written that day here, so it asks then
+    hooks.calls!['AuditT45.Latch'] = ([key]) => /Supplies$/.test(key) ? yes(`${rw(it.runStatic('ZilleOperation', 'CapturedVar', ['Zille']))} == true`) : tr.fail('a note of the day of a kind not met before');
     const keepP = hooks.calls!['SweepEarlyKit.P'];
     hooks.calls!['SweepEarlyKit.P'] = args => paras(args.flat().filter((x: any) => x !== '' && x != null));
     const press: any[] = [...(K('SweepEarlyKit', 'Press') ?? [])];
@@ -585,7 +644,15 @@ export function portPress(c: Slice5, s5: S5) {
           // 3.1 wrote most of them from the game's text ("o": the rest is added to it); a text it edited in place
           // (o.Replace) or wrote whole in one case and added to in another is read again from the game's text itself.
           let t: ReturnType<typeof partsOf> = null;
+          let only = when;
           try { t = partsOf(chainOf(tr.value(fn, args as any[]))); } catch (e) { if (field === 'Title') throw e; }
+          if (!t && field === 'Description') {
+            // the game's text as it is in some cases, 3.1's own in the others: the edit holds in those only
+            try {
+              const cs = casesOf(tr.value(fn, args as any[])), ours = cs.filter(x => x.v !== ORIG);
+              if (ours.length && ours.length < cs.length) { t = partsOf(ours); if (t) only = rw(and(when, or(...ours.map(x => x.when)))); }
+            } catch { /* read again from the game's text */ }
+          }
           const gameText = field === 'Description' ? (c.dx?.entities ?? []).find((e: any) => e.file === file && e.name === name)?.fields?.[`${group}.Description`] : undefined;
           if (!t && typeof gameText === 'string' && gameText) {
             t = partsOf(chainOf(tr.value(fn, [stateSym, gameText])));
@@ -593,7 +660,7 @@ export function portPress(c: Slice5, s5: S5) {
           }
           if (!t) continue;
           out.push(s5.add('textedit', `${kind === 'news' ? 'Article' : 'Report'} of the game, as it ran in a war: ${name} (${field === 'Title' ? 'title' : 'text'})`, `ZilleWar_Ran_${name}_${field}`,
-            { target: `${file}/${name}`, field: `${group}.${field}`, mode: t.append ? 'append' : 'replace', text: t.text, ...(t.assembly ? { assembly: t.assembly } : {}), when: 'shown', rule: when, expects: {} }));
+            { target: `${file}/${name}`, field: `${group}.${field}`, mode: t.append ? 'append' : 'replace', text: t.text, ...(t.assembly ? { assembly: t.assembly } : {}), when: 'shown', rule: only, expects: {} }));
         }
         if (!out.length) tr.fail('a text that comes out empty');
         return out;
@@ -606,10 +673,11 @@ export function portPress(c: Slice5, s5: S5) {
     report.handMapped.push({ what: 'the day a game article keeps', where: 'SweepEarlyKit.ApplyPress (SweepEarlyKit.cs:180)', why: '3.1 kept the war’s state the first step the item was enabled in a declared war, so an item shown before the declaration was rewritten when the war began; the port writes it the day the game first shows it, and an item shown before the declaration keeps the game’s text' });
   }
 
+  // ---------------------------------------------------------------- the bookkeeping, and the game's texts in a war (slice 10)
+  portBooks(c, s5, { withHooks, partsOf, paras, gameHas, ORIG, made,
+    gameText: (file, name, field) => { const v = fieldText(gameRecord(c.dx, `${file}/${name}`)?.fields, field); return typeof v === 'string' ? v : undefined; } });
+
   // ---------------------------------------------------------------- what this slice leaves
-  report.notConverted.push(
-    { what: 'the decision texts and the texts of decrees, policies, situations and the journal rewritten in a war game (about 150 call sites)', where: 'SweepEarlyKit.Decision, SweepMiddle.Text, SweepLateKit TextEdit',
-      why: 'they come with the vanilla reactions they belong to (slice 8)' });
   report.handMapped.push({ what: 'a story’s text as 3.1 printed it', where: 'NewsWire.Publish (NewsWire.cs:228)', why: 'an article or report whose paragraphs change with the war is a text made of parts written once, when it is published; a value 3.1 printed in a sentence (a name, a number) is shown from its memory item when the game shows the text, so it stays current' });
 
   tr.placeholders = false;
@@ -631,16 +699,5 @@ export function portPress(c: Slice5, s5: S5) {
 /** Marks a once-only block: "if … X == false … then" gets "X = true;" as its first change (X: a name with the prefix, or
  *  one of the names given). */
 export function markOnce(lines: string[], prefix: string | Set<string> = 'ZilleWar.World_Done_'): string[] {
-  const out: string[] = [];
-  const alt = typeof prefix === 'string' ? `${prefix.replace(/\./g, '\\.')}\\w+` : [...prefix].map(x => x.replace(/\./g, '\\.')).join('|') || '(?!)';
-  const re = new RegExp(`(${alt}) == false`, 'g');
-  for (const l of lines) {
-    out.push(l);
-    const m = /^(?:if|elseif) (.*) then$/.exec(l);
-    if (!m) continue;
-    // only flags the whole rule needs (joined by "and" at the top), never under "or" or "not"
-    const flags = [...m[1].matchAll(re)].map(x => x[1]).filter(f => !m[1].includes('||') && !m[1].includes(`!(${f}`));
-    for (const f of new Set(flags)) out.push(`${f} = true;`);
-  }
-  return out;
+  return markGuards(lines, typeof prefix === 'string' ? f => f.startsWith(prefix) : f => prefix.has(f));
 }
