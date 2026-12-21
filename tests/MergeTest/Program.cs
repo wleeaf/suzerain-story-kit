@@ -293,6 +293,10 @@ static class SelfTest
             FlowNodeEditCases();
             StageDirectionCases();
             RelinkOnlyCases();
+            JumpAndContinueCases();
+            ForgivingItemCases();
+            TextVersionRowCases();
+            WarSaveCases();
             ExpectCases();
             RecordOpCases();
             RecordsIndexCases();
@@ -1433,6 +1437,170 @@ static class SelfTest
         }
     }
 
+    /// <summary>Jumps an earlier edit retargeted or added, and lines that continue at another line of the game.</summary>
+    static void JumpAndContinueCases()
+    {
+        var fJ = Fingerprint.Node("FlowJump", "", "", "", "");
+        var fL1 = FpLine("0xC4", "Hello"); var fL3 = FpLine("0xC4", "Good"); var fL4 = FpLine("0xC4", "Bad"); var fL5 = FpLine("0xC4", "Bye");
+        string Target(MemDb db, string id) => Node(db, id)?["Target"]?.GetValue<string>();
+        string Gate(string id, string anchor, string fp, string node) =>
+            Edit(id, "gate", anchor, fp, $$""", "entry": "{{node}}", "nodes": [{{Cond(node, "Set.A", "\"$anchor\"", "\"$next\"")}}]""");
+        // J2 jumps to L4.
+        string Jump(string to, string fp, string rest = "") => Edit("j", "relink", "0xJ2", fJ, $$""", "from": "0xL4", "to": {"id": "{{to}}", "expect": "{{fp}}"}{{rest}}""");
+
+        Case("flow edit: a jump an edit sent elsewhere follows the edits of the line it goes to now");
+        {
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "jc-away", ("m1", EditFile(Jump("0xL3", fL3), Gate("g", "0xL4", fL4, "0xG1"))));
+            Ok(rec.Edits.All(x => x.Applied) && Target(db, "0xJ2") == "0xL3", "a rule on the line it went to before leaves it alone: " + Target(db, "0xJ2"));
+            var there = RunEditsOn(FlowGraph(), "jc-there", ("m1", EditFile(Jump("0xL3", fL3), Gate("g", "0xL3", fL3, "0xG1"))));
+            Ok(Target(there.db, "0xJ2") == "0xG1" && Target(there.db, "0xJ1") == "0xG1", "a rule on the line it goes to now is asked first, as by the jump the game sends there: " + Target(there.db, "0xJ2"));
+            var ruled = RunEditsOn(FlowGraph(), "jc-ruled", ("m1", EditFile(Jump("0xL3", fL3, """, "only": "M.War", "entry": "0xQ1" """), Gate("g", "0xL4", fL4, "0xG1"))));
+            Ok(Target(ruled.db, "0xJ2") == "0xQ1" && Outs(ruled.db, "0xQ1", 0) == "0xL3" && Outs(ruled.db, "0xQ1", 1) == "0xG1", $"retargeted only while a rule holds: {Target(ruled.db, "0xJ2")} → [{Outs(ruled.db, "0xQ1", 0)} | {Outs(ruled.db, "0xQ1", 1)}]");
+            var twice = RunEditsOn(FlowGraph(), "jc-twice", ("m1", EditFile(Gate("g1", "0xL4", fL4, "0xG1"))), ("m2", EditFile(Gate("g2", "0xL4", fL4, "0xG2"))));
+            Ok(Target(twice.db, "0xJ2") == "0xG1" && Outs(twice.db, "0xG1") == "0xG2" && Outs(twice.db, "0xG2") == "0xL4", $"two rules on one line are both asked: J2→{Target(twice.db, "0xJ2")}→{Outs(twice.db, "0xG1")}→{Outs(twice.db, "0xG2")}");
+        }
+
+        Case("flow edit: a new jump follows a later edit of the line it goes to; a failed edit leaves the jumps as they were");
+        {
+            var add = Edit("new", "insertAfter", "0xL1", fL1, """, "entry": "0xNJ", "nodes": [{"$type": "FlowJump", "Id": "0xNJ", "Target": "0xL4", "OutputPins": []}]""");
+            var (db, rec, _) = RunEditsOn(FlowGraph(), "jc-new", ("m1", EditFile(add, Gate("g", "0xL4", fL4, "0xG1"))));
+            Ok(rec.Edits.All(x => x.Applied) && Outs(db, "0xL1") == "0xNJ" && Target(db, "0xNJ") == "0xG1", "the added jump goes through the rule: " + Target(db, "0xNJ") + string.Join(" | ", rec.Edits.Select(x => x.Reason)));
+            var bad = RunEditsOn(FlowGraph(), "jc-rollback", ("m1", EditFile(
+                Edit("bad", "gate", "0xL4", fL4, $$""", "entry": "0xG9", "nodes": [{{Cond("0xG9", "Set.A", "\"$anchor\"", "\"$nowhere\"")}}]"""), Gate("g", "0xL4", fL4, "0xG1"))));
+            Ok(!bad.rec.Edits[0].Applied && bad.rec.Edits[1].Applied && Target(bad.db, "0xJ2") == "0xG1", "after a failed edit: " + Target(bad.db, "0xJ2"));
+        }
+
+        Case("conversation edit: added lines that continue at another line wait on the rule");
+        {
+            var to = $$""", "to": {"id": "0xL4", "expect": "{{fL4}}"}""";
+            string Lines(string op, string anchor, string fp, string end, string rest) => Edit("x", op, anchor, fp,
+                rest + $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.A", "\"0xN1\"", "\"$next\"")}}, {{L("0xC4", "New", end, "0xN1")}}]""");
+            var (db, rec, _) = RunEdits("jc-guard", ("m1", EditFile(Lines("insertAfter", "0xL1", fL1, "\"$to\"", to))));
+            Ok(rec.Edits[0].Applied && Outs(db, "0xN1") == "0xL4" && Outs(db, "0xG1", 1) == "0xL2", $"while it fails the game's own way on plays: {Outs(db, "0xG1", 1)}; the lines go to {Outs(db, "0xN1")}");
+            var older = RunEdits("jc-older", ("m1", EditFile(Edit("x", "insertAfter", "0xL1", fL1, to + $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "New", "\"$next\"", "0xN1")}}]"""))));
+            Ok(Outs(older.db, "0xN1") == "0xL4", "an edit exported before, whose lines end on \"$next\", still continues at the picked line: " + Outs(older.db, "0xN1"));
+
+            // L5 is the last line.
+            var last = RunEdits("jc-last", ("m1", EditFile(Lines("insertAfter", "0xL5", fL5, "\"$to\"", to))));
+            Ok(last.rec.Edits[0].Applied && Outs(last.db, "0xL5") == "0xG1" && !Node(last.db, "0xL5")!["IsExitNode"]!.GetValue<bool>() && Outs(last.db, "0xN1") == "0xL4" && !Node(last.db, "0xN1")!["IsExitNode"]!.GetValue<bool>(),
+                "after the last line they continue at the picked line: " + Outs(last.db, "0xN1"));
+            Ok(Outs(last.db, "0xG1", 1) == "" && Node(last.db, "0xG1")!["IsExitNode"]!.GetValue<bool>(), "and while the rule fails the conversation ends there, as it did");
+            var lastOlder = RunEdits("jc-lastolder", ("m1", EditFile(Edit("x", "insertAfter", "0xL5", fL5, to + $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "New", "\"$next\"", "0xN1")}}]"""))));
+            Ok(Outs(lastOlder.db, "0xN1") == "0xL4" && !Node(lastOlder.db, "0xN1")!["IsExitNode"]!.GetValue<bool>(), "an older edit there too: " + Outs(lastOlder.db, "0xN1"));
+            var lastRuled = RunEdits("jc-lastruled", ("m1", EditFile(Lines("insertAfter", "0xL5", fL5, "\"$next\"", to))));
+            Ok(Outs(lastRuled.db, "0xG1", 1) == "" && Outs(lastRuled.db, "0xN1") == "", "an older one behind a rule keeps ending there");
+        }
+
+        Case("conversation edit: a scene behind a rule");
+        {
+            const string scene = """{"$type": "FlowFragment", "Id": "0xS0", "OutputPins": [{"NextNodeIds": ["$next"]}]}, {"$type": "FlowDialogueFragment", "Id": "0xS1", "Parent": "0xS0", "IsStartNode": true, "Speaker": "0xC4", "Text": "Meanwhile", "OutputPins": []}""";
+            var (db, rec, _) = RunEdits("jc-scene", ("m1", EditFile(Edit("x", "addScene", "0xL1", fL1, $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.A", "\"0xS0\"", "\"$next\"")}}, {{scene}}]"""))));
+            Ok(rec.Edits[0].Applied && Outs(db, "0xL1") == "0xG1" && Outs(db, "0xG1") == "0xS0" && Outs(db, "0xG1", 1) == "0xL2" && Outs(db, "0xS0") == "0xL2", "plays only while the rule holds: " + rec.Edits[0].Reason);
+            var bad = RunEdits("jc-scene-bad", ("m1", EditFile(Edit("x", "addScene", "0xL1", fL1, $$""", "entry": "0xG1", "nodes": [{{Cond("0xG1", "Set.A", "\"$next\"", "\"0xS0\"")}}, {{scene}}]"""))));
+            Ok(!bad.rec.Edits[0].Applied && bad.rec.Edits[0].Reason.Contains("entry"), "a condition that doesn't lead to the scene is refused: " + bad.rec.Edits[0].Reason);
+        }
+
+        Case("conversation edit: lines that end the conversation don't make what they cut off a start");
+        {
+            var db0 = Graph();
+            db0.T["FlowDialogueFragmentData"] = db0.T["FlowDialogueFragmentData"].Replace(", \"IsStartNode\": true", "");
+            var (db, rec, _) = RunEditsOn(db0, "jc-cut", ("m1", EditFile(Edit("x", "insertAfter", "0xL1", fL1, $$""", "entry": "0xN1", "nodes": [{{L("0xC4", "The end", "", "0xN1")}}]"""))));
+            Ok(rec.Edits[0].Applied && Node(db, "0xL1")!["IsStartNode"]?.GetValue<bool>() == true && Node(db, "0xL2")!["IsStartNode"]?.GetValue<bool>() != true, "L1 is marked as the start before L2 is cut off");
+        }
+    }
+
+    /// <summary>Comments and trailing commas, which mod files may have, also inside an item, a patch and a new node.</summary>
+    static void ForgivingItemCases()
+    {
+        Case("mod files: comments and trailing commas inside an item");
+        {
+            var sm = NewStoryMods("forgive");
+            Mod(sm, "1-a", M("a"),
+                ("NewsData.json", """
+                    {"items": [ // the news
+                      {"NameInDatabase": "News_M1", /* its text */ "NewsProperties": {"Title": "t", "Tags": ["a", "b",],}, },
+                    ]}
+                    """),
+                ("ConversationData.json", """
+                    {"items": [{"NameInDatabase": "Conv_A", "$patch": true, // only the title
+                      "ConversationProperties": {"Title": "New",},}]}
+                    """),
+                ("_ConversationEdits.json", EditFile(Edit("e", "insertAfter", "0xL1", FpLine("0xC4", "Hello"),
+                    """, "entry": "0xN1", "nodes": [{"$type": "FlowDialogueFragment", "Id": "0xN1", "Speaker": "0xC4", /* new */ "Text": "New", "OutputPins": [{"NextNodeIds": ["$next",]},],}]"""))));
+            var game = Graph();
+            game.T["NewsData"] = """{"items": []}""";
+            var (db, recs, _) = Load(sm, game);
+            Ok(recs.All(r => r.Error == null && r.Problems.Count == 0), "no file is left out: " + string.Join(" | ", recs.Select(r => r.Error).Concat(recs.SelectMany(r => r.Problems)).Where(x => x != null)));
+            var news = db.T.TryGetValue("NewsData", out var nt) ? JsonNode.Parse(nt)?["items"]?[0] : null;
+            Ok(news?["NewsProperties"]?["Title"]?.GetValue<string>() == "t" && news["NewsProperties"]["Tags"]!.AsArray().Count == 2, "the new item is in the game: " + news?.ToJsonString());
+            Ok(JsonNode.Parse(db.T["ConversationData"])!["items"]![0]!["ConversationProperties"]!["Title"]!.GetValue<string>() == "New", "the patch is applied");
+            Ok(Outs(db, "0xL1") == "0xN1" && Outs(db, "0xN1") == "0xL2", "the edit's new line is in");
+        }
+    }
+
+    static void TextVersionRowCases()
+    {
+        Case("text versions: which instructions may run again whenever their text is shown");
+        {
+            string K(string s) => TextVersionRow.Keeps(s);
+            Ok(K("Variable[\"M.Text_A\"] = \"Said; \\\"well\\\" -- done\"") == "M.Text_A" && K("Variable[\"M.T\"] = \"a \" .. tostring(Variable[\"M.N\"]) .. \".\"") == "M.T", "a text version, with values of others");
+            // as the editor writes a number with separators, a text of parts, one that falls back on the game's text, one written once
+            Ok(K("Variable[\"M.T\"] = \"Up \" .. (function(n) n = math.floor(tonumber(n) or 0) local neg = n < 0 if neg then n = -n end local s = \"\" while n >= 1000 do local r = n % 1000 s = \",\" .. (r < 10 and \"00\" or (r < 100 and \"0\" or \"\")) .. tostring(r) .. s n = math.floor(n / 1000) end s = tostring(n) .. s return s end)(Variable[\"M.N\"])") == "M.T", "a formatted number");
+            Ok(K("Variable[\"M.T\"] = (function()\nlocal out, para = \"\", \"\"\nlocal function add(s, tight) if s ~= nil and s ~= \"\" then para = para .. s end end\nif Variable[\"M.A\"] == true and Variable[\"M.K\" .. 1] ~= \"x\" then add(\"a\") elseif Variable[\"M.N\"] >= 2 then add(\"b\", true) end\nfor kk = 1, 3 do k = kk if Variable[\"M.F\" .. k] == true then add(Variable[\"M.X_P\" .. k]) end end\nreturn out\nend)()") == "M.T", "a text made of parts");
+            Ok(K("Variable[\"M.T\"] = (function() local s = \"\" if s == nil or s == \"\" then return Variable[\"M.TextGame_T\"] or \"\" end return \"\\n\\n\" .. s end)()") == "M.T", "one that falls back on the game's text");
+            Ok(K("Variable[\"M.T\"] = \"x\"\nVariable[\"M.T_Written\"] = true -- written once") == "M.T", "a text written once");
+            Ok(K("Variable[\"M.T\"] = \"x\";") == "M.T" && K(" Variable[\"M.B\"] = not Variable[\"M.A\"]") == "M.B", "a \";\" at the end; a yes/no");
+            Ok(K("Variable[\"M.N\"] = Variable[\"M.N\"] + 1") == null && K("Variable[\"M.N\"] = (Variable['M.N'] or 0) + 1") == null, "a counter is left to the game");
+            Ok(K("Variable[\"M.T\"] = \"x\"\nVariable[\"M.N\"] = Variable[\"M.N\"] + 1") == null && K("Variable[\"M.T\"] = \"x\" Variable[Variable[\"M.P\"]] = true") == null, "so is one that sets something else too");
+            Ok(K("Variable[\"M.T\"] = \"x\"\nStartObjective(\"O\")") == null && K("Variable[\"M.T\"] = \"x\"; StartObjective(\"O\")") == null && K("Variable[\"M.T\"] = \"x\" if Variable[\"M.A\"] then Give() end") == null, "or does something else");
+            Ok(K("Variable[\"M.T\"] == \"x\"") == null && K("M.T = \"x\";") == null && K("") == null && K(null) == null && K("Variable[\"M.T\"] = ") == null, "what is no assignment in Lua");
+        }
+    }
+
+    static void WarSaveCases()
+    {
+        Case("war: the saves of another story keep the war's variables when a mod's war is in it");
+        {
+            MemDb Db(string packs) => new()
+            {
+                T =
+                {
+                    ["_StoryPacks"] = """
+                        {"settings": {"x": 1}, "items": [
+                          {"NameInDatabase": "StoryPack_Main", "VariableSets": ["BaseGame", "BaseGameSetup"]},
+                          {"NameInDatabase": "StoryPack_Rizia", "VariableSets": ["RiziaDLC", "RiziaDLCSetup", "StoryKit_Saved"]},
+                          {"NameInDatabase": "StoryPack_Stories_NeutralLens", "VariableSets": ["MediaStory"]}]}
+                        """,
+                    ["OperationData"] = $$"""{"items": [{"NameInDatabase": "Operation_1", "StoryPacks": ["StoryPack_Rizia"]}, {"NameInDatabase": "Mod_Op"{{packs}}}]}""",
+                }
+            };
+            string Sets(MemDb db, int pack) => string.Join(",", JsonNode.Parse(db.T["_StoryPacks"])!["items"]![pack]!["VariableSets"]!.AsArray().Select(x => x!.GetValue<string>()));
+            var lens = Db(""", "StoryPacks": ["StoryPack_Stories_NeutralLens"]""");
+            Ok(WarSaves.KeepWar(lens, new[] { "Mod_Op" }).SequenceEqual(new[] { "StoryPack_Stories_NeutralLens" }) && Sets(lens, 2) == "MediaStory,RiziaDLC,RiziaDLCSetup" && Sets(lens, 0) == "BaseGame,BaseGameSetup",
+                "The Neutral Lens's saves keep Rizia's sets; the other stories' are as they were: " + Sets(lens, 2));
+            Ok(WarSaves.KeepWar(lens, new[] { "Mod_Op" }).Count == 0 && JsonNode.Parse(lens.T["_StoryPacks"])!["settings"]!["x"]!.GetValue<int>() == 1, "once; the rest of the file is kept");
+            var every = Db("");
+            Ok(WarSaves.KeepWar(every, new[] { "Mod_Op" }).Count == 2, "an operation that names no story is in all");
+            var rizia = Db(""", "StoryPacks": ["StoryPack_Rizia"]"""); var was = rizia.T["_StoryPacks"];
+            Ok(WarSaves.KeepWar(rizia, new[] { "Mod_Op" }).Count == 0 && rizia.T["_StoryPacks"] == was && WarSaves.KeepWar(Db(""), Array.Empty<string>()).Count == 0, "a war in Rizia, or none, changes nothing");
+        }
+        Case("war: which operations keep the changes that ran once");
+        {
+            WarOpSpec Op(bool once, string code) => new() { Operation = "Mod_Op", Events = new() { new WarEvent { On = "capture", Tile = "1", To = "Player", Fragment = "F", Instruction = code, Once = once } } };
+            Ok(WarSaves.HasOnce(Op(true, "Set.A = true;")) && !WarSaves.HasOnce(Op(false, "Set.A = true;")) && !WarSaves.HasOnce(Op(true, null)) && !WarSaves.HasOnce(new WarOpSpec()), "only one with changes that happen once (a scene that opens once is the game's to keep)");
+        }
+        Case("saves: moddingkit/active.json belongs to the active save it was written with");
+        {
+            var dir = Path.Combine(_root, "active"); Directory.CreateDirectory(dir);
+            string a = Path.Combine(dir, "active.json"), s = Path.Combine(dir, "save"); File.WriteAllText(a, "{}"); File.WriteAllText(s, "");
+            var t = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(a, t); File.SetLastWriteTimeUtc(s, t.AddSeconds(3));
+            Ok(SaveImportKit.WrittenTogether(a, s), "seconds apart");
+            File.SetLastWriteTimeUtc(s, t.AddDays(20));
+            Ok(!SaveImportKit.WrittenTogether(a, s), "weeks apart: another game's");
+        }
+    }
+
     static void ExpectCases()
     {
         static MemDb Db()
@@ -2123,6 +2291,21 @@ static class SelfTest
                 "a phase opening on a board handed over without events runs the changes of the tiles that changed sides, never a scene: " +
                 string.Join(" | ", reopen.Select(c => $"{c.Tile}>{c.To}")));
             Ok(WarKit.ReopenChanges(capEvents, new HashSet<string> { "52", "9" }, new HashSet<string> { "52", "9" }).Count == 0, "the same board runs nothing");
+            // "Only once": the first time a tile is taken, kept as text in the save; the others every time.
+            {
+                string ran = "";
+                WarEvent Cap(string to, bool once, string code = "Set.Fort += 1;", string when = "") => new() { On = "capture", Tile = "52", To = to, Instruction = code, When = when, Once = once };
+                Ok(WarKit.Due(Cap("Player", true), ref ran) && ran.StartsWith("52+") && !WarKit.Due(Cap("Player", true), ref ran), "due the first time only: " + ran);
+                var loaded = string.Concat(ran);
+                Ok(!WarKit.Due(Cap("Player", true), ref loaded) && loaded == ran, "and not again after a load");
+                Ok(WarKit.Due(Cap("Enemy", true), ref ran) && WarKit.Due(Cap("Player", true, "Set.Other = true;"), ref ran) && WarKit.Due(Cap("Player", true, when: "Set.A"), ref ran) && ran.Split(',').Length == 4,
+                    "the other side, other changes and another rule are events of their own: " + ran);
+                var before = ran;
+                Ok(WarKit.Due(Cap("Player", false), ref ran) && WarKit.Due(Cap("Player", false), ref ran) && ran == before, "one that may happen again always does, and is not kept");
+                Ok(WarKit.Due(Cap("Player", true), ref before) == false && !before.Contains('"') && !before.Contains('\\'), "the list is plain text");
+                string unset = null;
+                Ok(WarKit.Due(Cap("Player", true), ref unset) && unset.Length > 0, "a save without the list");
+            }
 
             // A strip of land 1-2-3-4-5-6 with sea S1 off 5 and 6: the player holds 1 and 2, the enemy the rest; a city on 6.
             WarKit.BoardTile T(string n, string owner, string unit, params string[] nb) => new() { Name = n, Owner = owner, Sea = n.StartsWith("S"), Unit = unit, Neighbours = nb.ToList() };
@@ -3057,6 +3240,14 @@ static class SelfTest
             Ok(RightToLeft.ForTmp("ب Grand Wiseman ب") == "ب namesiW dnarG ب", "a Latin name (two words) is one run");
             Ok(RightToLeft.ForTmp("ب <color=#fff>12</color>") == "ب <color=#fff>21</color>", "tags are not turned");
             Ok(RightToLeft.ForTmp("ab\ncd ب") == "ba\ndc ب", "runs end at a line break");
+            // Arabic and Persian digits read left to right too; each number is a run of its own, with the marks inside it.
+            string An(string latin) => string.Concat(latin.Select(ch => ch is >= '0' and <= '9' ? (char)(0x0660 + ch - '0') : ch));
+            string Fa(string latin) => string.Concat(latin.Select(ch => ch is >= '0' and <= '9' ? (char)(0x06F0 + ch - '0') : ch));
+            Ok(RightToLeft.ForTmp("ب " + An("1954") + " ب") == "ب " + An("4591") + " ب", "a year in Arabic digits");
+            Ok(RightToLeft.ForTmp("ب " + Fa("120") + ")") == "ب " + Fa("021") + "(", "a number in Persian digits, the bracket after it mirrored");
+            Ok(RightToLeft.ForTmp(An("12/3/1954") + " ب") == An("4591/3/21") + " ب" && RightToLeft.ForTmp(An("1\u066C500\u066B25")) == An("52\u066B005\u066C1"), "a date and a number with its marks are one run");
+            Ok(RightToLeft.ForTmp(An("12") + ", " + An("34") + ".") == An("21") + ", " + An("43") + ".", "two numbers are two runs, in the order written");
+            Ok(RightToLeft.ForTmp("Act " + An("12")) == "tcA " + An("21"), "a Latin run ends at an Arabic number");
             Ok(RightToLeft.Prepare("Options (2)") == "Options (2)", "a text without right-to-left letters is left alone");
             Ok(RightToLeft.Has("xﻻ") && !RightToLeft.Has("Résolution"), "which texts have right-to-left letters");
         }

@@ -20,6 +20,8 @@
     <Compile Include="../../runtime/ConversationEdits.cs" />
     <Compile Include="../../runtime/WarKit.cs" />
     <Compile Include="../../runtime/WarSettleKit.cs" />
+    <Compile Include="../../runtime/WarSaves.cs" />
+    <Compile Include="../../runtime/TextVersionRow.cs" />
     <Compile Include="../../runtime/WarMapKit.cs" />
     <Compile Include="../../runtime/KitFiles.cs" />
     <Compile Include="../../runtime/WarIndex.cs" />
