@@ -18,7 +18,7 @@
   import { MUSIC_KEEP, MUSIC_SILENCE, MUSIC_USUAL, conversationTrack, trackName, usualMusic } from '../lib/music.ts';
   import { audioOptions } from '../lib/audio.ts';
   import { conversationKinds, isNarration, joinHeading, kindLabel, splitHeading } from '../lib/kinds.ts';
-  import { locate, speakerOptions, type Sel } from '../lib/convtable.ts';
+  import { lineNumbers, locate, sectionOrder, speakerOptions, type Sel } from '../lib/convtable.ts';
   import { ALT } from '../lib/clip.svelte.ts';
 
   let { conv = $bindable(), index = -1 }: { conv: Conversation; index?: number } = $props();
@@ -93,6 +93,18 @@
     eachBlock([conv.body, ...conv.sections.map(s => s.body)], b => { if (b.t === 'goto') m.set(b.to, (m.get(b.to) ?? 0) + 1); });
     return m;
   });
+  /** The sections in the order a reader meets them, and every line's number over the script and them. */
+  const order = $derived(sectionOrder(conv.body, conv.sections));
+  const nums = $derived(lineNumbers([conv.body, ...order.map(i => conv.sections[i].body)]));
+  /** A "Continue at" clicked: its section, scrolled to and marked for a moment. */
+  let flash = $state('');
+  function jump(id: string) {
+    flash = id;
+    const el = document.getElementById(`${uid}-sec-${id}`);
+    // the window scrolls (scrollIntoView would also shift the page's fixed frame)
+    if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - innerHeight / 4, behavior: 'smooth' });
+    setTimeout(() => { if (flash === id) flash = ''; }, 1600);
+  }
   function addSection() {
     let n = conv.sections.length + 1;
     while (conv.sections.some(s => s.name === `Section ${n}`)) n++;
@@ -164,18 +176,18 @@
               : 'It plays no music of its own: the map’s music goes on, as before it opened.'}</small>
           </div>
         </div>
-        <LineTable bind:blocks={conv.body} {sel} {speakers} sections={conv.sections} {headings} inline={wide ? undefined : inspector} />
+        <LineTable bind:blocks={conv.body} {sel} {speakers} sections={conv.sections} {headings} inline={wide ? undefined : inspector} {nums} onjump={jump} />
 
         <section class="secs" aria-label="Shared sections">
-          {#each conv.sections as s, si (s.id)}
+          {#each order.map(i => [conv.sections[i], i] as const) as [s, si] (s.id)}
             {@const n = uses.get(s.id) ?? 0}
-            <div class="sechead">
-              <span class="sno">S{si + 1}</span>
-              <input bind:value={s.name} aria-label="Name of section {si + 1}" placeholder="Name of the section" />
-              <small>{n === 0 ? 'nothing continues here' : `${n} step${n === 1 ? '' : 's'} continue${n === 1 ? 's' : ''} here`}</small>
-              <button class="tb" title="Delete this section" aria-label="Delete section {si + 1}" onclick={() => removeSection(si)}>×</button>
+            <div class="sechead" class:flash={flash === s.id} id="{uid}-sec-{s.id}">
+              <span class="sno" aria-hidden="true">§</span>
+              <input bind:value={s.name} aria-label="Name of the section" placeholder="Name of the section" />
+              <small>{n === 0 ? 'Nothing continues here yet' : `${n} “Continue at” step${n === 1 ? '' : 's'} lead${n === 1 ? 's' : ''} here`}</small>
+              <button class="tb" title="Delete this section" aria-label="Delete the section {s.name}" onclick={() => removeSection(si)}>×</button>
             </div>
-            <LineTable bind:blocks={s.body} prefix="S{si + 1}." {sel} {speakers} sections={conv.sections} {headings} inline={wide ? undefined : inspector} empty="This section is empty." />
+            <LineTable bind:blocks={s.body} {sel} {speakers} sections={conv.sections} {headings} inline={wide ? undefined : inspector} empty="This section is empty." {nums} onjump={jump} />
           {/each}
           <div class="secadd">
             <button class="small" onclick={addSection}>+ Add a shared section</button>
@@ -235,7 +247,7 @@
         </div>
         {#if side === 'sel'}
           {#if found}{@render inspector()}
-          {:else}<p class="none">Click a line or a choice in the table to edit it here. <b>↑</b> and <b>↓</b> move through the rows; <b>{ALT}↑</b> and <b>{ALT}↓</b> move the selected step up and down.</p>{/if}
+          {:else}<p class="none">Click a line in the script and write in it, right there. <b>Enter</b> starts the next line. Click a choice, a test or a change to set it up here.<br /><b>↑</b> and <b>↓</b> move through the rows; <b>{ALT}↑</b> and <b>{ALT}↓</b> move the selected step up and down.</p>{/if}
         {:else}
           {@render tryIt()}
         {/if}
@@ -270,6 +282,8 @@
   .sechead { display: flex; align-items: center; gap: 10px; padding: 14px 24px 4px 14px; border-top: 1px solid var(--line); }
   .sno { width: 34px; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; flex: none; }
   .sechead input { max-width: 20rem; font-weight: 500; }
+  .sechead { transition: background .4s; }
+  .sechead.flash { background: var(--accent-soft); }
   .sechead small { color: var(--muted); }
   .secadd { display: flex; align-items: center; gap: 12px; padding: 14px 24px 0 56px; border-top: 1px solid var(--line-2); }
   .secadd small { color: var(--muted); font-size: .9rem; }

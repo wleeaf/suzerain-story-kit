@@ -8,7 +8,6 @@
   // "only if", a change, a "continue at", an end), with its tools (move up and down, delete). Beside the table on a wide
   // screen, under the selected row on a narrow one.
   import { tick, untrack } from 'svelte';
-  import Typeahead from '../Typeahead.svelte';
   import RuleEditor from '../RuleEditor.svelte';
   import ChangeEditor from '../ChangeEditor.svelte';
   import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../../lib/model.ts';
@@ -32,8 +31,8 @@
   $effect(() => {
     const want = sel.focus;
     // a new line whose speaker is known (the one above it) starts with what they say; else the first field
-    if (want > answered) { answered = want; tick().then(() => untrack(() => ((b.t === 'line' && b.speaker ? box?.querySelector<HTMLElement>('textarea') : null)
-      ?? box?.querySelector<HTMLElement>('input:not([type=checkbox]), textarea, select'))?.focus())); }
+    // a line and an answer are written in their row of the table (LineTable), which takes the cursor itself
+    if (want > answered) { answered = want; if (b.t !== 'line' && !o) tick().then(() => untrack(() => box?.querySelector<HTMLElement>('input:not([type=checkbox]), textarea, select')?.focus())); }
   });
 
   /** The selected row in the table (a step, or an option of a choice). */
@@ -99,6 +98,8 @@
     }
     const row = (e.target as HTMLElement | null)?.closest?.('[data-row]');
     if (!row || row.getAttribute('data-row') !== rowKey()) return;
+    // in a row's text field (a line's words, an answer's button text), keys edit the text
+    if ((e.target as HTMLElement).matches?.('input, textarea, select, [contenteditable]')) return;
     const cmd = mac ? e.metaKey : e.ctrlKey, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (e.altKey && !cmd && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) { e.preventDefault(); move(key === 'ArrowUp' ? -1 : 1, true); }
     else if (cmd && !e.altKey && !e.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
@@ -158,14 +159,14 @@
 
 <div class="insp" class:inline bind:this={box}>
   {#if o && b.t === 'choice'}
-    <div class="ih"><b>Option {LETTER(k)}</b><span class="num">choice {f.num}</span>
+    <div class="ih"><b>Option {LETTER(k)}</b>
       <span class="tools"><button class="tb" onclick={() => (sel.opt = '')}>All options</button>
         <button class="tb del" title="Delete this option (Delete on its row)" onclick={() => removeOption(k)}>Delete</button></span></div>
     <div class="bar" role="toolbar" aria-label="This option">
       <button class="tb" title="Move this option up in the menu ({ALT}↑ on its row)" aria-label="Move up" onclick={() => move(-1)} disabled={k === 0}>↑ Up</button>
       <button class="tb" title="Move this option down in the menu ({ALT}↓ on its row)" aria-label="Move down" onclick={() => move(1)} disabled={k === b.options.length - 1}>↓ Down</button>
     </div>
-    <label class="f"><span>What the player can choose</span><input bind:value={o.menu} placeholder="e.g. “Freeze the pensions for one year.”" /></label>
+    <p class="note">Write the option in its row of the script. Here: what it changes, and when it is offered.</p>
     <div class="f"><span>When picked, change memory</span><ChangeEditor bind:value={o.effects} /></div>
     <details class="more-options" open={untrack(() => !!(o.text || o.cond || o.action || o.once || o.leave))}>
       <summary>More options</summary>
@@ -178,7 +179,7 @@
     {@render adds(o.body, 'If picked, then')}
     <p class="note">What follows this option is in the table, under it. {b.repeat ? 'After it, the player comes back to the menu.' : 'After it, the conversation goes on with the steps below the choice.'}</p>
   {:else}
-    <div class="ih"><b>{KIND_NAMES[b.t]}</b><span class="num">{f.num}</span>
+    <div class="ih"><b>{KIND_NAMES[b.t]}</b>
       <span class="tools"><button class="tb del" title="Delete this step (Delete on its row)" onclick={() => remove()}>Delete</button></span></div>
     <div class="bar" role="toolbar" aria-label="This step">
       <button class="tb" title={f.i === 0 && f.outer?.length ? `Move up, out of what holds it (${ALT}↑ on its row)` : `Move up (${ALT}↑ on its row)`} aria-label="Move up" onclick={() => move(-1)} disabled={!canMove(f, -1)}>↑ Up</button>
@@ -190,10 +191,7 @@
     {#if clip.b}<p class="clip">Ready to paste: {stepLabel(clip.b)}. Use <b>Paste</b> where steps are added, or {CMD}V on a row to put it under that row. <button class="tb" onclick={clearClip}>Forget it</button></p>{/if}
 
     {#if b.t === 'line'}
-      <div class="f"><span>Who speaks</span><Typeahead bind:value={b.speaker} options={speakers} placeholder="Who speaks?" /></div>
-      <label class="f"><span>{headings !== undefined ? 'What happens, told as prose' : 'What they say'}</span>
-        <textarea bind:value={b.text} rows={Math.max(3, Math.ceil(b.text.length / 42))} placeholder={headings !== undefined ? 'What happens, told as prose' : 'What do they say?'}></textarea>
-        <small class="keys">{CMD}Enter: a new line under this one</small></label>
+      <p class="note">Write the line in its row of the script: who speaks, and what they {headings !== undefined ? 'tell' : 'say'}. <b>Enter</b> there starts the next line.</p>
       {#if headings !== undefined && b.speaker !== mine}
         {@const [hp, hs] = splitHeading(b.menu ?? '')}
         {@const [dp, ds] = splitHeading(headings)}
@@ -259,7 +257,6 @@
   .insp.inline { padding: 12px; }
   .ih { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
   .ih b { font-weight: 600; }
-  .num { color: var(--muted); font-variant-numeric: tabular-nums; }
   .tools { margin-left: auto; display: flex; gap: 2px; }
   .bar { display: flex; flex-wrap: wrap; gap: 3px; margin-top: -6px; }
   .bar .tb { border: 1px solid var(--line); color: var(--text-2); padding: 0 6px; }
@@ -272,8 +269,6 @@
   .f { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
   .f > span { color: var(--muted); font-size: .9rem; }
   .f > small { color: var(--muted); font-size: .9rem; }
-  label.f > small { font-size: .85rem; }
-  @media (pointer: coarse) { .keys { display: none; } }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .chk { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); cursor: pointer; line-height: 1.4; }
   .chk input { margin-top: 2px; }

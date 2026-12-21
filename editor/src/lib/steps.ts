@@ -138,3 +138,35 @@ export function flat(list: Block[]): { id: string; opt: string }[] {
   walk(list);
   return out;
 }
+
+/** The lines of a script numbered 1, 2, 3… in reading order (an option's steps under it, "then" before "otherwise"),
+ *  over the lists given in the order they are shown (the script, then its sections). */
+export function lineNumbers(lists: Block[][]): Map<string, number> {
+  const m = new Map<string, number>();
+  let n = 0;
+  const walk = (bs: Block[]) => { for (const b of bs) {
+    if (b.t === 'line') m.set(b.id, ++n);
+    else if (b.t === 'choice') for (const o of b.options) walk(o.body);
+    else if (b.t === 'if') { walk(b.then); walk(b.else); }
+  } };
+  for (const l of lists) walk(l);
+  return m;
+}
+
+/** The sections in the order a reader meets them: those the script continues at first, in the order it does, then
+ *  those they continue at, and last the ones nothing continues at. Gives indexes into `sections`. */
+export function sectionOrder(body: Block[], sections: Section[]): number[] {
+  const out: number[] = [];
+  const seen = new Set<string>();
+  const walk = (bs: Block[]) => { for (const b of bs) {
+    if (b.t === 'goto' && b.expect === undefined && !seen.has(b.to)) {
+      const i = sections.findIndex(s => s.id === b.to);
+      if (i >= 0) { seen.add(b.to); out.push(i); }
+    } else if (b.t === 'choice') for (const o of b.options) walk(o.body);
+    else if (b.t === 'if') { walk(b.then); walk(b.else); }
+  } };
+  walk(body);
+  for (let k = 0; k < out.length; k++) walk(sections[out[k]].body);
+  sections.forEach((s, i) => { if (!seen.has(s.id)) out.push(i); });
+  return out;
+}

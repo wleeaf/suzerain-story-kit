@@ -23,7 +23,18 @@ export function changeText(src: string): string {
   const r = describeChanges(src, c => c.act
     ? `${ACTIONS.find(a => a.id === c.act)?.label ?? CUES.find(a => a.id === c.act)?.label ?? c.act}${c.v ? ` “${c.v}”` : ''}`
     : `${friendly(c.v)} ${c.op === 'set' ? '→ ' : c.op === 'add' ? '+' : '−'}${c.val.replace(/^"|"$/g, '').replace(/^true$/, 'yes').replace(/^false$/, 'no')}`, friendly, callLabel);
-  return r ? r.join(' · ') : src.trim().replace(/\s*\n\s*/g, ' ');
+  return r ? r.join(' · ') : plainChanges(src);
+}
+/** Code the change editor can't read, still in plain words where it can: "Call Asked 1 → no · Call Count +1 ·
+ *  PlayMusic("R_Sunrise")". */
+function plainChanges(src: string): string {
+  const parts = src.split(/;|\n/).map(s => s.trim()).filter(Boolean).map(s => {
+    const m = s.match(/^([A-Za-z_][\w.]*)\s*(\+=|-=|=)\s*([\s\S]+)$/);
+    if (!m) return s;
+    const v = m[3].trim().replace(/^"(.*)"$/, '“$1”').replace(/^true$/, 'yes').replace(/^false$/, 'no');
+    return `${friendly(m[1])} ${m[2] === '=' ? '→ ' : m[2] === '+=' ? '+' : '−'}${v}`;
+  });
+  return parts.join(' · ');
 }
 
 export interface SpeakerOption { value: string; label: string; detail?: string; common?: boolean; groups?: Record<string, string[]> }
