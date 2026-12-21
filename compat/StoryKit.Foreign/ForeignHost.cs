@@ -176,11 +176,16 @@ public static class ForeignHost
         return m == null ? null : new ForeignContext(null, m, a);
     }
 
+    /// <summary>From the runtime: called on the way into and out of a mod's code, to give the mod's <c>await</c>s a way
+    /// back to the main thread behind its fence (StoryKit.MainThread). Enter's result goes to Leave.</summary>
+    internal static Func<Fence, object> EnterAsync = null;
+    internal static Action<object> LeaveAsync = null;
+
     /// <summary>Makes <paramref name="fence"/>'s mod the current one; returns what to hand back to <see cref="Leave"/>.
     /// The stand-in loaders do this around each call into a mod (Fence.Run does it).</summary>
     public static object Enter(Fence fence, string where)
     {
-        var outer = (_current, _currentWhere);
+        var outer = (_current, _currentWhere, fence == null ? null : EnterAsync?.Invoke(fence));
         _current = fence?.Context;
         _currentWhere = where;
         if (_current != null) _current.Where = where;
@@ -189,9 +194,10 @@ public static class ForeignHost
 
     public static void Leave(object outer)
     {
-        if (outer is not ValueTuple<ForeignContext, string> o) { _current = null; _currentWhere = null; return; }
+        if (outer is not ValueTuple<ForeignContext, string, object> o) { _current = null; _currentWhere = null; return; }
         _current = o.Item1;
         _currentWhere = o.Item2;
+        if (o.Item3 != null) LeaveAsync?.Invoke(o.Item3);
         if (_current != null) _current.Where = o.Item2;
     }
 

@@ -68,6 +68,11 @@ static class CodeMods
         StoryKit.KitCore.OnDisabled = (o, where, msg) =>
         {
             if (Foreign.TryGetValue(o, out var asm))
+        // What mods go on with after an await comes back to this thread, the game's (Pump), behind their fences.
+        MainThread.Error = s => Plugin.Log.Error("Story code: " + s);
+        MainThread.Attach(KitCore.Ambient);
+        StoryKit.Foreign.ForeignHost.EnterAsync = f => MainThread.Enter((ModContext)(f.Async ??= new ModContext(run => f.Run(KitCore.AfterAwait, run), () => f.Off)));
+        StoryKit.Foreign.ForeignHost.LeaveAsync = MainThread.Leave;
             {
                 // A foreign mod's API calls failed too often: its fence switches the whole mod off.
                 StoryKit.Foreign.ForeignHost.FenceOf(asm)?.SwitchOff($"its Story Kit calls failed in {where} ({msg})");
@@ -142,7 +147,10 @@ static class CodeMods
         _started = true;
         try
         {
-            if (_building != null && !_building.Wait(TimeSpan.FromMinutes(3)))
+            // In short waits, each a sign that it is the kit that waits, not a mod for its own async code (MainThread).
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (_building != null && !_building.Wait(MainThread.StuckMs / 4) && sw.Elapsed < TimeSpan.FromMinutes(3)) MainThread.Beat();
+            if (_building is { IsCompleted: false })
                 Plugin.Log.Error("Story code: compiling the mods' code took over 3 minutes; mods whose code isn't ready run without it.");
         }
         catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
@@ -238,8 +246,7 @@ static class CodeMods
         {
             if (e.Owner.Disabled) break;
             // A Start that throws leaves the mod half set up: its code goes off at once.
-            try { c.Start(); }
-            catch (Exception x) { e.Owner.Fail(x, $"{c.GetType().Name}.Start", fatal: true); }
+            StoryKit.KitCore.Guard(e.Owner, $"{c.GetType().Name}.Start", c.Start, fatal: true);
         }
         if (e.Owner.Disabled) return;
         Plugin.Log.Msg($"{m.Id}: {e.Codes.Count} code class(es) started: {string.Join(", ", e.Codes.Select(c => c.GetType().Name))}.");
@@ -263,6 +270,7 @@ static class CodeMods
     {
         if (!_started) return;
         Game.FireQuitting();
+        MainThread.Pump();   // no frame comes after this one
         Settings.FlushAll();
     }
 

@@ -161,6 +161,7 @@ sealed class GameBridge : IGame, IFragments, IInput
             if (f.Owner != null) f.Owner.Fail(e, $"the script function {f.Name}");
             else Plugin.Log.Error($"{f.Name}: {e.Message}");
             return DynValue.Nil;
+        var outer = MainThread.Enter(f.Owner?.Context);
         }
         return result switch
         {
@@ -173,6 +174,7 @@ sealed class GameBridge : IGame, IFragments, IInput
     }
 
     static object FromLua(DynValue v)
+        finally { MainThread.Leave(outer); }
     {
         if (v == null) return null;
         return v.Type switch

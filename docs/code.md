@@ -57,6 +57,16 @@ it where the game is: `dotnet build -p:GameDir="<the Suzerain folder>"`.
 - **Fenced.** Every call into a mod's code is caught. An exception is logged with the mod's name and where it happened;
   after 5, or one in `Start`, the mod's code is switched off for the session. The game and other mods go on. The mod's
   Harmony patches are fenced too (see [Past the API](#past-the-api)).
+- **`await` works.** What follows an `await` runs on the game's main thread, in one of the next frames, so it may use
+  the API and the game's code; an exception there, in an `async void` handler too, is caught and counted like any other.
+  Three things to know:
+  - Await a task rather than block on it (`.Result`, `.Wait()`): blocking stops the game while it lasts, and the rest of
+    the awaited method then runs on another thread, where the game's code can't be used.
+  - The kit can't catch what runs outside its calls: a `System.Threading.Timer` or `System.Timers.Timer` callback, a
+    `Thread` of your own, a `ThreadPool` item, or an `async void` method started inside `Task.Run`. An exception that
+    escapes one of those closes the game, as in any .NET program: put a `try`/`catch` around its whole body. For
+    something regular, count time in `Update` or loop over `await Task.Delay(...)` instead.
+  - An exception in a `Task` that nothing awaits isn't logged. Await it, or make the handler `async void`.
 - **Classes.** Every non-abstract class that derives from `StoryCode` (with a constructor without parameters) is made
   once, in file order, and gets `Start()` when the game has loaded its database, then `Update()` every frame.
 
@@ -214,7 +224,7 @@ if (Settings.Bool("zoom", true, "Zoom out further"))
 
 DLLs in `code/` are referenced when the mod compiles and loaded with it (a NuGet library the mod needs, say). A DLL in
 `code/` may also be the mod's code itself, built elsewhere against `StoryKit.Api.dll`: its `StoryCode` classes run the
-same way.
+same way. The game holds one version of a library: when two mods bring different ones, the highest is loaded for both.
 
 ## mod.json
 

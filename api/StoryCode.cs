@@ -17,7 +17,8 @@ namespace StoryKit;
 /// }
 /// </code>
 /// Everything a mod's code does is fenced: an exception is caught, logged with the mod's name and file, and after a few
-/// the mod's code is switched off; the game and the other mods go on.
+/// the mod's code is switched off; the game and the other mods go on. What follows an <c>await</c> runs on the game's main
+/// thread, fenced the same; a timer's callback or a thread of the mod's own is not (docs/code.md, "How it runs").
 /// </summary>
 public abstract class StoryCode
 {

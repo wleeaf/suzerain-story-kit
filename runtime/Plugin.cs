@@ -119,6 +119,7 @@ public static class Plugin
         if (Playtest.Bare) { if (Playtest.Armed) Playtest.Update(); return; }
         AudioBridge.Update();
         ForcedDecisions.Update();
+        StoryKit.MainThread.Pump();
         CodeMods.Update();
         ForeignMods.Update();
         MapPaintBridge.Update();

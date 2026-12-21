@@ -113,6 +113,11 @@ removed. The main menu's label counts the mods that run ("2 other mods") and, on
 `StoryMods/load-report.json` lists each one under `otherMods` with its file, whether it runs, why not, and what it
 refers to that the game doesn't have.
 
+What follows an `await` in a mod runs on the game's main thread, behind the same fence, so an exception in an `async void`
+method doesn't close the game (under the original loaders it does). A mod that blocks on a task (`.Result`) still gets
+it. A timer's callback, a thread of the mod's own and an `async void` method started inside `Task.Run` can't be fenced.
+A BepInEx plugin that needs another plugin (a hard `BepInDependency`) runs only if that one is running.
+
 A Harmony patch that fails to apply is taken back whole, even when the mod catches the error itself: the method keeps
 the patches it had, the mod's log says which patch went, and other mods (and the kit) can still patch that method.
 On its own, HarmonyX would keep the broken patch in its record of the method, and every later patch of it would fail.
