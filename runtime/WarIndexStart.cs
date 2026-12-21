@@ -165,12 +165,15 @@ static class WarIndexStart
         int withShapes = shapes.Count;
         var path = Path.Combine(Plugin.ModsDir, WarIndex.FileName);
         double mainMs = _mainMs, worstMs = _worstMs; var worstStep = _worstStep;
+        // What the log says of the game's objects is worked out here: the worker thread must not touch them.
+        int operations = ops.Select(o => o.operationNameInDatabase).Distinct().Count(), unitCount = unitList.Count, objectiveCount = objectives.Count;
+        var settings = cfg != null ? "found" : "MISSING";
         long loadMs = _clock.ElapsedMilliseconds;
         _write = Task.Run(() =>
         {
             Files.WriteAtomic(path, doc.ToJsonString(Files.Json));
-            Plugin.Log.Msg($"War index written at start from the game's assets: {expected} tiles ({withShapes} with outlines), {unitList.Count} unit types, "
-                + $"{objectives.Count} objectives, {ops.Select(o => o.operationNameInDatabase).Distinct().Count()} operations, settings {(cfg != null ? "found" : "MISSING")}; "
+            Plugin.Log.Msg($"War index written at start from the game's assets: {expected} tiles ({withShapes} with outlines), {unitCount} unit types, "
+                + $"{objectiveCount} objectives, {operations} operations, settings {settings}; "
                 + $"{loadMs} ms from the first load, {mainMs:0} ms of it on the main thread over several frames (the longest {worstMs:0} ms, {worstStep}): {path}");
         });
         _state = State.Writing;
@@ -178,7 +181,8 @@ static class WarIndexStart
 
     static void Finish()
     {
-        foreach (var (_, h) in _textures) if (h.IsValid()) Addressables.Release(h);
+        // (the ones before _next were released as their masks were read)
+        for (int i = _next; i < _textures.Count; i++) if (_textures[i].h.IsValid()) Addressables.Release(_textures[i].h);
         foreach (var h in _assets) if (h.IsValid()) Addressables.Release(h);
         if (_map.IsValid()) Addressables.Release(_map);
         if (_war.IsValid()) Addressables.Release(_war);

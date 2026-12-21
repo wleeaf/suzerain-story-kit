@@ -54,7 +54,7 @@ static class KeepsakeCard
         var it = room.inspectedCollectionItem;
         if (it?.modelTransform == null || it.meshRenderer == null) return;
 
-        var (mat, aspect, mesh, extent) = Card(item, _restMaterial ?? it.meshRenderer.sharedMaterial);
+        var (mat, aspect, mesh, extent) = Card(item, _restMaterial != null ? _restMaterial : it.meshRenderer.sharedMaterial);   // (not ??: Unity's own null check, as a material goes with its scene)
         if (!_data.TryGetValue(name, out var data) || data == null)
         {
             data = ScriptableObject.CreateInstance<SceneCollectionItemData>();
