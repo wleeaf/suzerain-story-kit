@@ -767,6 +767,9 @@ static class WarBridge
         // A game operation a mod rebalanced: the game's own, as the game made it.
         if (mgr?.operations != null) foreach (var o in mgr.operations) if (o?.warOperationData is WarOperationData w)
             ops.Add(Ours(o) && Kit.Operations.TryGetValue(w.operationNameInDatabase ?? "", out var ks) && ks.OverGame ? GameOp(null, w.operationNameInDatabase, out _) ?? w : w);
+        // In a story the kit laid the war table out for (WarStage), the game's operations are kept aside, not in the list.
+        var listed = new HashSet<string>(ops.Select(w => w.operationNameInDatabase ?? ""), StringComparer.Ordinal);
+        foreach (var (name, g) in _gameOps) if (g.data != null && listed.Add(name)) ops.Add(g.data);
         return Compose(stamp, "game", tiles, t => TileTexture(t), old, units, objectives, ops, Config(mgr), _saved);
     }
 
@@ -970,6 +973,12 @@ static class WarPhaseSetup
         catch (Exception e) { Plugin.Log.Error("War: building the operation failed; the game goes on with what it has. " + e); }
         try { WarMapBridge.BeforeTiles(); }
         catch (Exception e) { Plugin.Log.Error("War map: building the map failed; the game goes on with the Pales map. " + e); }
+    }
+    /// <summary>The game's own setup failed (the trampoline would only say that it did): what failed, and where.</summary>
+    static Exception Finalizer(Exception __exception, WarFlowManager._SetupWarFragmentCoroutine_d__65 __instance)
+    {
+        if (__exception != null) Plugin.Log.Error($"War: the game's war phase setup failed (step {__instance?.__1__state}): {__exception}");
+        return __exception;
     }
 }
 

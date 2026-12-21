@@ -102,6 +102,7 @@ static class PlaytestProbe
         Part("hud", HudPart);
         Part("texts", Texts);
         Part("fragments", Fragments);
+        Part("scene", ScenePart);
         Part("war", War);
         Part("gates", Gates);
         Part("mapPaints", () => { var o = new JsonObject(); foreach (var (k, v) in MapPaintBridge.Shown) o[k] = v; return o; });
@@ -517,6 +518,58 @@ static class PlaytestProbe
                 $"{(mr != null && mat == null ? ", no material" : "")}; unit type's mesh {(um == null ? "none" : um.name)}";
         }
         catch (Exception e) { return "? " + e.Message; }
+    }
+
+    /// <summary>The game scene's setup for wars: its scene, the map configurations it can switch to, and which war
+    /// managers and war panels exist (the stories' scenes differ: only Rizia's was built with a war table).</summary>
+    static JsonNode ScenePart()
+    {
+        var mgr = Managers.Instance;
+        var o = new JsonObject();
+        var sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        o["scene"] = sc.name;
+        o["kitWarTable"] = WarStage.Added;
+        var maps = new JsonArray();
+        try
+        {
+            var l = mgr?.SceneSettings?.MapConfigurations;
+            if (l != null) foreach (var m in l) if (m != null) maps.Add($"{m.name}: {m.mapType}, asset {m.mapAssetReference?.AssetGUID}, bounds centre {m.bounds.center.x:0.###} {m.bounds.center.y:0.###} {m.bounds.center.z:0.###} size {m.bounds.size.x:0.###} {m.bounds.size.y:0.###} {m.bounds.size.z:0.###}, zoom {m.zoomMin:0.###}..{m.zoomMax:0.###}");
+        }
+        catch (Exception e) { maps.Add("unreadable: " + e.Message); }
+        o["mapConfigurations"] = maps;
+        try { var lm = mgr?.MapManager?.CurrentlyLoadedMap; o["loadedMap"] = lm == null ? null : $"{lm.gameObject.name} at {lm.transform.position}, active {lm.gameObject.activeInHierarchy}"; } catch (Exception e) { o["loadedMap"] = "unreadable: " + e.Message; }
+        try
+        {
+            string T(Transform t) => t == null ? null : $"{t.name} pos {t.position} rot {t.rotation.eulerAngles} scale {t.lossyScale} parent {t.parent?.name}";
+            var war = mgr?.WarOperationManager?.transform;
+            o["warObject"] = T(war);
+            var mc = new JsonArray();
+            var conts = mgr?.mapContainers;
+            if (conts != null) foreach (var c in conts) if (c != null) mc.Add($"{T(c.transform)}; config {c.mapConfiguration?.name}; loaded {c.isLoaded}; map {T(c.mapGameObject?.transform)}");
+            o["mapContainers"] = mc;
+            var tiles = mgr?.WarTileManager?.allTiles;
+            if (tiles != null) foreach (var t in tiles) if (t != null && t.gameObject.activeInHierarchy && t.currentWarTileData?.tileName == "21") { o["tile21"] = $"{T(t.transform)}; token {(t.GetCurrentToken() == null ? "none" : T(t.GetCurrentToken().transform) + " active " + t.GetCurrentToken().gameObject.activeInHierarchy)}"; break; }
+        }
+        catch (Exception e) { o["warObject"] = "unreadable: " + e.Message; }
+        try { var cam = Camera.main; o["camera"] = cam == null ? null : $"{cam.transform.position}"; } catch { }
+        try { var cfg = mgr?.MapManager?.GetCurrentMapConfiguration(); o["currentMapConfiguration"] = cfg == null ? null : $"{cfg.name}, key valid {cfg.mapAssetReference?.RuntimeKeyIsValid()}"; } catch (Exception e) { o["currentMapConfiguration"] = "unreadable: " + e.Message; }
+        try { var r = mgr?.WarTileRaycaster; if (r != null) o["raycaster"] = $"layer mask {r.raycastLayerMask.value}, camera {r.mainCamera?.name}, configuration {r.warConfiguration?.name}, hover {r.currentHoverColor}"; } catch (Exception e) { o["raycaster"] = "unreadable: " + e.Message; }
+        try { var w = GameObject.Find("Environments")?.transform; if (w != null) { var ch = new JsonArray(); for (int i = 0; i < w.childCount; i++) ch.Add(w.GetChild(i).name); o["environments"] = ch; } } catch { }
+        string Of(UnityEngine.Component c) => c == null ? null : $"{c.gameObject.name} (in {c.transform.root.name})";
+        o["managers"] = new JsonObject
+        {
+            ["WarFlowManager"] = Of(mgr?.WarFlowManager), ["WarTileManager"] = Of(mgr?.WarTileManager), ["WarTokenManager"] = Of(mgr?.WarTokenManager),
+            ["WarBattleManager"] = Of(mgr?.WarBattleManager), ["WarOperationManager"] = Of(mgr?.WarOperationManager), ["WarSupplyLineManager"] = Of(mgr?.WarSupplyLineManager),
+            ["WarNavalBlockadeManager"] = Of(mgr?.WarNavalBlockadeManager), ["WarObjectiveManager"] = Of(mgr?.WarObjectiveManager), ["WarTileRaycaster"] = Of(mgr?.WarTileRaycaster),
+            ["MapManager"] = Of(mgr?.MapManager), ["currentMapType"] = mgr?.MapManager?.GetCurrentMapType().ToString(),
+        };
+        int N<T>() where T : UnityEngine.Object { try { return Resources.FindObjectsOfTypeAll<T>().Length; } catch { return -1; } }
+        o["warPanels"] = new JsonObject
+        {
+            ["WarDeploymentPanel"] = N<WarDeploymentPanel>(), ["WarPlayerActionsPanel"] = N<WarPlayerActionsPanel>(), ["WarConfiguration"] = N<WarConfiguration>(),
+            ["WarOperationData"] = N<WarOperationData>(), ["MapConfiguration"] = N<MapConfiguration>(),
+        };
+        return o;
     }
 
     static JsonNode War()

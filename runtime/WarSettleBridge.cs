@@ -91,6 +91,7 @@ static class WarSettleBridge
         foreach (var p in props.Phases) phases.Add(p);
         int phase = phases.IndexOf(fragment.NameInDatabase) + 1;
         int turn = GetInt("RiziaDLCSetup.CurrentTurn");
+        if (turn == 0) turn = GameBridge.Instance.Turn;   // another story: the game's own turn count
         WarBridge.Forget();
         try { UnitBridge.OnWarSetup(mgr?.WarFlowManager?.warConfiguration); } catch (Exception e) { Warn("mod unit types: " + e.Message); }
         var units = WarBridge.UnitTypes(mgr);
