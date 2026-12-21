@@ -113,7 +113,7 @@
   function removeSection(i: number) {
     const s = conv.sections[i];
     const n = uses.get(s.id) ?? 0;
-    if (!confirm(n ? `${n} step${n === 1 ? '' : 's'} continue at “${s.name}”. Delete the section anyway? Those steps will need another section.` : `Delete the section “${s.name}”?`)) return;
+    if (!confirm(n ? `${n} step${n === 1 ? ' continues' : 's continue'} at “${s.name}”. Delete the section anyway? ${n === 1 ? 'That step' : 'Those steps'} will need another section.` : `Delete the section “${s.name}”?`)) return;
     conv.sections.splice(i, 1);
   }
 </script>

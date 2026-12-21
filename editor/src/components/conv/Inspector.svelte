@@ -236,6 +236,7 @@
         <select value={b.to} onchange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '$new') { newSectionFor(b); delete b.expect; } else if (v === '$game') pickGame(b); else { b.to = v; delete b.expect; } }}>
           <option value="" disabled>{game ? 'Pick a section or a line of the game…' : 'Pick a section…'}</option>
           {#each sections as s (s.id)}<option value={s.id}>{s.name || 'Unnamed section'}</option>{/each}
+          {#if b.expect === undefined && b.to && !sections.some(s => s.id === b.to)}<option value={b.to} disabled>A section that is gone: pick another</option>{/if}
           {#if b.expect !== undefined}<option value={b.to}>{game?.label(b.to) ?? 'A line of the game'}</option>{/if}
           <option value="$new">+ A new section</option>
           {#if game}<option value="$game">A line of the game’s script…</option>{/if}
