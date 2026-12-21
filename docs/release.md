@@ -97,6 +97,30 @@ two Load Last Checkpoint loads, the kit takes the cities' models again (logged f
 Nortus) and the screenshots show Nanta's model. Published on GitHub (v2.0.3) and Nexus mods/20 as an update of the 2.0.2
 file.
 
+## Release 0.6.2 (2026-12-21)
+
+Map wars in every story: a mod's war on the war map plays in Sordland and The Neutral Lens, the kit laying out Rizia's
+war table for them (runtime WarStage); what else changed is in `CHANGELOG.md`. KitLoader is unchanged (0.1.0); only
+ModKit.Runtime.dll changes, so extracting over 0.6.1 is a clean update.
+
+Built from modkit c5f23e3, loader 296760b; game index 4.0.0.1.220; war index `daf5a28d1c97…`. The Zille War zip the same
+build makes is byte for byte the released 2.0.3 (`64f53f98…`).
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.6.2.zip | 40,675,154 | d9f965f010aa83cf21518edb7b18d7045cd1a95d38a2901c70e956cdcd56c849 |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | | a7178b876f1140e9bded3474f8e2c7188e5cf19706c267569a9930a3811c36d7 |
+
+VirusTotal (2026-12-21): kit zip 0 / 65 and ModKit.Runtime.dll 0 / 69 (uploaded); every other file 0 detections.
+
+Checks before release, on main: MergeTest `--selftest` 761 passed; SmkTest 36; ForeignTest 83; CodeTest 57; editor
+`npm test` 0 failed, `npm run check` 0 errors; the layout, Code page and form e2e suites in Google Chrome and Firefox at
+1422 and 390 px; a map war made with the editor in Sordland in both browsers at both widths. In the game (headless,
+isolated copy; the player's saves kept `2e75280c5268e035`): from the release zip, a Sordland map war from the
+declaration through deployment and four war turns to the report on Sordland's letterhead, the log naming the war table
+added; before release, the same in The Neutral Lens, a checkpoint loaded mid-war in Sordland, and a Rizia baseline
+with the board, tokens and camera where they were.
+
 ## Release 0.6.1 (2026-12-21)
 
 War map fixes for The Zille War 2.0.3, and a collector for translators' interface texts; what changed is in
