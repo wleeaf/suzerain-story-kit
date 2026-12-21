@@ -274,7 +274,7 @@
           <tr><td><code>game-index.json</code></td><td><b>Needed.</b> The characters, places, turns and values of your game.</td></tr>
           <tr><td><code>dialogue-index-StoryPack_Rizia.json</code><br /><code>dialogue-index-StoryPack_Main.json</code> (Sordland)<br />…</td><td>One per story. Needed to change the game’s own conversations, texts and decrees.</td></tr>
           <tr><td><code>records-StoryPack_Rizia.json</code><br /><code>records-StoryPack_Main.json</code><br />…</td><td>One per story. Every record of the game, for <b>Game records</b>. Written by Story Kit 0.3.0 and later.</td></tr>
-          <tr><td><code>war-index.json</code></td><td>Only for wars in Rizia: the tiles and units of the Pales war map, read from the game’s own files.</td></tr>
+          <tr><td><code>war-index.json</code></td><td>Only for wars on the war map: the tiles and units of the Pales war map, read from the game’s own files.</td></tr>
         </tbody>
       </table>
       <p>Your mod never contains these files or the game’s text.</p>

@@ -1080,7 +1080,7 @@ export const MORE_LESSONS: Lesson[] = [
     minutes: 5,
     summary: 'A whole war from a few answers: phases, a decision to declare it, reports and news.',
     body: [
-      { p: 'In Rizia, wars are fought on the **war table**: a board of tiles and units. The **war wizard** writes a whole war from a few answers.' },
+      { p: 'Wars are fought on the **war table**: a board of tiles and units. Rizia has its own; in Sordland and The Neutral Lens the kit (0.6.2 or newer) lays out Rizia’s. The **war wizard** writes a whole war from a few answers.' },
       { steps: [
         'Connect the war index (Set up).',
         'In the left menu, under **Make something › Step by step**, click **New war on a map**.',

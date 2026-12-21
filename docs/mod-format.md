@@ -395,7 +395,7 @@ that are wrong are skipped one by one and reported. Kit types so far: `WarOperat
 
 ### WarOperation (format 1)
 
-The board of an operation on the game's Pales war map (Rizia story). The operation itself (`OperationData`: phases,
+The board of an operation on the game's Pales war map (Rizia's; from kit 0.6.2 also in Sordland and The Neutral Lens, which borrow Rizia's war table). The operation itself (`OperationData`: phases,
 start rule, result, reports, casualty variables) and its phases (`WarFragmentData`) are ordinary data files; the kit
 item only describes the board, keyed by the same operation name.
 

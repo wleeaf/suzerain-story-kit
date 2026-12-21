@@ -269,7 +269,7 @@ WarOperationData (asset, shown as JSON for the kit's own format)
 | Map layout, terrain, adjacency, supply lines, blockades | no | `WarTile` objects in the map prefab, adjacency is scene references, lines and blockades are in the assets |
 | Balance (turn limit, damage, AI chances) | no | one `WarConfiguration` asset, global |
 | New action kinds, unit classes, completion logic | no | C# enums (`TileActionType`, `UnitType`, `WarObjectiveCompletionLogic` has one value) and code |
-| A war in Sordland (or another pack) | no | the war managers only exist in the Rizia scene |
+| A war in Sordland (or another pack) | kit 0.6.2 | the Rizia scene alone has the War object, the tile raycaster and a War map configuration; the kit adds them to another story's scene when a mod war is in it (runtime `WarStage`) |
 | A narrative war (Rumburg style) | yes | conversations, decisions, tokens, situations, endings |
 
 ### Bridging code the runtime would need (Harmony, smallest first)
