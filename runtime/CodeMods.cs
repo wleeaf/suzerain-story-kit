@@ -24,6 +24,7 @@ static class CodeMods
 
     static readonly List<Entry> Entries = new();
     static Task _building;
+    static CodeLibraries _libraries;
     static bool _started;
 
     /// <summary>Mods with code (for the save slots the merge declares).</summary>
@@ -37,6 +38,7 @@ static class CodeMods
         if (Entries.Count == 0) return;
         WireApi();
         ForeignMods.GuardPatches();
+        _libraries = new CodeLibraries(Entries.SelectMany(e => e.Mod.CodeLibraries));
         AssemblyLoadContext.Default.Resolving += ResolveFromCode;
         var refs = References();
         var stamp = Stamp();
@@ -66,14 +68,14 @@ static class CodeMods
         Game.Window = CodeScreen.Instance;
         Ui.View = CodeScreen.Instance;
         StoryKit.KitCore.RuntimeError = s => Plugin.Log.Error("Story code: " + s);
-        StoryKit.KitCore.OnDisabled = (o, where, msg) =>
-        {
-            if (Foreign.TryGetValue(o, out var asm))
         // What mods go on with after an await comes back to this thread, the game's (Pump), behind their fences.
         MainThread.Error = s => Plugin.Log.Error("Story code: " + s);
         MainThread.Attach(KitCore.Ambient);
         StoryKit.Foreign.ForeignHost.EnterAsync = f => MainThread.Enter((ModContext)(f.Async ??= new ModContext(run => f.Run(KitCore.AfterAwait, run), () => f.Off)));
         StoryKit.Foreign.ForeignHost.LeaveAsync = MainThread.Leave;
+        StoryKit.KitCore.OnDisabled = (o, where, msg) =>
+        {
+            if (Foreign.TryGetValue(o, out var asm))
             {
                 // A foreign mod's API calls failed too often: its fence switches the whole mod off.
                 StoryKit.Foreign.ForeignHost.FenceOf(asm)?.SwitchOff($"its Story Kit calls failed in {where} ({msg})");
@@ -131,14 +133,8 @@ static class CodeMods
         return $"runtime {Plugin.Version}\napi {CodeCompiler.ModuleIdOf(typeof(StoryCode).Assembly.Location)}\ngame {CodeCompiler.ModuleIdOf(game)}";
     }
 
-    static Assembly ResolveFromCode(AssemblyLoadContext ctx, AssemblyName name)
-    {
-        foreach (var e in Entries)
-            foreach (var lib in e.Mod.CodeLibraries)
-                if (string.Equals(Path.GetFileNameWithoutExtension(lib), name.Name, StringComparison.OrdinalIgnoreCase))
-                    return ctx.LoadFromAssemblyPath(lib);
-        return null;
-    }
+    static Assembly ResolveFromCode(AssemblyLoadContext ctx, AssemblyName name) =>
+        _libraries.FileOf(name.Name) is { } lib ? ctx.LoadFromAssemblyPath(lib) : null;
 
     /// <summary>From the database's load (before the load report): waits for the compiler, loads each mod's code and
     /// calls its Start.</summary>
@@ -206,9 +202,12 @@ static class CodeMods
         {
             try
             {
-                var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(f);
+                string note = null;
+                var asm = b != null && f == b.Dll ? AssemblyLoadContext.Default.LoadFromAssemblyPath(f) : _libraries.Load(f, AssemblyLoadContext.Default, out note);
+                if (note != null) Plugin.Log.Msg($"{m.Id}: {note}");
                 e.Assemblies.Add(asm);
-                StoryKit.KitCore.Owners[asm] = e.Owner;
+                // A library two mods share is the first one's.
+                StoryKit.KitCore.Owners.TryAdd(asm, e.Owner);
             }
             catch (Exception x)
             {
