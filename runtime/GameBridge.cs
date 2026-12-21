@@ -52,20 +52,21 @@ sealed class GameBridge : IGame, IFragments, IInput
     {
         var r = VeinsLuaHelper.GetVariable(name);
         if (r == null || r.IsNil) return null;
-        var value = Managed(r.value);
-        // A variable declared as something else than a text may still hold its value as one.
-        return value is string s && !IsText(name) ? StoryKit.Vars.Untyped(s) : value ?? "";
+        // LuaResult gives its value only through its As... views: reading its "value" field closes the game (a native
+        // crash, which no catch stops). So the text, typed by what the variable is declared as.
+        var text = r.AsString ?? "";
+        return IsText(name) ? text : StoryKit.Vars.Untyped(text);
     }
 
-    /// <summary>Whether a variable holds text: declared as one, or not declared (then what Lua holds is all there is).</summary>
+    /// <summary>Whether a variable is declared as text (one that isn't declared may hold anything).</summary>
     static bool IsText(string name)
     {
         try
         {
             var vars = VeinsRuntimeManager.Variables;
-            return vars == null || !vars.TryGetValue(name, out var v) || v.Type == VariableValue.VarType.String;
+            return vars != null && vars.ContainsKey(name) && vars[name].Type == VariableValue.VarType.String;
         }
-        catch { return true; }
+        catch { return false; }
     }
 
     public void SetVar(string name, object value)
