@@ -1672,3 +1672,21 @@ all four cities taken, probed and photographed at turn 7 step 1):
 
 Another run of the released 2.0.0 that let the enemy retake the cities in Phase III ended with a lost war; its summary
 row ("Rizia lost the war for Zille …") read right, since a lost war needs nothing written into the game's state.
+
+## 2.0.4: what the first import left out
+
+The audit of 2026-12-22 compared every record 1.5.0 writes at run time with the ones 2.0.3 carries. The first port had
+dropped, without saying so, whatever its translator could not follow: about 230 stories, reports, texts, routines and
+scenes. The import runs again with those cases covered, and three tools keep it honest:
+
+- the report `import.ts` writes counts what it skipped, by source file, so a gap shows;
+- `merge.py` puts the new import together with what was written by hand since 2.0.0, so a later import loses nothing;
+- `check-state.py` lists story memory that something reads and nothing sets (3,424 items read, 0 never set).
+
+What came with it: the funding decisions of turns 5 and 7 reach the war, the Royal Crackdown on Su Omina clears
+`Situation_Order_SuOmina_Destabilizing`, Manus's fate, Smolak's ceasefire papers, Ricardus's promise, and The Council
+After Konstantium. Every new edit of the game's text waits on `ZilleWar.War_Declared`, checked offline for all of them.
+
+Still not ported: the status texts of `Rizia_City_IntelHub`, the arms-export option's gate, the envoy tokens' statuses,
+`SmolakT8` (unreachable in 1.x), the Nurity article and the Zpana dam fix, situation cards that name towns, and the codex
+pictures.
