@@ -89,8 +89,34 @@ export async function modFromFiles(files: Picked[], what: 'zip' | 'folder', pack
     const f = files.find(x => x.path === `${dir}audio/${a.name}.${a.ext}`);
     if (f) a.data = toBase64(await f.read());
   }
-  await readCode(mod, files.filter(f => f.path.startsWith(dir)).map(f => ({ rel: f.path.slice(dir.length), f })));
+  const mine = files.filter(f => f.path.startsWith(dir)).map(f => ({ rel: f.path.slice(dir.length), f }));
+  await readCode(mod, mine);
+  foundFiles.set(mod, { what, files: dataFiles(mine.map(x => x.rel)) });
   return mod;
+}
+
+/** Of a mod folder's files, those of the folders the editor writes (hidden ones left out). */
+const dataFiles = (rels: string[]) => rels.filter(r => /^(data|kit|lang|images|audio)\//.test(r) && !r.split('/').some(s => s.startsWith('.'))).sort();
+const foundFiles = new WeakMap<Mod, { what: 'zip' | 'folder'; files: string[] }>();
+/** Whether the mod just opened came with files that may not be its project's (noteHandFiles). */
+export const cameWithFiles = (mod: Mod) => (foundFiles.get(mod)?.files.length ?? 0) > 0;
+
+/**
+ * Notes (Mod.handFiles) the files a mod opened with its project file came with that its project doesn't make: added by
+ * hand beside it, or left from an earlier version. The editor doesn't carry them, so a download put in place of the
+ * folder would lose them. `made`: the files the project builds to (exporter.ts modFileNames), or null when it can't be
+ * built here (no game index): then only pictures and sounds the project doesn't have are told apart.
+ */
+export function noteHandFiles(mod: Mod, made: string[] | null) {
+  const found = foundFiles.get(mod);
+  if (!found) return;
+  const own = new Set([...(made ?? []), ...(mod.images ?? []).map(i => `images/${i.name}.png`), ...(mod.audio ?? []).map(a => `audio/${a.name}.${a.ext}`)].map(p => p.toLowerCase()));
+  // (the note the project had: a folder shows which of them are still there; a zip downloaded from here holds none)
+  const before = mod.handFiles ?? [];
+  const kept = found.what === 'zip' ? before : before.filter(p => found.files.includes(p));
+  const extra = found.files.filter(p => !own.has(p.toLowerCase()) && (made || /^(images|audio)\//.test(p)));
+  const all = [...new Set([...kept, ...extra])].sort();
+  if (all.length) mod.handFiles = all; else delete mod.handFiles;
 }
 
 /**
@@ -153,7 +179,7 @@ async function modFromManifest(files: Picked[], what: 'zip' | 'folder', pack?: s
   m.version = str(j.version) || m.version;
   m.description = str(j.description);
   await readCode(m, mine);
-  const hand = mine.map(x => x.rel).filter(r => /^(data|kit|lang|images|audio)\//.test(r) && !r.split('/').some(s => s.startsWith('.'))).sort();
+  const hand = dataFiles(mine.map(x => x.rel));
   if (hand.length) m.handFiles = hand;
   const out = migrateMod(m);
   madeFromManifest.add(out);

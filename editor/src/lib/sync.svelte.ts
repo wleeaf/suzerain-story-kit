@@ -17,6 +17,8 @@ import { rxFiles } from './records.ts';
 import { LISTS, type ListKey, type ModMessage } from './builder.ts';
 import type { FromWorker, ToWorker } from './build.worker.ts';
 import type { FlowGraph } from './compile.ts';
+import { withoutFiles } from './audio.ts';
+import type { Mod } from './model.ts';
 import { JOURNAL_PREFIX, type Journal } from './journal.ts';
 import { histGiven, histNote, histNoteList, histQuiet, histSeen, histSeenList } from './history.svelte.ts';
 
@@ -103,7 +105,7 @@ export function startSync() {
       case 'saved': savedUpTo(m.n); break;
       case 'saveText': storeProject(m.text); savedUpTo(m.n); break;
       case 'saveError': app.status = 'Your work could not be saved in this browser: ' + m.message; console.error(app.status); break;
-      case 'files': case 'zip': waiting.get(m.req)?.(m); waiting.delete(m.req); break;
+      case 'files': case 'zip': case 'names': waiting.get(m.req)?.(m); waiting.delete(m.req); break;
       case 'error': build.error = m.message; console.error('The check of your mod stopped: ' + m.message); break;
       case 'remote': applyRemote(m.n, m.ops); break;
       case 'gid': { const el = app.mod[m.key].find(x => uid(x) === m.uid); if (el) tabIds.of.set(el, m.gid); break; }
@@ -218,15 +220,17 @@ export function graphOf(key: string): FlowGraph | undefined {
   return have?.g ?? undefined;
 }
 
-function ask<T>(m: { t: 'files' } | { t: 'zip'; name: string; prefix: string }): Promise<T> {
+function ask<T>(m: { t: 'files' } | { t: 'zip'; name: string; prefix: string } | { t: 'names'; mod: Mod }): Promise<T> {
   const req = ++reqs;
   return new Promise<T>((res, rej) => {
-    waiting.set(req, (r: any) => (r.error ? rej(new Error(r.error)) : res(m.t === 'zip' ? r.blob : r.files)));
+    waiting.set(req, (r: any) => (r.error ? rej(new Error(r.error)) : res(m.t === 'zip' ? r.blob : m.t === 'names' ? r.names : r.files)));
     post({ ...m, req } as ToWorker);
   });
 }
 /** The mod folder's files, as the worker writes them from its copy (after the changes sent so far). */
 export const modFilesNow = () => ask<Record<string, string | Uint8Array> | null>({ t: 'files' });
+/** The names of the files a project about to be opened builds to, or null when it can't be built here. */
+export const fileNamesOf = (mod: Mod) => ask<string[] | null>({ t: 'names', mod: withoutFiles(mod) }).catch(() => null);
 /** The mod folder as a zip, under the folder `prefix`. */
 export const modZipNow = (prefix: string) => ask<Blob | null>({ t: 'zip', name: '', prefix });
 
