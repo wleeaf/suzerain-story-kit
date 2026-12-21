@@ -74,6 +74,45 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## Release 0.6.3 and The Zille War 2.0.4 (2026-12-22)
+
+A bug-fix release after a full audit of the kit, the editor and the mod; what changed is in `CHANGELOG.md`, and what
+2.0.4 brings back in [zille-port.md](zille-port.md). Extracting 0.6.3 over 0.6.2 is a clean update. The Zille War still
+needs only Story Kit 0.3.0 (`requiresKit`).
+
+Built from modkit 8fc28c4, loader b336d42, zille-war 733bbb4; game index 4.0.0.1.220; war index `daf5a28d1c97…`.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.6.3.zip | 40,687,968 | 438f7e5a7c3bef2f025f1fd8f264705a03c663518728b656bd901f6b76836efc |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | | 2ae86aa3437a4b55c9795d1260206b7bb004b309a45905d38fb0acf0cf75756f |
+| Suzerain-The-Zille-War-2.0.4.zip | 12,684,120 | e5ccb531538a9ac7973d02fa514e1196300d5f26456616f8aceedc165898dc1e |
+
+VirusTotal (2026-12-22): kit zip 0 / 51, ModKit.Runtime.dll 0 / 68, version.dll 0 / 70 and every other file in the kit 0 detections; the mod's
+zip 0 / 63.
+
+Checks before release, on main: MergeTest `--selftest` 811 passed; SmkTest 42; ForeignTest 100; CodeTest 99; loader 18;
+the 18 editor suites and `npm run check` without errors; `tests/e2e/ui_check.py` and `wizards_check.py` in Google Chrome
+and Firefox at 1422 and 390 px. In the game (headless, isolated copies; the player's saves kept `55a2abe296de356e`), all
+on the released runtime unless said otherwise:
+
+- The Zille War, turns 4 to 11 from the playtest campaign's saves (an earlier build of 0.6.3): the reworded decisions,
+  the crackdown signed with its own button (authority 9 → 6, budget 9 → 7, the destabilisation gone), the restored
+  scenes, and a peace game that keeps the game's words.
+- A once-only change of a captured tile: runs on the first capture, not when the tile is lost and retaken; goes back with
+  Load Last Checkpoint and then runs once more; kept through a save in turn 6 and quiet in Phase III.
+- C# mods: values read as written, `await` back on the main thread, an error after an `await` logged, a blocking
+  `.Result`; `GameLoaded` and the saved data after a save, a checkpoint and another campaign's save; a failing Harmony
+  patch taken back while the kit's own hook on the same method keeps working.
+- A campaign saved in the prologue and continued: a mod's turn 1 start runs once, and not again after the next save and
+  load.
+- A map war in The Neutral Lens, fought and saved: the save holds the war's 99 `RiziaDLC.War_` values and the army's 29,
+  and all are the same after loading. The deleted `war-index.json` was written again at start.
+
+Two faults of builds made during the audit were found this way and never shipped: reading `LuaResult.value` closed the
+game without a word when a C# mod read a variable, and a mod's turn 1 start was missed when step 1 was over before the
+prologue's fade.
+
 ## The Zille War 2.0.3 (2026-12-21)
 
 Fixes from players' reports on Nexus (territorial integrity with Zille and Pales won back, the House of Delegates'
