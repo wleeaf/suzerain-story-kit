@@ -24,7 +24,7 @@
     'Pick a turn and the editor finds a moment in it. You can fine-tune it in the editor.', 'This is what will be added to your mod. Undo takes it all back in one go.'];
 </script>
 
-<WizardDialog title="New decision" steps={STEPS} bind:step canNext={can} finishLabel="Add the decision" onclose={closeWizard}
+<WizardDialog title="New decision" steps={STEPS} answers={a} start={newDecisionAnswers()} bind:step canNext={can} finishLabel="Add the decision" onclose={closeWizard}
   onfinish={() => finishWizard(decisionWizard(app.index, $state.snapshot(a)))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}

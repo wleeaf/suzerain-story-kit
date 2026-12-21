@@ -21,7 +21,7 @@
         {#if lines.length > 1}<button class="small ghost" onclick={() => (lines = lines.filter((_, j) => j !== i))} aria-label="Remove line {i + 1}">Remove</button>{/if}
       </div>
       <label class="sr" for="{uid}-t{i}">What they say</label>
-      <textarea id="{uid}-t{i}" rows="2" bind:value={l.text} placeholder={i === 0 ? 'What they say first' : 'And then'}></textarea>
+      <textarea id="{uid}-t{i}" data-first={i === 0 || undefined} rows="2" bind:value={l.text} placeholder={i === 0 ? 'What they say first' : 'And then'}></textarea>
     </li>
   {/each}
 </ol>

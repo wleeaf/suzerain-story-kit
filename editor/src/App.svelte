@@ -5,9 +5,9 @@
   import { untrack } from 'svelte';
   import { app, build, loadIndex } from './lib/state.svelte.ts';
   import { startSync } from './lib/sync.svelte.ts';
-  import { route } from './lib/router.svelte.ts';
+  import { route, mayLeave } from './lib/router.svelte.ts';
   import { writeParts } from './lib/write.svelte.ts';
-  import { ui, noteRecent, downloadMod, downloading, problemCounts } from './lib/workbench.svelte.ts';
+  import { ui, closeWizard, noteRecent, downloadMod, downloading, problemCounts } from './lib/workbench.svelte.ts';
   import Home from './pages/Home.svelte';
   import Setup from './pages/Setup.svelte';
   import Learn from './pages/Learn.svelte';
@@ -48,6 +48,22 @@
   // and a wizard left open (a link in the sidebar was followed); only a change of page does it, not the wizard opening
   let shownPath = route.path;
   $effect(() => { const p = route.path; if (p !== shownPath) { shownPath = p; untrack(() => { if (ui.wizard) ui.wizard = ''; }); } });
+  // a link followed over an open wizard: asked first when something was entered in it; to the page under it, it closes
+  function link(e: MouseEvent) {
+    if (!ui.wizard || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as HTMLElement)?.closest?.('a[href^="#/"]') as HTMLAnchorElement | null;
+    if (!a || a.target === '_blank') return;
+    if (mayLeave()) closeWizard();
+    else { e.preventDefault(); e.stopPropagation(); }
+    ui.drawer = false; ui.modMenu = false;
+  }
+  // Escape closes the sidebar's drawer (a wizard does it itself: it closes what is over it first)
+  function esc(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !ui.drawer || ui.wizard || ui.search) return;
+    e.preventDefault();
+    ui.drawer = false;
+    document.querySelector<HTMLElement>('.drawerbtn')?.focus();
+  }
   // what was opened, for the start screen's Recent
   $effect(() => {
     const w = writeParts();
@@ -56,6 +72,7 @@
   });
 </script>
 
+<svelte:window onclickcapture={link} onkeydown={esc} />
 <a class="skip" href="#main" onclick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to the page</a>
 <div class="shell" class:drawer={ui.drawer}>
   <TopBar />

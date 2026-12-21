@@ -42,7 +42,7 @@
   const effect = (r: { v: string; op: string; val: string }) => `${numberName(app.index, app.mod.pack, r.v)} ${r.op === 'add' ? 'goes up by' : r.op === 'sub' ? 'goes down by' : 'becomes'} ${r.val}`;
 </script>
 
-<WizardDialog title="Change a decree, decision or bill" steps={STEPS} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
+<WizardDialog title="Change a decree, decision or bill" steps={STEPS} answers={a} start={newGameRuleAnswers()} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
   onfinish={() => finishWizard(gameRuleWizard(dx, $state.snapshot(a)))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}

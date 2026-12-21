@@ -32,7 +32,7 @@
     'Optional. Each answer can get its own reply.', 'This is what will be added to your mod. Undo takes it all back in one go.'];
 </script>
 
-<WizardDialog title="New character" steps={STEPS} bind:step canNext={can} finishLabel="Add them" onclose={closeWizard}
+<WizardDialog title="New character" steps={STEPS} answers={a} start={newCharacterAnswers()} bind:step canNext={can} finishLabel="Add them" onclose={closeWizard}
   onfinish={() => finishWizard(characterWizard(app.index, $state.snapshot(a)))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}

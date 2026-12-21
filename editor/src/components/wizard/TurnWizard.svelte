@@ -46,7 +46,7 @@
   const last = $derived(STEPS.length - 1);
 </script>
 
-<WizardDialog title="New turn" steps={STEPS} bind:step canNext={can} finishLabel={card ? 'Add the card' : 'Add the turn'} onclose={closeWizard}
+<WizardDialog title="New turn" steps={STEPS} answers={a} start={newTurnAnswers()} bind:step canNext={can} finishLabel={card ? 'Add the card' : 'Add the turn'} onclose={closeWizard}
   onfinish={() => finishWizard(turnWizard(app.index, $state.snapshot(a)))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}
@@ -76,7 +76,7 @@
         ['Card', `${card && a.keepTitle ? (game?.title ?? 'The game’s title') : a.title.trim()}${a.subtitle.trim() ? ` / ${a.subtitle.trim()}` : ''}`],
         ['Picture', a.picture.upload ? a.picture.upload.fileName : a.picture.name || 'The game’s plain card'],
         ...(!card ? [['Conversation', a.scene.title.trim() || 'None yet'] as [string, string]] : []),
-      ]} next={card ? 'It opens in the editor.' : 'The turn opens in the editor. Its conversation is listed under Conversations.'} />
+      ]} next={card ? 'It opens in the editor.' : 'The turn opens in the editor. Its conversation is listed in Contents.'} />
     {/if}
   {/snippet}
 </WizardDialog>

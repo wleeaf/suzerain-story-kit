@@ -1,7 +1,7 @@
 // What the Write pages, the Contents page and the sidebar share: the actions that add, open and delete conversations
 // and items, and which groups were open in the old sidebar tree (kept for the wizards that still set them).
 import { app } from './state.svelte.ts';
-import { route, go } from './router.svelte.ts';
+import { route, go, mayLeave } from './router.svelte.ts';
 import { newConversation, keyFor, usedKeys } from './model.ts';
 import { familyOf, newItem, type ContentType } from './types/index.ts';
 import { NARRATION, defaultKind } from './kinds.ts';
@@ -50,6 +50,7 @@ export function focusForm() {
 }
 
 export function addItem(ty: ContentType) {
+  if (!mayLeave()) return;
   const it = newItem(app.mod, ty);
   const f = familyOf(ty.id); if (f) toggled[f.id] = true;
   app.mod.items.push(it);
@@ -59,6 +60,7 @@ export function addItem(ty: ContentType) {
 
 /** A new conversation of the story's usual kind; with `narration`, a narration event (The Neutral Lens). */
 export function addConversation(narration = false) {
+  if (!mayLeave()) return;
   const c = newConversation(keyFor(app.mod, narration ? 'New narration event' : 'New conversation'), narration ? NARRATION : defaultKind(app.mod.pack));
   const base = c.title;
   let n = 2;

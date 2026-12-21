@@ -28,6 +28,7 @@
   import { friendly } from '../../lib/vars.svelte.ts';
   import { menusOf, stageCalls } from '../../lib/edits.ts';
   import { actionsFor, editLabel, kindOfNode, newEdit, STAGE_OPS, type ConvEdit, type ConvEditOp } from '../../lib/types/convedit.ts';
+  import { buttonRepeats, readsAs, startWords, wordsIn, writeWords } from '../../lib/editwords.ts';
   import { changeText, locate, ruleText, speakerOptions, type Found, type Sel } from '../../lib/convtable.ts';
 
   let { item = $bindable() }: { item: Item } = $props();
@@ -65,7 +66,10 @@
   const matching = $derived.by(() => {
     const q = find.trim().toLowerCase();
     const all = rows.map((r, i) => ({ r, i }));
-    return q ? all.filter(({ r }) => (r.text ?? '').toLowerCase().includes(q) || (r.menu ?? '').toLowerCase().includes(q)) : all;
+    if (!q) return all;
+    // the writer's own words too: the row of the line they are at
+    const mine = view === 'game' ? new Set(edits.filter(e => wordsIn(e).toLowerCase().includes(q)).map(e => e.anchor)) : new Set<string>();
+    return all.filter(({ r }) => (r.text ?? '').toLowerCase().includes(q) || (r.menu ?? '').toLowerCase().includes(q) || mine.has(r.id));
   });
   const visible = $derived(matching.slice(0, count));
   const names = $derived(new Map([...(app.index?.entities.CharacterData ?? []), ...modCharacters(app.mod)].map(c => [c.id, c.player ? 'You' : (c.title || c.name)])));
@@ -224,6 +228,10 @@
     }
     if (nodes?.get(r.id)) selectRow(r.id);
   }
+  /** What an action clicked does: a line's new words and "Take it out" are one edit each, shown in the row itself. */
+  function doIt(op: ConvEditOp, r: Row) {
+    if (op === 'text') rewrite(r); else if (op === 'hide') takeOut(r); else act(op, r);
+  }
   function act(op: ConvEditOp, r: Row) {
     const n = nodes?.get(r.id);
     if (!n) return;
@@ -246,7 +254,11 @@
       const first = added.body[0].id;
       tick().then(() => document.querySelector<HTMLTextAreaElement>(`[data-row="${first}"] .w`)?.focus());
     }
-    else selectEdit(added.id);
+    else {
+      selectEdit(added.id);
+      // a new option: its button text takes the cursor
+      if (optionOp(added)) tick().then(() => document.getElementById(`button-${added.id}`)?.focus({ preventScroll: true }));
+    }
     queueMicrotask(() => document.getElementById(`edit-${added.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
   }
   function remove(e: ConvEdit) {
@@ -264,7 +276,7 @@
   }
   /** A line played in the preview, found in the list: the game's line, or the edit that added it. */
   function findPlayed(id: string) {
-    const ei = graphOf(`edit:${item.key}`)?.edited?.[id];
+    const ei = graphOf(`edit:${item.key}`)?.edited?.[id]?.[0];
     if (nodes?.get(id)) { showLine(id); side = 'sel'; return; }
     const e = ei !== undefined ? edits[ei] : undefined;
     if (e) { view = 'game'; find = ''; selectEdit(e.id); side = 'sel'; queueMicrotask(() => document.getElementById(`edit-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })); }
@@ -274,7 +286,7 @@
     const i = rows.findIndex(r => r.id === e.anchor);
     if (i >= count) count = i + 50;
     selectEdit(e.id);
-    queueMicrotask(() => document.getElementById(`edit-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    queueMicrotask(() => (document.getElementById(`edit-${e.id}`) ?? document.getElementById(`row-${e.anchor}`))?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }
   // --- editing a line of the game in its row: its words, taking it out ---
   /** The edit that gives a line of the game new words (always, with no rule), or that takes it out (always). */
@@ -282,24 +294,33 @@
   const goneOf = (id: string) => editsAt.get(id)?.find(h => h.e.op === 'hide' && !h.e.rule.trim())?.e;
   /** Edits shown in their line's row instead of a row of their own. */
   const inRow = (e: ConvEdit) => (e.op === 'text' || e.op === 'hide') && !e.rule.trim();
+  /** What can be done with a row now: its words aren't changed, nor it taken out, twice. */
+  const actsLeft = (r: Row) => actsOf(r).filter(([op]) => !(op === 'text' && wordsOf(r.id)) && !(op === 'hide' && goneOf(r.id)));
   /** The actions offered right under a selected row: the common ones; the rest are under "More". */
   const QUICK: ConvEditOp[] = ['text', 'after', 'before', 'menuoption', 'option', 'hide'];
   const QUICK_LABEL: Partial<Record<ConvEditOp, string>> = { text: 'Change the words', after: 'Add lines after', before: 'Add lines before', menuoption: 'Add an option to the menu below', option: 'Add an option beside this one', hide: 'Take it out' };
-  const quickOf = (r: Row) => actsOf(r).filter(([op]) => QUICK.includes(op) && (r.kind === 'line' || r.kind === 'option' || op !== 'text'));
+  const quickOf = (r: Row) => actsLeft(r).filter(([op]) => QUICK.includes(op) && (r.kind === 'line' || r.kind === 'option' || op !== 'text'));
   /** New words for a line: they start as the game's, to change in the row. */
   function rewrite(r: Row) {
-    act('text', r);
-    const e = (item.edits as ConvEdit[]).at(-1)!;
-    e.text = r.text ?? '';
+    if (!wordsOf(r.id)) {
+      act('text', r);
+      Object.assign((item.edits as ConvEdit[]).at(-1)!, startWords(nodes?.get(r.id)));
+    }
     selectRow(r.id);
     focusWords(r.id);
   }
-  function takeOut(r: Row) { act('hide', r); selectRow(r.id); }
+  function takeOut(r: Row) { if (!goneOf(r.id)) act('hide', r); selectRow(r.id); }
   /** On a narrow screen, the full list of what can be done with the selected row, under its common edits. */
   let more = $state(false);
   $effect(() => { void selRow; untrack(() => (more = false)); });
   function focusWords(id: string) {
     queueMicrotask(() => { const t = document.querySelector<HTMLTextAreaElement>(`#words-${CSS.escape(id)}`); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } });
+  }
+  /** Escape in a row's words is done with them, as in the lines an edit adds. */
+  function wordKeys(ev: KeyboardEvent) {
+    if (ev.key !== 'Escape' || ev.isComposing) return;
+    ev.preventDefault();
+    if (selRow) document.getElementById(`row-${selRow}`)?.focus();
   }
   function undo(e: ConvEdit) {
     const i = item.edits.indexOf(e);
@@ -378,20 +399,34 @@
   function removeSection(e: ConvEdit, i: number) {
     const s = e.sections[i];
     const n = usesOf(e).get(s.id) ?? 0;
-    if (!confirm(n ? `${n} step${n === 1 ? '' : 's'} continue at “${s.name}”. Delete the section anyway? Those steps will need another section.` : `Delete the section “${s.name}”?`)) return;
+    if (!confirm(n ? `${n} step${n === 1 ? ' continues' : 's continue'} at “${s.name}”. Delete the section anyway? ${n === 1 ? 'That step' : 'Those steps'} will need another section.` : `Delete the section “${s.name}”?`)) return;
     e.sections.splice(i, 1);
   }
 
   // the arrow keys move through every row of the table (the game's, the edits', the steps they add)
   let table = $state<HTMLDivElement>();
   function key(ev: KeyboardEvent) {
-    if (ev.altKey || (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp')) return;
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const at = ev.target as HTMLElement;
-    if (!at?.matches?.('button[data-row]')) return;
+    // (a line being written is a row too, but not a button: Enter goes back into its words)
+    if (!at?.matches?.('[data-row]')) return;
+    if (ev.key === 'Enter' && !at.matches('button')) { const w = at.querySelector<HTMLTextAreaElement>('.w'); if (w) { ev.preventDefault(); w.focus(); } return; }
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
     ev.preventDefault();
-    const all = [...(table?.querySelectorAll<HTMLButtonElement>('button[data-row]:not(:disabled)') ?? [])];
-    const next = all[all.indexOf(at as HTMLButtonElement) + (ev.key === 'ArrowDown' ? 1 : -1)];
-    if (next) { next.click(); next.focus(); }
+    const all = [...(table?.querySelectorAll<HTMLElement>('[data-row]:not(:disabled)') ?? [])];
+    const next = all[all.indexOf(at) + (ev.key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
+    next.focus();
+    // While a line is being picked, and in the script after the edits, a click does something (picks it, opens the
+    // edit): the keys only move there, and Enter clicks.
+    if (picking || view === 'after') return;
+    const id = next.dataset.row!;
+    if (id.startsWith('edit:')) selectEdit(id.slice(5));
+    else if (nodes?.get(id)) selectRow(id);
+    else { [sel.id, sel.opt = ''] = id.split(':'); }
+    side = 'sel';
+    // (a line an edit adds becomes the row it is written in: a new element, which takes the focus)
+    tick().then(() => { if (document.activeElement !== next || !next.isConnected) table?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus(); });
   }
   const depthOf = (r: Row) => Math.min(r.depth, 6);
   /** In the script after the edits: the first row each edit added (a narrow screen opens the edit under it). */
@@ -430,7 +465,7 @@
     {/if}
     <div class="acts" role="group" aria-label="What to do with it">
       <span class="cap">What to do with it</span>
-      {#each actsOf(r) as [op, label] (op)}<button class="act" onclick={() => act(op, r)}>{label}</button>{/each}
+      {#each actsLeft(r) as [op, label] (op)}<button class="act" onclick={() => doIt(op, r)}>{label}</button>{/each}
     </div>
     {#if r.kind === 'line' && !menuAfter(r)}<p class="hint">To give the player a new option in one of the game’s menus, click one of its options, or the line just before it. To start a new choice here, use <b>Add lines after</b>, then <b>+ Choice</b>.</p>{/if}
     {#if here.length}
@@ -503,7 +538,7 @@
         {@const ms = menusOf(gameGraph, e.anchor)}
         <p class="hint">This answer is in {ms.length} of the game’s menus, one for each way the conversation can get here (after {ms.map(m => `line ${lineNo(m.id) ?? '?'}`).join(' and ')}). The new option is added to all of them.</p>
       {/if}
-      <label class="f"><span>Button text</span><input bind:value={e.option.menu} placeholder="What the option says on its button" /></label>
+      <label class="f"><span>Button text</span><input id="button-{e.id}" bind:value={e.option.menu} placeholder="What the option says on its button" /></label>
       <div class="f"><span>When picked, change memory</span><ChangeEditor bind:value={e.option.effects} empty="Nothing changes" /></div>
       <details class="more-options" open={untrack(() => !!(e.option.text || e.option.cond || e.option.once))}>
         <summary>More options</summary>
@@ -518,9 +553,9 @@
       <div class="f"><span>Hide only if</span><RuleEditor bind:value={e.rule} empty="Always hidden" />
         <small>{e.anchorKind === 'option' ? 'A hidden option isn’t offered.' : 'A hidden line is skipped; the conversation goes on after it.'}</small></div>
     {:else if e.op === 'text'}
-      <label class="f"><span>{e.anchorKind === 'option' ? 'You then say' : 'New text'}</span><textarea rows="3" bind:value={e.text} placeholder="Your text for the line"></textarea>
+      <label class="f"><span>{e.anchorKind === 'option' ? 'You then say' : 'New text'}</span><textarea rows="3" bind:value={() => e.text, v => writeWords(e, v, nodes?.get(e.anchor))} placeholder="Your text for the line"></textarea>
         <small>The game has {anchorText(e)} Write the whole line as it should read, with the quotation marks if it is spoken.</small></label>
-      {#if e.anchorKind === 'option'}<label class="f"><span>Button text</span><input bind:value={e.menu} placeholder="Optional: a new text for its button" /></label>{/if}
+      {#if e.anchorKind === 'option'}<label class="f"><span>Button text</span><input bind:value={e.menu} placeholder={nodes?.get(e.anchor)?.m || 'Optional: a new text for its button'} />{#if buttonRepeats(nodes?.get(e.anchor))}<small>The game’s button says the same as the line, so yours changes with your words until you write another here.</small>{/if}</label>{/if}
       <div class="f"><span>Only if</span><RuleEditor bind:value={e.rule} empty="Always" /><small>Otherwise the game’s own text is used.</small></div>
     {:else if e.op === 'changes'}
       <div class="f"><span>Changes</span><ChangeEditor bind:value={e.code} empty="Pick a change" /><small>Run right after this line.</small></div>
@@ -531,7 +566,7 @@
     {/if}
 
     {#if WITH_BODY.includes(e.op)}
-      <p class="hint">{optionOp(e) ? 'What follows when it is picked' : 'Its lines'} are in the table, under the line, numbered E{n}.1, E{n}.2… Click one to edit it.</p>
+      <p class="hint">{optionOp(e) ? 'What follows when it is picked is' : 'Its lines are'} in the game’s script, under the line, marked +. Click one there to edit it.</p>
       <label class="f"><span>Then</span>
         <select bind:value={e.then}>{#if e.op !== 'menuoption'}<option value="same">{e.op === 'before' ? 'go on at this line of the game' : 'go on as the game does'}</option>{/if}<option value="end">end the conversation</option>{#if e.op !== 'before'}<option value="goto">continue at another line</option>{/if}</select></label>
       {#if e.then === 'goto'}
@@ -556,29 +591,34 @@
   <div class="quick" style="--d: {depthOf(r)}">
     {#if words}
       <label class="words"><span>Your words for this {r.kind === 'option' ? 'answer' : 'line'} (the game’s are crossed out above)</span>
-        <textarea id="words-{r.id}" rows={Math.max(2, Math.ceil(words.text.length / 80))} bind:value={words.text} placeholder="The line as it should read"></textarea></label>
+        <textarea id="words-{r.id}" rows={Math.max(2, Math.ceil(words.text.length / 80))} bind:value={() => words.text, v => writeWords(words, v, nodes?.get(r.id))} onkeydown={wordKeys} placeholder="The line as it should read"></textarea></label>
+      {#if r.kind === 'option' && nodes?.get(r.id)?.m?.trim()}
+        <label class="words"><span>Its button{buttonRepeats(nodes?.get(r.id)) ? ' (the game’s says the same as the line, so it changes with your words)' : ''}</span>
+          <input bind:value={words.menu} onkeydown={wordKeys} placeholder="The game’s: {nodes?.get(r.id)?.m?.trim()}" /></label>
+      {/if}
     {/if}
     <div class="qacts" role="group" aria-label="What to do with it">
       {#if words}<button class="small" onclick={() => undo(words)}>Back to the game’s words</button>{/if}
       {#if gone}<button class="small" onclick={() => undo(gone)}>Put it back</button>{/if}
       {#each quickOf(r) as [op] (op)}
-        {#if !(op === 'text' && words) && !(op === 'hide' && gone)}
-          <button class="small" onclick={() => (op === 'text' ? rewrite(r) : op === 'hide' ? takeOut(r) : act(op, r))}>{QUICK_LABEL[op]}</button>
-        {/if}
+        <button class="small" onclick={() => doIt(op, r)}>{QUICK_LABEL[op]}</button>
       {/each}
       <button class="small ghost" aria-expanded={wide ? undefined : more} onclick={() => (wide ? (side = 'sel') : (more = !more))}>{!wide && more ? 'Less' : 'More…'}</button>
     </div>
   </div>
 {/snippet}
 
-<!-- the rows an edit puts under its line: the edit itself, then the steps it adds and its shared sections -->
+<!-- the rows an edit puts under its line: the edit itself (unless it shows in the line's row), then the steps it adds and its shared sections -->
 {#snippet editRows(e: ConvEdit, n: number, d: number)}
   {@const st = status(e)}
+  {#if !inRow(e)}
   <button class="l erow" class:sel={selEdit === e.id} id="edit-{e.id}" data-row="edit:{e.id}" style="--d: {d}" onclick={() => selectEdit(e.id)} aria-pressed={selEdit === e.id}>
     <span class="no">E{n}</span><span class="kind">{doneLabel(e)}</span>
     <span class="tx">{summary(e)}{#if st !== 'ok' && st !== 'unknown'}<small class="flag">needs a look</small>{/if}</span>
   </button>
-  {#if !wide && selEdit === e.id}<div class="inl">{@render editForm(e, n)}</div>{/if}
+  {/if}
+  <!-- (an edit shown in its line's row has no row of its own, but its form opens there too) -->
+  {#if !wide && selEdit === e.id}<div class="inl" id={inRow(e) ? `edit-${e.id}` : undefined}>{@render editForm(e, n)}</div>{/if}
   {#if WITH_BODY.includes(e.op)}
     {#if optionOp(e)}
       <LineTable bind:blocks={e.option.body} depth={d + 1} prefix="E{n}." {sel} {speakers} sections={e.sections} game={gameLines(e)} inline={wide ? undefined : stepInline} mark="+" />
@@ -621,7 +661,7 @@
           <div class="settings">
             <div class="set">
               <span class="cap">Conversation</span>
-              <Typeahead value={item.conversation} options={convOptions} placeholder="Search the game’s conversations by title or name" onpick={o => setConversation(o.value)} />
+              <Typeahead bind:value={() => item.conversation, v => { setConversation(v); }} options={convOptions} placeholder="Search the game’s conversations by title or name" />
               <small>{conv ? `${conv.kind === 'narration' ? 'A narration' : conv.kind === 'prologue' ? 'The prologue' : conv.kind === 'epilogue' ? 'The epilogue' : 'A conversation'} of the game, ${rows.filter(r => r.no).length} lines and options.` : 'Pick the conversation to edit, by its title as the map shows it.'}{#if noPrologues} The prologue isn’t listed: your dialogue index was written by an older Story Kit. Start the game once with Story Kit 0.3.0, then connect the index again on the <a href="#/setup">Set up</a> page.{/if}</small>
             </div>
             <div class="set">
@@ -661,25 +701,26 @@
                 {@const game = view === 'game' ? !!(r.id && nodes?.get(r.id)) : !!r.id && (r.edit !== undefined || !!nodes?.get(r.id))}
                 {@const d = depthOf(r)}
                 {@const words = view === 'game' && r.id ? wordsOf(r.id) : undefined}
+                {@const now = words ? readsAs(words, nodes?.get(r.id)) : undefined}
                 {@const gone = view === 'game' && r.id ? goneOf(r.id) : undefined}
                 {#snippet cells()}
                   <span class="no">{r.no ?? ''}</span>
                   {#if r.kind === 'line'}
                     <span class="sp">{names.get(r.speaker ?? '') ?? '—'}</span>
-                    <span class="tx">{#if words}<span class="new">{words.text || '…'}</span><s class="old">{r.text}</s>{:else}{r.text}{/if}{#if r.stage}<small class="tag">({r.stage})</small>{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}</span>
+                    <span class="tx">{#if now}<span class="new">{now.text}</span>{#if now.oldText !== undefined}<s class="old">{now.oldText}</s>{/if}{:else}{r.text}{/if}{#if r.stage}<small class="tag">({r.stage})</small>{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}</span>
                   {:else if r.kind === 'option'}
                     <span class="sp opt">You</span>
-                    <span class="tx">{#if r.menu}<span class="btn-text">[{r.menu}]</span> {/if}{#if words}<span class="new">{words.text || '…'}</span><s class="old">{r.text}</s>{:else}{r.text}{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}</span>
+                    <span class="tx">{#if now}<span class="new">{#if now.button}<span class="btn-text">[{now.button}]</span> {/if}{now.text}</span>{#if now.oldButton || now.oldText !== undefined}<s class="old">{now.oldButton ? `[${now.oldButton}] ` : ''}{now.oldText ?? ''}</s>{/if}{:else}{#if r.menu}<span class="btn-text">[{r.menu}]</span> {/if}{r.text}{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}</span>
                   {:else}
                     <span class="kind k-{r.kind}">{r.kind === 'menu' ? 'The player chooses' : r.kind === 'if' ? 'Only if' : r.kind === 'else' ? 'Otherwise' : r.kind === 'do' ? 'Change' : r.kind === 'end' ? 'End' : r.kind === 'hub' ? (r.id && nodes?.get(r.id)?.k === 'link' ? 'Link' : 'Hub') : r.kind === 'scene' ? 'Scene' : r.kind === 'goto' ? (r.id ? 'Jump' : '') : ''}</span>
                     <span class="tx soft">{#if r.kind === 'if'}{rule(r.code ?? '')}{:else if r.kind === 'do'}{changes(r.code ?? '')}{:else if r.kind === 'end'}The conversation ends.{:else if r.kind === 'hub'}{r.text ? `“${r.text}”` : ''}{(r.ways ?? 0) > 1 ? `${r.text ? ', ' : ''}${r.ways} ways on` : ''}{:else if r.kind === 'scene'}{r.text ?? ''}{:else if r.kind === 'goto'}<span class="go">→ {r.part ? `Part ${r.part}` : lineNo(r.target) ? `the same as line ${lineNo(r.target)}` : r.target && nodes?.get(r.target) ? nodeLabel(r.target) : 'further up'}</span>{:else if r.kind === 'more'}The script goes on.{/if}</span>
                   {/if}
-                  {#if view === 'after' && r.edit !== undefined}<span class="mk">E{r.edit + 1}</span>{:else if here}<span class="mk">{here.map(h => `E${h.n}`).join(' ')}</span>{/if}
+                  {#if view === 'after' && r.edits}<span class="mk">{r.edits.map(i => `E${i + 1}`).join(' ')}</span>{:else if here}<span class="mk">{here.map(h => `E${h.n}`).join(' ')}</span>{/if}
                 {/snippet}
                 {#if r.kind === 'part'}
                   <div class="parthead" id="part-{r.target}"><span class="no"></span><b>Part {r.part}</b></div>
                 {:else if game}
-                  <button class="l g k-{r.kind}" class:sel={(view === 'game' && selRow === r.id) || (view === 'after' && r.edit !== undefined && edits[r.edit]?.id === selEdit)} class:edited={!!here || r.edit !== undefined} class:gone={!!gone}
+                  <button class="l g k-{r.kind}" class:sel={(view === 'game' && (selRow === r.id || (!!edit && inRow(edit) && edit.anchor === r.id))) || (view === 'after' && r.edit !== undefined && edits[r.edit]?.id === selEdit)} class:edited={!!here || r.edit !== undefined} class:gone={!!gone}
                     id={view === 'game' ? `row-${r.id}` : undefined} data-row={r.id} style="--d: {d}" onclick={() => clickRow(r)} aria-pressed={selRow === r.id}>{@render cells()}</button>
                 {:else if r.kind === 'goto' && r.target}
                   <button class="l g k-goto jumpto" style="--d: {d}" onclick={() => goTo(r)} title="Show it">{@render cells()}</button>
@@ -689,9 +730,10 @@
                 {#if wide && view === 'game' && r.id && selRow === r.id && !picking}{@render quick(r, words, gone)}{/if}
                 {#if !wide && view === 'game' && r.id && selRow === r.id && !picking}<div class="inl">{@render quick(r, words, gone)}{#if more}{@render rowPanel(r)}{/if}</div>{/if}
                 {#if !wide && view === 'after' && edit && r.edit === editNo - 1 && firstOf.get(r.edit) === i}<div class="inl">{@render editForm(edit, editNo)}</div>{/if}
-                {#if here}{#each here.filter(h => !inRow(h.e)) as { e, n } (e.id)}{@render editRows(e, n, d)}{/each}{/if}
+                {#if here}{#each here as { e, n } (e.id)}{@render editRows(e, n, d)}{/each}{/if}
               {/each}
             </div>
+            {#if find.trim() && !matching.length}<p class="none nofind">No line here has these words. To search every conversation, use “Or find a line” above.</p>{/if}
             {#if matching.length > count}<div class="morebar"><button class="small" onclick={() => (count += 250)}>{find.trim() ? `Show more matching rows (${matching.length - count} left)` : `Show more of the script (${rows.length - count} rows left)`}</button></div>{/if}
           {/if}
         {/if}
@@ -778,7 +820,7 @@
   .seg button.on { background: var(--surface); color: var(--text); font-weight: 500; }
   .right .seg button { flex: 1; }
   .find input { min-width: 14rem; }
-  .pickbar { position: sticky; top: var(--topbar); z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 24px 8px 56px; background: var(--accent-soft); border-top: 1px solid var(--accent-line); border-bottom: 1px solid var(--accent-line); color: var(--text); font-weight: 500; }
+  .pickbar { position: sticky; top: calc(var(--topbar) + var(--guide, 0px)); z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 24px 8px 56px; background: var(--accent-soft); border-top: 1px solid var(--accent-line); border-bottom: 1px solid var(--accent-line); color: var(--text); font-weight: 500; }
   .viewnote { margin: 0; padding: 2px 24px 6px 56px; color: var(--muted); }
 
   /* the table: the game's rows, as a conversation's (LineTable), with the edits under their lines */
@@ -816,6 +858,7 @@
   .sechead input { max-width: 16rem; font-weight: 500; margin-left: calc(var(--d) * 18px); }
   .sechead small { color: var(--muted); }
   .inl { margin: 0 12px 8px 12px; border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 0 0 6px 6px; background: var(--surface); }
+  .nofind { padding: 6px 24px 10px 56px; margin: 0; }
   .morebar { padding: 4px 24px 8px 56px; }
   /* a part of the script: a heading over a run that plays straight through */
   .parthead { display: grid; grid-template-columns: 56px 1fr; align-items: baseline; padding: 14px 24px 4px 0; margin-top: 6px; border-top: 1px solid var(--line); transition: background .4s; }
@@ -831,7 +874,7 @@
   .quick { display: flex; flex-direction: column; gap: 6px; padding: 4px 24px 10px calc(56px + var(--d) * 18px); background: var(--accent-soft); border-left: 2px solid var(--accent); }
   .words { display: flex; flex-direction: column; gap: 3px; }
   .words span { color: var(--muted); font-size: .9rem; }
-  .words textarea { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.45; background: var(--bg); }
+  .words textarea, .words input { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.45; background: var(--bg); }
   .qacts { display: flex; flex-wrap: wrap; gap: 6px; }
   .qacts .ghost { background: transparent; border-color: transparent; color: var(--muted); }
   .inl .quick { background: transparent; border-left: none; padding: 12px 12px 0; }
@@ -849,7 +892,7 @@
   .erow-l .at { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* the inspector (the right column, or under the row) */
-  .right { position: sticky; top: var(--topbar); align-self: start; height: calc(100vh - var(--topbar) - var(--statusbar)); overflow: auto; overscroll-behavior: contain;
+  .right { position: sticky; top: calc(var(--topbar) + var(--guide, 0px)); align-self: start; height: calc(100vh - var(--topbar) - var(--guide, 0px) - var(--statusbar)); overflow: auto; overscroll-behavior: contain;
            border-left: 1px solid var(--line); padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
   .insp { display: flex; flex-direction: column; gap: 12px; }
   .insp.inline { padding: 12px; }

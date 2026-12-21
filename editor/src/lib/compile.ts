@@ -65,8 +65,9 @@ export interface FlowNode {
  */
 export interface FlowGraph {
   dialogueId: string; start: string; nodes: Record<string, FlowNode>; players?: string[];
-  /** For a game conversation after a mod's edits: the nodes an edit added or is attached to → the edit's number. */
-  edited?: Record<string, number>;
+  /** For a game conversation after a mod's edits: the nodes edits added, changed or are attached to → the
+   *  edits' numbers, the one that made the node what it reads first. */
+  edited?: Record<string, number[]>;
 }
 /** Makes one flow node: its type, id, output pins, fields, and its column (for the canvas position). */
 export type MakeNode = (type: string, id: string, pins: string[][], extra: any, depth: number) => string;

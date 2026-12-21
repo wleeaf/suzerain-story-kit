@@ -36,7 +36,7 @@
     'Optional. Printed above the article, as wide as the page.', 'It shows at the top of its newspaper on the day it comes out.', 'This is what will be added to your mod. Undo takes it all back in one go.'];
 </script>
 
-<WizardDialog title="New news article" steps={STEPS} bind:step canNext={can} finishLabel="Add the article" onclose={closeWizard}
+<WizardDialog title="New news article" steps={STEPS} answers={a} start={newNewsAnswers()} bind:step canNext={can} finishLabel="Add the article" onclose={closeWizard}
   onfinish={() => finishWizard(newsWizard(app.index, $state.snapshot(a)))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}

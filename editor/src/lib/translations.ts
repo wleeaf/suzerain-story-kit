@@ -142,3 +142,8 @@ export function langFiles(mod: Mod, texts: ModText[]): { files: Record<string, {
   }
   return { files, unused };
 }
+
+/** The texts the Translations page lists: all, or those without a translation, with those written since that was asked
+ *  for (`kept`): a text doesn't leave the list under the writer's hands at its first letter. */
+export const textsToShow = <T extends { english: string }>(rows: T[], table: Record<string, string>, onlyMissing: boolean, kept: { has(en: string): boolean }): T[] =>
+  onlyMissing ? rows.filter(r => kept.has(r.english) || !(table[r.english] ?? '').trim()) : rows;

@@ -23,9 +23,9 @@
   const story = $derived(storyName(app.index, app.mod.pack));
   const texts = $derived.by(() => { void rxFor(app.mod.pack); return textsOf(app.index, app.mod, a.kind); });
   const kinds = $derived(TEXT_KINDS.map(k => {
-    void rxFor(app.mod.pack);
+    const rx = rxFor(app.mod.pack);
     const none = dx && !textsOf(app.index, app.mod, k.id).length;
-    return { value: k.id, label: k.label, hint: k.hint, off: none ? `${story} has none.` : null };
+    return { value: k.id, label: k.label, hint: k.hint, off: !none ? null : rx ? `${story} has none.` : 'Connect your game’s records index on the Set up page (step 3) to list them.' };
   }));
   const rec = $derived(gameRecord(dx, a.target));
   const parts = $derived(partsOf(dx, a.target));
@@ -44,7 +44,7 @@
     'This is what will be added to your mod. Undo takes it back.'];
 </script>
 
-<WizardDialog title="Rewrite something in the game" steps={STEPS} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
+<WizardDialog title="Rewrite something in the game" steps={STEPS} answers={a} start={newRewriteAnswers()} bind:step canNext={can} finishLabel="Make the change" onclose={closeWizard}
   onfinish={() => finishWizard(rewriteWizard(dx, { ...$state.snapshot(a), whileYes: memory }))} subtitle={n => SUBS[n]}>
   {#snippet children(n)}
     {#if n === 0}

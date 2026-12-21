@@ -137,5 +137,5 @@
   @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
   .chk { display: flex; gap: .5rem; align-items: center; margin: .45rem 0 0; font-size: .92rem; }
   .hint { color: var(--muted); font-size: .88rem; margin: .1rem 0 .4rem; }
-  .names { flex-direction: column; align-items: stretch; gap: .35rem; }
+  .names { flex-flow: column nowrap; align-items: stretch; gap: .35rem; }
 </style>

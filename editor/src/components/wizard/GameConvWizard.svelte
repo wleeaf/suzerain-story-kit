@@ -17,6 +17,7 @@
   import { closeWizard } from '../../lib/workbench.svelte.ts';
   import { finishWizard } from '../../lib/wizards/run.svelte.ts';
   import { ACTION_WORDS, actionsOf, conversationsOf, gameConvWizard, gameNode, newGameConvAnswers, speakersIn } from '../../lib/wizards/gameconv.ts';
+  import { buttonRepeats, writeWords } from '../../lib/editwords.ts';
 
   let step = $state(0);
   const a = $state(newGameConvAnswers());
@@ -70,7 +71,7 @@
     : a.rule.trim() ? `Only while ${describeCondition(a.rule, friendly, callLabel)}` : 'Always');
 </script>
 
-<WizardDialog title="Change a game conversation" steps={STEPS} bind:step canNext={can} finishLabel="Add the change" onclose={closeWizard}
+<WizardDialog title="Change a game conversation" steps={STEPS} answers={a} start={newGameConvAnswers()} bind:step canNext={can} finishLabel="Add the change" onclose={closeWizard}
   onfinish={() => finishWizard(gameConvWizard(dx, $state.snapshot(a)))} subtitle={k => (k === 3 ? WRITE[a.action] : SUBS[k])}>
   {#snippet children(k)}
     {#if !dx}
@@ -89,8 +90,8 @@
       {#if a.action === 'text'}
         {#if answer && n?.m?.trim()}<p class="picked"><b>The button says:</b> {n.m}<br /><b>Then you say:</b> {n.t}</p>
         {:else}<p class="picked"><b>The game has:</b> {n?.t}</p>{/if}
-        <label class="field"><span>{answer ? 'What you say when you pick it' : `What ${whoSays} says instead`}</span><textarea rows="3" bind:value={a.text} placeholder={n?.t ?? ''}></textarea></label>
-        {#if answer}<label class="field"><span>The button</span><input bind:value={a.menu} placeholder={n?.m || n?.t || ''} /><small>The short text on the answer’s button.</small></label>{/if}
+        <label class="field"><span>{answer ? 'What you say when you pick it' : `What ${whoSays} says instead`}</span><textarea rows="3" bind:value={() => a.text, v => writeWords(a, v, answer ? n : undefined)} placeholder={n?.t ?? ''}></textarea></label>
+        {#if answer}<label class="field"><span>The button</span><input bind:value={a.menu} placeholder={n?.m || n?.t || ''} /><small>{buttonRepeats(n) ? 'The game’s button says the same as the answer, so yours follows your words until you write another here.' : 'The short text on the answer’s button.'}</small></label>{/if}
       {:else if a.action === 'after'}
         <Lines bind:lines={a.lines} {speakers} />
       {:else if a.action === 'option' || a.action === 'menuoption'}
