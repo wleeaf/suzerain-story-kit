@@ -17,7 +17,7 @@ and it contains none of the game's files.
 
 REQUIREMENTS
 - Suzerain 4.0 on Steam, with the Kingdom of Rizia DLC.
-- The Suzerain Story Kit 0.1.0 or later (a separate download, required),
+- The Suzerain Story Kit 0.3.0 or later (a separate download, required),
   installed in the game folder. Get it, with its install steps for Windows,
   Linux and Steam Deck, from its Nexus Mods page:
   https://www.nexusmods.com/suzerain/mods/22
