@@ -12,6 +12,7 @@
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <AssemblyName>ForeignTest</AssemblyName>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CS0618;CS0612;CS0067</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../runtime/ForeignWorld.cs" />
@@ -19,6 +20,13 @@
     <Compile Include="../../runtime/ForeignScan.cs" />
     <!-- What the runtime and the stand-ins share (the current-mod context, fences, coroutines). -->
     <Compile Include="../../compat/StoryKit.Foreign/*.cs" />
+    <!-- Where a mod's awaits go on, and the cache's cleanup. -->
+    <Compile Include="../../api/MainThread.cs" />
+    <Compile Include="../../runtime/CodeCache.cs" />
+    <!-- The BepInEx stand-in's settings files and chainloader (Stubs.cs has the two IL2CPP types they name). -->
+    <Compile Include="../../compat/SemanticVersioning/*.cs" />
+    <Compile Include="../../compat/BepInEx.Core/*.cs" />
+    <Compile Include="../../compat/BepInEx.Unity.IL2CPP/Chainloader.cs" />
     <PackageReference Include="HarmonyX" Version="2.10.2" />
     <!-- The version KitLoader ships in KitLoader/core. -->
     <PackageReference Include="Mono.Cecil" Version="0.11.4" />

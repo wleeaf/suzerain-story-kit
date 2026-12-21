@@ -334,9 +334,180 @@ Check(gseen.Contains("quitting") && gowner.Errors == 1, "Game.Quitting runs behi
 Story.FireLineShown(new Line("Anton", "Anton Kruger", "Again.", false, "0x1", "conversation", autoAdvanced: true));
 Check(gseen.Contains("line Again. True"), "Line.AutoAdvanced reaches the handler");
 
+// ---- 9. await: back on the main thread, behind the fence; blocking on a task doesn't hang ----
+(Owner owner, List<string> log, Type type) LoadMod(string id, string className, string source, IReadOnlyList<string> libs = null)
+{
+    var dir = Mod(id, (className + ".cs", source));
+    var r = CodeCompiler.Build(id, dir, Sources(dir), libs ?? new List<string>(), refs, cache, "stamp 1");
+    Check(r.Ok, $"{id} compiles: " + string.Join("; ", r.Errors));
+    var a = AssemblyLoadContext.Default.LoadFromAssemblyPath(r.Dll);
+    var l = new List<string>();
+    var o = new Owner(new ModInfo(id, id, "1", dir), new ModLog((_, s) => l.Add(s)));
+    KitCore.Owners[a] = o;
+    return (o, l, a.GetType(className));
+}
+const string AsyncSource = """
+    public static class CLASS
+    {
+        public static List<string> Seen = new();
+        static int T => Environment.CurrentManagedThreadId;
+        public static async void Boom() { await Task.Delay(5); Seen.Add("boom on " + T); throw new InvalidOperationException("async boom"); }
+        public static async void After() { Seen.Add("before " + T); await Task.Delay(5); Seen.Add("after " + T); await Task.Yield(); Seen.Add("again " + T); }
+        static async Task<int> Load() { await Task.Delay(5); await Task.Delay(5); return 42; }
+        public static void Block() => Seen.Add("got " + Load().Result);
+        public static async Task Chain() { for (int i = 0; i < 20; i++) await Task.Delay(1); }
+        public static void BlockChain() { Chain().Wait(); Seen.Add("chain done"); }
+        public static void Spin() { var t = Load(); while (!t.IsCompleted) { } Seen.Add("spun " + t.Result); }
+        public static async void Quick() { await Task.Yield(); Seen.Add("quick " + T); }
+        public static void Hold() { System.Threading.Thread.Sleep(300); }
+    }
+    """;
+var (ao, alog, at) = LoadMod("async-mod", "AsyncMod", AsyncSource.Replace("CLASS", "AsyncMod"));
+var (bo, blog, bt) = LoadMod("async-mod.two", "AsyncTwo", AsyncSource.Replace("CLASS", "AsyncTwo"));
+Action Of(Type t, string m) => (Action)Delegate.CreateDelegate(typeof(Action), t.GetMethod(m));
+List<string> SeenBy(Type t) => (List<string>)t.GetField("Seen").GetValue(null);
+var aseen = SeenBy(at);
+var bseen = SeenBy(bt);
+bool Frames(Func<bool> until, int ms = 5000)
+{
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (!until()) { if (clock.ElapsedMilliseconds > ms) return false; MainThread.Pump(); Thread.Yield(); }
+    return true;
+}
+// A mod that hangs must fail the test, not hang it: the game's main thread is a thread of its own here.
+bool OnMain(Action body, int ms = 20000)
+{
+    Exception error = null;
+    var t = new Thread(() => { try { MainThread.Attach(KitCore.Ambient); body(); } catch (Exception e) { error = e; } finally { MainThread.Detach(); } }) { IsBackground = true };
+    t.Start();
+    if (!t.Join(ms)) return false;
+    if (error != null) { Console.WriteLine(error); return false; }
+    return true;
+}
+Check(OnMain(() =>
+{
+    int me = Environment.CurrentManagedThreadId;
+    var outer = SynchronizationContext.Current;
+    KitCore.Guard(ao, "Test", Of(at, "After"));
+    Check(SynchronizationContext.Current == outer, "the context is put back after the call");
+    Check(Frames(() => aseen.Count == 3) && aseen.SequenceEqual(new[] { "before " + me, "after " + me, "again " + me }), $"after an await the mod's code is on the main thread ({me}): " + string.Join(", ", aseen));
+    aseen.Clear();
+    KitCore.Guard(ao, "Test", Of(at, "Boom"));
+    Check(Frames(() => ao.Errors == 1) && alog.Any(l => l.Contains("async boom") && l.Contains("after an await")), "an async void method's exception counts against its mod: " + string.Join(" | ", alog));
+}), "awaiting");
+aseen.Clear();
+Check(OnMain(() => { KitCore.Guard(ao, "Test", Of(at, "Block")); Check(aseen.SequenceEqual(new[] { "got 42" }), "a mod that blocks on .Result gets it: " + string.Join(", ", aseen)); }), "a mod that blocks on .Result doesn't hang the game");
+aseen.Clear();
+var chainClock = System.Diagnostics.Stopwatch.StartNew();
+Check(OnMain(() => KitCore.Guard(ao, "Test", Of(at, "BlockChain"))) && aseen.Contains("chain done") && chainClock.ElapsedMilliseconds < 5000, $"a wait on many awaits goes on after the first ({chainClock.ElapsedMilliseconds} ms)");
+aseen.Clear();
+Check(OnMain(() => KitCore.Guard(ao, "Test", Of(at, "Spin"))) && aseen.Contains("spun 42"), "a mod that waits for a task in a busy loop doesn't hang the game");
+aseen.Clear();
+// One mod sleeping: what another posted waits for the frame, on the main thread.
+Check(OnMain(() =>
+{
+    int me = Environment.CurrentManagedThreadId;
+    KitCore.Guard(bo, "Test", Of(bt, "Quick"));
+    KitCore.Guard(ao, "Test", Of(at, "Hold"));
+    Check(bseen.Count == 0, "another mod's code isn't run on a worker while one mod waits: " + string.Join(", ", bseen));
+    Check(Frames(() => bseen.Count == 1) && bseen[0] == "quick " + me, "it runs on the main thread at the next frame");
+    // Called by the game itself (a Harmony patch): the ambient context, the mod named by the stack.
+    Of(bt, "Boom")();
+    Check(Frames(() => bo.Errors == 1) && blog.Any(l => l.Contains("async boom")), "async code started in a patch counts against its mod too: " + string.Join(" | ", blog));
+    // While another mod's code is running, a patch's exception is still its own mod's.
+    int before = ao.Errors;
+    KitCore.Guard(ao, "Test", Of(bt, "Boom"));
+    Check(Frames(() => bo.Errors == 2) && ao.Errors == before, "an exception counts against the mod it came out of");
+    bseen.Clear();
+    KitCore.Guard(bo, "Test", Of(bt, "Quick"));
+    bo.Disabled = true;
+    MainThread.Pump(); MainThread.Pump();
+    Check(bseen.Count == 0, "a mod that was switched off gets nothing more");
+    bo.Disabled = false;
+    int sent = 0;
+    var worker = Task.Run(() => { ao.Context.Send(_ => sent = Environment.CurrentManagedThreadId, null); try { ao.Context.Send(_ => throw new InvalidOperationException("sent"), null); } catch (InvalidOperationException) { sent = -sent; } });
+    Check(Frames(() => worker.IsCompleted) && sent == -me, "Send runs on the main thread and gives the sender its exception");
+}), "two mods");
+// A mod switched off while the main thread waits for its task: the wait still ends.
+Check(OnMain(() => { var outer = MainThread.Enter(ao.Context); try { var t = (Task)at.GetMethod("Chain").Invoke(null, null); ao.Disabled = true; t.Wait(); } finally { MainThread.Leave(outer); ao.Disabled = false; } }), "waiting for a switched-off mod's task ends");
+Check(OnMain(() => { KitCore.Guard(ao, "Test", () => throw new InvalidOperationException("in Start"), fatal: true); Check(ao.Disabled, "a fatal error switches the mod off at once"); }), "fatal");
+Check(SynchronizationContext.Current == null && MainThread.Enter(bo.Context) == null, "off the main thread nothing is installed");
+
+// ---- 10. The cache: mods whose names begin alike, and a library that changed ----
+Check(File.Exists(Path.Combine(cache, Path.GetFileName(at.Assembly.Location))) && File.Exists(Path.Combine(cache, Path.GetFileName(bt.Assembly.Location))), "async-mod and async-mod.two both stay in the cache");
+{
+    var dir = Mod("async-mod", ("AsyncMod.cs", AsyncSource.Replace("CLASS", "AsyncMod") + "// changed"));
+    var changed = CodeCompiler.Build("async-mod", dir, Sources(dir), new List<string>(), refs, cache, "stamp 1");
+    Check(changed.Ok && !changed.FromCache && !File.Exists(at.Assembly.Location) && File.Exists(bt.Assembly.Location), "a new build drops the mod's old one, not async-mod.two's");
+}
+string Library(string folder, string version, string text)
+{
+    var dir = Path.Combine(root, folder);
+    Directory.CreateDirectory(dir);
+    var c = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("SharedLib",
+        new[] { Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText($"[assembly: System.Reflection.AssemblyVersion(\"{version}\")] public static class Shared {{ public static string Say() => \"{text}\"; }}") },
+        refs.Skip(1).Select(p => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p)),
+        new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, deterministic: true));
+    var path = Path.Combine(dir, "SharedLib.dll");
+    using (var fs = File.Create(path)) Check(c.Emit(fs).Success, "the test library compiles");
+    return path;
+}
+{
+    var dir = Mod("lib-mod", ("Lib.cs", "public static class LibMod { public static string Say() => Shared.Say(); }"));
+    var lib = Library("lib-mod/code", "1.0.0.0", "one");
+    CodeCompiler.Result B() => CodeCompiler.Build("lib-mod", dir, Sources(dir), new List<string> { lib }, refs, cache, "stamp 1");
+    var first = B();
+    Check(first.Ok && !first.FromCache && B().FromCache, "a mod with a library compiles, then comes from the cache");
+    Library("lib-mod/code", "1.0.0.0", "one, fixed");
+    var rebuilt = B();
+    Check(rebuilt.Ok && !rebuilt.FromCache, "a library that changed compiles the mod again");
+    // Two mods with two versions of it: the higher one serves both.
+    var dir2 = Mod("lib-mod2", ("Lib.cs", "public static class LibMod2 { public static string Say() => Shared.Say(); }"));
+    var lib2 = Library("lib-mod2/code", "2.0.0.0", "two");
+    var second = CodeCompiler.Build("lib-mod2", dir2, Sources(dir2), new List<string> { lib2 }, refs, cache, "stamp 1");
+    var libs = new CodeLibraries(new[] { lib, lib2 });
+    var ctx = new AssemblyLoadContext("libs");
+    var a1 = libs.Load(lib, ctx, out var note1);
+    var a2 = libs.Load(lib2, ctx, out var note2);
+    Check(a1 == a2 && a1.GetName().Version == new Version(2, 0, 0, 0) && note1 != null && note2 == null, "the higher version of a library is loaded for both mods: " + note1);
+    var s1 = (string)ctx.LoadFromAssemblyPath(rebuilt.Dll).GetType("LibMod").GetMethod("Say").Invoke(null, null);
+    var s2 = (string)ctx.LoadFromAssemblyPath(second.Dll).GetType("LibMod2").GetMethod("Say").Invoke(null, null);
+    Check(s1 == "two" && s2 == "two", $"both mods run with it: {s1}, {s2}");
+    Check(libs.FileOf("sharedlib") == lib2 && libs.FileOf("Other") == null, "a library is found by its assembly name");
+    // One that is loaded already (another loader's mod brought it) and at least as new serves too; an older one doesn't.
+    var ctx2 = new AssemblyLoadContext("libs2");
+    ctx2.LoadFromAssemblyPath(lib2);
+    Check(new CodeLibraries(new[] { lib }).Load(lib, ctx2, out _).GetName().Version.Major == 2, "a newer one that is loaded already is used");
+    var ctx3 = new AssemblyLoadContext("libs3");
+    ctx3.LoadFromAssemblyPath(lib);
+    try { new CodeLibraries(new[] { lib2 }).Load(lib2, ctx3, out _); Check(false, "an older one that is loaded already isn't used"); }
+    catch (FileLoadException) { Check(true, "an older one that is loaded already isn't used"); }
+}
+
+// ---- 11. Text variables, keys, and saved data when another save is loaded ----
+game.Vars["T.Code"] = "007"; game.Vars["T.Price"] = "1.50"; game.Vars["T.Yes"] = "true"; game.Vars["T.One"] = "1"; game.Vars["T.Word"] = "word"; game.Vars["T.Num"] = 1.5;
+Check(Vars.Text("T.Code") == "007" && Vars.Text("T.Price") == "1.50" && Vars.Text("T.Num") == "1.5", "a text variable comes back as written");
+Check(Vars.Int("T.Code") == 7 && Vars.Int("T.Price") == 2 && Vars.Number("T.Price") == 1.5 && Vars.Bool("T.Yes") && Vars.Bool("T.One") && Vars.Int("T.Word", 9) == 9 && !Vars.Bool("T.Word"), "a text that holds a number or a bool still reads as one");
+Check(Vars.Untyped("12.5") is 12.5 && Vars.Untyped("true") is true && Vars.Untyped("abc") is "abc", "a value the game keeps as text for a number variable");
+Check(KeyText.TryParse<TestKey>("5", out var k5) && k5 == TestKey.Digit5 && KeyText.TryParse<TestKey>(" left Ctrl", out var kl) && kl == TestKey.LeftCtrl && KeyText.TryParse<TestKey>("ctrl", out kl) && kl == TestKey.LeftCtrl && KeyText.TryParse<TestKey>("f8", out var kf) && kf == TestKey.F8, "keys as people write them");
+Check(new[] { "12", "-1", "+2", "F8,LeftCtrl", "", " ", null, "NoSuch" }.All(k => !KeyText.TryParse<TestKey>(k, out _)), "a number or a list isn't a key");
+{
+    var (_, _, st) = LoadMod("saved-mod", "SavedMod", "public static class SavedMod { public static int Get() => Saved.Get(\"n\", 0); public static void Set(int n) => Saved.Set(\"n\", n); public static void Other() => Saved.Set(\"m\", 1); }");
+    int Get() => (int)st.GetMethod("Get").Invoke(null, null);
+    st.GetMethod("Set").Invoke(null, new object[] { 5 });
+    Check(Get() == 5, "saved data reads back");
+    game.Slots["saved-mod"] = "{\"n\":9}";   // another save's variables are in place; no event yet
+    Check(Get() == 9, "another save's data is read as soon as the game holds it");
+    game.Slots.Remove("saved-mod");          // a new game
+    st.GetMethod("Other").Invoke(null, null);
+    Check(!game.Slots["saved-mod"].Contains("\"n\""), "the old game's data isn't written into a new one: " + game.Slots["saved-mod"]);
+}
+
 if (!args.Contains("keep")) try { Directory.Delete(root, true); } catch { }
 Console.WriteLine(failures == 0 ? $"All {checks} checks passed." : $"{failures} of {checks} checks FAILED.");
 return failures == 0 ? 0 : 1;
+
+enum TestKey { None, F8, LeftCtrl, Digit5, Other = 12 }
 
 sealed class FakeGame : IGame, IFragments
 {
