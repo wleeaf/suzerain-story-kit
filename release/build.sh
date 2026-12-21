@@ -57,7 +57,7 @@ mkdir -p "$DIST"
 # 0. The game indexes the mod is compiled against: the two the runtime writes at every start, and the war index made here
 #    from the game's own files (deterministic: the same game files give the same index).
 mkdir -p "$WORK/index"
-for f in game-index.json dialogue-index-StoryPack_Rizia.json; do
+for f in game-index.json dialogue-index-StoryPack_Rizia.json records-StoryPack_Rizia.json; do
   [ -f "$INDEX_DIR/$f" ] || die "Missing $INDEX_DIR/$f: start the game once with the kit installed (the runtime writes it), or set INDEX_DIR."
   cp "$INDEX_DIR/$f" "$WORK/index/"
 done
