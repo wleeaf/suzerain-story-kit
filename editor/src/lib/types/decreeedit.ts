@@ -79,7 +79,7 @@ export const decreeedit: ContentType = {
       { ...decreeField('blocked'), label: 'Also blocked if', addLabel: '+ Add a reason it can be blocked' } as Field,
       { key: 'changedBlocks', kind: 'list', label: 'Change a reason it is blocked', hint: 'One of the game’s reasons, picked by its rule, with a new rule. The message stays.', addLabel: '+ Change a reason', itemLabel: 'Reason', make: () => ({ from: '', rule: '' }),
         fields: [
-          { key: 'from', kind: 'text', label: 'The game’s rule', hint: 'As the game has it (see “As the game has it” above), e.g. RiziaDLC.Resources_Budget <= 3.', placeholder: 'e.g. RiziaDLC.Resources_Budget <= 3' },
+          { key: 'from', kind: 'text', code: true, label: 'The game’s rule', hint: 'As the game has it (see “As the game has it” above), e.g. RiziaDLC.Resources_Budget <= 3.', placeholder: 'e.g. RiziaDLC.Resources_Budget <= 3' },
           { key: 'rule', kind: 'rule', label: 'Blocked if, instead', hint: 'The new rule of this reason.', empty: 'Pick a rule' },
         ] },
     ] },

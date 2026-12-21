@@ -98,7 +98,7 @@ export const instgate: ContentType = {
   parts: [
     { title: 'The instruction', fields: [
       { key: 'instruction', kind: 'pick', source: instructions, label: 'Game instruction', hint: 'One of the story’s conditional instructions: changes the game makes when their rules hold.', placeholder: 'Pick an instruction, e.g. Narrative Support Zille Part1' },
-      { key: 'mentions', kind: 'text', label: 'Only the rows that mention', hint: 'Leave empty to gate every row. Otherwise only the rows whose changes contain this text, such as the report or value they set.', placeholder: 'e.g. Reports_Turn04_Zille_LargeGatheringBan' },
+      { key: 'mentions', kind: 'text', code: true, label: 'Only the rows that mention', hint: 'Leave empty to gate every row. Otherwise only the rows whose changes contain this text, such as the report or value they set.', placeholder: 'e.g. Reports_Turn04_Zille_LargeGatheringBan' },
       { key: 'rows', kind: 'preview', label: 'Rows it gates', hint: 'The instruction’s rows as your copy of the game has them; the marked ones wait on your rule.', empty: 'Pick an instruction. (Its rows are listed once the game index is from runtime 0.1 with index format 8 or later: start the game once more.)',
         rows: (it, ix, mod) => { const g = gatedRows(ix, mod.pack, it); return g ? g.rows.map((r, k) => ({ text: `${r.c || 'always'}  →  ${r.i}`, on: g.on[k] })) : []; } },
       { key: 'rule', kind: 'rule', label: 'Only while', hint: 'Those rows run only while this rule holds, besides their own rules.', empty: 'Pick a rule' },

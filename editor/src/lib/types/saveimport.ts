@@ -123,15 +123,15 @@ export const saveimport: ContentType = {
     { title: 'Values worked out from the older ones', fields: [
       { key: 'rows', kind: 'list', label: 'Rows', hint: 'In order, after the copy. A value reads the older values with Old("Set.Name"); InList and Part read lists kept as text; Shown("Set_News_Name") says whether the older version had shown a news article or report of the mod. A row whose value comes out as nothing, or can’t be worked out, leaves the item as it was.', addLabel: '+ Add a row', itemLabel: 'Row', make: newImportRow,
         fields: [
-          { key: 'name', kind: 'text', label: 'Memory item', hint: 'One of your memory items, or one the editor makes (a phase’s kept copy).', placeholder: 'e.g. Set.War_Op_NorthernCrown_PhasesPlayed' },
-          { key: 'value', kind: 'text', label: 'Value', hint: 'e.g. Old("Set.State_PhaseDone"), or InList(Old("Set.Gained"), "Zille").', placeholder: 'Old("Set.OldName")' },
+          { key: 'name', kind: 'text', code: true, label: 'Memory item', hint: 'One of your memory items, or one the editor makes (a phase’s kept copy).', placeholder: 'e.g. Set.War_Op_NorthernCrown_PhasesPlayed' },
+          { key: 'value', kind: 'text', code: true, label: 'Value', hint: 'e.g. Old("Set.State_PhaseDone"), or InList(Old("Set.Gained"), "Zille").', placeholder: 'Old("Set.OldName")' },
         ] },
     ] },
     { title: 'Names in the war board kept in the save', advanced: true, fields: [
       { key: 'names', kind: 'list', label: 'Renamed', hint: 'Phase scenes and unit types the older version named otherwise. The game resumes the next phase from the board kept in the save, by these names.', addLabel: '+ Add a name', itemLabel: 'Name', make: newImportName,
         fields: [
           { key: 'old', kind: 'text', label: 'Older name', hint: 'As the save has it.', placeholder: 'e.g. WarFragment_Zille_2' },
-          { key: 'now', kind: 'text', label: 'Name now', hint: 'A phase scene or unit type of this version.', placeholder: 'e.g. Mod_Op_Phase2' },
+          { key: 'now', kind: 'text', code: true, label: 'Name now', hint: 'A phase scene or unit type of this version.', placeholder: 'e.g. Mod_Op_Phase2' },
         ] },
     ] },
   ],
