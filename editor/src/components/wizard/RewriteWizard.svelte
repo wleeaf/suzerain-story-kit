@@ -11,7 +11,7 @@
   import { storyName } from '../../lib/gameindex.ts';
   import { friendly } from '../../lib/vars.svelte.ts';
   import { gameRecord } from '../../lib/types/schema.ts';
-  import { alwaysOnly, fieldLabel } from '../../lib/types/textedit.ts';
+  import { alwaysOnly, fieldLabel, fieldText } from '../../lib/types/textedit.ts';
   import { closeWizard } from '../../lib/workbench.svelte.ts';
   import { finishWizard } from '../../lib/wizards/run.svelte.ts';
   import { TEXT_KINDS, firstPart, newRewriteAnswers, partsOf, rewriteWizard, textsOf } from '../../lib/wizards/rewrite.ts';
@@ -29,7 +29,7 @@
   }));
   const rec = $derived(gameRecord(dx, a.target));
   const parts = $derived(partsOf(dx, a.target));
-  const game = $derived(String(rec?.fields[a.field] ?? ''));
+  const game = $derived(String(fieldText(rec?.fields, a.field) ?? ''));
   const forGood = $derived(!!a.target && alwaysOnly(a.target));
   const picked = $derived(texts.find(t => t.value === a.target));
   function pick(v: string) {

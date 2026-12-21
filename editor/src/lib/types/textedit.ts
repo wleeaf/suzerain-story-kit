@@ -16,7 +16,7 @@
 //   the rule holds and back to the game's text when it doesn't. The game's text reaches the item through the runtime's
 //   "$valueFrom", so the mod never holds a copy of it.
 import { keyBody, modSet } from '../model.ts';
-import { fpText } from '../fingerprint.ts';
+import { fpText, fpValue } from '../fingerprint.ts';
 import { GAME_FILES, gameRecord, madeOfParts, type ContentType, type Ctx, type Option } from './schema.ts';
 import { dxOf } from './schema.ts';
 import { partsLua, textLua, type TextParts, type TextVariant } from '../textvariants.ts';
@@ -46,12 +46,28 @@ const FIELD_LABELS: Record<string, string> = {
   GoodText: 'Word for a high level', VeryGoodText: 'Word for the highest level', Year: 'Year',
 };
 export function fieldLabel(path: string): string {
+  const o = OPTION.exec(path);
+  if (o) return `Option ${Number(o[2]) + 1}`;
   const f = path.split('.').at(-1) ?? path;
   return FIELD_LABELS[f] ?? f;
 }
+/** What an option of a decision says, by the option's place: "DecisionProperties.Options.2.Text". */
+const OPTION = /^(\w+\.Options)\.(\d+)\.Text$/;
+/** A text of a game record, by its field. */
+export function fieldText(fields: Record<string, unknown> | undefined, path: string): unknown {
+  const m = OPTION.exec(path);
+  return m ? (fields?.[m[1]] as any[] | undefined)?.[Number(m[2])]?.Text : fields?.[path];
+}
+/** The fingerprints of a record's fields, and of what a decision's options say. */
+export const fieldPrints = (fields: Record<string, unknown>): Record<string, string> => Object.fromEntries([...Object.keys(fields),
+  ...textFields(fields).map(o => o.value).filter(p => OPTION.test(p))].map(p => [p, fpValue(fieldText(fields, p))]));
 export function textFields(fields: Record<string, unknown> | undefined): Option[] {
-  return Object.entries(fields ?? {}).filter(([k, v]) => typeof v === 'string' && (k.split('.').at(-1) ?? '') in FIELD_LABELS)
-    .map(([k]) => ({ value: k, label: fieldLabel(k) }));
+  const options = fields?.['DecisionProperties.Options'];
+  return [
+    ...Object.entries(fields ?? {}).filter(([k, v]) => typeof v === 'string' && (k.split('.').at(-1) ?? '') in FIELD_LABELS)
+      .map(([k]) => ({ value: k, label: fieldLabel(k) })),
+    ...(Array.isArray(options) ? options : []).map((o: any, i) => ({ value: `DecisionProperties.Options.${i}.Text`, label: `Option ${i + 1}: ${o?.Text ?? ''}` })),
+  ];
 }
 const sepFor = (path: string) => /Description$/.test(path) ? '\n\n' : ' ';
 const parts = (ref: string) => { const i = ref.indexOf('/'); return i < 0 ? ['', ref] : [ref.slice(0, i), ref.slice(i + 1)]; };
@@ -74,7 +90,8 @@ const seenName = (it: any, ctx: { set: string; mod: any }) => `${ctx.set}.Seen_$
 
 /** The fingerprint the edit expects of the game's text: noted when the text was picked, else the game's now. */
 export function expectOf(it: any, ctx: Pick<Ctx, 'dx'>): string {
-  return it.expects?.[it.field] || (typeof gameRecord(ctx.dx, it.target)?.fields[it.field] === 'string' ? fpText(gameRecord(ctx.dx, it.target)!.fields[it.field] as string) : '');
+  const now = fieldText(gameRecord(ctx.dx, it.target)?.fields, it.field);
+  return it.expects?.[it.field] || (typeof now === 'string' ? fpText(now) : '');
 }
 
 export const textedit: ContentType = {
@@ -169,7 +186,7 @@ export const textedit: ContentType = {
     if (!ctx.dx) { ctx.warn(`Connect the dialogue index of ${ctx.storyName} (Set up, step 3) to check this change against your game.`); return; }
     const rec = gameRecord(ctx.dx, it.target);
     if (!rec) { ctx.err(`Your game has no “${it.target}” in ${ctx.storyName}.`); return; }
-    const now = rec.fields[it.field];
+    const now = fieldText(rec.fields, it.field);
     if (it.field && typeof now !== 'string') { ctx.err(`It has no ${fieldLabel(it.field).toLowerCase()}.`); return; }
     if (it.field && it.expects?.[it.field] && fpText(now as string) !== it.expects[it.field])
       ctx.err('The game changed this text since you wrote your change, so the game will skip it. Read it again; if your change still fits, click “It still fits”.');
@@ -203,11 +220,12 @@ export const textedit: ContentType = {
     if (!expect) { ctx.err('The editor can’t tell which version of the game’s text you wrote this for. Connect the dialogue index and pick the text again.'); return; }
     const [group, field] = it.field.split('.');
     const patch: any = { NameInDatabase: name, $patch: true, $expect: { [it.field]: expect } };
+    const put = (text: string) => { if (OPTION.test(it.field)) patch.$set = { [it.field]: text }; else patch[group] = { [field]: text }; };
     if (it.when === 'shown') {
       if (!HIDE_GROUP[file]) return;
       const n = names(it, ctx), h = hideNames(it, ctx), seen = seenName(it, ctx);
       if (it.mode === 'append') patch.$appendText = { [it.field]: `{${n.shown}}` };
-      else patch[group] = { [field]: `{${n.shown}}` };
+      else put(`{${n.shown}}`);
       ctx.add(file, patch);
       // The text in Lua, put together that day: its parts, else its first version whose rule holds, else the text.
       const asm = it.assembly?.text as TextParts | undefined;
@@ -231,13 +249,13 @@ export const textedit: ContentType = {
     }
     if (it.when !== 'rule') {
       if (it.mode === 'append') patch.$appendText = { [it.field]: sepFor(it.field) + it.text };
-      else patch[group] = { [field]: it.text };
+      else put(it.text);
       ctx.add(file, patch);
       return;
     }
     const n = names(it, ctx);
     if (it.mode === 'append') patch.$appendText = { [it.field]: `{${n.shown}}` };
-    else patch[group] = { [field]: `{${n.shown}}` };
+    else put(`{${n.shown}}`);
     ctx.add(file, patch);
     const rule = it.rule.trim();
     // Your text with versions or made of parts reaches this as "{<its memory item>}": the game fills in values in one

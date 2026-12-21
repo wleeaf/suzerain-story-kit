@@ -5,7 +5,7 @@
   import { app, dxFor } from '../lib/state.svelte.ts';
   import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord } from '../lib/types/schema.ts';
-  import { fieldLabel } from '../lib/types/textedit.ts';
+  import { fieldLabel, fieldText } from '../lib/types/textedit.ts';
   import type { Item } from '../lib/model.ts';
 
   let { item = $bindable(), paths }: { item: Item; paths: string[] } = $props();
@@ -14,7 +14,7 @@
   const show = (v: unknown) => typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
   const LABELS: Record<string, string> = { CostText: 'Cost', IsEnabled: 'Only available if', OnDecreeEnact: 'When enacted' };
   const label = (p: string) => LABELS[p.split('.').at(-1)!] ?? fieldLabel(p);
-  const changed = (p: string) => !!rec && !!item.expects?.[p] && fpValue(rec.fields[p]) !== item.expects[p];
+  const changed = (p: string) => !!rec && !!item.expects?.[p] && fpValue(fieldText(rec.fields, p)) !== item.expects[p];
 </script>
 
 {#if !ref}
@@ -24,11 +24,11 @@
 {:else}
   <div class="orig telex torn">
     {#each paths.filter(Boolean) as p}
-      {#if rec.fields[p] !== undefined}
+      {#if fieldText(rec.fields, p) !== undefined}
         <p class="tx-head"><span>{label(p)}</span></p>
-        <p class="tx-line" class:empty={!show(rec.fields[p]).trim()}>{show(rec.fields[p]).trim() || '(empty)'}</p>
+        <p class="tx-line" class:empty={!show(fieldText(rec.fields, p)).trim()}>{show(fieldText(rec.fields, p)).trim() || '(empty)'}</p>
         {#if changed(p)}
-          <p class="bad">The game changed this since you wrote your change. <button class="small" onclick={() => { item.expects = { ...item.expects, [p]: fpValue(rec.fields[p]) }; }}>It still fits</button></p>
+          <p class="bad">The game changed this since you wrote your change. <button class="small" onclick={() => { item.expects = { ...item.expects, [p]: fpValue(fieldText(rec.fields, p)) }; }}>It still fits</button></p>
         {/if}
       {/if}
     {/each}

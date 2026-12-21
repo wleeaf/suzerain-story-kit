@@ -19,13 +19,12 @@
   import RecShow from './RecShow.svelte';
   import { app, dxFor, rxFor, warNow } from '../lib/state.svelte.ts';
   import { recordsOf } from '../lib/types/gamerec.ts';
-  import { fpValue } from '../lib/fingerprint.ts';
   import { gameRecord, sources } from '../lib/types/schema.ts';
   import { decreeExpects } from '../lib/types/decreeedit.ts';
   import type { Item } from '../lib/model.ts';
   import type { Field } from '../lib/types/schema.ts';
   import { typeById } from '../lib/types/index.ts';
-  import { PANEL_FILES } from '../lib/types/textedit.ts';
+  import { PANEL_FILES, fieldPrints } from '../lib/types/textedit.ts';
   import { PANEL_TEXTS_FORMAT, stampFormat } from '../lib/gameindex.ts';
 
   let { field: f, item = $bindable(), n = '', top = false, parent, root }: { field: Field; item: Item; n?: string | number; /** a field of the item itself (not of a list row) */ top?: boolean;
@@ -44,7 +43,7 @@
     const dx = dxFor(app.mod.pack);
     item[f.key] = ref;
     const rec = gameRecord(dx, ref);
-    item.expects = !rec ? {} : rec.file === 'DecreeData' ? decreeExpects(dx, ref) : Object.fromEntries(Object.entries(rec.fields).map(([k, v]) => [k, fpValue(v)]));
+    item.expects = !rec ? {} : rec.file === 'DecreeData' ? decreeExpects(dx, ref) : fieldPrints(rec.fields);
     if ('field' in item) item.field = '';
   }
   const typed = $derived(['text', 'longtext', 'number', 'yesno', 'select', 'image'].includes(f.kind));

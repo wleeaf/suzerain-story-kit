@@ -6,7 +6,7 @@ import { newConversation, newLine, uid, uniqueKey, type Anchor, type Block, type
 import { newItem, typeById } from '../types/index.ts';
 import { gameRecord, ofStory, readable, type Option } from '../types/schema.ts';
 import { decreeExpects } from '../types/decreeedit.ts';
-import { fpValue } from '../fingerprint.ts';
+import { fieldPrints } from '../types/textedit.ts';
 import { formatChanges, type Change } from '../rules.ts';
 import { scheduleOf, type GameIndex } from '../gameindex.ts';
 import { defaultKind } from '../kinds.ts';
@@ -62,7 +62,7 @@ export function memoryName(mod: Mod, set: string, words: string, fallback = 'Rem
 export function pickGameRecord(item: Item, key: string, ref: string, dx: DxFile | null) {
   item[key] = ref;
   const rec = gameRecord(dx, ref);
-  item.expects = !rec ? {} : rec.file === 'DecreeData' ? decreeExpects(dx, ref) : Object.fromEntries(Object.entries(rec.fields).map(([k, v]) => [k, fpValue(v)]));
+  item.expects = !rec ? {} : rec.file === 'DecreeData' ? decreeExpects(dx, ref) : fieldPrints(rec.fields);
   if ('field' in item) item.field = '';
 }
 

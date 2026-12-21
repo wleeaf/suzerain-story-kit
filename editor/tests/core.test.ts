@@ -47,7 +47,7 @@ import { paintPreview } from '../src/lib/mappaint.ts';
 import { NARRATION, TNL, conversationKinds, defaultKind, hasNarration, isNarration, joinHeading, kindLabel, splitHeading } from '../src/lib/kinds.ts';
 import { FIRST_KIT, KIT_FEATURES, KIT_VERSION, compareVersions, oldKit, parseVersion, stampKit } from '../src/lib/kitversion.ts';
 import { RELEASES, newSince } from '../src/lib/whatsnew.ts';
-import { PANEL_FILES, alwaysOnly, textFields } from '../src/lib/types/textedit.ts';
+import { PANEL_FILES, alwaysOnly, fieldPrints, fieldText, textFields } from '../src/lib/types/textedit.ts';
 import { gameRecord } from '../src/lib/types/schema.ts';
 import { modCharacters } from '../src/lib/ids.ts';
 
@@ -1163,6 +1163,19 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
   const vf = t3.files._Variables.items.filter((v: any) => v.$valueFrom);
   ok(vf.length === 2 && vf.every((v: any) => v.$valueFrom.file === 'NewsData' && v.$valueFrom.expect === fpText('Old text') && v.value === ''), 'a replaced text\'s variables start from the game\'s text, never copied');
   ok(compile(editMod([], [te({ expects: { 'NewsProperties.Description': 'deadbeef' } })]), ix, dxf).errors.some(e => e.includes('The game changed this text')), 'a text the game changed is an error');
+  {
+    // What an option of a decision says: a part like the others, set through the list, its own fingerprint expected.
+    const od: DxFile = structuredClone(dxf);
+    const fields = { 'DecisionProperties.Title': 'The bridge', 'DecisionProperties.Options': [{ Text: 'Build it', Condition: '', Instruction: '' }, { Text: 'Wait', Condition: '', Instruction: '' }] };
+    od.entities.push({ file: 'DecisionData', id: '0xD9', name: 'Decision_Bridge', fields } as any);
+    const at = 'DecisionProperties.Options.1.Text';
+    ok(textFields(fields).map(o => o.label).join('|') === 'Title|Option 1: Build it|Option 2: Wait' && fieldText(fields, at) === 'Wait' && fieldPrints(fields)[at] === fpText('Wait'), 'the options of a decision among its parts');
+    const oe = (more: any) => compile(editMod([], [te({ target: 'DecisionData/Decision_Bridge', field: at, text: 'Leave it to the army', expects: fieldPrints(fields), ...more })]), ix, od);
+    const always = oe({}), rule = oe({ when: 'rule', rule: 'TestMod.Met == true' });
+    ok(always.errors.length === 0 && JSON.stringify(always.files.DecisionData.items[0]) === JSON.stringify({ NameInDatabase: 'Decision_Bridge', $patch: true, $expect: { [at]: fpText('Wait') }, $set: { [at]: 'Leave it to the army' } }), 'an option’s words, for good: ' + always.errors.join(' / '));
+    ok(rule.errors.length === 0 && rule.files.DecisionData.items[0].$set[at] === '{EditTest.Text_News}' && rule.files._Variables.items.filter((v: any) => v.$valueFrom?.field === at && v.$valueFrom.expect === fpText('Wait')).length === 2, 'an option’s words while a rule holds: ' + rule.errors.join(' / '));
+    ok(oe({ expects: { [at]: 'deadbeef' } }).errors.some(e => e.includes('The game changed this text')), 'an option the game reworded is an error');
+  }
   {
     // Hidden while a rule holds: the record's own "shown" memory item turned off and back on, its name read from the game.
     const th = compile(editMod([], [te({ mode: 'hide', when: 'rule', rule: 'TestMod.Met == true', field: '', text: '' })]), ix, dxf);
