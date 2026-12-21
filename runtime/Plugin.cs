@@ -54,14 +54,14 @@ public static class Plugin
         Patch(typeof(ForcedStart), typeof(ForcedFinish));
         Patch(typeof(WarStageAtStart), typeof(WarPhaseSetup), typeof(WarObjectivesFresh), typeof(WarObjectivesSaved), typeof(WarIndexFresh), typeof(WarIndexSaved), typeof(WarSettingsRestore),
             typeof(WarLandings), typeof(WarTileChanged), typeof(WarPhaseEnding), typeof(WarPhaseFinishing), typeof(WarPhaseSettle), typeof(WarTurnDotsOnSetup));
-        Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone), typeof(UnitsOnNewGame), typeof(UnitsOnLoad));
+        Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone), typeof(UnitsOnNewGame), typeof(UnitsOnLoad), typeof(UnitsOnRefund));
         Patch(typeof(NewsPictureOnArticle), typeof(NewsOrderOnSetup), typeof(PlacesBeforeTokenSetup), typeof(MapPaintOnLayers), typeof(MapPaintOnFragment), typeof(WarMapBeforeTiles), typeof(WarMapCameraCentre), typeof(WarMapCameraDeploy));
         Patch(typeof(SaveKeepsQuotes), typeof(TextVersionsOnFormat), typeof(TurnStartFacts), typeof(TurnStartFactsAfterInstruction));
         Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow), typeof(MenuMarkerOnPage), typeof(MenuMarkerOnHide));
         Patch(typeof(PrologueHeadingOnSetup), typeof(PrologueHeadingOnShow), typeof(PrologueHeadingOnText));
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
-        Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate), typeof(NewGameStartOnCampaign), typeof(NewGameStartOnLoad), typeof(NewGameStartBeforeTurn));
+        Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate), typeof(NewGameStartOnCampaign), typeof(NewGameStartOnLoad), typeof(NewGameStartAtPrologueEnd), typeof(NewGameStartBeforeTurn));
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
         Patch(typeof(KeepsakeCardOnInspect));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
@@ -168,6 +168,7 @@ static class MergeBeforeParse
             // Original Suzerain Modding Kit mods: what they registered, as story mods merged after the others.
             try { SmkBridge.BeforeMerge(new GameDatabaseTexts(db)); } catch (Exception e) { Plugin.Log.Error("Suzerain Modding Kit mods: " + e); }
             Plugin.LastMerge = DatabaseMerger.Apply(new GameDatabaseTexts(db), Plugin.Mods, s => Plugin.Log.Msg(s), s => Plugin.Log.Warning(s));
+            try { WarBridge.DeclareSaved(new GameDatabaseTexts(db)); } catch (Exception e) { Plugin.Log.Error("War: what saves keep of a mod's war: " + e.Message); }
             try { CodeMods.DeclareSaveSlots(new GameDatabaseTexts(db)); } catch (Exception e) { Plugin.Log.Error("Story code: saved data: " + e.Message); }
             Plugin.Log.Msg($"Merged {Plugin.LastMerge.Count(r => r.Error == null)} of {Plugin.LastMerge.Count} mod file(s) into the database in {sw.ElapsedMilliseconds} ms.");
             // Translations: hooked only when a mod ships one or changed a game text (or for research, see LocalisationHooks).

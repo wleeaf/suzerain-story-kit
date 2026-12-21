@@ -432,6 +432,8 @@ item only describes the board, keyed by the same operation name.
   `enemyAirfield`, `supplyBroken`. `unit` is a unit type's asset name (`LandUnit_Infantry`, `NavalUnit_Submarine`,
   `City_Pales`, ...: the war index lists them). `action` is one of the game's token actions (`Move`, `Fortify`, ...).
 - Events are the mod's only (never the template's). An event's `when` is checked when the phase is set up.
+  `once` (default true) lets an event happen the first time only; for a capture event's `instruction` the runtime keeps
+  what has run in the save, in `StoryKit_Saved.War_<operation>`.
 - War facts (memory items of the mod the runtime writes, each optional): `tilesHeld` (land tiles the player holds),
   and for the phase being fought or just ended `tilesTaken`, `tilesLost` (land tiles won and lost against the phase's
   start), `phaseOurLosses`, `phaseEnemyLosses` (units lost by each side since the phase began); `phaseStart` (a text

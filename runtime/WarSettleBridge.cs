@@ -64,10 +64,19 @@ static class WarSettleBridge
         var opName = fragment?.WarFragmentProperties?.Operation;
         if (string.IsNullOrEmpty(opName) || !Kit.Operations.TryGetValue(opName, out var spec) || spec.Settle == null) return false;
         if (!Holds(spec.Settle.When)) return false;
+        _booked = false;
         try { Settle(fragment, spec); }
-        catch (Exception e) { Plugin.Log.Error($"War: settling {fragment.NameInDatabase} failed: {e}"); }
+        catch (Exception e)
+        {
+            // Nothing booked yet: the phase can still be fought on the map. Later than that, it must not be both.
+            Plugin.Log.Error($"War: settling {fragment.NameInDatabase} failed{(_booked ? "" : "; it is fought on the map instead")}: {e}");
+            return _booked;
+        }
         return true;
     }
+
+    /// <summary>The settlement under way has begun to change the game (its result, losses, ground).</summary>
+    static bool _booked;
 
     static OperationData Operation(string name)
     {
@@ -130,6 +139,7 @@ static class WarSettleBridge
         double luck = WarSettleKit.LuckFactor(s.Luck, spec.Operation, phase, turn);
         double ratio = ours * boost / enemy * luck;
         var outcome = WarSettleKit.Pick(ratio, s.Outcomes, Holds);
+        _booked = true;
         SetInt(s.Ratio, (int)Math.Round(ratio * 100));
         if (!string.IsNullOrEmpty(s.Outcome)) Run($"Variable[\"{s.Outcome}\"] = \"{outcome?.Name}\"", s.Outcome);
         if (!string.IsNullOrEmpty(s.Settled)) Run($"{s.Settled} = true;", s.Settled);
@@ -198,7 +208,7 @@ static class WarSettleBridge
                     Run($"{u.isCityCapturedVariableName} = {(owner == "Player" ? "true" : "false")};", u.isCityCapturedVariableName);
             foreach (var e in plan.Events)
                 if (e.On == "capture" && e.Tile == tile && e.To == owner && !string.IsNullOrWhiteSpace(e.Instruction))
-                    Run(e.Instruction, $"the changes when tile {tile} is taken");
+                    WarBridge.RunCapture(spec.Operation, e, $"tile {tile} settled as the {(owner == "Player" ? "player" : "enemy")}'s");
         }
         if (outcome != null) Run(outcome.Instruction, $"the changes of the outcome {outcome.Name}");
 

@@ -45,8 +45,15 @@ static class WarBridge
         RestoreSettings();
         _current = null; _plan = null;
         var opName = fragment?.WarFragmentProperties?.Operation;
-        if (string.IsNullOrEmpty(opName) || !Kit.Operations.TryGetValue(opName, out var spec)) { WarMapBridge.Prepare(null); return; }
         var mgr = Managers.Instance;
+        if (string.IsNullOrEmpty(opName) || !Kit.Operations.TryGetValue(opName, out var spec))
+        {
+            // The game's own operation, which a mod's unit types can fight in too: the game counts them back into the
+            // reserve when it ends only when its war configuration lists them.
+            try { UnitBridge.OnWarSetup(Config(mgr)); } catch (Exception e) { Warn("mod unit types: " + e.Message); }
+            WarMapBridge.Prepare(null);
+            return;
+        }
         var ops = mgr?.operations;
         if (ops == null) { Warn($"{opName}: the war managers are not there; the operation can't be built."); return; }
 
@@ -576,9 +583,33 @@ static class WarBridge
         var now = HeldTiles();
         if (now == null) return;
         var before = new HashSet<string>(GetText(_plan.HeldTiles).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.Ordinal);
-        foreach (var (tile, to, instruction) in WarKit.ReopenChanges(_plan.Events, before, new HashSet<string>(now, StringComparer.Ordinal)))
-            try { VeinsLuaHelper.RunInstant(instruction); Log($"{_current}: phase {phase} opens with tile {tile} held by {to}: changes run."); }
-            catch (Exception x) { Warn($"{_current}: the changes when tile {tile} is taken failed: {x.Message}"); }
+        foreach (var e in WarKit.ReopenChanges(_plan.Events, before, new HashSet<string>(now, StringComparer.Ordinal)))
+            RunCapture(_current, e, $"phase {phase} opens with tile {e.Tile} held by {e.To}");
+    }
+
+    /// <summary>What saves must keep of the mods' wars, declared as the database is merged (<see cref="WarSaves"/>).</summary>
+    public static void DeclareSaved(IDatabaseTexts db)
+    {
+        var packs = WarSaves.KeepWar(db, Kit.Operations.Values.Where(o => !o.OverGame).Select(o => o.Operation));
+        if (packs.Count > 0) Log($"the saves of {string.Join(", ", packs)} keep the war's variables, for the mods' wars there.");
+        foreach (var o in Kit.Operations.Values.Where(WarSaves.HasOnce))
+            CodeMods.ExtraSlots.Add((OnceVariable(o.Operation), $"The changes of the war operation {o.Operation} that happen once and have run."));
+    }
+
+    static string OnceVariable(string operation) => GameBridge.SavedSet + "." + WarSaves.OnceSlot(operation);
+
+    /// <summary>Runs the changes of a capture event, unless it happens only once and has run (kept in the save).</summary>
+    internal static void RunCapture(string operation, WarEvent e, string why)
+    {
+        var ran = e.Once ? GetText(OnceVariable(operation)) : "";
+        if (!WarKit.Due(e, ref ran)) return;
+        try
+        {
+            if (e.Once) VeinsLuaHelper.RunInstant($"Variable[\"{OnceVariable(operation)}\"] = \"{ran}\"");
+            VeinsLuaHelper.RunInstant(e.Instruction);
+            Log($"{operation}: {why}: changes run{(e.Once ? " (once)" : "")}.");
+        }
+        catch (Exception x) { Warn($"{operation}: the changes when tile {e.Tile} is taken failed: {x.Message}"); }
     }
 
     /// <summary>Brings the phase's war facts up to date against where it began.</summary>
@@ -627,8 +658,7 @@ static class WarBridge
         var name = t.currentWarTileData.tileName;
         foreach (var e in _plan.Events)
             if (e.On == "capture" && e.Instruction != null && e.Tile == name && e.To == now.ToString())
-                try { VeinsLuaHelper.RunInstant(e.Instruction); Log($"{_current}: tile {name} taken by {now}: changes run."); }
-                catch (Exception x) { Warn($"{_current}: the changes when tile {name} is taken failed: {x.Message}"); }
+                RunCapture(_current, e, $"tile {name} taken by {now}");
     }
 
     // --- hook 4: per-operation settings ---

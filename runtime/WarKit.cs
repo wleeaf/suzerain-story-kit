@@ -567,16 +567,32 @@ public static class WarKit
     /// its capture events for its new side, in event order. Scenes are not opened: the game doesn't open them either.
     /// Game-independent, so MergeTest checks it.
     /// </summary>
-    public static List<(string Tile, string To, string Instruction)> ReopenChanges(IEnumerable<WarEvent> events, ISet<string> heldBefore, ISet<string> heldNow)
+    public static List<WarEvent> ReopenChanges(IEnumerable<WarEvent> events, ISet<string> heldBefore, ISet<string> heldNow)
     {
-        var r = new List<(string, string, string)>();
+        var r = new List<WarEvent>();
         foreach (var e in events)
         {
             if (e.On != "capture" || e.Tile == null || string.IsNullOrWhiteSpace(e.Instruction)) continue;
             bool was = heldBefore.Contains(e.Tile), now = heldNow.Contains(e.Tile);
-            if (was != now && e.To == (now ? "Player" : "Enemy")) r.Add((e.Tile, e.To, e.Instruction));
+            if (was != now && e.To == (now ? "Player" : "Enemy")) r.Add(e);
         }
         return r;
+    }
+
+    /// <summary>Whether the changes of a capture event are due: always, or, for one that happens only once, while it is not
+    /// among those that have run (<paramref name="ran"/>, a list the save keeps: <see cref="WarSaves.OnceSlot"/>). One that
+    /// is due and happens only once is added to <paramref name="ran"/>. An event is known by its tile, its side, its rule
+    /// and its changes, not by its place in the list, which depends on the rules that hold in the phase.</summary>
+    public static bool Due(WarEvent e, ref string ran)
+    {
+        if (!e.Once) return true;
+        uint h = 2166136261;   // FNV-1a: the same in every session
+        foreach (var c in e.When + "\n" + e.Instruction) h = (h ^ c) * 16777619;
+        var key = $"{e.Tile}{(e.To == "Player" ? '+' : '-')}{h:x8}";
+        var list = (ran ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        if (list.Contains(key)) return false;
+        ran = string.Join(",", list.Append(key));
+        return true;
     }
 
     /// <summary>A tile of the board as a landing sees it.</summary>

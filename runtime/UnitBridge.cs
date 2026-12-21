@@ -183,6 +183,14 @@ static class UnitBridge
     /// no war), and the war unit types folder is looked up again.</summary>
     public static void NewGame() { _attempts.NewGame(); _dir = null; }
 
+    /// <summary>Whether a mod unit type with a count of its own has units deployed.</summary>
+    public static bool AnyDeployed()
+    {
+        foreach (var u in Kit.UnitTypes.Values)
+            try { if (u.Variables.TryGetValue("deployed", out var v) && VeinsLuaHelper.GetVariable(v) is { IsNil: false } n && n.AsFloat > 0) return true; } catch { }
+        return false;
+    }
+
     /// <summary>When a war is set up: the war configuration's list of every unit type includes the mod's.</summary>
     public static void OnWarSetup(WarConfiguration cfg)
     {
@@ -235,6 +243,19 @@ static class UnitBridge
     }
     static readonly HashSet<string> _terrainTold = new(StringComparer.Ordinal);
     static int Count(WarTileStatEffectsData d) { try { return d?.effects?.Count ?? 0; } catch { return 0; }
+    }
+}
+
+/// <summary>As a scene starts with no operation in progress, the game counts the units still deployed back into the
+/// reserve (a war just ended), going through the war configuration's unit types: a mod's among them, when any is deployed
+/// (so nothing is loaded for it in a story or a game without them).</summary>
+[HarmonyPatch(typeof(WarFlowManager), nameof(WarFlowManager.Setup))]
+static class UnitsOnRefund
+{
+    static void Prefix(WarFlowManager __instance)
+    {
+        try { if (UnitBridge.AnyDeployed()) UnitBridge.OnWarSetup(__instance.warConfiguration); }
+        catch (Exception e) { Plugin.Log.Error("Units: counting deployed units back: " + e.Message); }
     }
 }
 
