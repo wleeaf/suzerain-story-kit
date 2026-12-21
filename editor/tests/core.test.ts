@@ -957,6 +957,38 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
     ok(so.filter(x => x.k === 'line').map((x: any) => x.text).join('|') === 'Hello|Question?', 'while the rule fails, the game\'s conversation plays as written: ' + JSON.stringify(so.filter(x => x.k === 'line').map((x: any) => x.text)));
   }
 
+  // Lines that continue at another line, behind the item's "only while" rule: while it fails, the game's own way on plays;
+  // after the last line, the conversation then ends as it did. Older exports ("$next" for the picked line) stay as they were.
+  {
+    const lines = (g: any, met: boolean) => {
+      const pv = new GamePreview(structuredClone(g), [...mod.variables, { name: 'TestMod.Met', type: 'Boolean', value: met ? 'True' : 'False', description: '' }], id => id);
+      const st: any[] = [];
+      for (let i = 0; i < 8 && !st.some(x => x.k === 'choices'); i++) st.push(...pv.advance());
+      return st.filter(x => x.k === 'line').map((x: any) => x.text).join('|');
+    };
+    const run = (anchor: string, target: string, more: Partial<ConvEdit> = {}) => {
+      const m = editMod([at('after', anchor, { id: 'gt', then: 'goto', target, targetExpect: nodeOf(target).f, body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'Added.' }], ...more })]);
+      (m.items[0] as any).only = 'TestMod.Met == true';
+      const c = compile(m, ix, dxf);
+      return { c, op: c.files._ConversationEdits.items[0], g: c.graphs['edit:EditTest_Conv'] };
+    };
+    const a = run('L1', 'L4');
+    ok(a.c.errors.length === 0 && a.op.to.id === 'L4' && a.op.nodes.find((n: any) => n.Text === 'Added.').OutputPins[0].NextNodeIds.join() === '$to' && a.op.nodes.find((n: any) => n.Id === a.op.entry).OutputPins[1].NextNodeIds.join() === '$next', 'the lines end on "$to", the rule\'s other way is "$next": ' + JSON.stringify(a.op.nodes.map((n: any) => n.OutputPins)));
+    ok(lines(a.g, true) === 'Hello|Added.|Bad|Bye' && lines(a.g, false) === 'Hello|Question?', `they continue at the line only while the rule holds: ${lines(a.g, true)} / ${lines(a.g, false)}`);
+    const last = run('L4', 'L5', {}), end = run('L5', 'L4');
+    ok(last.c.errors.length === 0 && end.c.errors.length === 0 && end.g.nodes[end.op.nodes.find((n: any) => n.Text === 'Added.').Id].OutputPins[0].NextNodeIds.join() === 'L4' && !end.g.nodes[end.op.nodes.find((n: any) => n.Text === 'Added.').Id].IsExitNode
+      && end.g.nodes[end.op.entry].IsExitNode && !end.g.nodes[end.op.entry].OutputPins[1].NextNodeIds.length, 'after the last line they continue at the picked line, and while the rule fails the conversation ends there');
+    const sc = run('L1', 'L4', { op: 'scene' });
+    ok(sc.c.errors.length === 0 && sc.op.nodes.find((n: any) => n.$type === 'FlowFragment').OutputPins[0].NextNodeIds.join() === '$to' && lines(sc.g, false) === 'Hello|Question?', 'a scene that continues at another line too: ' + lines(sc.g, false));
+    const un = run('L1', 'L4', { body: [{ t: 'line', id: 'b1', speaker: 'Hugo Toras', text: 'Added.' }, { t: 'end', id: 'e1' } as any] });
+    ok(un.c.errors.length === 0 && !un.op.to && lines(un.g, false) === 'Hello|Question?', 'a picked line no step goes on to is left out: ' + lines(un.g, false) + un.c.errors.join(' / '));
+    const sp0 = { player: P, check: () => null };
+    const oldOp = (anchor: string) => ({ id: 'x', op: 'insertAfter' as const, conversation: 'Test_Conv', anchor, expect: nodeOf(anchor).f, to: { id: 'L4', expect: nodeOf('L4').f }, entry: 'N',
+      nodes: [{ $type: 'FlowDialogueFragment', Id: 'N', Speaker: H, Text: 'x', OutputPins: [{ NextNodeIds: ['$next'] }] }] });
+    const g1 = dxGraph(dxf, dxf.conversations[0]), g2 = dxGraph(dxf, dxf.conversations[0]);
+    ok(applyEdits(g1, [oldOp('L1')], sp0)[0].applied && applyEdits(g2, [oldOp('L5')], sp0)[0].applied && [g1, g2].every(g => g.nodes.N.OutputPins[0].NextNodeIds.join() === 'L4' && !g.nodes.N.IsExitNode), 'an older export still continues at the picked line, after the last line too');
+  }
+
   // Lines added before a line play on every way into it, also from a later edit that goes on at that line (The Zille
   // War 2.0.1: Hugo's line went on at a condition whose added lines came first, and the conversation ended).
   {

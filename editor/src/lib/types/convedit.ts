@@ -153,7 +153,8 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     // What follows the added lines: the game's own continuation ($next), the end, or the line picked ($to). An option
     // added to the menu after a line has no continuation of its own: it ends, or goes on at the line picked.
     // Added before a node: what runs off the end goes on at the node itself.
-    const next = () => (e.op === 'menuoption' ? (e.then === 'goto' ? ['$to'] : [end()]) : e.then === 'end' ? [end()] : e.op === 'before' ? ['$anchor'] : ['$next']);
+    const goesTo = e.then === 'goto' && ['after', 'option', 'scene', 'menuoption'].includes(e.op);
+    const next = () => (goesTo ? ['$to'] : e.op === 'menuoption' || e.then === 'end' ? [end()] : e.op === 'before' ? ['$anchor'] : ['$next']);
     // Lines of the game the added steps continue at ("Continue at" a line): checked by the runtime like the anchor.
     const links = new Map<string, string>();
     const game = (nid: string, expect: string) => {
@@ -163,7 +164,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
       return null;
     };
     const seq = ctx.blocks(item.key, mk, end, { sections: e.sections, path: P, end: () => (e.op === 'scene' ? (e.then === 'end' ? [end()] : []) : next()), game });
-    if (e.then === 'goto' && ['after', 'option', 'scene', 'menuoption'].includes(e.op)) {
+    if (goesTo) {
       if (!e.target) err('it continues at another line, but none is picked. Click “Pick the line”.');
       op.to = { id: e.target, expect: e.targetExpect };
     }
@@ -202,7 +203,7 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
         const first = nodes.find(n => n.Id === start);
         if (first) first.IsStartNode = true;
         parent = undefined;
-        mk('FlowFragment', scene, [['$next']], { DisplayName: `${item.title || 'Mod'}: scene ${i + 1}` }, 0);
+        mk('FlowFragment', scene, [goesTo ? ['$to'] : ['$next']], { DisplayName: `${item.title || 'Mod'}: scene ${i + 1}` }, 0);
         op.entry = guard(scene);
         break;
       }
@@ -344,6 +345,9 @@ export function compileEdits(item: any, ctx: Ctx, report = true): EditOp[] {
     for (const sec of seq.unused?.() ?? []) report && ctx.warn(`${where}: no step continues at the section “${sec.name}”, so it never plays.`);
     if (links.size) op.links = [...links].map(([id, expect]) => ({ id, expect }));
     if (nodes.length) op.nodes = nodes;
+    // No step runs off the end of the added lines (each ends the conversation or goes elsewhere): the picked line isn't
+    // used, and a "to" no node links to is how older edits say that "$next" is that line.
+    if (goesTo && op.to?.id && !nodes.some(n => n.OutputPins.some((p: any) => p.NextNodeIds.includes('$to')))) delete op.to;
     ops.push(op);
   });
   return beforeLast(ops, item.edits as ConvEdit[], t => { if (report) ctx.warn(t); });

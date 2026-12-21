@@ -210,7 +210,12 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
   const entry = e.entry;
   if (entry !== undefined && !ids.has(entry) && !(e.op === 'redirect' && entry === to)) throw new Failed(`its entry ${entry} is not one of its new nodes`);
   if (entry === undefined && e.op !== 'replaceText' && !(e.op === 'redirect' && created.length === 0)) throw new Failed('it has no “entry” (the first new node)');
-  if (e.op === 'addScene' && created.find(c => c.Id === entry)?.type !== 'FlowFragment') throw new Failed('a scene’s entry must be its FlowFragment');
+  if (e.op === 'addScene') {
+    // The scene, or the rule it waits on (“only while”), a condition that leads to it.
+    const first = created.find(c => c.Id === entry);
+    const leads = first?.type === 'FlowCondition' && first.OutputPins[0].NextNodeIds.some(id => created.some(c => c.Id === id && c.type === 'FlowFragment'));
+    if (first?.type !== 'FlowFragment' && !leads) throw new Failed('a scene’s entry must be its FlowFragment, or a condition that leads to it');
+  }
   const option = created.find(c => (c as any).$option === true);
   if (e.op === 'addOption' && !option) throw new Failed('an added option needs one new line marked “$option”: true');
 
@@ -236,9 +241,13 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
     case 'insertAfter': case 'addScene': case 'addChanges': case 'redirect': {
       if (anchor.type === 'FlowJump') throw new Failed('lines can’t be added after a jump');
       const exit = anchor.IsExitNode;
-      const next = exit ? [] : to && e.op !== 'redirect' ? [to] : outs(anchor, pin);
-      fill(next, exit);
-      if ((to && e.op !== 'redirect') || (e.op === 'redirect' && created.length === 0)) pinStarts(g, parent);
+      // “to”: the added lines name the line they continue at (“$to”), and “$next” is where the anchor went. Edits an
+      // older editor exported write “$next” for that line and never “$to” (as the runtime reads them, ConversationEdits.One).
+      const linksTo = (id: string) => created.some(c => c.OutputPins.some(p => p.NextNodeIds.includes(id)));
+      const older = !!to && e.op !== 'redirect' && !linksTo('$to') && !(exit && created.find(c => c.Id === entry)?.type === 'FlowCondition');
+      const cut = older || !linksTo('$next');
+      fill(older ? [to!] : exit ? [] : outs(anchor, pin), exit && !older);
+      if (cut) pinStarts(g, parent);
       while (anchor.OutputPins.length <= pin) anchor.OutputPins.push({ NextNodeIds: [] });
       if (exit) anchor.IsExitNode = false;
       anchor.OutputPins[pin].NextNodeIds = [e.op === 'redirect' && created.length === 0 ? to! : entry!];

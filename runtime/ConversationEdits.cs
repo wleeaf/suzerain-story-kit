@@ -178,7 +178,14 @@ public static class ConversationEdits
         string entry = Str(e, "entry");
         if (entry != null && !ids.Contains(entry) && !(r.Op == "redirect" && entry == to)) throw new EditFailed($"its entry {entry} is not one of its new nodes");
         if (entry == null && r.Op != "replaceText" && !(r.Op == "redirect" && created.Count == 0)) throw new EditFailed("it has no \"entry\" (the first new node)");
-        if (r.Op == "addScene" && created.FirstOrDefault(c => Str(c.node, "Id") == entry).type != "FlowFragment") throw new EditFailed("a scene's entry must be its FlowFragment");
+        if (r.Op == "addScene")
+        {
+            // The scene, or the rule it waits on ("only while"), a condition that leads to it.
+            var first = created.FirstOrDefault(c => Str(c.node, "Id") == entry);
+            var scenes = created.Where(c => c.type == "FlowFragment").Select(c => Str(c.node, "Id")).ToList();
+            if (first.type != "FlowFragment" && !(first.type == "FlowCondition" && Pins(first.node).Take(1).Any(p => Ids(p as JsonObject).Any(scenes.Contains))))
+                throw new EditFailed("a scene's entry must be its FlowFragment, or a condition that leads to it");
+        }
         if (r.Op == "addOption" && !created.Any(c => c.node["$option"] is JsonValue ov && ov.TryGetValue<bool>(out var ob) && ob))
             throw new EditFailed("an added option needs one new line marked \"$option\": true");
 
@@ -193,10 +200,17 @@ public static class ConversationEdits
                 var pins = Pins(anchor);
                 var orig = pin < pins.Count ? Ids(pins[pin] as JsonObject) : new List<string>();
                 bool exit = Bool(anchor, "IsExitNode");
-                var next = exit ? new List<string>() : to != null && r.Op != "redirect" ? new List<string> { to } : orig;
-                Fill(created, r.Anchor, next, to, exit);
+                // "to": the added lines name the line they continue at ("$to"), and "$next" is where the anchor went. Edits
+                // an older editor exported write "$next" for that line and never "$to". On a last line, one of those that
+                // begins with a rule keeps ending there: its "$next" may also be the way on while the rule doesn't hold.
+                bool older = to != null && r.Op != "redirect" && !LinksTo(created, "$to")
+                    && !(exit && created.FirstOrDefault(c => Str(c.node, "Id") == entry).type == "FlowCondition");
+                var next = older ? new List<string> { to } : exit ? new List<string>() : orig;
+                // Where the anchor went is linked no more when no new node goes on there.
+                bool cut = older || !LinksTo(created, "$next");
+                Fill(created, r.Anchor, next, to, exit && !older);
                 // Everything is checked; now change the game's nodes.
-                if (to != null && r.Op != "redirect" || r.Op == "redirect" && created.Count == 0) store.PinStarts(parent);
+                if (cut) store.PinStarts(parent);
                 var a = store.Edit(r.Anchor);
                 pins = Pins(a);
                 while (pins.Count <= pin) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
@@ -418,10 +432,10 @@ public static class ConversationEdits
                 if ((Str(store.Get(from), "Parent") ?? "") != where)
                     throw new EditFailed("a jump can wait on a rule only when the place it goes now and the new one are in the same part of the conversation");
                 AddCondition(Condition(where, new() { to }, new() { from }));
-                store.Edit(r.Anchor)["Target"] = cond;
+                store.Retarget(r.Anchor, cond);
                 return;
             }
-            store.Edit(r.Anchor)["Target"] = to;
+            store.Retarget(r.Anchor, to);
             return;
         }
         if (from == null && to == null) throw new EditFailed("a relink needs \"from\" (the link to change or remove), \"to\" (the new link), or both");
@@ -508,7 +522,7 @@ public static class ConversationEdits
         foreach (var raw in nodes.EnumerateArray())
         {
             if (raw.ValueKind != JsonValueKind.Object) throw new EditFailed("a new node is not an object");
-            var src = JsonNode.Parse(raw.GetRawText())!.AsObject();
+            var src = JsonNode.Parse(raw.GetRawText(), documentOptions: StoryMod.JsonOptions)!.AsObject();
             var type = Str(src, "$type") ?? "";
             if (!NewTypes.Contains(type)) throw new EditFailed($"a new node has \"$type\" '{type}'; use one of {string.Join(", ", NewTypes)}");
             var id = Str(src, "Id");
@@ -597,6 +611,10 @@ public static class ConversationEdits
         "FlowFragment" => new JsonObject { ["r"] = 0.5, ["g"] = 0.5, ["b"] = 0.5 },
         _ => new JsonObject { ["r"] = 0.78, ["g"] = 0.89, ["b"] = 0.91 },
     };
+
+    /// <summary>Whether a new node links to <paramref name="id"/> (a placeholder: before <see cref="Fill"/>).</summary>
+    static bool LinksTo(List<(string type, JsonObject node)> created, string id) =>
+        created.Any(c => Pins(c.node).Any(p => Ids(p as JsonObject).Contains(id)));
 
     /// <summary>Replaces the placeholders in the new nodes' links: "$next" (the old continuation), "$anchor", "$to".
     /// With <paramref name="exit"/>, the nodes that end the inserted part take over the anchor's exit flag.</summary>
@@ -746,6 +764,7 @@ public static class ConversationEdits
         readonly Dictionary<string, (byte[] bytes, int start, int end, List<(int start, int end, List<string> keys)> elems)> _files = new(StringComparer.Ordinal);
         readonly Dictionary<string, (string file, int index)> _byId = new(StringComparer.Ordinal);
         readonly Dictionary<string, List<string>> _children = new(StringComparer.Ordinal);
+        /// <summary>The jumps that go, or went at some point, to a node: a jump's own Target says whether it still does.</summary>
         readonly Dictionary<string, List<string>> _jumpsTo = new(StringComparer.Ordinal);
         readonly Dictionary<string, JsonObject> _loaded = new(StringComparer.Ordinal);
         readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
@@ -826,6 +845,16 @@ public static class ConversationEdits
             _added.Add((type, node)); _addedById[id] = (type, node);
             var p = Str(node, "Parent") ?? "";
             (_children.TryGetValue(p, out var l) ? l : _children[p] = new()).Add(id);
+            if (type == "FlowJump" && Str(node, "Target") is string t) JumpsTo(t).Add(id);
+        }
+
+        List<string> JumpsTo(string id) => _jumpsTo.TryGetValue(id, out var l) ? l : _jumpsTo[id] = new();
+
+        /// <summary>A jump goes to another node (a new one may not be in the store yet).</summary>
+        public void Retarget(string jump, string to)
+        {
+            Edit(jump)["Target"] = to;
+            JumpsTo(to).Add(jump);
         }
 
         /// <summary>Nodes of a container (the game's and new ones).</summary>
@@ -864,8 +893,9 @@ public static class ConversationEdits
                 var pin = Pins(Edit(h))[p];
                 SetIds(pin, Ids(pin as JsonObject).Select(x => x == from ? to : x).Distinct(StringComparer.Ordinal).ToList());
             }
-            if (_jumpsTo.TryGetValue(from, out var jumps))
-                foreach (var j in jumps) Edit(j)["Target"] = to;
+            // Only the jumps that go there now: an edit before this one (of this mod or another) may have sent one elsewhere.
+            foreach (var j in JumpsTo(from).Distinct(StringComparer.Ordinal).ToList())
+                if (Get(j) is JsonObject n && Str(n, "Target") == from) Retarget(j, to);
             var anchor = Get(from);
             if (Bool(anchor, "IsStartNode")) { Edit(from)["IsStartNode"] = false; toNode["IsStartNode"] = true; }
         }
