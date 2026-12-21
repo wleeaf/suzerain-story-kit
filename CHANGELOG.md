@@ -3,6 +3,44 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## Unreleased
+
+### For players
+
+- **War maps keep their city models after Load Last Checkpoint.** A mod's own cities on a war map showed only their
+  shadows once the game had loaded its scene again in the same session (the escape menu's Load Last Checkpoint, or a
+  save loaded after a war): the game had unloaded the models they share with its own cities. They are taken again
+  whenever that happens.
+- **A mod's own unit types get their base's terrain bonuses.** The game finds its mountain and fort bonuses by the
+  exact unit type, so a mod's copy of the infantry (or of any other unit) fought on a mountain or behind a fort as if
+  on open ground. Each copy now gets its base's bonuses (checked in a playtest: an infantry copy has +1/+1 on a
+  mountain and +0/+5 behind a level-2 fort, as the game's infantry does). The game's city types have no terrain
+  bonus, so mod cities are unchanged.
+
+### For mod makers
+
+- Playtest actions `"checkpoint": "make" | "load"` (a checkpoint as a map place's button makes one; the escape menu's
+  Load Last Checkpoint) and `"assault": "1,4"` (every war turn spent by a simple greedy driver on taking those cities:
+  it gathers units next to a city, attacks it only when the attack and the supports it can afford beat the city's
+  defence and its supporters, piles supports into that battle, fights the ships guarding the coast first, and uses an
+  air strike or air support when anti-air doesn't stop it. It doesn't drop paratroopers or use supply lines, so it
+  takes cities far more slowly than a player; use it to drive a war, not to measure how fast one can be won).
+- War probes give each token's model, the battles under way (sides, supporters, totals and this turn's result), the
+  war configuration's combat settings, and `cityCover`: for each enemy city its organization, defence (with supply),
+  the support its neighbours can give, the ships guarding it, anti-air and coastal artillery, whether the player can
+  bomb it and how many tiles next to it take a paratrooper drop, by the game's own checks.
+- War playtests are repeatable: the dice are seeded from the run's `"seed"` and the phase when the deployment begins,
+  so the same actions give the same war, turn by turn, and a scripted war can be written one turn at a time.
+- War orders `"bomb>9"` (an air strike on the enemy unit on tile 9) and `"air>22"` (air support for the player's
+  unit on tile 22), checked by the game as its buttons are (bombs left, cooldown, anti-air). The `"assault"` driver
+  read the air strike's and air support's cooldown length instead of the turns left, so it never used either; it
+  does now, and probes say when each is ready (`playerAir`).
+- Playtest action `"place": ["LandUnit_Special_HouseAzaro>80", ...]` at `"deploy P"`: those units are deployed on
+  those tiles first, the rest as before.
+- War probes also give each token's current attack and defence (supply included), `playerActions` (what each of the
+  player's units can do now, to which tile: the moves an `"order"` can give), and `terrain` (the mountain and fort
+  bonuses the game finds for each mod unit type and for its base).
+
 ## 0.6.0 (2026-12-20)
 
 ### For players

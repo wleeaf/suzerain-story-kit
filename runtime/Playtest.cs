@@ -36,7 +36,10 @@ namespace ModKit.Runtime;
 /// it again after every unit deployed),
 /// "save": true, "stop": true, "end": true (the end of the story: epilogue, then the summary, photographed; the run stops
 /// there), "loadSave": "TurnSave_….json" (back to the main menu as the escape menu's Main Menu button goes, then that save
-/// loaded as "loadFile" does, in the same session; the actions after it run in that game)}], run in order
+/// loaded as "loadFile" does, in the same session; the actions after it run in that game), "checkpoint": "make" | "load"
+/// (a checkpoint made as a click on a map place's button makes one; the escape menu's Load Last Checkpoint), "assault":
+/// "1,4" (from then on, every war turn spends every action point on taking these city tiles: a greedy player, see
+/// PlaytestAssault; "" stops it)}], run in order
 /// when the game is quiet (no dialogue or panel waiting); "save" saves the game, loads that save and probes again.
 /// A "war P T" action of a phase the General Staff fights without the map (WarSettleBridge) is passed over, with a note,
 /// so the actions after it still run.
@@ -59,6 +62,7 @@ public static class Playtest
     /// tools/run-headless.sh, which holds only the saves seeded into it).</summary>
     static string _loadFile;
     static int _seed, _choice, _stage, _idle, _shot;
+    internal static int Seed => _seed;
     static float _at, _deadline;
     static StreamWriter _tx;
     static MonoBehaviour _handler;
@@ -85,6 +89,13 @@ public static class Playtest
         public string At, Lua, Enact, Sign, Probe, Shot, Show, Talk, Focus, Select, Click, Map, Key;
         /// <summary>"loadSave": back to the main menu, then this save loaded (another game in the same session).</summary>
         public string LoadSave;
+        /// <summary>"checkpoint": "make" (what a click on a map place's button does before it opens a fragment, as
+        /// opening the war operation: PersistenceManager.CreateCheckpoint) or "load" (the escape menu's Load Last
+        /// Checkpoint, past its "are you sure": the checkpoint's values put back, the game scene loaded again).</summary>
+        public string Checkpoint;
+        /// <summary>"assault": "1,4" (target city tiles): from now on, every war turn the player's units take these cities
+        /// as greedily as they can (PlaytestAssault); "assault": "" stops it.</summary>
+        public string Assault;
         /// <summary>The camera check (PlaytestCamera): "front" or a tile name; at "deploy P" it also deploys a unit
         /// onto that tile.</summary>
         public string Pan;
@@ -103,6 +114,8 @@ public static class Playtest
         public List<string> Lose = new();
         /// <summary>War orders "A>B": the player's token on tile A does what it can to tile B (move, attack, ...).</summary>
         public List<string> Order = new();
+        /// <summary>"place": ["Unit>Tile"] at "deploy P": those units deployed on those tiles first, the rest as usual.</summary>
+        public List<string> Place = new();
         /// <summary>War: every player token of these unit types attacks or advances (an adjacent enemy first).</summary>
         public List<string> Fight = new();
         public bool Save, Stop, Done, End;
@@ -162,7 +175,7 @@ public static class Playtest
                     {
                         string S(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                         bool B(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Pan = S("pan") ?? (B("pan") ? "front" : null), Key = S("key"), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
+                        _actions.Add(new PtAction { At = S("at") ?? "", Lua = S("lua"), Enact = S("enact"), Sign = S("sign"), Probe = S("probe"), Shot = S("shot"), Show = S("show"), Talk = S("talk"), Prefer = StrList(a, "prefer"), Save = B("save"), Stop = B("stop"), Capture = StrList(a, "capture"), Lose = StrList(a, "lose"), Order = StrList(a, "order"), Place = StrList(a, "place"), Fight = StrList(a, "fight"), Focus = S("focus"), Select = S("select"), Click = S("click"), Map = S("map"), LoadSave = S("loadSave"), Checkpoint = S("checkpoint"), Assault = S("assault"), Pan = S("pan") ?? (B("pan") ? "front" : null), Key = S("key"), Recentre = S("recentre"), Deploys = a.TryGetProperty("deploys", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 3, NoDeploy = a.TryGetProperty("deploy", out var dv) && dv.ValueKind == JsonValueKind.False, End = B("end") });
                     }
             }
             File.Delete(flag);
@@ -466,6 +479,7 @@ public static class Playtest
     {
         _at = now + 1.2f;
         if (_saveStage != 0) { SaveReload(now); return; }
+        if (_checkpointAt >= 0) { CheckpointBack(now); return; }
         if (_sign.panel != null) { SignPress(); _at = now + 3; _idle = 0; return; }
         if (_shown != null)
         {
@@ -707,6 +721,7 @@ public static class Playtest
             }
             _warWaitSince = now;
             if (RunActions(now)) return;
+            if (PlaytestAssault.Step(Say, out var aw)) { _at = now + aw; _idle = 0; return; }
             if (PlaytestWar.EndTurn(Say)) { _at = now + 5; _idle = 0; return; }
             _at = now + 1.5f; return;
         }
@@ -866,6 +881,7 @@ public static class Playtest
             try { Say("  capture " + PlaytestWar.Capture(t)); } catch (Exception e) { Say($"  capture {t} failed: {e.Message}"); }
         foreach (var t in a.Lose)
             try { Say("  lose " + PlaytestWar.Lose(t)); } catch (Exception e) { Say($"  lose {t} failed: {e.Message}"); }
+        if (a.Place.Count > 0) { PlaytestWar.Placements.Clear(); PlaytestWar.Placements.AddRange(a.Place); Say($"  place: {string.Join(", ", a.Place)}"); }
         foreach (var o in a.Order)
             try { Say("  order " + PlaytestWar.Order(o)); } catch (Exception e) { Say($"  order {o} failed: {e.Message}"); }
         foreach (var u in a.Fight)
@@ -942,6 +958,37 @@ public static class Playtest
         }
         if (a.Save) { _saveLabel = a.Probe ?? a.At; _saveStage = 1; _saveAt = now; _saveWar = PlaytestWar.OnWarMap(); _at = now + 1; return true; }
         if (a.Stop) { Stop($"action at \"{a.At}\""); return true; }
+        if (a.Assault != null)
+        {
+            if (a.Assault.Trim().Length == 0) { PlaytestAssault.Stop(); Say("  assault stopped"); }
+            else { PlaytestAssault.Start(a.Assault); Say($"  assault on {a.Assault}: every war turn, every action point on taking these cities"); }
+        }
+        if (a.Checkpoint == "make")
+        {
+            var pm = Find<PersistenceManager>();
+            if (pm == null) Say("  checkpoint: no persistence manager");
+            else { pm.CreateCheckpoint(); Say($"  checkpoint made (as a click on a map place's button does): has one {pm.HasCheckpoint()}"); }
+        }
+        else if (a.Checkpoint == "load")
+        {
+            var pm = Find<PersistenceManager>();
+            var esc = Find<EscapeMenuPanel>();
+            var gm = Find<GameManager>();
+            if (pm == null || esc == null || gm == null) Say($"  checkpoint: {(pm == null ? "no persistence manager" : esc == null ? "no escape menu" : "no game manager")}");
+            else if (!pm.HasCheckpoint()) Say("  checkpoint: the game has no checkpoint to load");
+            else
+            {
+                // The escape menu's Load Last Checkpoint once "are you sure" is answered: its own coroutine, run by the
+                // game manager (the menu may be switched off; the coroutine loads the scene, which the manager outlives).
+                Say("== load the last checkpoint (the escape menu's button)");
+                Shot("before_checkpoint");
+                PlaytestWar.Reset();
+                _current = null; _inTarget = false;
+                gm.StartCoroutine(esc.OnLoadLastCheckpointClickCoroutine());
+                _checkpointAt = now; _checkpointLabel = a.Probe ?? a.At;
+                _at = now + 10; _idle = 0; return true;
+            }
+        }
         if (!string.IsNullOrEmpty(a.LoadSave))
         {
             var gm = Find<GameManager>();
@@ -1334,6 +1381,29 @@ public static class Playtest
     }
 
     // --- save, load that save, probe again ---
+    static float _checkpointAt = -1;
+    static string _checkpointLabel;
+
+    /// <summary>After "checkpoint": "load": waits for the game scene to be back (the game flow there and no scene
+    /// loading), then photographs and probes it.</summary>
+    static void CheckpointBack(float now)
+    {
+        var gm = Find<GameManager>();
+        bool ready = gm != null && !gm.IsInMainMenu() && UnityEngine.Object.FindObjectOfType<GameFlowManager>() != null && GameFlow.CurrentTurnNo > 0
+            && now - _checkpointAt > 12;
+        if (!ready)
+        {
+            if (now - _checkpointAt > 180) { Say($"Checkpoint: the game did not come back: {State()}"); _checkpointAt = -1; }
+            else _at = now + 2;
+            return;
+        }
+        _checkpointAt = -1;
+        Say($"Checkpoint loaded: turn {GameFlow.CurrentTurnNo} step {GameFlow.CurrentStepNo}{(PlaytestWar.OnWarMap() ? ", on the war map" : "")}");
+        Shot("checkpoint_loaded");
+        Probe(_checkpointLabel + "-checkpoint");
+        _at = now + 3;
+    }
+
     static int _saveStage;
     static float _saveAt;
     static string _saveLabel;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Il2Cpp;
 using UnityEngine;
+using IlList = Il2CppSystem.Collections.Generic;
 
 namespace ModKit.Runtime;
 
@@ -502,6 +503,22 @@ static class PlaytestProbe
         return a;
     }
 
+    /// <summary>What a war token draws: its mesh (or "no mesh", when the model went with its unit type's), whether it is
+    /// shown, and its unit type's own mesh.</summary>
+    static string Model(WarToken t)
+    {
+        try
+        {
+            var mf = t.meshFilter; var mr = t.meshRenderer;
+            var mesh = mf != null ? mf.sharedMesh : null;
+            var um = t.warUnitTypeData != null ? t.warUnitTypeData.defaultModel.mesh : null;
+            var mat = mr != null ? mr.sharedMaterial : null;
+            return $"{(mesh == null ? "no mesh" : mesh.name)}{(mr == null ? ", no renderer" : mr.enabled && mr.gameObject.activeInHierarchy ? "" : ", hidden")}" +
+                $"{(mr != null && mat == null ? ", no material" : "")}; unit type's mesh {(um == null ? "none" : um.name)}";
+        }
+        catch (Exception e) { return "? " + e.Message; }
+    }
+
     static JsonNode War()
     {
         var mgr = Managers.Instance;
@@ -526,6 +543,9 @@ static class PlaytestProbe
                 ["paratrooperChance"] = c.enemyParatrooperChance, ["airStrikeDamage"] = c.airStrikeBaseDamage, ["airSupportValue"] = c.airSupportBaseValue,
                 ["enemyAirStrikeChance"] = c.startingEnemyAirStrikeChance, ["enemyAirStrikeChanceIncrease"] = c.enemyAirStrikeChanceIncrease,
                 ["musicIntro"] = c.warMapIntroTrackName, ["musicLoop"] = c.warMapLoopTrackName, ["blockades"] = c.navalBlockades?.Count ?? 0,
+                ["coastalArtilleryDamage"] = c.coastalArtilleryDamageAmount, ["crossingAttackPenalty"] = c.crossingAttackPenalty,
+                ["randomAttackPercentage"] = c.randomAttackPercentage, ["randomDontSupportPercentage"] = c.randomDontSupportPercentage,
+                ["fortifyDefence"] = c.fortifyDefenceModifier, ["supplyDefence"] = c.supplyDefenceModifier,
             };
         var tiles = new JsonArray();
         var all = mgr.WarTileManager?.allTiles;
@@ -548,10 +568,115 @@ static class PlaytestProbe
                 {
                     ["tile"] = d.tileName, ["owner"] = t.GetTileAllegiance().ToString(), ["type"] = t.GetTileType().ToString(), ["ground"] = d.groundType.ToString(),
                     ["fort"] = t.fortLevel, ["defence"] = t.GetTileDefenceType().ToString(), ["flags"] = Strs(flags), ["supplied"] = t.IsSupplied(),
-                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization() },
+                    ["token"] = tok == null ? null : new JsonObject { ["unit"] = tok.warUnitTypeData?.name, ["side"] = tok.allegiance.ToString(), ["organization"] = tok.GetRemainingOrganization(), ["attack"] = tok.GetCurrentAttack(), ["defence"] = tok.GetCurrentDefence(), ["model"] = Model(tok) },
                 });
             }
         o["tiles"] = tiles;
+        var battles = new JsonArray();
+        try
+        {
+            string Side(WarToken t) => t == null ? "none" : $"{t.warUnitTypeData?.name} on {t.currentWarTile?.currentWarTileData?.tileName} ({t.allegiance}, org {t.GetRemainingOrganization()})";
+            JsonArray Sup(IlList.List<WarToken> l) { var a = new JsonArray(); if (l != null) foreach (var x in l) if (x != null) a.Add(Side(x)); return a; }
+            var bm = mgr.WarBattleManager;
+            var bl = bm?.GetCurrentBattles();
+            if (bl != null)
+                foreach (var b in bl)
+                {
+                    if (b == null || b.isBattleOver) continue;
+                    var r = bm.GetBattleTurnResult(b);
+                    battles.Add(new JsonObject
+                    {
+                        ["type"] = b.battleType.ToString(), ["attacker"] = Side(b.attacker), ["defender"] = Side(b.defender),
+                        ["attackerSupport"] = Sup(b.attackersSupporters), ["defenderSupport"] = Sup(b.defendersSupporters),
+                        ["attack"] = b.totalAttack, ["defence"] = b.totalDefence,
+                        ["result"] = r == null ? null : $"{(r.isAttackerWinner ? "attacker" : "defender")} wins by {r.damage}",
+                    });
+                }
+        }
+        catch (Exception e) { battles.Add("battles unreadable: " + e.Message); }
+        o["battles"] = battles;
+        // How open each city of the enemy's is to the player's quick ways in, by the game's own checks: an air strike
+        // (its defence gone for the turn), paratroopers dropped next to it, and what defends it.
+        var cover = new JsonArray();
+        var tm = mgr.WarTokenManager;
+        try
+        {
+            bool CanSup(WarToken k) { try { return k.CanSupport(); } catch { return false; } }
+            foreach (var t in mgr.WarTileManager.allTiles.ToArray())
+            {
+                var k = t?.GetCurrentToken();
+                if (k == null || !t.gameObject.activeInHierarchy || !k.IsCity() || k.allegiance != WarToken.WarAllegiance.Enemy) continue;
+                var adj = t.adjacentWarTiles?.ToArray().Where(x => x != null && x.gameObject.activeInHierarchy).ToList() ?? new();
+                int sup = 0; var guards = new List<string>(); int drops = 0; bool bomb = false;
+                foreach (var x in adj)
+                {
+                    var n = x.GetCurrentToken();
+                    if (n != null && n.allegiance == WarToken.WarAllegiance.Enemy && !n.IsDead())
+                    {
+                        if (CanSup(n)) sup += n.GetCurrentLandSupport();
+                        if (n.IsNavalUnit()) guards.Add($"{n.warUnitTypeData?.name} on {x.currentWarTileData?.tileName}");
+                    }
+                }
+                try { tm.ToggleBombingMode(true); bomb = k.IsBombableByPlayer(); } finally { tm.ToggleBombingMode(false); }
+                try { tm.ToggleParatrooperMode(true); drops = adj.Count(x => x.CanPlayerDeployParatrooper()); } finally { tm.ToggleParatrooperMode(false); }
+                cover.Add(new JsonObject
+                {
+                    ["tile"] = t.currentWarTileData?.tileName, ["city"] = k.warUnitTypeData?.name, ["organization"] = k.GetRemainingOrganization(),
+                    ["defence"] = k.GetCurrentDefence(), ["supplied"] = t.IsSupplied(), ["supporters"] = sup, ["guardShips"] = Strs(guards),
+                    ["antiAirCover"] = t.IsInAntiAirProtection() || t.IsAntiAirTile(), ["coastalArtillery"] = t.IsCoastalArtilleryTile(),
+                    ["bombableByPlayer"] = bomb, ["paratrooperDropTilesNextToIt"] = drops,
+                });
+            }
+        }
+        catch (Exception e) { cover.Add("city cover unreadable: " + e.Message); }
+        o["cityCover"] = cover;
+        // What each of the player's units can do now (target tile and action), for writing a war's "order" actions.
+        var can = new JsonObject();
+        try
+        {
+            foreach (var k in tm.GetWarTokens().ToArray())
+            {
+                if (k == null || k.allegiance != WarToken.WarAllegiance.Player || k.IsCity() || k.IsDead()) continue;
+                k.SetAvailableActions();
+                var l = new List<string>();
+                if (k.currentAvailableActions != null)
+                    foreach (var a in k.currentAvailableActions.ToArray())
+                        if (a?.tile != null && a.actionType != WarToken.TokenActionType.None) l.Add($"{a.actionType} {a.tile.currentWarTileData?.tileName}");
+                can[$"{k.currentWarTile?.currentWarTileData?.tileName} {k.warUnitTypeData?.name}"] = Strs(l);
+            }
+            tm.DeselectAllTokens();
+        }
+        catch (Exception e) { can["error"] = e.Message; }
+        o["playerActions"] = can;
+        // Terrain bonuses as the game finds them for each mod unit type and for its base, on the board's first
+        // mountain and fort tiles: a copy should get what its base gets.
+        var terr = new JsonArray();
+        try
+        {
+            var board = mgr.WarTileManager.allTiles.ToArray().Where(t => t != null && t.currentWarTileData != null).ToList();
+            var spots = new List<(string what, WarTile t)>();
+            var m = board.FirstOrDefault(t => t.currentWarTileData.groundType.ToString() == "Mountain"); if (m != null) spots.Add(("mountain", m));
+            var f1 = board.FirstOrDefault(t => t.fortLevel == 1); if (f1 != null) spots.Add(("fort 1", f1));
+            var f2 = board.FirstOrDefault(t => t.fortLevel == 2); if (f2 != null) spots.Add(("fort 2", f2));
+            string Sum(WarTile t, WarUnitTypeData u)
+            {
+                var fx = t.GetAllWarTileEffects(u);
+                if (fx == null || fx.Count == 0) return "none";
+                int a = 0, d = 0, ls = 0;
+                foreach (var e in fx) if (e != null) { a += e.attackModifier; d += e.defenceModifier; ls += e.landSupportModifier; }
+                return $"attack {a:+0;-0;0}, defence {d:+0;-0;0}, land support {ls:+0;-0;0}";
+            }
+            foreach (var (n, spec) in Kit.UnitTypes)
+            {
+                var u = UnitBridge.Get(n); var b = UnitBridge.GameUnit(spec.Base);
+                if (u == null || b == null) continue;
+                foreach (var (what, t) in spots)
+                    terr.Add($"{n} on {what} ({t.currentWarTileData.tileName}): {Sum(t, u)}; its base {spec.Base}: {Sum(t, b)}");
+            }
+        }
+        catch (Exception e) { terr.Add("terrain unreadable: " + e.Message); }
+        o["terrain"] = terr;
+        try { o["playerAir"] = $"air strike {(!wf.CanPlayerAirStrike() ? "none left" : wf.currentAirStrikeCooldown > 0 ? $"in {wf.currentAirStrikeCooldown} turn(s)" : "ready")}, air support {(!wf.CanPlayerAirSupport() ? "none" : wf.currentAirSupportCooldown > 0 ? $"in {wf.currentAirSupportCooldown} turn(s)" : $"ready (+{wf.GetPlayerAirSupportValue()})")}"; } catch { }
         var objs = new JsonArray();
         var om = mgr.WarObjectiveManager;
         var list = om?.GetAllObjectives();

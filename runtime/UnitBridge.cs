@@ -57,7 +57,7 @@ static class UnitBridge
     /// <summary>A mod unit type, made on first use; null when its base can't be found.</summary>
     public static WarUnitTypeData Get(string name)
     {
-        if (_made.TryGetValue(name, out var have) && have != null) return have;
+        if (_made.TryGetValue(name, out var have) && have != null) { Refit(name, have); return have; }
         if (!Kit.UnitTypes.TryGetValue(name, out var spec) || !_attempts.ShouldTry(name)) return null;
         var b = GameUnit(spec.Base);
         if (b == null)
@@ -111,10 +111,34 @@ static class UnitBridge
         if (spec.Scale is double sc) u.modelScale = (float)sc;
         _made[name] = u;
         _attempts.Made(name);
+        Refit(name, u);   // a base found loaded may itself hold a model unloaded with an earlier scene
         Log($"{spec.Mod}: made {name} from {spec.Base} ({u.unitType}, {u.unitAlignment}): organization {u.organization}, attack {u.attack}, defence {u.defence}, " +
             $"trainable {u.isTrainable}, total in {u.unitTotalCountVariableName}.");
         return u;
     }
+
+    /// <summary>
+    /// A copy shares its base's model (mesh and material), which belong to the game's unit type asset. When the game
+    /// loads its scene again (the escape menu's Load Last Checkpoint, a save loaded after a war in the same session) it
+    /// lets go of that asset and the model is unloaded with it, while the copy, kept for the session, lives on: its
+    /// tokens then drew nothing but their shadow (Zille War 2.0.2: "only the shadows" of the cities after a checkpoint).
+    /// So whenever a copy is asked for, a model that has gone is taken again from the base as the game has it now.
+    /// </summary>
+    static void Refit(string name, WarUnitTypeData u)
+    {
+        var m = u.defaultModel;
+        if (m.mesh != null && m.material != null) return;
+        if (!Kit.UnitTypes.TryGetValue(name, out var spec)) return;
+        WarUnitTypeData b = null;
+        try { foreach (var x in Resources.FindObjectsOfTypeAll<WarUnitTypeData>()) if (x != null && x.name == spec.Base && !_made.ContainsKey(x.name) && x.defaultModel.mesh != null) { b = x; break; } } catch { }
+        var dir = Dir();
+        if (b == null && !string.IsNullOrEmpty(dir))
+            try { b = AssetLoader.LoadAsset<WarUnitTypeData>(dir + "/" + spec.Base, FileExtension.ScriptableObject); } catch { }
+        if (b == null || b.defaultModel.mesh == null) { if (_refitTold.Add(name)) Warn($"{spec.Mod}: {name}: its model went with the game's {spec.Base}, which can't be found again; its tokens show no model."); return; }
+        u.defaultModel = b.defaultModel;
+        Log($"{spec.Mod}: {name}: its model went with the scene the game left; taken again from {spec.Base} ({b.defaultModel.mesh.name}).");
+    }
+    static readonly HashSet<string> _refitTold = new(StringComparer.Ordinal);
 
     /// <summary>Every mod unit type that can be made now.</summary>
     public static List<WarUnitTypeData> All()
@@ -160,7 +184,58 @@ static class UnitBridge
     public static void NewGame() { _attempts.NewGame(); _dir = null; }
 
     /// <summary>When a war is set up: the war configuration's list of every unit type includes the mod's.</summary>
-    public static void OnWarSetup(WarConfiguration cfg) => AddTo(cfg?.allWarUnitTypeDatas, (_, _) => true, "war configuration");
+    public static void OnWarSetup(WarConfiguration cfg)
+    {
+        AddTo(cfg?.allWarUnitTypeDatas, (_, _) => true, "war configuration");
+        ShareTerrain(cfg);
+    }
+
+    /// <summary>
+    /// The war's terrain bonuses (mountains, fort levels 1 and 2) are listed per unit type and found by the unit type
+    /// itself, so a copy found none and fought on a mountain or behind a fort like on open ground (a mod's infantry lost
+    /// the +1/+1 its base gets on a mountain). Each copy gets its base's entry in every list that has one; the game's
+    /// city types have no entry, so a mod's cities are unchanged.
+    /// </summary>
+    static void ShareTerrain(WarConfiguration cfg)
+    {
+        if (cfg == null || _made.Count == 0) return;
+        var sets = new (string what, WarTileStatEffectsData d)[] { ("mountain", cfg.MountainStatEffectData), ("fort 1", cfg.FortLevel1StatEffectData), ("fort 2", cfg.FortLevel2StatEffectData) };
+        var told = new List<string>();
+        foreach (var (what, d) in sets)
+        {
+            var list = d?.effects;
+            if (list == null) continue;
+            foreach (var (n, spec) in Kit.UnitTypes)
+            {
+                if (!_made.TryGetValue(n, out var u) || u == null) continue;
+                WarTileStatEffectsData.WarTileEffect from = null; bool has = false;
+                foreach (var e in list)
+                {
+                    var t = e?.warUnitTypeData;
+                    if (t == null) continue;
+                    if (t.Pointer == u.Pointer) has = true;
+                    else if (t.name == spec.Base && from == null) from = e;
+                }
+                if (has || from == null) continue;
+                list.Add(new WarTileStatEffectsData.WarTileEffect
+                {
+                    effectName = from.effectName, warUnitTypeData = u, attackModifier = from.attackModifier, defenceModifier = from.defenceModifier,
+                    landSupportModifier = from.landSupportModifier, navalSupportModifier = from.navalSupportModifier,
+                });
+                told.Add($"{n} {what} (attack {from.attackModifier:+0;-0;0}, defence {from.defenceModifier:+0;-0;0}, land support {from.landSupportModifier:+0;-0;0})");
+            }
+        }
+        if (told.Count > 0) Log("war configuration: terrain bonuses of their base for " + string.Join(", ", told) + ".");
+        else if (_terrainTold.Add("none"))
+        {
+            var bases = Kit.UnitTypes.Values.Select(x => x.Base).Distinct().ToList();
+            Log($"war configuration: none of the bases of the mod's unit types ({string.Join(", ", bases)}) has a terrain bonus to share " +
+                $"(mountain lists {Count(cfg.MountainStatEffectData)}, fort 1 {Count(cfg.FortLevel1StatEffectData)}, fort 2 {Count(cfg.FortLevel2StatEffectData)} unit types).");
+        }
+    }
+    static readonly HashSet<string> _terrainTold = new(StringComparer.Ordinal);
+    static int Count(WarTileStatEffectsData d) { try { return d?.effects?.Count ?? 0; } catch { return 0; }
+    }
 }
 
 [HarmonyPatch(typeof(WarDeploymentPanel), nameof(WarDeploymentPanel.Setup))]
