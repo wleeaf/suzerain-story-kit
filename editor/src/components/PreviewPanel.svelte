@@ -161,7 +161,7 @@
      so a long scene can't push the buttons over what comes after the box */
   .pv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .feed { flex: 1; min-height: 14rem; overflow: auto; display: flex; flex-direction: column; }
-  .strip { margin-top: auto; width: 100%; min-height: 12rem; font-size: .95rem; border-radius: 8px 8px 0 0; border-bottom: none; }
+  .strip { flex: 1 0 auto; width: 100%; min-height: 12rem; font-size: .95rem; border-radius: 8px 8px 0 0; border-bottom: none; }
   .strip.idle { display: flex; flex-direction: column; }
   .sys { display: flex; gap: .6rem; align-items: flex-start; margin: .2rem 0 0; font: 400 .92rem/1.45 var(--body); color: var(--telex-ink-2); }
   .glyph { flex: none; display: grid; place-items: center; width: 1.2rem; height: 1.45rem; font: 700 .8rem/1 var(--body); color: var(--accent); }
