@@ -9,6 +9,17 @@ export interface Release { version: string; players: string[]; writers: string[]
 
 export const RELEASES: Release[] = [
   {
+    version: '0.6.2',
+    players: [
+      'Wars on the war map now play in Sordland and The Neutral Lens too: the kit lays out Rizia’s war table (the Pales map and its army) for them.',
+    ],
+    writers: [
+      '“New war on a map” works in every story.',
+      'Game conversations read in the game’s order: a menu’s choices together with their replies, then the conversation going on. Click a line you played in “Try it” to find it in the list.',
+      'Step-by-step wizards open as a page, like the rest of the editor.',
+    ],
+  },
+  {
     version: '0.6.1',
     players: [
       'War maps keep their cities after Load Last Checkpoint: a mod’s cities no longer turn into bare shadows, and the map keeps following the cities you take.',

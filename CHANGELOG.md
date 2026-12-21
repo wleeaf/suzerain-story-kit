@@ -3,6 +3,30 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## 0.6.2 (2026-12-21)
+
+### For players
+
+- **Map wars in every story.** A mod's war on the war map now plays in Sordland and in The Neutral Lens, not only in
+  Rizia. Those stories' scenes have no war table of their own, so when a mod's war is in one, the kit lays out Rizia's
+  as the scene starts: the Pales war map, its units and its controls. It plays as in Rizia (deployment, war turns,
+  Load Last Checkpoint mid-war, the report at the end); the army to deploy is Rizia's. Rizia, and stories with no mod
+  war, are left as they were.
+- The war index (war-index.json) kept the game's operations after a war outside Rizia; before, writing it there would
+  have left them out for good.
+
+### For mod makers
+
+- The editor's "New war on a map" works in every story; the editor says that a war outside Rizia needs Story Kit 0.6.2.
+  Its phases are placed on the Pales country token, and its declaration at Lachaven in Sordland (Pales in The Neutral
+  Lens). Rebalancing the game's own operations stays Rizia's.
+- The game's war facts (cities taken and the rest) are offered in rules in any story whose mod has a war.
+- When the game's own war phase setup fails, the log says what failed and where.
+- Game conversations in the editor read in the game's order: a menu's choices together, in the order the game shows
+  them, each with its reply, and the conversation going on where they meet again. Lines played in "Try it" can be
+  clicked to find them in the list.
+- Step-by-step wizards open as a page of their own, not a window over the editor.
+
 ## 0.6.1 (2026-12-21)
 
 ### For players

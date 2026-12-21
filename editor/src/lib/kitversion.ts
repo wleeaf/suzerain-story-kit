@@ -18,7 +18,7 @@ import { AUDIO_USE } from './audio.ts';
 import { CODE_KIT } from './code.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
-export const KIT_VERSION = '0.6.1';
+export const KIT_VERSION = '0.6.2';
 /** The Story Kit the player's game runs, from an index's stamp ("…|runtime 0.1.0|index 9"); '' when it doesn't say. */
 export const stampKit = (stamp: string | undefined) => /\|runtime (\d+\.\d+\.\d+)/.exec(stamp ?? '')?.[1] ?? '';
 /** The game's Story Kit when it is older than this editor's, so the writer should update it; '' otherwise. */
@@ -75,6 +75,9 @@ export const KIT_FEATURES: KitFeature[] = [
   // Runtime 0.4.0 (CodeMods, CodeCompiler): code/**/*.cs compiled in the game, the Story Kit API 1. Older kits ignore
   // the code folder, so a mod with code needs this one.
   { version: CODE_KIT, what: 'C# code', uses: mod => (mod.code?.length ?? 0) > 0 },
+  // Runtime 0.6.2 (WarStage): a story whose scene has no war table gets Rizia's when a mod war is in it; older kits
+  // leave such a war without a map.
+  { version: '0.6.2', what: 'a war on the war map outside Rizia', uses: mod => mod.pack !== 'StoryPack_Rizia' && mod.items.some(i => i.type === 'warop') },
 ];
 
 /**
