@@ -77,6 +77,31 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
   (Set up, pick the files from the real `StoryMods`, Test in game, download), at 1.35 text scaling and a phone width,
   scrolled to the bottom.
 
+## Release 0.7.0 (2026-12-23)
+
+Mods can move the game's own lines and answers (`move`, [mod-format.md](mod-format.md)); what changed is in
+`CHANGELOG.md`. Extracting 0.7.0 over 0.6.3 is a clean update. The Zille War stays at 2.0.4.
+
+Built from modkit 46c8d96, loader b336d42; game index 4.0.0.1.220.
+
+| file | size | sha256 |
+|---|---|---|
+| Suzerain-Story-Kit-0.7.0.zip | 40,691,674 | 8356a6c5cf0a6d42c6b04d031b5c82eb1cbe5d96a00cd8a7ebb384832f0731cf |
+| in the kit: KitLoader/Mods/ModKit.Runtime.dll | | 50ef65699eeebdadadc5a91bac908b31e1f253d53c6b5a80e292d6031e72961f |
+
+VirusTotal (2026-12-22): kit zip 0 / 63, ModKit.Runtime.dll 0 / 68, version.dll 0 / 70 and every other file in the kit 0
+detections.
+
+Checks before release: MergeTest `--selftest` 857 passed; the editor suites (with `tests/moves.test.ts`) and `npm run
+check` without errors; every script of `editor/tests/e2e` in Google Chrome at 1422 px and Firefox at 390 px, the drag
+ones at the other widths too. Random moves of lines and answers in all 362 conversations of the game: about 4,050 tried,
+no line lost; the runtime and the editor give the same links for them.
+
+In the game (headless, isolated copy; the player's saves unchanged), from the release zip with The Zille War 2.0.4 and a
+test mod with seven moves in Turn01_Start_Coronation: all applied. The scene opens on its second line, then the first; a
+line plays in the "Otherwise" of a test that had none; an answer is third in its menu instead of first; a move whose rule
+holds is made and one whose rule doesn't isn't.
+
 ## Release 0.6.3 and The Zille War 2.0.4 (2026-12-22)
 
 A bug-fix release after a full audit of the kit, the editor and the mod; what changed is in `CHANGELOG.md`, and what
