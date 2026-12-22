@@ -3,6 +3,17 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## The editor, after 0.6.3
+
+On the site since 2026-12-22; it needs no new kit.
+
+- **Drag and drop in conversations.** A line, a choice, a test, a change or a single option is dragged to its new place:
+  within the script, into or out of an answer or a test, into a shared section, or from one edit of a game conversation
+  into another. A line shows where it goes; Escape leaves it. On a touch screen, drag by the dots beside the row.
+- **A new step goes right under the selected row.** The + buttons stand where they add: under the selected row, at the
+  top of what follows an answer or a test, under a whole choice, and at the end of the script. Ctrl+V and Ctrl+Enter
+  follow the same rule.
+
 ## 0.6.3 (2026-12-22)
 
 A bug-fix release: a full read through the kit, its C# support and the editor.

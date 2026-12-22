@@ -247,7 +247,7 @@
         </div>
         {#if side === 'sel'}
           {#if found}{@render inspector()}
-          {:else}<p class="none">Click a line in the script and write in it, right there. <b>Enter</b> starts the next line. Click a choice, a test or a change to set it up here.<br /><b>↑</b> and <b>↓</b> move through the rows; <b>{ALT}↑</b> and <b>{ALT}↓</b> move the selected step up and down.</p>{/if}
+          {:else}<p class="none">Click a line in the script and write in it, right there. <b>Enter</b> starts the next line. Click a choice, a test or a change to set it up here.<br /><b>↑</b> and <b>↓</b> move through the rows; <b>{ALT}↑</b> and <b>{ALT}↓</b> move the selected step up and down. Or drag a row to where it should go.</p>{/if}
         {:else}
           {@render tryIt()}
         {/if}

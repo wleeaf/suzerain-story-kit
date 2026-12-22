@@ -7,23 +7,26 @@
   // Writing happens in the row: a selected line is its speaker and its words, right there (Enter starts the next line,
   // Shift+Enter a new paragraph, Backspace in an empty line deletes it, Esc is done); a selected answer is its button
   // text. The inspector (beside the table, or under the row on a narrow screen: `inline`) has the rest. The arrow keys
-  // move through the rows. Each list ends with a row to add steps; inside an answer or a branch, that row shows while it
-  // (or something in it) is selected. With a step copied or cut in the inspector, it can be pasted there too.
+  // move through the rows. Steps are added where the add bar is: right under the selected row (for an answer or a test, at
+  // the top of what follows it; for a whole choice or test, under it), and at the end of the script. With a step copied
+  // or cut in the inspector, it can be pasted there too. A row is dragged to its new place (lib/drag.svelte.ts).
   import Self from './LineTable.svelte';
   import { tick, untrack } from 'svelte';
   import type { Snippet } from 'svelte';
   import Typeahead from '../Typeahead.svelte';
+  import DragLayer from './DragLayer.svelte';
   import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption } from '../../lib/model.ts';
-  import { LETTER, changeText, flat, holds, lineNumbers, ruleText, speakerBefore, speakerLabel, stepLabel, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { LETTER, chainOf, changeText, flat, holds, lineNumbers, ruleText, speakerBefore, speakerLabel, stepLabel, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
   import { clip, take } from '../../lib/clip.svelte.ts';
+  import { drag, press, register } from '../../lib/drag.svelte.ts';
   import { splitHeading } from '../../lib/kinds.ts';
 
-  let { blocks = $bindable(), depth = 0, prefix = '', inherit = '', active = true, sel, speakers, sections, headings = undefined, inline = undefined, empty = '', game = undefined, nums = undefined, mark = '', onjump = undefined }: {
+  let { blocks = $bindable(), depth = 0, prefix = '', inherit = '', nested = false, sel, speakers, sections, headings = undefined, inline = undefined, empty = '', game = undefined, nums = undefined, mark = '', onjump = undefined }: {
     blocks: Block[]; depth?: number;
     /** kept for the callers; rows are numbered by `nums` (or `mark`) now */
     prefix?: string; inherit?: string;
-    /** whether this list's add row shows (a nested list: while its answer or branch is selected) */
-    active?: boolean;
+    /** a list inside an answer or a branch (made by this component): its table is the one around it */
+    nested?: boolean;
     sel: Sel; speakers: SpeakerOption[]; sections: Section[];
     /** a narration event's script: the event's heading (lines may have their own) */
     headings?: string;
@@ -80,29 +83,33 @@
     }
     return cur || inherit;
   }
-  function add(kind: Block['t']) {
-    const b = kind === 'line' ? newLine(speakerBefore(blocks, blocks.length, inherit)) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf()
+  /** A new step at a place of a list; `inh`: who spoke last before that list. */
+  function add(kind: Block['t'], list: Block[], at: number, inh: string) {
+    const b = kind === 'line' ? newLine(speakerBefore(list, at, inh)) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf()
       : kind === 'set' ? newSet() : kind === 'goto' ? newGoto(sections[0]?.id ?? '') : newEnd();
-    blocks.push(b);
+    list.splice(at, 0, b);
     sel.id = b.id; sel.opt = ''; sel.focus++;
+    if (kind === 'line') write(b.id);
   }
-  /** The step copied or cut (in the inspector), at the end of this list. */
-  function paste() {
+  /** The step copied or cut (in the inspector), put in at a place. */
+  function paste(list: Block[], at: number) {
     const b = take();
     if (!b) return;
-    blocks.push(b);
+    list.splice(at, 0, b);
     sel.id = b.id; sel.opt = '';
   }
-  const sectionName = (id: string) => sections.find(s => s.id === id)?.name || (id ? 'A section that is gone' : 'No section picked');
-  const optActive = (bid: string, oid: string, body: Block[]) => (sel.id === bid && sel.opt === oid) || holds(body, sel.id);
-  const ifActive = (b: Extract<Block, { t: 'if' }>) => sel.id === b.id || holds(b.then, sel.id) || holds(b.else, sel.id);
-  /** An "only if" and the "or if"s chained to it (an "otherwise" that is only another "only if"). */
-  function chainOf(b: Extract<Block, { t: 'if' }>): Extract<Block, { t: 'if' }>[] {
-    const out = [b];
-    let x = b;
-    while (x.else.length === 1 && x.else[0].t === 'if') { x = x.else[0] as Extract<Block, { t: 'if' }>; out.push(x); }
-    return out;
+  /** A new option of a choice, its text ready to write. */
+  function addOption(c: Extract<Block, { t: 'choice' }>, at: number) {
+    const o = newOption();
+    c.options.splice(at, 0, o);
+    pick(c.id, o.id);
+    write(c.id, o.id);
   }
+  /** Whether the step itself is selected (for an "only if", any of its chain), so the add bar shows under all of it. */
+  const picked = (b: Block) => !sel.opt && (b.t === 'if' ? chainOf(b).some(x => x.id === sel.id) : b.id === sel.id);
+  const lastPicked = $derived(blocks.length > 0 && picked(blocks[blocks.length - 1]));
+  const sectionName = (id: string) => sections.find(s => s.id === id)?.name || (id ? 'A section that is gone' : 'No section picked');
+  const ifActive = (b: Extract<Block, { t: 'if' }>) => sel.id === b.id || holds(b.then, sel.id) || holds(b.else, sel.id);
 
   // writing in a line's row: Enter starts the next line, Backspace in an empty line deletes it, Esc is done
   function lineKeys(e: KeyboardEvent, i: number) {
@@ -134,10 +141,7 @@
     const f = e.target as HTMLInputElement;
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      const no = newOption();
-      c.options.splice(k + 1, 0, no);
-      pick(c.id, no.id);
-      write(c.id, no.id);
+      addOption(c, k + 1);
     } else if (e.key === 'Backspace' && !o.menu && !o.body.length && f.selectionStart === 0 && c.options.length > 1) {
       e.preventDefault();
       c.options.splice(k, 1);
@@ -153,6 +157,8 @@
 
   // the arrow keys move the selection through the rows (the whole table, from its top list); Enter on a row writes in it
   let root = $state<HTMLDivElement>();
+  // the outermost table takes the drags of all its rows
+  $effect(() => { if (root && !nested) return register(root, () => ({ blocks, sections, depth })); });
   function key(e: KeyboardEvent) {
     if (depth > 0) return;
     const t = e.target as HTMLElement;
@@ -169,22 +175,37 @@
   }
 </script>
 
+<!-- adds a step at a place of a list, which is where the bar stands -->
+{#snippet bar(list: Block[], at: number, d: number, inh: string, label = '', c?: Extract<Block, { t: 'choice' }>, k = 0)}
+  <div class="addrow" class:inner={d > 0} style="--d: {d}" role="group" aria-label={label || 'Add right under this'}>
+    {#if label && (label !== 'At the end' || sel.id)}<span class="lbl">{label}</span>{/if}
+    <button onclick={() => add('line', list, at, inh)}>+ Line</button>
+    <button onclick={() => add('choice', list, at, inh)}>+ Choice</button>
+    <button onclick={() => add('if', list, at, inh)}>+ Only if</button>
+    <button onclick={() => add('set', list, at, inh)}>+ Change memory</button>
+    {#if sections.length || d === 0 || game}<button onclick={() => add('goto', list, at, inh)}>+ Continue at</button>{/if}
+    {#if d > 0}<button onclick={() => add('end', list, at, inh)}>+ End here</button>{/if}
+    {#if clip.b}<button class="paste" onclick={() => paste(list, at)}>Paste {stepLabel(clip.b)}</button>{/if}
+    {#if c}<button class="another" onclick={() => addOption(c, k)}>+ Another option</button>{/if}
+  </div>
+{/snippet}
+
 <!-- an "only if" (or an "or if" of its chain), its steps under it -->
 {#snippet ifRow(x: Extract<Block, { t: 'if' }>, label: string)}
-  <button class="l k-if" class:sel={sel.id === x.id && !sel.opt} data-row={x.id} onclick={() => open(x)} aria-pressed={sel.id === x.id && !sel.opt}>
-    <span class="no"></span><span class="kind">{label}</span><span class="tx">{ruleText(x.cond) || 'No test yet: the steps under it always play'}</span>
+  <button class="l k-if" class:sel={sel.id === x.id && !sel.opt} class:moving={drag.moving.has(x.id)} data-row={x.id} onclick={() => open(x)} aria-pressed={sel.id === x.id && !sel.opt}>
+    <span class="no" title="Drag to move"></span><span class="kind">{label}</span><span class="tx">{ruleText(x.cond) || 'No test yet: the steps under it always play'}</span>
   </button>
   {#if inline && sel.id === x.id && !sel.opt}<div class="inl">{@render inline()}</div>{/if}
 {/snippet}
 
-<div class="tbl" class:top={depth === 0} bind:this={root} onkeydown={key} role="presentation" style="--d: {depth}">
+<div class="tbl" class:top={depth === 0} bind:this={root} onkeydown={key} onpointerdown={nested ? undefined : e => press(e, root!, sel)} role="presentation" style="--d: {depth}">
   {#if depth === 0 && blocks.length === 0}<p class="empty">{empty || 'No lines yet. Add a line or a choice.'}</p>{/if}
   {#each blocks as b, i (b.id)}
     {@const on = sel.id === b.id && !sel.opt}
     {#if b.t === 'line' && on}
       {@const own = headings !== undefined && b.menu ? splitHeading(b.menu).filter(Boolean).join(' · ') : ''}
-      <div class="l k-line sel writing" data-row={b.id} tabindex="-1" role="group" aria-label="Line {noOf(b)}">
-        <span class="no">{noOf(b)}</span>
+      <div class="l k-line sel writing" class:moving={drag.moving.has(b.id)} data-row={b.id} tabindex="-1" role="group" aria-label="Line {noOf(b)}">
+        <span class="no" title="Drag to move">{noOf(b)}</span>
         <span class="sp"><Typeahead bind:value={b.speaker} options={speakers} placeholder="Who speaks?" /></span>
         <span class="tx">
           {#if own}<small class="hd">{own}</small>{/if}
@@ -194,8 +215,8 @@
         </span>
       </div>
     {:else}
-      <button class="l k-{b.t}" class:sel={on} class:chain={b.t === 'if'} data-row={b.id} onclick={() => open(b)} aria-pressed={on}>
-        <span class="no">{noOf(b)}</span>
+      <button class="l k-{b.t}" class:sel={on} class:chain={b.t === 'if'} class:moving={drag.moving.has(b.id)} data-row={b.id} onclick={() => open(b)} aria-pressed={on}>
+        <span class="no" title="Drag to move">{noOf(b)}</span>
         {#if b.t === 'line'}
           {@const own = headings !== undefined && b.menu ? splitHeading(b.menu).filter(Boolean).join(' · ') : ''}
           <span class="sp">{speakerLabel(speakers, b.speaker) || '—'}</span>
@@ -219,30 +240,31 @@
         {/if}
       </button>
     {/if}
+    {#if on && b.t !== 'choice' && b.t !== 'if'}{@render bar(blocks, i + 1, depth, inherit)}{/if}
     {#if inline && on}<div class="inl">{@render inline()}</div>{/if}
 
     {#if b.t === 'choice'}
       {#each b.options as o, k (o.id)}
         {@const oon = sel.id === b.id && sel.opt === o.id}
         {@const fx = changeText(o.effects)}
-        {@const oa = optActive(b.id, o.id, o.body)}
         {#if oon}
-          <div class="l opt sel writing" data-row="{b.id}:{o.id}" tabindex="-1" role="group" aria-label="Option {LETTER(k)}">
-            <span class="no"></span><span class="sp">{LETTER(k)}</span>
+          <div class="l opt sel writing" class:moving={drag.moving.has(`${b.id}:${o.id}`)} data-row="{b.id}:{o.id}" tabindex="-1" role="group" aria-label="Option {LETTER(k)}">
+            <span class="no" title="Drag to move"></span><span class="sp">{LETTER(k)}</span>
             <span class="tx"><input class="w" bind:value={o.menu} onkeydown={e => optKeys(e, b, k)} placeholder="What the player can choose" aria-label="Option {LETTER(k)}: what the player can choose" />
               <small class="keys">Enter: another option · Esc: done</small></span>
             <span class="fx">{fx}</span>
           </div>
         {:else}
-          <button class="l opt" data-row="{b.id}:{o.id}" onclick={() => open(b, o.id)} aria-pressed={false}>
-            <span class="no"></span><span class="sp">{LETTER(k)}</span>
+          <button class="l opt" class:moving={drag.moving.has(`${b.id}:${o.id}`)} data-row="{b.id}:{o.id}" onclick={() => open(b, o.id)} aria-pressed={false}>
+            <span class="no" title="Drag to move"></span><span class="sp">{LETTER(k)}</span>
             <span class="tx">{#if o.menu.trim()}{o.menu}{:else}<i class="ph">Option not written yet</i>{/if}{#if o.cond.trim()}<small class="tag">only if {ruleText(o.cond)}</small>{/if}{#if o.once}<small class="tag">only once</small>{/if}{#if b.repeat && o.leave}<small class="tag">leaves</small>{/if}</span>
             <span class="fx" title={fx}>{fx}</span>
           </button>
         {/if}
+        {#if oon}{@render bar(o.body, 0, depth + 1, speakerBefore(blocks, i, inherit), 'If picked, then', b, k + 1)}{/if}
         {#if inline && oon}<div class="inl">{@render inline()}</div>{/if}
-        {#if o.body.length || oa}
-          <Self bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} active={oa} {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
+        {#if o.body.length}
+          <Self bind:blocks={o.body} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} nested {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
         {/if}
       {/each}
     {:else if b.t === 'if'}
@@ -250,30 +272,24 @@
       {@const last = chain[chain.length - 1]}
       {#each chain as x, ci (x.id)}
         {#if ci > 0}{@render ifRow(x, 'Or if')}{/if}
-        {#if x.then.length || ifActive(x)}
-          <Self bind:blocks={x.then} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} active={ifActive(x)} {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
-        {:else}
+        {#if (sel.id === x.id && !sel.opt) || (!x.then.length && ifActive(x))}{@render bar(x.then, 0, depth + 1, speakerBefore(blocks, i, inherit), 'If it is true')}{/if}
+        {#if x.then.length}
+          <Self bind:blocks={x.then} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} nested {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
+        {:else if !ifActive(x)}
           <p class="nothing" style="--d: {depth + 1}">Nothing happens</p>
         {/if}
       {/each}
       {#if last.else.length || ifActive(last)}
-        <div class="lab" style="--d: {depth}">Otherwise</div>
-        <Self bind:blocks={last.else} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} active={ifActive(last)} {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
+        <div class="lab" data-lab="else:{last.id}" style="--d: {depth}">Otherwise</div>
+        {#if (sel.id === last.id && !sel.opt) || !last.else.length}{@render bar(last.else, 0, depth + 1, speakerBefore(blocks, i, inherit), 'If it isn’t')}{/if}
+        <Self bind:blocks={last.else} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} nested {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
       {/if}
     {/if}
+    {#if b.t === 'choice' && picked(b)}{@render bar(blocks, i + 1, depth, inherit, 'After the choice', b, b.options.length)}{:else if b.t === 'if' && picked(b)}{@render bar(blocks, i + 1, depth, inherit, 'After the test')}{/if}
   {/each}
-  {#if active}
-    <div class="addrow" class:inner={depth > 0} role="group" aria-label={depth ? 'Add a step here' : 'Add a step'}>
-      <button onclick={() => add('line')}>+ Line</button>
-      <button onclick={() => add('choice')}>+ Choice</button>
-      <button onclick={() => add('if')}>+ Only if</button>
-      <button onclick={() => add('set')}>+ Change memory</button>
-      {#if sections.length || depth === 0 || game}<button onclick={() => add('goto')}>+ Continue at</button>{/if}
-      {#if depth > 0}<button onclick={() => add('end')}>+ End here</button>{/if}
-      {#if clip.b}<button class="paste" onclick={paste}>Paste {stepLabel(clip.b)}</button>{/if}
-    </div>
-  {/if}
+  {#if !nested && !lastPicked}{@render bar(blocks, blocks.length, depth, inherit, 'At the end')}{/if}
 </div>
+{#if !nested && drag.on && drag.table === root}<DragLayer />{/if}
 
 <style>
   .tbl { display: flex; flex-direction: column; }
@@ -286,6 +302,14 @@
   .l:hover { background: var(--hover); }
   .l:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .l.sel { background: var(--accent-soft); border-left-color: var(--accent); }
+  .l.moving { opacity: .4; }
+  /* the number column is the row's handle: its dots are faint until the pointer is on the row */
+  .no { position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; align-self: stretch; min-height: 1.45em; }
+  .no::before { content: ''; position: absolute; left: 8px; top: .3em; width: 8px; height: 13px; opacity: .35;
+    background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.5px) 0 0 / 4px 4.4px; }
+  .writing .no::before { top: calc(.3em + 7px); }
+  .l:hover .no::before, .l.sel .no::before { opacity: 1; }
+  @media (pointer: coarse) { .no::before { opacity: .7; left: 4px; } }
   .l.writing { cursor: default; align-items: start; padding-top: 4px; padding-bottom: 4px; }
   .l.writing:hover { background: var(--accent-soft); }
   .writing .no { padding-top: 7px; }
@@ -319,6 +343,7 @@
   .addrow.inner { padding: 2px 24px 6px calc(56px + var(--d) * 18px + 8px); }
   .addrow button { min-height: 0; height: 26px; padding: 0 8px; border: none; background: transparent; color: var(--muted); font-weight: 400; border-radius: 5px; }
   .addrow button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .addrow .lbl { align-self: center; padding: 0 6px 0 8px; color: var(--text-2); font-size: .9rem; }
   .addrow button.paste { color: var(--accent-2); }
   .inl { margin: 0 12px 8px 12px; border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 0 0 6px 6px; background: var(--surface); }
   @media (max-width: 700px) {

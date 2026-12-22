@@ -2,7 +2,7 @@
 // (lib/steps.ts): up and down past the step beside it, out of an option or a branch at its top or bottom (into the one
 // beside it, else above or below what holds it), options reordered, copies with ids of their own.
 import { newLine, newChoice, newIf, type Block } from '../src/lib/model.ts';
-import { locate, canMove, moveStep, moveOption, copyStep, flat, stepLabel, lineNumbers, sectionOrder } from '../src/lib/steps.ts';
+import { locate, canMove, moveStep, moveOption, copyStep, flat, stepLabel, lineNumbers, sectionOrder, placeAfter, dropItems, canDrop, drop, type DropPlace } from '../src/lib/steps.ts';
 import { newGoto, newSection } from '../src/lib/model.ts';
 import { scriptRows, buttonText } from '../src/lib/script.ts';
 import { GamePreview, type Step } from '../src/lib/preview.ts';
@@ -202,6 +202,59 @@ function mv(body: Block[], t: string, d: number) { const f = locate(body, [], id
   ok(buttonText('"O Lord, bless the blasphemers..."', '"O Lord, bless the blasphemers, for they too stand"') === undefined, 'a button cut short with … is the start of the line');
   ok(buttonText('"Deal."\r\n', '"Deal."') === undefined && buttonText('. ', 'Anything.') === undefined, 'trailing spaces and an empty button');
   ok(buttonText('Bow.', "I returned Duke Reinhart's bow.") === 'Bow.' && buttonText('Go faster yourself.', 'I urged my own horse on.') === 'Go faster yourself.', 'a button that says something else is kept');
+}
+
+// --- a new step goes right after the selected one ---
+{
+  const { body, c, i } = script();
+  const at = (t: string, opt = '') => { const f = locate(body, [], opt ? c.id : idOf(body, t), opt)!; return placeAfter(f); };
+  ok(at('one').list === body && at('one').at === 1, 'after a line: right under it, not at the end');
+  ok(at('a1').list === c.options[0].body && at('a1').at === 1, 'after a line in an option: under it, in the option');
+  ok(at('', c.options[0].id).list === c.options[0].body && at('', c.options[0].id).at === 0, 'after an option: the first thing that follows it');
+  const p = placeAfter(locate(body, [], i.id)!);
+  ok(p.list === body && p.at === 3, 'after an only-if: under the whole of it');
+  const or = newIf() as Extract<Block, { t: 'if' }>, or2 = newIf() as Extract<Block, { t: 'if' }>;
+  i.else.splice(0, 1, or); or.else.push(or2);
+  const q = placeAfter(locate(body, [], or2.id)!);
+  ok(q.list === body && q.at === 3, 'after an "or if": under the whole chain, which stays a chain');
+  or2.then.push(newIf());
+  const r = placeAfter(locate(body, [], or2.then[0].id)!);
+  ok(r.list === or2.then && r.at === 1, 'an only-if alone in a "then" isn’t part of the chain');
+}
+// --- dragging: the places in the table's order, and what a drop does ---
+{
+  const { body, c, i } = script();
+  const places = (b = body) => dropItems(b).filter((x): x is DropPlace => !('row' in x));
+  const rows = dropItems(body).flatMap(x => ('row' in x ? [x.row] : []));
+  ok(rows.filter(r => !r.startsWith('else:')).join() === flat(body).map(r => (r.opt ? `${r.id}:${r.opt}` : r.id)).join(), 'the rows are the table’s, in its order');
+  const find = (list: Block[], at: number) => places().find(p => p.list === list && p.at === at)!;
+  const f = (t: string) => locate(body, [], idOf(body, t))!;
+  const under = dropItems(body), a2 = under.findIndex(x => 'row' in x && x.row === `${c.id}:${c.options[1].id}`);
+  ok((under[a2 - 2] as DropPlace).list === c.options[0].body && (under[a2 - 2] as DropPlace).at === 2, 'above option B is the end of option A');
+  ok(places().filter(p => p.list === c.options[0].body).every(p => p.depth === 1 && p.where === 'In option A'), 'places in an option are one step in, and say so');
+
+  ok(!drop(f('one'), find(body, 0)) && !drop(f('one'), find(body, 1)), 'dropped where it is: nothing changes');
+  ok(drop(f('one'), find(body, 3)) && text(body).join() === 'choice,if,one,four', 'down, past two steps');
+  ok(drop(f('four'), find(body, 0)) && text(body).join() === 'four,choice,if,one', 'up to the top');
+  ok(drop(f('one'), find(c.options[0].body, 1)) && text(c.options[0].body).join() === 'a1,one,a2' && text(body).join() === 'four,choice,if', 'into an option, between its lines');
+  ok(drop(f('b1'), find(i.else, 1)) && text(i.else).join() === 'e1,b1' && !c.options[1].body.length, 'from an option into an otherwise');
+  ok(drop(f('b1'), find(c.options[1].body, 0)) && text(c.options[1].body).join() === 'b1', 'and into an option with nothing under it');
+  ok(!canDrop(locate(body, [], c.id)!, find(c.options[0].body, 0)) && !drop(locate(body, [], c.id)!, find(c.options[0].body, 0)), 'a choice can’t go into its own option');
+  ok(drop(locate(body, [], c.id)!, find(i.then, 1)) && text(i.then).join() === 't1,choice' && text(c.options[0].body).join() === 'a1,one,a2', 'a choice moves whole');
+  const n = flat(body).length;
+  ok(new Set(flat(body).map(r => r.id + r.opt)).size === n && n === rows.length - 1, 'nothing is lost or doubled');
+
+  // options
+  const opt = (k: number) => locate(body, [], c.id, c.options[k].id)!;
+  const spot = (at: number) => places().find(p => p.choice === c && p.at === at)!;
+  ok(!canDrop(opt(0), find(body, 0)) && !canDrop(f('four'), spot(0)), 'an option goes only among options, a step only among steps');
+  ok(drop(opt(0), spot(2)) && c.options.map(o => o.menu).join() === 'B,A' && c.options[1].body.length === 3, 'an option moves with what follows it');
+  const c2 = newChoice() as typeof c; body.push(c2);
+  const other = places().find(p => p.choice === c2 && p.at === 1)!;
+  ok(drop(opt(0), other) && c2.options[1].menu === 'B' && c.options.length === 1, 'and into another choice');
+  ok(!canDrop(opt(0), other), 'a choice keeps its last option');
+  const deep = newChoice() as typeof c; c2.options[1].body.push(deep);
+  ok(!canDrop(locate(body, [], c2.id, c2.options[1].id)!, places().find(p => p.choice === deep)!), 'an option can’t go into a choice it holds');
 }
 
 console.log(`steps: ${passes} passed, ${fails} failed`);

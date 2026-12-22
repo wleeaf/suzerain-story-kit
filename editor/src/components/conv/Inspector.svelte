@@ -10,8 +10,8 @@
   import { tick, untrack } from 'svelte';
   import RuleEditor from '../RuleEditor.svelte';
   import ChangeEditor from '../ChangeEditor.svelte';
-  import { type Block, type GameLines, type Section, newLine, newChoice, newIf, newSet, newEnd, newGoto, newOption, newSection } from '../../lib/model.ts';
-  import { KIND_NAMES, LETTER, canMove, changeText, copyStep, moveOption, moveStep, speakerBefore, stepLabel, type Found, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
+  import { type Block, type GameLines, type Section, newLine, newOption, newSection } from '../../lib/model.ts';
+  import { KIND_NAMES, LETTER, canMove, changeText, copyStep, moveOption, moveStep, placeAfter, speakerBefore, stepLabel, type Found, type Sel, type SpeakerOption } from '../../lib/convtable.ts';
   import { ALT, CMD, clearClip, clip, keep, mac, take } from '../../lib/clip.svelte.ts';
   import { joinHeading, splitHeading } from '../../lib/kinds.ts';
 
@@ -66,21 +66,23 @@
     sel.id = c.id; sel.opt = '';
     reveal(false);
   }
-  /** A new line right under the selected step (in an option: at the top of what follows it), the cursor in it. */
+  /** A new line right after the selected step (after an option: the first of what follows it), the cursor in it. */
   function lineBelow() {
-    const [list, at] = o ? [o.body, 0] : [f.list, f.i + 1];
-    const nb = newLine(speakerBefore(list, at, o ? here : f.inherit));
+    const { list, at } = placeAfter(f);
+    const nb = newLine(speakerBefore(list, at, f.inherit));
     list.splice(at, 0, nb);
     sel.id = nb.id; sel.opt = ''; sel.focus++;
     reveal(false);
+    // (the first line under an option: its table is made just now, so the cursor is put in from here)
+    tick().then(() => document.querySelector<HTMLTextAreaElement>(`[data-row="${nb.id}"] .w`)?.focus());
   }
   function cut() { keep(b, true); remove(false); }
-  /** The step kept puts in at a place of a list (by default, under the selected step; in an option, at its end). */
-  function paste(list?: Block[], at?: number, focus = false) {
-    if (!list) { if (o) { list = o.body; at = o.body.length; } else { list = f.list; at = f.i + 1; } }
+  /** The step kept, put in right after the selected one. */
+  function paste(focus: boolean) {
+    const { list, at } = placeAfter(f);
     const c = take();
     if (!c) return;
-    list.splice(at ?? list.length, 0, c);
+    list.splice(at, 0, c);
     sel.id = c.id; sel.opt = '';
     reveal(focus);
   }
@@ -104,7 +106,7 @@
     if (e.altKey && !cmd && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) { e.preventDefault(); move(key === 'ArrowUp' ? -1 : 1, true); }
     else if (cmd && !e.altKey && !e.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
       if (!getSelection()?.isCollapsed) return;   // text selected on the page: the browser copies it
-      if (key === 'v') { if (clip.b) { e.preventDefault(); paste(undefined, undefined, true); } return; }
+      if (key === 'v') { if (clip.b) { e.preventDefault(); paste(true); } return; }
       if (o) return;
       e.preventDefault();
       if (key === 'c') keep(b, false); else { cut(); reveal(true); }
@@ -121,12 +123,6 @@
     b.options.splice(at, 1);
     sel.opt = '';
   }
-  function addTo(list: Block[], kind: Block['t'], inherit: string) {
-    const nb = kind === 'line' ? newLine(speakerBefore(list, list.length, inherit)) : kind === 'choice' ? newChoice() : kind === 'if' ? newIf()
-      : kind === 'set' ? newSet() : kind === 'goto' ? newGoto(sections[0]?.id ?? '') : newEnd();
-    list.push(nb);
-    sel.id = nb.id; sel.opt = ''; sel.focus++;
-  }
   /** "Continue at" a new section: it is added to the conversation's sections, named after its number. */
   function newSectionFor(g: Extract<Block, { t: 'goto' }>) {
     let n = sections.length + 1;
@@ -135,25 +131,12 @@
     sections.push(s);
     g.to = s.id;
   }
-  const here = $derived(speakerBefore(f.list, f.i + 1, f.inherit));
   /** "Continue at" a line of the game (picked in its script), and more of its lines beside it. */
   function pickGame(g: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { g.to = id; g.expect = expect; }); }
   function pickMore(g: Extract<Block, { t: 'goto' }>) { game?.pick((id, expect) => { if (id !== g.to && !(g.more ?? []).some(m => m.id === id)) g.more = [...(g.more ?? []), { id, expect }]; }); }
   /** An option of the game's that joins this menu. */
   function pickGameOption(c: Extract<Block, { t: 'choice' }>) { game?.pick((id, expect) => { if (!(c.game ?? []).some(m => m.id === id)) c.game = [...(c.game ?? []), { id, expect }]; }); }
 </script>
-
-{#snippet adds(list: Block[], label: string)}
-  <div class="adds" role="group" aria-label={label}>
-    <span>{label}</span>
-    <button onclick={() => addTo(list, 'line', here)}>+ Line</button>
-    <button onclick={() => addTo(list, 'choice', here)}>+ Choice</button>
-    <button onclick={() => addTo(list, 'if', here)}>+ Only if</button>
-    <button onclick={() => addTo(list, 'set', here)}>+ Change memory</button>
-    <button onclick={() => addTo(list, 'end', here)}>+ End here</button>
-    {#if clip.b}<button onclick={() => paste(list, list.length)}>Paste {stepLabel(clip.b)}</button>{/if}
-  </div>
-{/snippet}
 
 <svelte:window onkeydown={keys} />
 
@@ -176,8 +159,7 @@
       <label class="chk"><input type="checkbox" bind:checked={() => !!o.once, v => (o.once = v)} /> Only once: hide it after it has been picked</label>
       {#if b.repeat}<label class="chk"><input type="checkbox" bind:checked={() => !!o.leave, v => (o.leave = v)} /> Leaves the menu and goes on with the conversation</label>{/if}
     </details>
-    {@render adds(o.body, 'If picked, then')}
-    <p class="note">What follows this option is in the table, under it. {b.repeat ? 'After it, the player comes back to the menu.' : 'After it, the conversation goes on with the steps below the choice.'}</p>
+    <p class="note">What follows this option goes under it in the script: <b>If picked, then</b> adds to it. {b.repeat ? 'After it, the player comes back to the menu.' : 'After it, the conversation goes on with the steps below the choice.'}</p>
   {:else}
     <div class="ih"><b>{KIND_NAMES[b.t]}</b>
       <span class="tools"><button class="tb del" title="Delete this step (Delete on its row)" onclick={() => remove()}>Delete</button></span></div>
@@ -188,7 +170,7 @@
       <button class="tb" title="Copy, to paste somewhere else ({CMD}C on its row)" onclick={() => keep(b, false)}>Copy</button>
       <button class="tb" title="Take it out, to paste where it should go ({CMD}X on its row)" onclick={cut}>Cut</button>
     </div>
-    {#if clip.b}<p class="clip">Ready to paste: {stepLabel(clip.b)}. Use <b>Paste</b> where steps are added, or {CMD}V on a row to put it under that row. <button class="tb" onclick={clearClip}>Forget it</button></p>{/if}
+    {#if clip.b}<p class="clip">Ready to paste: {stepLabel(clip.b)}. Use <b>Paste</b> beside the + buttons, or {CMD}V on a row to put it under that row. <button class="tb" onclick={clearClip}>Forget it</button></p>{/if}
 
     {#if b.t === 'line'}
       <p class="note">Write the line in its row of the script: who speaks, and what they {headings !== undefined ? 'tell' : 'say'}. <b>Enter</b> there starts the next line.</p>
@@ -223,10 +205,8 @@
       <p class="note">{b.repeat ? 'After each answer, the player comes back to this menu. An option that leaves goes on to the steps below.' : 'After any option, the conversation goes on with the steps below this choice.'} Click an option, or <b>More</b>, for its changes and rules.</p>
 
     {:else if b.t === 'if'}
-      <div class="f"><span>Test</span><RuleEditor bind:value={b.cond} empty="Add a test: the steps under “Then” play only when it is true" /></div>
-      {@render adds(b.then, 'Then')}
-      {@render adds(b.else, 'Otherwise')}
-      <p class="note">The steps under “Then” play when the test is true, those under “Otherwise” when it isn’t. Both are in the table.</p>
+      <div class="f"><span>Test</span><RuleEditor bind:value={b.cond} empty="Add a test: the steps under it play only when it is true" /></div>
+      <p class="note">The steps under the test in the script play when it is true, those under “Otherwise” when it isn’t. Add them there.</p>
 
     {:else if b.t === 'set'}
       <div class="f"><span>Change memory or game values</span><ChangeEditor bind:value={b.code} /></div>
@@ -279,10 +259,6 @@
   .note { margin: 0; color: var(--muted); font-size: .93rem; }
   .addopt { align-self: flex-start; }
   .gref { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--text-2); }
-  .adds { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
-  .adds span { color: var(--muted); font-size: .9rem; margin-right: 4px; flex-basis: 100%; }
-  .adds button { min-height: 0; height: 26px; padding: 0 8px; border: none; background: transparent; color: var(--text-2); font-weight: 400; border-radius: 5px; }
-  .adds button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
   .insp :global(details.more-options) { margin-top: 0; }
   .insp :global(details.more-options[open]) { display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
   .insp :global(details.more-options > summary) { padding: 8px 0 0; }

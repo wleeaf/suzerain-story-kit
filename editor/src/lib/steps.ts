@@ -97,6 +97,84 @@ export function moveOption(c: Extract<Block, { t: 'choice' }>, k: number, d: num
   return true;
 }
 
+type If = Extract<Block, { t: 'if' }>;
+type Choice = Extract<Block, { t: 'choice' }>;
+/** An "only if" and the "or if"s chained to it (an "otherwise" that is only another "only if"). */
+export function chainOf(b: If): If[] {
+  const out = [b];
+  let x = b;
+  while (x.else.length === 1 && x.else[0].t === 'if') { x = x.else[0]; out.push(x); }
+  return out;
+}
+
+/** Where a new step goes when it goes right after the selected one: under it; under the whole chain for an "or if" (a
+ *  step beside it in its "otherwise" would break the chain); for an option, the first of what follows it. */
+export function placeAfter(f: Found): { list: Block[]; at: number } {
+  if (f.option) return { list: f.option.body, at: 0 };
+  let { list, i } = f;
+  const outer = [...(f.outer ?? [])];
+  while (f.b.t === 'if' && list.length === 1) {
+    const up = outer.pop();
+    if (!up || up.slot !== 1 || up.list[up.i].t !== 'if') break;
+    list = up.list; i = up.i;
+  }
+  return { list, at: i + 1 };
+}
+
+/** The table as dragging sees it, top to bottom: its rows (by their key: a step's id, "step:option", or "else:step" for
+ *  the word Otherwise), and between them the places a dragged step (`list`) or option (`choice`) can go. `where` names
+ *  what holds the place, `depth` its indent. */
+export type DropItem = { row: string } | DropPlace;
+export type DropPlace = { at: number; depth: number; where: string } & ({ list: Block[]; choice?: undefined } | { choice: Choice; list?: undefined });
+export function dropItems(list: Block[], depth = 0, where = ''): DropItem[] {
+  const out: DropItem[] = [];
+  list.forEach((b, i) => {
+    out.push({ list, at: i, depth, where }, { row: b.id });
+    if (b.t === 'choice') {
+      b.options.forEach((o, k) => {
+        out.push({ choice: b, at: k, depth, where: '' }, { row: `${b.id}:${o.id}` });
+        out.push(...dropItems(o.body, depth + 1, `In option ${LETTER(k)}`));
+      });
+      out.push({ choice: b, at: b.options.length, depth, where: '' });
+    } else if (b.t === 'if') {
+      const chain = chainOf(b), last = chain[chain.length - 1];
+      chain.forEach((x, k) => {
+        if (k) out.push({ row: x.id });
+        out.push(...dropItems(x.then, depth + 1, 'If the test is true'));
+      });
+      out.push({ row: `else:${last.id}` }, ...dropItems(last.else, depth + 1, 'Otherwise'));
+    }
+  });
+  out.push({ list, at: list.length, depth, where });
+  return out;
+}
+
+/** Whether a list is one of those a step holds, at any depth (a step can't go into itself). */
+export const within = (b: Block, list: Block[]): boolean => inner(b).some(l => l === list || l.some(x => within(x, list)));
+
+/** Moves item i of a list to place `at` (counted before it is taken out) of the same or another list. */
+function relocate<T>(from: T[], i: number, to: T[], at: number): boolean {
+  if (from === to) {
+    if (at === i || at === i + 1) return false;
+    const lo = Math.min(i, at), hi = Math.max(i + 1, at), part = from.slice(lo, hi);
+    if (at < i) part.unshift(part.pop()!); else part.push(part.shift()!);
+    from.splice(lo, hi - lo, ...part);
+  } else to.splice(at, 0, ...from.splice(i, 1));
+  return true;
+}
+/** Whether a dragged step (or option) may go to a place at all; where it already is counts as one. A choice keeps at
+ *  least one option. */
+export function canDrop(f: Found, p: DropPlace): boolean {
+  if (f.option) return !!p.choice && f.b.t === 'choice' && (p.choice === f.b || (f.b.options.length > 1 && !f.option.body.some(x => x === p.choice || inner(x).some(l => holds(l, p.choice!.id)))));
+  return !!p.list && !within(f.b, p.list);
+}
+/** Puts a dragged step (or option) at a place. Returns whether anything moved. */
+export function drop(f: Found, p: DropPlace): boolean {
+  if (!canDrop(f, p)) return false;
+  if (f.option) return relocate((f.b as Choice).options, f.optionIndex!, p.choice!.options, p.at);
+  return relocate(f.list, f.i, p.list!, p.at);
+}
+
 /** A copy of a step (and all it holds) as plain data, with ids of its own: it can go anywhere, beside the original
  *  too, and as many times as wanted. */
 export function copyStep(b: Block): Block {

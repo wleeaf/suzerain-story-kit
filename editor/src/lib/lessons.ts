@@ -163,13 +163,13 @@ export const LESSONS: Lesson[] = [
       { steps: [
         'Click the **Lines** tab. **Music**, at the top, says **Usual for its kind**: the game’s usual track for this kind of scene. Leave it.',
         'The first line is ready in the script, as line 1. Click it: you write right there, in the line. Click **Who speaks?**, type “Narrator” and pick it. In **What do they say?**, type “Hugo was waiting in the library, a glass of brandy in his hand.”',
-        'Press **Enter**: line 2 starts under it (or click **+ Line** under the script). Pick **Hugo Toras** as the speaker and type his words, in quotation marks: “Romus. The treasury is thin. My family could lend the Crown some money.”',
+        'Press **Enter**: line 2 starts under it (or click **+ Line** under the line). Pick **Hugo Toras** as the speaker and type his words, in quotation marks: “Romus. The treasury is thin. My family could lend the Crown some money.”',
       ] },
       { h: 'The choice' },
       { steps: [
-        'Click **+ Choice**. It starts with two options, **A** and **B**.',
+        'Click **+ Choice** under line 2. It starts with two options, **A** and **B**.',
         'Click option **A** in the script and type “Yes, Uncle. We need it.” right there. Then click option **B** and type “No. The Crown manages alone.”',
-        'Click option A in the table, then **+ Line** under **If picked, then**, and write Hugo’s reply. Do the same for option B. The replies sit under their options in the table.',
+        'Click option A in the table, then **+ Line** beside **If picked, then**, right under it, and write Hugo’s reply. Do the same for option B. The replies sit under their options in the table.',
         'On the right, click **Try it**, then **▶ Play**, and read your conversation the way the game shows it. Click **Continue…** to go on, and pick an option.',
       ] },
       { see: '**Try it** plays your lines and shows your two options. Under **Problems in this conversation** it says **No problems found.**' },

@@ -48,7 +48,9 @@ with sync_playwright() as p:
             pg.wait_for_timeout(250)
         ok(get() == want, f'{what}: {get()}')
     def pick(text):
-        pg.locator('main [data-row]').filter(has_text=text).first.click(); pg.wait_for_timeout(300)
+        # (a row being written has its words in a field: it is found by them there, and clicked on its number)
+        at = pg.evaluate("t => { const r = [...document.querySelectorAll('main [data-row]')].find(r => r.textContent.includes(t) || r.querySelector('.w')?.value.includes(t)); return r?.dataset.row ?? ''; }", text)
+        pg.locator(f'main [data-row="{at}"] .no').click(); pg.wait_for_timeout(300)
         pg.locator('main [data-row].sel').first.focus()
     def press(name): pg.get_by_role('button', name=name, exact=True).first.click(); pg.wait_for_timeout(400)
     def key(k): pg.keyboard.press(k); pg.wait_for_timeout(400)
@@ -93,7 +95,7 @@ with sync_playwright() as p:
     until(top, first[:3], 'Cut took the line out')
     pick(opts()[1]['menu'][:12]); shot('paste')
     pg.locator('main button.paste').first.click(); pg.wait_for_timeout(400)
-    until(lambda: short(opts()[1]['body']), ['“As you wi', 'He poured '], 'Paste put it at the end of option B')
+    until(lambda: short(opts()[1]['body']), ['He poured ', '“As you wi'], 'Paste put it right after option B, before its reply')
     ok(pg.locator('main button.paste').count() == 0, 'a cut step is pasted once')
 
     # Ctrl+C and Ctrl+V on a row: a copy under it
