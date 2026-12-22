@@ -1042,21 +1042,21 @@
     .find input { min-width: 0; width: 100%; }
     .find { flex: 1 1 100%; }
     .pane { padding: 14px 12px; }
-    .l { grid-template-columns: 40px minmax(0, 1fr) auto; padding-right: 12px; }
-    .no { padding-right: 10px; }
+    .l { grid-template-columns: 44px minmax(0, 1fr) auto; padding-right: 12px; }
+    .no { padding-right: 6px; }
     .can .no::before { left: 1px; }
     .sp, .kind { padding-left: calc(var(--d) * 12px); }
     .sp.opt, .erow .kind { padding-left: calc(var(--d) * 12px + 12px); }
     .tx { grid-column: 2; padding-left: calc(var(--d) * 12px); }
     .mk { grid-row: 1; grid-column: 3; }
     .sechead { padding-right: 12px; }
-    .sechead .no { width: 40px; }
+    .sechead .no { width: 44px; }
     .sechead input { margin-left: calc(var(--d) * 12px); min-width: 0; }
     .sechead small { display: none; }
     .inl { margin: 0 6px 8px; }
-    .parthead { grid-template-columns: 40px 1fr; }
+    .parthead { grid-template-columns: 44px 1fr; }
     .list .part, .list .none { margin-left: 12px; }
-    .erow-l { grid-template-columns: 40px minmax(0, 1fr) auto; padding-right: 12px; }
+    .erow-l { grid-template-columns: 44px minmax(0, 1fr) auto; padding-right: 12px; }
     .erow-l .at { grid-column: 2; }
     .tabs { gap: 14px; overflow-x: auto; }
     .tabs button { white-space: nowrap; }

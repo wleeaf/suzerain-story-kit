@@ -351,18 +351,19 @@
   .addrow button.paste { color: var(--accent-2); }
   .inl { margin: 0 12px 8px 12px; border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 0 0 6px 6px; background: var(--surface); }
   @media (max-width: 700px) {
-    .l, .l.opt { grid-template-columns: 40px minmax(0, 1fr); padding-right: 12px; }
-    .no { padding-right: 10px; }
+    .l, .l.opt { grid-template-columns: 44px minmax(0, 1fr); padding-right: 12px; }
+    .no { padding-right: 6px; }
+    .no::before { left: 1px; }
     .sp, .kind { padding-left: calc(var(--d) * 12px); }
     .opt .sp { padding-left: calc(var(--d) * 12px + 12px); }
     .tx, .fx { grid-column: 2; padding-left: calc(var(--d) * 12px); }
     .opt .tx, .opt .fx { padding-left: calc(var(--d) * 12px + 12px); }
     .writing .sp { margin-bottom: 4px; }
     .fx { text-align: left; max-width: none; white-space: normal; }
-    .lab { padding-left: calc(40px + var(--d) * 12px); }
-    .nothing { padding-left: calc(40px + var(--d) * 12px + 12px); }
-    .addrow { padding: 8px 12px 4px calc(40px + var(--d) * 12px - 8px); }
-    .addrow.inner { padding-left: calc(40px + var(--d) * 12px); }
+    .lab { padding-left: calc(46px + var(--d) * 12px); }
+    .nothing { padding-left: calc(46px + var(--d) * 12px + 12px); }
+    .addrow { padding: 8px 12px 4px calc(46px + var(--d) * 12px - 8px); }
+    .addrow.inner { padding-left: calc(46px + var(--d) * 12px); }
     .inl { margin: 0 6px 8px; }
   }
 </style>
