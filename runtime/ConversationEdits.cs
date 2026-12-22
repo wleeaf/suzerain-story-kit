@@ -61,6 +61,10 @@ public class EditResult
 ///       condition takes the link's place and leads to "to" where the rule holds, to "from" where it doesn't. A link
 ///       added or removed this way must be an answer in a menu (where the rule fails, the condition leads nowhere: the
 ///       answer isn't offered); a jump's new target, only beside its old one.
+///   move (Story Kit 0.7.0): the anchor plays somewhere else in its conversation: "place" "after" (the default) the node
+///       "to" names, on its output "pin", or "before" it. An answer goes beside another answer, into its menus, and keeps
+///       what follows it. With "only" (a rule), a line is there only while the rule holds. "ids" are three ids for nodes
+///       it may add. See Move.
 /// New nodes are flow records with "$type" (FlowDialogueFragment, FlowCondition, FlowInstruction, FlowHub, FlowFragment,
 /// FlowJump: its "Target" is a node of the same conversation, in any part of it);
 /// a missing Parent (or "$parent") is the anchor's container. "$copyOf": "$anchor" starts a node as a copy of the
@@ -71,7 +75,7 @@ public class EditResult
 public static class ConversationEdits
 {
     public const string FileName = "_ConversationEdits";
-    static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText", "setCode", "relink" };
+    static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText", "setCode", "relink", "move" };
     static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment", "FlowJump" };
 
     /// <summary>Shared by every mod of one load: which mods edited which nodes, for the report.</summary>
@@ -156,14 +160,16 @@ public static class ConversationEdits
         {
             to = Str(toEl, "id");
             if (to == null || store.Get(to) == null) throw new EditFailed($"the line it continues to ({to ?? "none"}) is not in the game any more");
-            bool jump = r.Op == "relink" && store.TypeOf(r.Anchor) == "FlowJump";
-            if (jump ? !store.IsInside(to, conv.root) : (Str(store.Get(to), "Parent") ?? "") != parent)
-                throw new EditFailed(jump ? $"the node it jumps to ({to}) is not part of '{r.Conversation}'" : $"the line it continues to ({to}) is not in the same part of the conversation as {r.Anchor}");
-            Expect(store, to, Str(toEl, "expect"), "line it continues to", shared, modId);
+            // A jump goes anywhere in the conversation, and a line moves anywhere in it.
+            bool jump = r.Op == "relink" && store.TypeOf(r.Anchor) == "FlowJump", move = r.Op == "move";
+            if (jump || move ? !store.IsInside(to, conv.root) : (Str(store.Get(to), "Parent") ?? "") != parent)
+                throw new EditFailed(jump || move ? $"the {(jump ? "node it jumps to" : "line it moves to")} ({to}) is not part of '{r.Conversation}'" : $"the line it continues to ({to}) is not in the same part of the conversation as {r.Anchor}");
+            Expect(store, to, Str(toEl, "expect"), move ? "line it moves to" : "line it continues to", shared, modId);
         }
         else if (r.Op == "redirect") throw new EditFailed("a redirect needs \"to\": the line to continue at");
 
         if (r.Op == "relink") { Relink(e, r, store, world, conv, anchor, parent, pin, to, shared, modId); return; }
+        if (r.Op == "move") { Move(e, r, store, world, conv, parent, pin, to); return; }
         if (r.Op == "setCode") { SetCode(e, r, store, shared, modId); return; }
 
         // Lines of the game the new nodes link to ("links"), and the other menus an added option joins ("also"):
@@ -477,6 +483,132 @@ public static class ConversationEdits
         while (pins.Count <= pin) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
         SetIds(pins[pin], next);
         if (Bool(a, "IsExitNode") && next.Count > 0 && to != null) a["IsExitNode"] = false;
+    }
+
+
+    /// <summary>move (Story Kit 0.7.0): a node of the game plays somewhere else in its conversation. The anchor is a line,
+    /// an instruction or a box, put "after" the node "to" names (on its output "pin") or "before" it; what led to it goes
+    /// on at what followed it. Or an answer, put "after" or "before" another answer: it joins that one's menus, at that
+    /// place, and keeps what follows it. "ids": three ids for the nodes it may need where a link alone can't say it (a hub
+    /// or a condition where it was, and with "only", a rule, the conditions around its new place).</summary>
+    static void Move(JsonElement e, EditResult r, FlowStore store, World world, World.Conv conv, string parent, int pin, string to)
+    {
+        var x = r.Anchor;
+        var type = store.TypeOf(x);
+        var place = Str(e, "place") ?? "after";
+        var only = (Str(e, "only") ?? "").Trim();
+        if (to == null) throw new EditFailed("a move needs \"to\": the line it goes after or before");
+        if (place is not ("after" or "before")) throw new EditFailed($"\"{place}\" is not a place the runtime knows (after, before)");
+        if (e.TryGetProperty("nodes", out _)) throw new EditFailed("a move adds no nodes");
+        if (to == x) throw new EditFailed("a line can't move next to itself");
+        var ids = e.TryGetProperty("ids", out var idl) && idl.ValueKind == JsonValueKind.Array ? idl.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String ? v.GetString() : "").ToList() : new List<string>();
+        if (ids.Count != 3 || ids.Any(string.IsNullOrEmpty) || ids.Distinct(StringComparer.Ordinal).Count() != 3) throw new EditFailed("a move needs \"ids\": three ids for the nodes it may need");
+        foreach (var id in ids) if (store.Get(id) != null) throw new EditFailed($"the new node {id} has an Id the game (or a mod) already uses");
+        bool Player(string id) => store.TypeOf(id) == "FlowDialogueFragment" && world.IsPlayer(Str(store.Get(id), "Speaker") ?? "");
+        bool Ends(string id) => store.TypeOf(id) == "FlowInstruction" && System.Text.RegularExpressions.Regex.IsMatch(Str(store.Get(id), "Expression") ?? "", @"\bEnd\s*\(");
+        var there = Str(store.Get(to), "Parent") ?? "";
+        List<string> Outs(string id, int p) { var ps = Pins(store.Get(id)); return p < ps.Count ? Ids(ps[p] as JsonObject) : new(); }
+        void SetOuts(string id, int p, List<string> next)
+        {
+            var ps = Pins(store.Edit(id));
+            while (ps.Count <= p) ps.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
+            SetIds(ps[p], next.Distinct(StringComparer.Ordinal).ToList());
+        }
+
+        if (Player(x))
+        {
+            // An answer: into the menus of another answer, at a place among them.
+            if (!Player(to)) throw new EditFailed("an answer can only move beside another answer");
+            if (only.Length > 0) throw new EditFailed("an answer can't move only while a rule holds");
+            if (there != parent) throw new EditFailed($"the answer it moves beside ({to}) is not in the same part of the conversation");
+            var from = store.Holders(x, parent);
+            var into = store.Holders(to, parent);
+            if (from.Count == 0) throw new EditFailed("the answer is no longer in a menu");
+            if (into.Count == 0) throw new EditFailed("the answer it moves beside is no longer in a menu");
+            if (store.JumpsThere(x).Count > 0) throw new EditFailed("a jump of the game goes straight to the answer, so it can't move");
+            if (!store.ReachedWithout(conv.root, x).Contains(to)) throw new EditFailed("an answer can't move into what follows it");
+            var menus = MenusOf(store, x, parent);
+            var sure = menus.Select(m => store.Always(Outs(m.menu, m.pin))).ToList();
+            // Its place: between the answer it goes beside and the next one of those menus (the game shows a menu's
+            // answers by canvas position, top to bottom, then left to right).
+            var (px, py) = store.PositionOf(to);
+            var beside = MenusOf(store, to, parent).SelectMany(m => store.Gather(m.menu, m.pin)).Distinct(StringComparer.Ordinal).Where(o => o != x && o != to).Select(store.PositionOf);
+            var next = place == "after" ? beside.Where(p => p.y > py || p.y == py && p.x > px).OrderBy(p => p.y).ThenBy(p => p.x).ToList()
+                : beside.Where(p => p.y < py || p.y == py && p.x < px).OrderByDescending(p => p.y).ThenByDescending(p => p.x).ToList();
+            int d = place == "after" ? 1 : -1;
+            var at = next.Count == 0 ? (x: px, y: py + d) : next[0].y == py ? (x: (px + next[0].x) / 2, y: py) : (x: px, y: (py + next[0].y) / 2);
+            foreach (var (h, p) in from) SetOuts(h, p, Outs(h, p).Where(i => i != x).ToList());
+            foreach (var (h, p) in into) SetOuts(h, p, Outs(h, p).Append(x).ToList());
+            store.Edit(x)["Position"] = new JsonObject { ["x"] = at.x, ["y"] = at.y };
+            for (int i = 0; i < menus.Count; i++)
+                if (sure[i] ? !store.Always(Outs(menus[i].menu, menus[i].pin)) : store.Gather(menus[i].menu, menus[i].pin).Count == 0)
+                    throw new EditFailed("it is the only answer there, so the conversation would stop without it");
+            return;
+        }
+
+        if (type is not ("FlowDialogueFragment" or "FlowInstruction" or "FlowFragment" or "FlowDialogue") || Ends(x)) throw new EditFailed("only a line, an answer, changes or a part of the conversation can move");
+        if (store.IsInside(to, x)) throw new EditFailed("a part can't move into itself");
+        if (only.Length > 0 && there != parent) throw new EditFailed("a line can move to another part of the conversation only for good, not while a rule holds");
+        if (place == "after" && (store.TypeOf(to) == "FlowJump" || Ends(to))) throw new EditFailed("nothing can play after a jump or the end of the conversation");
+        if (place == "before")
+        {
+            if (Player(to)) throw new EditFailed("a line can't play before one answer of a menu");
+            if (store.Holders(to, there).Any(h => Outs(h.id, h.pin).Any(i => i != to))) throw new EditFailed("the line it moves before is one of several ways on");
+        }
+        store.PinStarts(parent);
+        if (there != parent) store.PinStarts(there);
+        void Add(string kind, int k, string where, (double x, double y) pos, params List<string>[] ways)
+        {
+            var n = new JsonObject
+            {
+                ["Id"] = ids[k], ["Parent"] = where, ["Position"] = new JsonObject { ["x"] = pos.x, ["y"] = pos.y },
+                ["OutputPins"] = new JsonArray(ways.Select(w => (JsonNode)new JsonObject { ["NextNodeIds"] = new JsonArray(w.Select(i => (JsonNode)i).ToArray()) }).ToArray()),
+            };
+            if (kind == "FlowCondition") { n["Expression"] = only; n["DisplayName"] = only.Split('\n')[0]; r.Conditions.Add((ids[k], only)); }
+            store.Add(kind, Complete(kind, n));
+            r.Nodes.Add(ids[k]);
+        }
+
+        // Out of its place: what led to it goes on at what followed it.
+        bool exit = Bool(store.Get(x), "IsExitNode");
+        var outs = exit ? new List<string>() : Outs(x, 0).Where(i => i != x).ToList();
+        var here = store.Holders(x, parent);
+        if (only.Length > 0 || Bool(store.Get(x), "IsStartNode") || outs.Count != 1 && store.JumpsThere(x).Count > 0 || here.Any(h => Outs(h.id, h.pin).Count > 1))
+        {
+            if (only.Length > 0) Add("FlowCondition", 0, parent, store.PositionOf(x), outs, new() { x });
+            else Add("FlowHub", 0, parent, store.PositionOf(x), outs);
+            store.Relink(x, ids[0], parent, store.Get(ids[0]));
+        }
+        else
+        {
+            foreach (var (h, p) in here) if (h != x) SetOuts(h, p, outs);
+            foreach (var j in store.JumpsThere(x)) store.Retarget(j, outs[0]);
+        }
+
+        // Into the new one.
+        var on = store.Edit(x);
+        if (there != parent) store.Rehome(x, there);
+        List<string> then;
+        if (place == "after")
+        {
+            var y = store.Edit(to);
+            bool last = Bool(y, "IsExitNode");
+            then = last ? new() : Outs(to, pin);
+            if (last) y["IsExitNode"] = false;
+            on["IsExitNode"] = last && only.Length == 0;
+            if (only.Length > 0) Add("FlowCondition", 1, there, store.PositionOf(to), new() { x }, then);
+            SetOuts(to, pin, new() { only.Length > 0 ? ids[1] : x });
+        }
+        else
+        {
+            then = new() { to };
+            on["IsExitNode"] = false;
+            var pos = store.PositionOf(to);
+            if (only.Length > 0) { Add("FlowCondition", 1, there, pos, new() { x }, new() { to }); store.Relink(to, ids[1], there, store.Get(ids[1])); }
+            else { store.Relink(to, x, there, on); on["Position"] = new JsonObject { ["x"] = pos.x, ["y"] = pos.y }; }
+        }
+        if (only.Length > 0) { Add("FlowCondition", 2, parent, store.PositionOf(x), then, outs); then = new() { ids[2] }; }
+        SetOuts(x, 0, then);
     }
 
     /// <summary>The ids of a list of {"id", "expect"} game lines in an edit: each must be in the game, beside the anchor (in its
@@ -858,7 +990,58 @@ public static class ConversationEdits
         }
 
         /// <summary>Nodes of a container (the game's and new ones).</summary>
-        public IEnumerable<string> Children(string parent) => _children.TryGetValue(parent, out var l) ? l.Where(id => Get(id) != null).ToList() : new List<string>();
+        public IEnumerable<string> Children(string parent) => _children.TryGetValue(parent, out var l) ? l.Where(id => Get(id) is JsonObject n && (Str(n, "Parent") ?? "") == parent).ToList() : new List<string>();
+
+        /// <summary>A node goes to another container (its old one's list keeps it; Children looks at its Parent).</summary>
+        public void Rehome(string id, string parent)
+        {
+            Edit(id)["Parent"] = parent;
+            var l = _children.TryGetValue(parent, out var c) ? c : _children[parent] = new();
+            if (!l.Contains(id)) l.Add(id);
+        }
+
+        /// <summary>The jumps that go to a node now.</summary>
+        public List<string> JumpsThere(string id) => JumpsTo(id).Distinct(StringComparer.Ordinal).Where(j => Str(Get(j), "Target") == id).ToList();
+
+        /// <summary>The nodes of a dialogue the flow can come to from its start (every way, jumps, into boxes and on after
+        /// them) without going through one of them.</summary>
+        public HashSet<string> ReachedWithout(string root, string without)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal) { without };
+            var todo = new Stack<string>();
+            void Starts(string box)
+            {
+                var kids = Children(box).Where(id => TypeOf(id) != "FlowComment").ToList();
+                var marked = kids.Where(id => Bool(Get(id), "IsStartNode")).ToList();
+                if (marked.Count == 0)
+                {
+                    var linked = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var id in kids) foreach (var p in Pins(Get(id))) linked.UnionWith(PinIds(p));
+                    marked = kids.Where(id => !linked.Contains(id)).ToList();
+                }
+                foreach (var id in marked) todo.Push(id);
+            }
+            Starts(root);
+            while (todo.Count > 0)
+            {
+                var id = todo.Pop();
+                if (Get(id) is not JsonObject n || !seen.Add(id)) continue;
+                foreach (var p in Pins(n)) foreach (var o in PinIds(p)) todo.Push(o);
+                if (TypeOf(id) == "FlowJump") { if (Str(n, "Target") is string t) todo.Push(t); }
+                else if (TypeOf(id) is "FlowFragment" or "FlowDialogue") Starts(id);
+            }
+            seen.Remove(without);
+            return seen;
+        }
+
+        /// <summary>Whether a menu has an answer whatever its rules say.</summary>
+        public bool Always(List<string> ids, int depth = 0) => depth < 12 && ids.Any(id => TypeOf(id) switch
+        {
+            "" => false,
+            "FlowCondition" => Pins(Get(id)).Count == 2 && Pins(Get(id)).All(p => Always(PinIds(p), depth + 1)),
+            "FlowHub" or "FlowConnector" or "FlowInstruction" => Always(Pins(Get(id)).SelectMany(PinIds).ToList(), depth + 1),
+            _ => true,
+        });
 
         public bool IsInside(string id, string root)
         {
@@ -900,15 +1083,17 @@ public static class ConversationEdits
             if (Bool(anchor, "IsStartNode")) { Edit(from)["IsStartNode"] = false; toNode["IsStartNode"] = true; }
         }
 
-        /// <summary>Before a link is dropped: if the container has no start node of its own, the game starts it at the
-        /// nodes nothing links to; mark those as start nodes, so a node an edit cuts off can't become one.</summary>
+        /// <summary>Before a link is dropped: if the container has no start node of its own, the game starts it at one node,
+        /// the leftmost of those nothing in it links to (FlowRunner.FindStartNodes); mark that one, so a node an edit cuts
+        /// off can't become it.</summary>
         public void PinStarts(string parent)
         {
             var kids = Children(parent).Where(id => TypeOf(id) != "FlowComment").ToList();
-            if (kids.Any(id => Bool(Get(id), "IsStartNode"))) return;
+            if (kids.Count == 0 || kids.Any(id => Bool(Get(id), "IsStartNode"))) return;
             var linked = new HashSet<string>(StringComparer.Ordinal);
             foreach (var id in kids) foreach (var pin in Pins(Get(id))) linked.UnionWith(PinIds(pin));
-            foreach (var id in kids.Where(id => !linked.Contains(id)).ToList()) Edit(id)["IsStartNode"] = true;
+            var free = kids.Where(id => !linked.Contains(id)).ToList();
+            Edit((free.Count > 0 ? free : kids).OrderBy(id => PositionOf(id).x).First())["IsStartNode"] = true;
         }
 
         /// <summary>The lines a menu shows from a node's pin: through conditions (both ways), hubs, instructions,

@@ -290,6 +290,7 @@ static class SelfTest
             FirstStartCases();
             AtomicWrite();
             ConversationEditCases();
+            MoveCases();
             FlowNodeEditCases();
             StageDirectionCases();
             RelinkOnlyCases();
@@ -992,6 +993,99 @@ static class SelfTest
         $$"""{"$type": "FlowDialogueFragment", "Id": "{{id}}", "Speaker": "{{sp}}", "Text": "{{text}}", "OutputPins": [{"NextNodeIds": [{{outs}}]}]}""";
     static string Cond(string id, string expr, string yes, string no) =>
         $$"""{"$type": "FlowCondition", "Id": "{{id}}", "Expression": "{{expr}}", "OutputPins": [{"NextNodeIds": [{{yes}}]}, {"NextNodeIds": [{{no}}]}]}""";
+
+    /// <summary>"move": a line, an answer or changes of the game play somewhere else (Story Kit 0.7.0).</summary>
+    static void MoveCases()
+    {
+        string F(string id) => id switch { "0xL1" => FpLine("0xC4", "Hello"), "0xL2" => FpLine("0xC4", "Question?"), "0xL3" => FpLine("0xC4", "Good"), "0xL4" => FpLine("0xC4", "Bad"),
+            "0xL5" => FpLine("0xC4", "Bye"), "0xO1" => FpLine("0xC1", "Yes"), "0xO2" => FpLine("0xC1", "No"), "0xM1" => FpLine("0xC4", "Elsewhere"), _ => "" };
+        string Mv(string x, string place, string to, string rest = "", string expect = null) => Edit($"mv-{x}-{place}-{to}", "move", x, F(x),
+            $$""", "place": "{{place}}", "to": {"id": "{{to}}", "expect": "{{expect ?? F(to)}}"}, "ids": ["0xH1{{x}}", "0xH2{{x}}", "0xH3{{x}}"]{{rest}}""");
+        string Links(MemDb db) => string.Join(" ", new[] { "0xL1", "0xL2", "0xO1", "0xO2", "0xL3", "0xL4", "0xL5" }.Select(i => i[2..] + ">" + Outs(db, i).Replace("0x", "")));
+        void Eq(string want, string got, string what) => Ok(want == got, $"{what}: {got}" + (want == got ? "" : $" (expected {want})"));
+        bool Flag(MemDb db, string id, string f) => Node(db, id)?[f]?.GetValue<bool>() == true;
+        string Line(string id, string sp, string text, string outs, string extra = "", string parent = "0xA0", int x = 10) =>
+            $$"""{"Id": "{{id}}", "Parent": "{{parent}}", "Text": "{{text}}", "MenuText": "", "StageDirections": "", "Speaker": "{{sp}}", "Position": {"x": {{x}}, "y": 0}, "OutputPins": [{"NextNodeIds": [{{outs}}]}]{{extra}}}""";
+        EditResult Res(MergeRecord r) => r.Edits.Last();
+
+        Case("move: a line after another, and what jumped to it goes on");
+        {
+            var (db, rec, _) = RunEdits("mv-after", ("m1", EditFile(Mv("0xL3", "after", "0xO2"))));
+            Ok(Res(rec).Applied, "applied: " + Res(rec).Reason);
+            Eq("L1>L2 L2>O1,K1 O1>L5 O2>L3 L3>L4 L4>L5 L5>", Links(db), "links");
+            Eq("0xL5", Node(db, "0xJ1")!["Target"]!.GetValue<string>(), "the jump goes on at what followed it");
+        }
+        Case("move: a line before a place where ways meet");
+        {
+            var (db, rec, _) = RunEdits("mv-before", ("m1", EditFile(Mv("0xL3", "before", "0xL5"))));
+            Eq("L1>L2 L2>O1,K1 O1>L3 O2>L4 L3>L5 L4>L3 L5>", Links(db), "links " + Res(rec).Reason);
+        }
+        Case("move: the first line, and the last");
+        {
+            var (db, rec, _) = RunEdits("mv-first", ("m1", EditFile(Mv("0xL1", "after", "0xL5"))));
+            Eq("L1> L2>O1,K1 O1>L3 O2>L4 L3>L5 L4>L5 L5>L1", Links(db), "links " + Res(rec).Reason);
+            Ok(Flag(db, "0xL1", "IsExitNode") && !Flag(db, "0xL5", "IsExitNode"), "it ends the conversation now");
+            Ok(!Flag(db, "0xL1", "IsStartNode") && Flag(db, "0xH10xL1", "IsStartNode"), "a hub starts in its place");
+            Eq("0xL2", Outs(db, "0xH10xL1"), "the hub goes on");
+            (db, rec, _) = RunEdits("mv-last", ("m1", EditFile(Mv("0xL5", "before", "0xL1"))));
+            Eq("L1>L2 L2>O1,K1 O1>L3 O2>L4 L3> L4> L5>L1", Links(db), "links " + Res(rec).Reason);
+            Ok(Flag(db, "0xL5", "IsStartNode") && !Flag(db, "0xL1", "IsStartNode") && !Flag(db, "0xL5", "IsExitNode"), "it starts the conversation");
+        }
+        Case("move: into another part of the conversation");
+        {
+            var g = Graph();
+            g.T["FlowFragmentData"] = """{"items": [{"Id": "0xF1", "Parent": "0xA0", "OutputPins": [{"NextNodeIds": []}]}]}""";
+            g.T["FlowDialogueFragmentData"] = g.T["FlowDialogueFragmentData"].Replace("\"items\": [", "\"items\": [" + Line("0xI1", "0xC4", "Inside", "", ", \"IsStartNode\": true", parent: "0xF1") + ",\n");
+            var (db, rec, _) = RunEditsOn(g, "mv-box", ("m1", EditFile(Mv("0xL4", "after", "0xI1", expect: FpLine("0xC4", "Inside")))));
+            Eq("0xF1", Node(db, "0xL4")!["Parent"]!.GetValue<string>(), "its part " + Res(rec).Reason);
+            Eq("0xL4", Outs(db, "0xI1"), "after the line there"); Eq("", Outs(db, "0xL4"), "and out of the part"); Eq("0xL5", Outs(db, "0xO2"), "its old place");
+            var no = RunEdits("mv-otherconv", ("m1", EditFile(Mv("0xL4", "after", "0xM1")))).rec;
+            Ok(!Res(no).Applied && Res(no).Reason.Contains("not part of"), "not into another conversation: " + Res(no).Reason);
+        }
+        Case("move: answers change order, and menus");
+        {
+            var (db, rec, _) = RunEdits("mv-answer", ("m1", EditFile(Mv("0xO2", "before", "0xO1"))));
+            Eq("", Res(rec).Reason, "reason");
+            Eq("0xO1,0xK1,0xO2", Outs(db, "0xL2"), "into the other's menu"); Eq("", Outs(db, "0xK1"), "out from under its rule");
+            Ok(Node(db, "0xO2")!["Position"]!["y"]!.GetValue<double>() < 100, "above the other");
+            Eq("0xL4", Outs(db, "0xO2"), "what follows it goes with it");
+        }
+        Case("move: only while a rule holds");
+        {
+            var (db, rec, _) = RunEdits("mv-only", ("m1", EditFile(Mv("0xL3", "before", "0xL5", ", \"only\": \"Set.War\""))));
+            Eq("", Res(rec).Reason, "reason");
+            Eq("0xH10xL3", Outs(db, "0xO1"), "its old place asks the rule");
+            Eq("0xH20xL3|0xL3", Outs(db, "0xH10xL3") + "|" + Outs(db, "0xH10xL3", 1), "old place: on, or the line");
+            Eq("0xL3|0xL5", Outs(db, "0xH20xL3") + "|" + Outs(db, "0xH20xL3", 1), "new place: the line, or on");
+            Eq("0xL5|0xH20xL3", Outs(db, "0xH30xL3") + "|" + Outs(db, "0xH30xL3", 1).Replace("0xL5", "0xH20xL3"), "after it"); Eq("0xH30xL3", Outs(db, "0xL3"), "the line asks it too");
+            Eq("0xH20xL3", Outs(db, "0xL4"), "the other way in"); Eq("Set.War", Node(db, "0xH20xL3")!["Expression"]!.GetValue<string>(), "the rule");
+        }
+        Case("move: what doesn't fit changes nothing");
+        {
+            void No(string name, string edit, string why)
+            {
+                var g = Graph(); var was = string.Concat(g.T.OrderBy(t => t.Key).Select(t => t.Value));
+                var (db, rec, _) = RunEditsOn(g, name, ("m1", EditFile(edit)));
+                Ok(!Res(rec).Applied && Res(rec).Reason.Contains(why), $"{name}: {Res(rec).Reason}");
+                Eq("L1>L2 L2>O1,K1 O1>L3 O2>L4 L3>L5 L4>L5 L5>", Links(db), name + " links");
+            }
+            No("mv-no-self", Mv("0xL3", "after", "0xL3"), "next to itself");
+            No("mv-no-line-option", Mv("0xL3", "before", "0xO1"), "before one answer");
+            No("mv-no-option-line", Mv("0xO1", "after", "0xL3"), "beside another answer");
+            No("mv-no-only", Mv("0xO1", "after", "0xO2", ", \"only\": \"Set.War\""), "only while a rule");
+            No("mv-no-changed", Mv("0xL3", "after", "0xL4", expect: "deadbeef"), "since the edit was written");
+            No("mv-no-last-answer", Mv("0xO2", "after", "0xO1").Replace("\"conversation\": \"Conv_A\"", "\"conversation\": \"Conv_Z\""), "no conversation");
+            No("mv-no-only-answer", Mv("0xO1", "after", "0xO2"), "the only answer there");
+            No("mv-no-ids", Mv("0xL3", "after", "0xL4").Replace("0xH3", "0xH1"), "three ids");
+        }
+        Case("a cut link pins the one start the game would pick");
+        {
+            var g = Graph();
+            g.T["FlowDialogueFragmentData"] = g.T["FlowDialogueFragmentData"].Replace(", \"IsStartNode\": true", "").Replace("\"items\": [", "\"items\": [" + Line("0xZ9", "0xC4", "Orphan", "", x: 900) + ",\n");
+            var (db, rec, _) = RunEditsOn(g, "mv-pin", ("m1", EditFile(Mv("0xL3", "after", "0xO2"))));
+            Ok(Flag(db, "0xL1", "IsStartNode"), "the leftmost starts " + Res(rec).Reason); Ok(!Flag(db, "0xZ9", "IsStartNode"), "the orphan doesn't");
+        }
+    }
 
     static void ConversationEditCases()
     {
