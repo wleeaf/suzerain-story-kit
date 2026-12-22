@@ -11,7 +11,7 @@ namespace ModKit.Runtime;
 /// </summary>
 public static class Plugin
 {
-    public const string Version = "0.6.3";
+    public const string Version = "0.7.0";
     internal static IKitLog Log;
     /// <summary>The loader the kit runs on (KitLoader).</summary>
     internal static IKitHost Host;

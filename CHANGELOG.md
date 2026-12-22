@@ -3,16 +3,29 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
-## The editor, after 0.6.3
+## 0.7.0 (2026-12-22)
 
-On the site since 2026-12-22; it needs no new kit.
+### For players
 
-- **Drag and drop in conversations.** A line, a choice, a test, a change or a single option is dragged to its new place:
-  within the script, into or out of an answer or a test, into a shared section, or from one edit of a game conversation
-  into another. A line shows where it goes; Escape leaves it. On a touch screen, drag by the dots beside the row.
+- **Mods can move the game's own lines.** A mod that does needs this Story Kit; older ones say so and leave it out.
+- **Conversations start where they should.** When a mod's edit cut a link in a part of a conversation with loose lines,
+  the kit marked every loose line as a start. It now marks the one the game itself starts at.
+
+### For writers
+
+- **Drag the game's own lines and answers** to a new place in their conversation, in a game conversation edit, or select
+  one and use **Move it…**. An answer takes what follows it along; what you added at a line goes with the line. **Back to
+  where the game has it** takes the move out. A place that can't work says why while you hold the line over it.
+- **What can't move:** the game's tests, hubs and jumps; an answer away from other answers or into another part of
+  the conversation; the only answer of a menu; and, while the edits wait on a rule, answers and lines into another part.
+- **Drag and drop in your own conversations.** A line, a choice, a test, a change or a single option is dragged to its
+  new place: within the script, into or out of an answer or a test (also into an "Otherwise" with nothing in it), into a
+  shared section, or from one edit of a game conversation into another. A line shows where it goes; Escape leaves it. On a
+  touch screen, drag by the dots beside the row.
 - **A new step goes right under the selected row.** The + buttons stand where they add: under the selected row, at the
   top of what follows an answer or a test, under a whole choice, and at the end of the script. Ctrl+V and Ctrl+Enter
   follow the same rule.
+- For mods written by hand: the `move` op in `_ConversationEdits.json` ([mod-format.md](docs/mod-format.md)).
 
 ## 0.6.3 (2026-12-22)
 

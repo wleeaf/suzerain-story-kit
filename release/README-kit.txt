@@ -32,6 +32,8 @@ WHAT IS IN THIS ZIP
 - This file.
 
 WHAT'S NEW SINCE 0.3.0
+- 0.7.0: mods can move the lines and answers of the game's own conversations.
+  Mods that do need this Story Kit.
 - 0.6.3: a bug-fix release. A mod's C# code can no longer close the game when
   it fails, a mod's saved data stays in its own campaign, wars in The Neutral
   Lens are kept in saves, and SMK and BepInEx mods load more reliably.

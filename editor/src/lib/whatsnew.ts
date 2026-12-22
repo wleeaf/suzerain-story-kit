@@ -9,6 +9,18 @@ export interface Release { version: string; players: string[]; writers: string[]
 
 export const RELEASES: Release[] = [
   {
+    version: '0.7.0',
+    players: [
+      'Mods can move the lines and answers of the game’s own conversations. Mods that do need this Story Kit.',
+      'A mod that changes how a conversation begins no longer risks starting it at the wrong line.',
+    ],
+    writers: [
+      'Drag the game’s own lines and answers to a new place in their conversation, or use “Move it…”. What you added to a line goes with it, and “Back to where the game has it” undoes the move.',
+      'Drag your own lines, choices, tests and options too, and drop them into an empty “Otherwise”.',
+      'A new step goes right under the row you selected.',
+    ],
+  },
+  {
     version: '0.6.3',
     players: [
       'A bug-fix release. A mod’s C# code can no longer close the game when it fails, and what a mod keeps in one campaign never leaks into another.',
