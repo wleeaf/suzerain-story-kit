@@ -275,7 +275,7 @@ export function scriptRows(g: FlowGraph, limit = 20000, hubs = false): Row[] {
       case 'FlowFragment': case 'FlowDialogue':
         return push({ id, kind: 'scene', depth, text: n.DisplayName || '', ...by(id) });
       default:   // hubs and connectors pass the flow on
-        return !(hubs && (n.type === 'FlowHub' || n.type === 'FlowConnector')) || push({ id, kind: 'hub', depth, text: n.DisplayName || '', ways: outsOf(n).length, ...by(id) });
+        return !(hubs && !n.quiet && (n.type === 'FlowHub' || n.type === 'FlowConnector')) || push({ id, kind: 'hub', depth, text: n.DisplayName || '', ways: outsOf(n).length, ...by(id) });
     }
   };
   /** The steps of a part (from `id`, owned by part `h`) at a depth, up to where it goes on at another part. */

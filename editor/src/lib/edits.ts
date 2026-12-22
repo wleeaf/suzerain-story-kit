@@ -3,10 +3,11 @@
 // the dialogue index: to show the conversation after the edits, to play it, and to find the edits the game no longer
 // fits, with the same reasons the runtime's load report gives. Keep this in step with ConversationEdits.cs.
 import type { FlowGraph, FlowNode } from './compile.ts';
+import { startsOf } from './dialogue.ts';
 import { fpNode, fpNodeFits } from './fingerprint.ts';
 
-export type EditOpName = 'insertAfter' | 'addScene' | 'addChanges' | 'redirect' | 'addOption' | 'gate' | 'hide' | 'replaceText' | 'setCode' | 'relink';
-export const EDIT_OPS: EditOpName[] = ['insertAfter', 'addScene', 'addChanges', 'redirect', 'addOption', 'gate', 'hide', 'replaceText', 'setCode', 'relink'];
+export type EditOpName = 'insertAfter' | 'addScene' | 'addChanges' | 'redirect' | 'addOption' | 'gate' | 'hide' | 'replaceText' | 'setCode' | 'relink' | 'move';
+export const EDIT_OPS: EditOpName[] = ['insertAfter', 'addScene', 'addChanges', 'redirect', 'addOption', 'gate', 'hide', 'replaceText', 'setCode', 'relink', 'move'];
 /** The ops a Story Kit older than 0.3.0 doesn't know (lib/kitversion.ts). */
 export const OPS_0_3: EditOpName[] = ['setCode', 'relink'];
 
@@ -26,6 +27,8 @@ export interface EditOp {
   expression?: string; mode?: 'set' | 'append' | 'and' | 'or' | 'remove'; only?: string; field?: 'Expression' | 'StageDirections';
   /** relink: the link it changes or removes (a jump's target now). */
   from?: string;
+  /** move: where the anchor goes, beside "to" (after it when not said), and three ids for the nodes it may need. */
+  place?: 'after' | 'before'; ids?: string[];
 }
 export interface EditResult {
   id: string; op: string; applied: boolean; reason: string; nodes: string[];
@@ -128,11 +131,13 @@ function one(g: FlowGraph, e: EditOp, r: EditResult, speakers: Speakers, changed
     to = e.to.id;
     if (!to || !N[to]) throw new Failed(`the line it continues to (${to || 'none'}) is not in the game any more`);
     const jump = e.op === 'relink' && anchor.type === 'FlowJump';
-    if (jump ? to === g.dialogueId : N[to].Parent !== parent)
-      throw new Failed(jump ? `the node it jumps to (${to}) is not part of '${e.conversation}'` : `the line it continues to (${to}) is not in the same part of the conversation as ${e.anchor}`);
-    expect(N, to, e.to.expect, 'line it continues to', changedBy, mod);
+    const move = e.op === 'move';
+    if (jump || move ? to === g.dialogueId : N[to].Parent !== parent)
+      throw new Failed(jump || move ? `the ${jump ? 'node it jumps to' : 'line it moves to'} (${to}) is not part of '${e.conversation}'` : `the line it continues to (${to}) is not in the same part of the conversation as ${e.anchor}`);
+    expect(N, to, e.to.expect, move ? 'line it moves to' : 'line it continues to', changedBy, mod);
   } else if (e.op === 'redirect') throw new Failed('a redirect needs “to”: the line to continue at');
 
+  if (e.op === 'move') { moveNode(g, e, r, anchor, parent, pin, to, speakers); return; }
   if (e.op === 'relink') { relink(g, e, r, anchor, parent, pin, to, speakers); return; }
   if (e.op === 'setCode' && (e.field ?? 'Expression') === 'StageDirections') {
     if (anchor.type !== 'FlowDialogueFragment') throw new Failed('only a line has stage directions');
@@ -385,6 +390,147 @@ function relink(g: FlowGraph, e: EditOp, r: EditResult, anchor: FlowNode, parent
   if (anchor.IsExitNode && next.length > 0 && to) anchor.IsExitNode = false;
 }
 
+/** move: a line, changes or a box plays somewhere else, or an answer goes beside another (ConversationEdits.Move). */
+function moveNode(g: FlowGraph, e: EditOp, r: EditResult, anchor: FlowNode, parent: string, pin: number, to: string | undefined, speakers: Speakers) {
+  const N = g.nodes, x = e.anchor;
+  const place = e.place ?? 'after';
+  const only = (e.only ?? '').trim();
+  if (!to) throw new Failed('a move needs “to”: the line it goes after or before');
+  if (place !== 'after' && place !== 'before') throw new Failed(`“${place}” is not a place the runtime knows (after, before)`);
+  if (e.nodes !== undefined) throw new Failed('a move adds no nodes');
+  if (to === x) throw new Failed('a line can’t move next to itself');
+  const ids = e.ids ?? [];
+  if (ids.length !== 3 || ids.some(i => !i) || new Set(ids).size !== 3) throw new Failed('a move needs “ids”: three ids for the nodes it may need');
+  for (const id of ids) if (N[id]) throw new Failed(`the new node ${id} has an Id the game (or a mod) already uses`);
+  const players = g.players ?? [speakers.player, speakers.action ?? ''];
+  const player = (id: string) => N[id].type === 'FlowDialogueFragment' && players.includes(N[id].Speaker ?? '');
+  const ends = (id: string) => N[id].type === 'FlowInstruction' && /\bEnd\s*\(/.test(N[id].Expression ?? '');
+  const there = N[to].Parent;
+  const all = Object.values(N);
+  const outsOf = (id: string, p: number) => [...(N[id].OutputPins[p]?.NextNodeIds ?? [])];
+  const setOuts = (id: string, p: number, next: string[]) => {
+    while (N[id].OutputPins.length <= p) N[id].OutputPins.push({ NextNodeIds: [] });
+    N[id].OutputPins[p].NextNodeIds = [...new Set(next)];
+  };
+  const holders = (id: string) => all.filter(n => n.Parent === N[id].Parent).flatMap(n => n.OutputPins.flatMap((p, i) => (p.NextNodeIds.includes(id) ? [{ id: n.Id, pin: i }] : [])));
+  const jumps = (id: string) => all.filter(n => n.type === 'FlowJump' && n.Target === id);
+  const pos = (id: string) => N[id].Position ?? { x: 0, y: 0 };
+
+  if (player(x)) {
+    if (!player(to)) throw new Failed('an answer can only move beside another answer');
+    if (only) throw new Failed('an answer can’t move only while a rule holds');
+    if (there !== parent) throw new Failed(`the answer it moves beside (${to}) is not in the same part of the conversation`);
+    const from = holders(x), into = holders(to);
+    if (!from.length) throw new Failed('the answer is no longer in a menu');
+    if (!into.length) throw new Failed('the answer it moves beside is no longer in a menu');
+    if (jumps(x).length) throw new Failed('a jump of the game goes straight to the answer, so it can’t move');
+    if (!reachedWithout(g, x).has(to)) throw new Failed('an answer can’t move into what follows it');
+    const menus = menusOf(g, x), sure = menus.map(m => always(g, outsOf(m.id, m.pin)));
+    // between the answer it goes beside and the next one of those menus (a menu shows its answers by canvas position)
+    const p = pos(to), d = place === 'after' ? 1 : -1;
+    const next = [...new Set(menusOf(g, to).flatMap(m => gather(g, m.id, m.pin)))].filter(o => o !== x && o !== to).map(pos)
+      .filter(q => d * (q.y - p.y || q.x - p.x) > 0).sort((a, b) => d * (a.y - b.y || a.x - b.x))[0];
+    const at = !next ? { x: p.x, y: p.y + d } : next.y === p.y ? { x: (p.x + next.x) / 2, y: p.y } : { x: p.x, y: (p.y + next.y) / 2 };
+    const old = [...from, ...into].map(h => [h, outsOf(h.id, h.pin)] as const);
+    for (const h of from) setOuts(h.id, h.pin, outsOf(h.id, h.pin).filter(i => i !== x));
+    for (const h of into) setOuts(h.id, h.pin, [...outsOf(h.id, h.pin), x]);
+    if (menus.some((m, i) => (sure[i] ? !always(g, outsOf(m.id, m.pin)) : !gather(g, m.id, m.pin).length))) {
+      for (const [h, was] of old) setOuts(h.id, h.pin, was);
+      throw new Failed('it is the only answer there, so the conversation would stop without it');
+    }
+    anchor.Position = at;
+    return;
+  }
+
+  if (!['FlowDialogueFragment', 'FlowInstruction', 'FlowFragment', 'FlowDialogue'].includes(anchor.type) || ends(x)) throw new Failed('only a line, an answer, changes or a part of the conversation can move');
+  for (let c: string | undefined = there; c; c = N[c]?.Parent) if (c === x) throw new Failed('a part can’t move into itself');
+  if (only && there !== parent) throw new Failed('a line can move to another part of the conversation only for good, not while a rule holds');
+  if (place === 'after' && (N[to].type === 'FlowJump' || ends(to))) throw new Failed('nothing can play after a jump or the end of the conversation');
+  if (place === 'before') {
+    if (player(to)) throw new Failed('a line can’t play before one answer of a menu');
+    if (holders(to).some(h => outsOf(h.id, h.pin).some(i => i !== to))) throw new Failed('the line it moves before is one of several ways on');
+  }
+  pinStarts(g, parent);
+  if (there !== parent) pinStarts(g, there);
+  const add = (type: string, k: number, where: string, at: { x: number; y: number }, ...ways: string[][]) => {
+    N[ids[k]] = { Id: ids[k], type, Parent: where, DisplayName: type === 'FlowCondition' ? only.split('\n')[0] : '', ...(type === 'FlowCondition' ? { Expression: only } : { quiet: true }),
+      IsStartNode: false, IsExitNode: false, OutputPins: ways.map(w => ({ NextNodeIds: [...new Set(w)] })), Position: { ...at } } as FlowNode;
+    all.push(N[ids[k]]);
+    r.nodes.push(ids[k]);
+  };
+  /** Every link to a node (beside it, jumps, its start flag) goes to another (the store's Relink). */
+  const relinkAll = (from: string, on: string) => {
+    for (const h of holders(from)) if (h.id !== on) setOuts(h.id, h.pin, outsOf(h.id, h.pin).map(i => (i === from ? on : i)));
+    for (const j of jumps(from)) j.Target = on;
+    if (N[from].IsStartNode) { N[from].IsStartNode = false; N[on].IsStartNode = true; listBefore(g, on, from); }
+  };
+
+  // out of its place: what led to it goes on at what followed it
+  const outs = anchor.IsExitNode ? [] : outsOf(x, 0).filter(i => i !== x);
+  const here = holders(x);
+  if (only || anchor.IsStartNode || (outs.length !== 1 && jumps(x).length) || here.some(h => outsOf(h.id, h.pin).length > 1)) {
+    if (only) add('FlowCondition', 0, parent, pos(x), outs, [x]); else add('FlowHub', 0, parent, pos(x), outs);
+    relinkAll(x, ids[0]);
+  } else {
+    for (const h of here) if (h.id !== x) setOuts(h.id, h.pin, outs);
+    for (const j of jumps(x)) j.Target = outs[0];
+  }
+
+  // into the new one
+  anchor.Parent = there;
+  let then: string[];
+  if (place === 'after') {
+    const last = N[to].IsExitNode;
+    then = last ? [] : outsOf(to, pin);
+    if (last) N[to].IsExitNode = false;
+    anchor.IsExitNode = last && !only;
+    if (only) add('FlowCondition', 1, there, pos(to), [x], then);
+    setOuts(to, pin, [only ? ids[1] : x]);
+  } else {
+    then = [to];
+    anchor.IsExitNode = false;
+    if (only) { add('FlowCondition', 1, there, pos(to), [x], [to]); relinkAll(to, ids[1]); }
+    else { relinkAll(to, x); anchor.Position = { ...pos(to) }; }
+  }
+  if (only) { add('FlowCondition', 2, parent, pos(x), then, outs); then = [ids[2]]; }
+  setOuts(x, 0, then);
+}
+
+/** The nodes the flow can come to from the start (every way, jumps, into boxes and on after them) without going through
+ *  one of them (FlowStore.ReachedWithout). */
+function reachedWithout(g: FlowGraph, without: string): Set<string> {
+  const kids = new Map<string, FlowNode[]>();
+  for (const n of Object.values(g.nodes)) if (n.type !== 'FlowComment') kids.set(n.Parent, [...(kids.get(n.Parent) ?? []), n]);
+  const starts = (box: string) => {
+    const k = kids.get(box) ?? [], marked = k.filter(n => n.IsStartNode);
+    if (marked.length) return marked.map(n => n.Id);
+    const linked = new Set(k.flatMap(n => n.OutputPins.flatMap(p => p.NextNodeIds)));
+    return k.filter(n => !linked.has(n.Id)).map(n => n.Id);
+  };
+  const seen = new Set([without]), todo = starts(g.dialogueId);
+  while (todo.length) {
+    const id = todo.pop()!, n = g.nodes[id];
+    if (!n || seen.has(id)) continue;
+    seen.add(id);
+    for (const p of n.OutputPins) todo.push(...p.NextNodeIds);
+    if (n.type === 'FlowJump') { if (n.Target) todo.push(n.Target); }
+    else if (n.type === 'FlowFragment' || n.type === 'FlowDialogue') todo.push(...starts(id));
+  }
+  seen.delete(without);
+  return seen;
+}
+
+/** Whether a menu has an answer whatever its rules say (FlowStore.Always). */
+function always(g: FlowGraph, ids: string[], depth = 0): boolean {
+  return depth < 12 && ids.some(id => {
+    const n = g.nodes[id];
+    if (!n) return false;
+    if (n.type === 'FlowCondition') return n.OutputPins.length === 2 && n.OutputPins.every(p => always(g, p.NextNodeIds, depth + 1));
+    if (['FlowHub', 'FlowConnector', 'FlowInstruction'].includes(n.type)) return always(g, n.OutputPins.flatMap(p => p.NextNodeIds), depth + 1);
+    return true;
+  });
+}
+
 /** The node is as the edit saw it: as the game has it, or as it was before this same mod replaced its text. */
 function expect(N: Record<string, FlowNode>, id: string, want: string, what: string, changedBy: ChangedBy, mod: string) {
   if (!want) throw new Failed(`it has no fingerprint for the ${what} (${id}), so the runtime can't tell whether the game changed it`);
@@ -394,12 +540,16 @@ function expect(N: Record<string, FlowNode>, id: string, want: string, what: str
   throw new Failed(c && c.mod !== mod ? `mod '${c.mod}' (loaded earlier) changed the ${what} (${id}), so this edit no longer fits it` : `the game changed the ${what} (${id}) since the edit was written`);
 }
 
-/** Marks a container's start nodes, when it has none marked, before a link in it is dropped. */
+/** Marks the node a container starts at, when it has none marked, before a link in it is dropped. */
 function pinStarts(g: FlowGraph, parent: string) {
-  const kids = Object.values(g.nodes).filter(n => n.Parent === parent && n.Id !== parent && n.type !== 'FlowComment');
-  if (kids.some(n => n.IsStartNode)) return;
-  const linked = new Set(kids.flatMap(n => n.OutputPins.flatMap(p => p.NextNodeIds)));
-  for (const n of kids) if (!linked.has(n.Id)) n.IsStartNode = true;
+  if (Object.values(g.nodes).some(n => n.Parent === parent && n.Id !== parent && n.IsStartNode && n.type !== 'FlowComment')) return;
+  const first = startsOf(g, parent)[0];
+  if (first) g.nodes[first].IsStartNode = true;
+}
+/** Puts a node before another in the order the graph lists its nodes: starts without a position show in that order. */
+function listBefore(g: FlowGraph, id: string, ref: string) {
+  const N = g.nodes, keys = Object.keys(N).filter(k => k !== id);
+  for (const k of [id, ...keys.slice(keys.indexOf(ref))]) { const n = N[k]; delete N[k]; N[k] = n; }
 }
 
 /** The menus an option is listed in: each nearest node above it that is not a condition (found through conditions),

@@ -283,6 +283,9 @@
         <div class="lab" data-lab="else:{last.id}" style="--d: {depth}">Otherwise</div>
         {#if (sel.id === last.id && !sel.opt) || !last.else.length}{@render bar(last.else, 0, depth + 1, speakerBefore(blocks, i, inherit), 'If it isn’t')}{/if}
         <Self bind:blocks={last.else} depth={depth + 1} inherit={speakerBefore(blocks, i, inherit)} nested {sel} {speakers} {sections} {headings} {inline} {game} nums={numbers} {mark} {onjump} />
+      {:else if drag.slots}
+        <!-- only while a step is dragged, so it can go there -->
+        <div class="lab slot" data-lab="else:{last.id}" style="--d: {depth}">Otherwise<small>nothing yet</small></div>
       {/if}
     {/if}
     {#if b.t === 'choice' && picked(b)}{@render bar(blocks, i + 1, depth, inherit, 'After the choice', b, b.options.length)}{:else if b.t === 'if' && picked(b)}{@render bar(blocks, i + 1, depth, inherit, 'After the test')}{/if}
@@ -338,6 +341,7 @@
   .fx { color: var(--muted); font-size: .93rem; padding-left: 16px; text-align: right; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { margin-left: 8px; font-size: .85rem; color: var(--muted); white-space: normal; }
   .lab { padding: 3px 24px 3px calc(56px + var(--d) * 18px); font-weight: 500; color: var(--k-if); }
+  .lab.slot { opacity: .75; } .lab.slot small { margin-left: 10px; color: var(--muted); font-weight: 400; font-size: .93rem; }
   .nothing { margin: 0; padding: 2px 24px 4px calc(56px + var(--d) * 18px + 150px); color: var(--muted); font-size: .93rem; }
   .addrow { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 24px 4px calc(56px + var(--d) * 18px - 8px); }
   .addrow.inner { padding: 2px 24px 6px calc(56px + var(--d) * 18px + 8px); }

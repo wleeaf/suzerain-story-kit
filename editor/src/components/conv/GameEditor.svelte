@@ -4,10 +4,13 @@
   // it; each edit is a row under the line it is attached to ("E1", "E2"), and the lines an edit adds sit under that,
   // in the same line table as a conversation's (LineTable), edited in the same inspector. The game's text is never
   // copied into the mod: each edit remembers the line it is attached to (and is flagged here when the game changed it).
+  // Its lines and answers are dragged like a conversation's (lib/drag.svelte.ts): the script then shows them where they go
+  // ("moved"), and the edit is the line and the line it goes beside (lib/moves.ts).
   // "After your edits" shows the script as the game will run it. On a narrow screen the inspector opens under the row.
   import { tick, untrack } from 'svelte';
   import LineTable from './LineTable.svelte';
   import Inspector from './Inspector.svelte';
+  import DragLayer from './DragLayer.svelte';
   import RuleEditor from '../RuleEditor.svelte';
   import ChangeEditor from '../ChangeEditor.svelte';
   import Typeahead from '../Typeahead.svelte';
@@ -24,6 +27,8 @@
   import { dxConversation, dxFits, dxFp, dxGraph, dxNodes, PROLOGUES_FORMAT } from '../../lib/dialogue.ts';
   import { stampFormat } from '../../lib/gameindex.ts';
   import { scriptRows, type Row } from '../../lib/script.ts';
+  import { canMove, endOf, flowKey, hiddenElse, moveLine, movePlaces, tryMove, withMoves, type MovePlace } from '../../lib/moves.ts';
+  import { drag, focusRow, startDrag, type Gap } from '../../lib/drag.svelte.ts';
   import { describeCondition, describeChanges, ACTIONS, CUES } from '../../lib/rules.ts';
   import { friendly } from '../../lib/vars.svelte.ts';
   import { menusOf, stageCalls } from '../../lib/edits.ts';
@@ -57,7 +62,9 @@
   /** An index written before Story Kit 0.3.0 doesn't list the prologues. */
   const noPrologues = $derived(!!dx && stampFormat(dx.stamp) < PROLOGUES_FORMAT && !dx.conversations.some(c => c.kind === 'prologue'));
   let view = $state<'game' | 'after'>('game');
-  const gameGraph = $derived(dx && conv?.root ? dxGraph(dx, conv) : null);
+  /** The game's conversation as the game has it, and with the lines the writer moved where they go: the script shown. */
+  const ownGraph = $derived(dx && conv?.root ? dxGraph(dx, conv) : null);
+  const gameGraph = $derived(ownGraph ? withMoves(ownGraph, edits).g : null);
   const afterGraph = $derived(graphOf(`edit:${item.key}`) ?? null);
   const graph = $derived(view === 'after' && afterGraph ? afterGraph : gameGraph);
   const rows = $derived(graph ? scriptRows(graph, 20000, true) : []);
@@ -132,11 +139,12 @@
   });
 
   // --- picking a line of the game's: for an edit's "continue to", "also after", or a "Continue at" step ---
-  /** `anywhere`: any node of the conversation (a jump's new target), not only one beside the edited node. */
-  let picking = $state<{ edit: string; hint: string; done: (id: string, expect: string) => void; anywhere?: boolean } | null>(null);
+  /** `anchor`: the node it is for. `anywhere`: any node of the conversation (a jump's new target), not only one beside it.
+   *  `done` may say why the line picked won't do. */
+  let picking = $state<{ anchor: string; hint: string; done: (id: string, expect: string) => string | void; anywhere?: boolean } | null>(null);
   let note = $state('');
   function pick(e: ConvEdit, hint: string, done: (id: string, expect: string) => void, anywhere = false) {
-    picking = { edit: e.id, hint, done, anywhere }; view = 'game'; note = '';
+    picking = { anchor: e.anchor, hint, done, anywhere }; view = 'game'; note = '';
   }
   /** "Continue at" a line of the game, for the steps an edit adds. */
   const gameLines = (e: ConvEdit): GameLines => ({
@@ -212,12 +220,12 @@
   function clickRow(r: Row) {
     if (!r.id) return;
     if (picking) {
-      const e = edits.find(x => x.id === picking!.edit);
-      const a = e && gameGraph?.nodes[e.anchor], t = gameGraph?.nodes[r.id];
-      if (!e || !a || !t || !nodes?.get(r.id)) { note = 'Pick a line of the game’s own script.'; return; }
+      const a = gameGraph?.nodes[picking.anchor], t = gameGraph?.nodes[r.id];
+      if (!a || !t || !nodes?.get(r.id)) { note = 'Pick a line of the game’s own script.'; return; }
       if (!picking.anywhere && a.Parent !== t.Parent) { note = 'That line is in another part of the conversation. Pick a line in the same part as the one you edit.'; return; }
-      if (r.id === e.anchor) { note = 'Pick another line than the one you edit.'; return; }
-      picking.done(r.id, nodes.get(r.id)!.f); picking = null; note = '';
+      if (r.id === picking.anchor) { note = 'Pick another line than the one you edit.'; return; }
+      note = picking.done(r.id, nodes.get(r.id)!.f) ?? '';
+      if (!note) picking = null;
       return;
     }
     // in the script after the edits: a row an edit added opens that edit; a row of the game's, the game's script there
@@ -230,7 +238,7 @@
   }
   /** What an action clicked does: a line's new words and "Take it out" are one edit each, shown in the row itself. */
   function doIt(op: ConvEditOp, r: Row) {
-    if (op === 'text') rewrite(r); else if (op === 'hide') takeOut(r); else act(op, r);
+    if (op === 'text') rewrite(r); else if (op === 'hide') takeOut(r); else if (op === 'move') pickMove(r); else act(op, r);
   }
   function act(op: ConvEditOp, r: Row) {
     const n = nodes?.get(r.id);
@@ -292,13 +300,14 @@
   /** The edit that gives a line of the game new words (always, with no rule), or that takes it out (always). */
   const wordsOf = (id: string) => editsAt.get(id)?.find(h => h.e.op === 'text' && !h.e.rule.trim())?.e;
   const goneOf = (id: string) => editsAt.get(id)?.find(h => h.e.op === 'hide' && !h.e.rule.trim())?.e;
+  const movesOf = (id: string) => (editsAt.get(id) ?? []).filter(h => h.e.op === 'move').map(h => h.e);
   /** Edits shown in their line's row instead of a row of their own. */
-  const inRow = (e: ConvEdit) => (e.op === 'text' || e.op === 'hide') && !e.rule.trim();
+  const inRow = (e: ConvEdit) => e.op === 'move' || ((e.op === 'text' || e.op === 'hide') && !e.rule.trim());
   /** What can be done with a row now: its words aren't changed, nor it taken out, twice. */
   const actsLeft = (r: Row) => actsOf(r).filter(([op]) => !(op === 'text' && wordsOf(r.id)) && !(op === 'hide' && goneOf(r.id)));
   /** The actions offered right under a selected row: the common ones; the rest are under "More". */
-  const QUICK: ConvEditOp[] = ['text', 'after', 'before', 'menuoption', 'option', 'hide'];
-  const QUICK_LABEL: Partial<Record<ConvEditOp, string>> = { text: 'Change the words', after: 'Add lines after', before: 'Add lines before', menuoption: 'Add an option to the menu below', option: 'Add an option beside this one', hide: 'Take it out' };
+  const QUICK: ConvEditOp[] = ['text', 'after', 'before', 'menuoption', 'option', 'move', 'hide'];
+  const QUICK_LABEL: Partial<Record<ConvEditOp, string>> = { text: 'Change the words', after: 'Add lines after', before: 'Add lines before', menuoption: 'Add an option to the menu below', option: 'Add an option beside this one', hide: 'Take it out', move: 'Move it…' };
   const quickOf = (r: Row) => actsLeft(r).filter(([op]) => QUICK.includes(op) && (r.kind === 'line' || r.kind === 'option' || op !== 'text'));
   /** New words for a line: they start as the game's, to change in the row. */
   function rewrite(r: Row) {
@@ -310,6 +319,75 @@
     focusWords(r.id);
   }
   function takeOut(r: Row) { if (!goneOf(r.id)) act('hide', r); selectRow(r.id); }
+  // --- moving a line of the game: dragged to its place, or the line it goes after picked with a click ---
+  const only = $derived(typeof item.only === 'string' ? item.only.trim() : '');
+  function moveTo(id: string, p: MovePlace) {
+    if (!ownGraph) return;
+    item.edits = moveLine(ownGraph, edits, id, p);
+    selectRow(id);
+    if (view === 'game') focusRow(id);
+  }
+  function putBack(id: string) { item.edits = edits.filter(e => !(e.op === 'move' && e.anchor === id)); }
+  /** The reasons a line can't go to a place, as a writer reads them (the runtime's name the nodes). */
+  const whyNot = (t: string) => t.replace(/ \((?:0x[0-9A-Fa-f]+|[^()\s]*\/\d)\)/g, '').replace('is not in the same part of the conversation', 'is in another part of the conversation');
+  function pickMove(r: Row) {
+    const option = r.kind === 'option';
+    picking = { anchor: r.id, anywhere: true, hint: option ? 'Click the answer it should come after.' : 'Click the line it should play after.', done: id => {
+      const p: MovePlace = { to: id, place: 'after', pin: 0, depth: 0, where: '' };
+      const why = tryMove(gameGraph!, r.id, p, only);
+      if (why) return why === 'home' ? 'It already plays right after that line. Pick another, or Cancel.' : `${whyNot(why)[0].toUpperCase()}${whyNot(why).slice(1)}. Pick another line.`;
+      moveTo(r.id, p);
+    } };
+    view = 'game'; note = '';
+  }
+  /** A press on a row of the script: it may be the start of a drag. */
+  function pressRow(ev: PointerEvent) {
+    const at = (ev.target as HTMLElement).closest<HTMLElement>('[data-row]');
+    if (!table || !at?.dataset.gi || view !== 'game' || picking || find.trim() || !gameGraph) return;
+    startDrag<MovePlace>(ev, table, row => {
+      const i = Number(row.dataset.gi), r = rows[i], g = gameGraph!;
+      if (!r || !canMove(r)) return null;
+      const option = r.kind === 'option', key = flowKey(g), known = new Map<string, string>();
+      return {
+        label: r.kind === 'line' || option ? quote(short(r.menu || r.text)) : r.kind === 'do' ? 'Changes' : 'Part',
+        // an answer takes what follows it along; a line goes alone
+        moving: new Set(option ? Array.from({ length: endOf(rows, i) - i }, (_, k) => `gi:${i + k}`) : [`gi:${i}`]), depth: r.depth, slots: !option,
+        gaps: () => gapsOf(option),
+        test: p => {
+          const k = `${p.to} ${p.place} ${p.pin}`;
+          if (!known.has(k)) known.set(k, whyNot(tryMove(g, r.id, p, only, key)));
+          return known.get(k)!;
+        },
+        drop: p => moveTo(r.id, p),
+      };
+    });
+  }
+  /** The places between the rows shown (the edits of a line are between it and the next: a line dropped there plays after
+   *  what they add, so its place shows under them). */
+  function gapsOf(option: boolean): Gap<MovePlace>[] {
+    const box = table!.getBoundingClientRect(), out: Gap<MovePlace>[] = [];
+    const els = new Map([...table!.querySelectorAll<HTMLElement>('[data-gi]')].map(el => [el.dataset.gi!, el.getBoundingClientRect()]));
+    let places: MovePlace[] = [], prev: DOMRect | undefined;
+    const close = (next?: DOMRect) => {
+      if (places.length && (prev || next)) {
+        const top = (prev?.bottom ?? next!.top) + scrollY, bottom = (next?.top ?? prev!.bottom) + scrollY;
+        out.push({ top, bottom, at: bottom, left: box.left, right: box.right, places });
+      }
+      places = [];
+    };
+    const items = movePlaces(rows, gameGraph!, option);
+    for (const [k, it] of items.entries()) {
+      if (!('row' in it)) { places.push(it); continue; }
+      const el = els.get(it.row);
+      if (!el) { if (it.row.startsWith('else:')) continue; close(); prev = undefined; continue; }   // (rows further down aren't shown yet)
+      close(el);
+      prev = el;
+      // an "Otherwise" with nothing in it takes a line dropped on it, however far in or out the pointer is
+      if (it.row.startsWith('else:')) out.push({ top: el.top + scrollY, bottom: el.bottom + scrollY, at: el.bottom + scrollY, left: box.left, right: box.right, places: [items[k + 1] as MovePlace] });
+    }
+    close();
+    return out;
+  }
   /** On a narrow screen, the full list of what can be done with the selected row, under its common edits. */
   let more = $state(false);
   $effect(() => { void selRow; untrack(() => (more = false)); });
@@ -328,7 +406,9 @@
   }
   /** An edit as it reads once made. */
   const DONE: Partial<Record<ConvEditOp, string>> = { after: 'Your lines after it', before: 'Your lines before it', option: 'Your new option', menuoption: 'Your new option in the menu below',
-    only: 'Shown only if', text: 'Your words', changes: 'Your changes after it', hide: 'Taken out', goto: 'Goes on elsewhere', scene: 'Your scene after it' };
+    only: 'Shown only if', text: 'Your words', changes: 'Your changes after it', hide: 'Taken out', move: 'Moved', goto: 'Goes on elsewhere', scene: 'Your scene after it' };
+  /** An edit in the lists: what was done to the line (a move is made by dragging, not in a form). */
+  const madeLabel = (e: ConvEdit) => (e.op === 'move' ? 'Moved' : editLabel(e.op, e.anchorKind));
   const doneLabel = (e: ConvEdit) => DONE[e.op] ?? editLabel(e.op, e.anchorKind);
   /** A "→ Part 4" (or "line 12") row clicked: that place in the script. */
   function goTo(r: Row) {
@@ -377,6 +457,7 @@
       case 'changes': case 'alsodo': return changeText(e.code) || 'Nothing changes yet';
       case 'code': return e.anchorKind === 'condition' ? ruleText(e.rule) || 'No rule' : changeText(e.code) || 'No changes';
       case 'alsoif': case 'either': return ruleText(e.rule) || 'No rule yet';
+      case 'move': return e.target ? `${e.place} ${nodeLabel(e.target).replace(/^[AL]/, c => c.toLowerCase())}` : 'No place picked yet';
       case 'goto': return e.target ? `at line ${lineNo(e.target) ?? '?'}` : 'No line picked yet';
       case 'retarget': case 'link': return e.target ? `to ${nodeLabel(e.target)}` : 'Nothing picked yet';
       case 'unlink': return e.from ? nodeLabel(e.from) : 'No way on picked yet';
@@ -405,6 +486,8 @@
 
   // the arrow keys move through every row of the table (the game's, the edits', the steps they add)
   let table = $state<HTMLDivElement>();
+  /** The tests whose "Otherwise" shows only while a line is dragged, by the row it stands before. */
+  const slots = $derived(drag.slots && drag.table === table && gameGraph ? hiddenElse(rows, gameGraph) : null);
   function key(ev: KeyboardEvent) {
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const at = ev.target as HTMLElement;
@@ -470,7 +553,7 @@
     {#if r.kind === 'line' && !menuAfter(r)}<p class="hint">To give the player a new option in one of the game’s menus, click one of its options, or the line just before it. To start a new choice here, use <b>Add lines after</b>, then <b>+ Choice</b>.</p>{/if}
     {#if here.length}
       <div class="here"><span class="cap">Your edits here</span>
-        {#each here as { e, n } (e.id)}<button class="act" onclick={() => selectEdit(e.id)}>E{n} · {editLabel(e.op, e.anchorKind)}</button>{/each}</div>
+        {#each here as { e, n } (e.id)}<button class="act" onclick={() => selectEdit(e.id)}>E{n} · {madeLabel(e)}</button>{/each}</div>
     {/if}
   </div>
 {/snippet}
@@ -479,7 +562,7 @@
 {#snippet editForm(e: ConvEdit, n: number)}
   {@const st = status(e)}
   <div class="insp" class:inline={!wide}>
-    <div class="ih"><b>{editLabel(e.op, e.anchorKind)}</b><span class="num">E{n}</span>
+    <div class="ih"><b>{madeLabel(e)}</b><span class="num">E{n}</span>
       <span class="tools">{#if nodes?.get(e.anchor)}<button class="tb" onclick={() => showLine(e.anchor)}>The line</button>{/if}<button class="tb del" onclick={() => remove(e)}>Delete</button></span></div>
     <p class="at">At {anchorText(e)}</p>
     {#if st === 'changed' || st === 'target' || st === 'also'}
@@ -559,6 +642,12 @@
       <div class="f"><span>Only if</span><RuleEditor bind:value={e.rule} empty="Always" /><small>Otherwise the game’s own text is used.</small></div>
     {:else if e.op === 'changes'}
       <div class="f"><span>Changes</span><ChangeEditor bind:value={e.code} empty="Pick a change" /><small>Run right after this line.</small></div>
+    {:else if e.op === 'move'}
+      <div class="f"><span>It plays</span><select bind:value={e.place} aria-label="Before or after"><option value="after">after</option><option value="before">before</option></select>
+        <p class="target">{e.target ? nodeLabel(e.target) : 'No place picked'}</p>
+        {#if e.place !== 'before' && nodes?.get(e.target)?.k === 'if'}<select bind:value={e.pin} aria-label="Which way of the condition"><option value={0}>where the condition holds</option><option value={1}>where it doesn’t hold</option></select>{/if}
+        <small>Drag the line in the script to put it somewhere else. {e.anchorKind === 'option' ? 'What follows the answer goes with it.' : 'What came before it goes on at what came after it.'}</small></div>
+      <button class="small pickb" onclick={() => putBack(e.anchor)}>Back to where the game has it</button>
     {:else if e.op === 'goto'}
       <div class="f"><span>Continue at</span><p class="target">{e.target ? `Line ${lineNo(e.target) ?? '?'}: “${short(nodes?.get(e.target)?.t)}”` : 'No line picked'}</p>
         <button class="small pickb" onclick={() => pick(e, 'Click the line the conversation should continue at.', (id, f) => { e.target = id; e.targetExpect = f; })}>Pick the line</button></div>
@@ -600,6 +689,7 @@
     <div class="qacts" role="group" aria-label="What to do with it">
       {#if words}<button class="small" onclick={() => undo(words)}>Back to the game’s words</button>{/if}
       {#if gone}<button class="small" onclick={() => undo(gone)}>Put it back</button>{/if}
+      {#if movesOf(r.id).length}<button class="small" onclick={() => { putBack(r.id); focusRow(r.id); }}>Back to where the game has it</button>{/if}
       {#each quickOf(r) as [op] (op)}
         <button class="small" onclick={() => doIt(op, r)}>{QUICK_LABEL[op]}</button>
       {/each}
@@ -695,7 +785,7 @@
               <p class="viewnote">The script as the game will run it with your edits. Click a row an edit added to open that edit.</p>
             {/if}
 
-            <div class="tbl" class:picking={!!picking} bind:this={table} onkeydown={key} role="presentation" aria-label="Script of {conv.title}">
+            <div class="tbl" class:picking={!!picking} bind:this={table} onkeydown={key} onpointerdown={pressRow} role="presentation" aria-label="Script of {conv.title}">
               {#each visible as { r, i } (i)}
                 {@const here = view === 'game' && r.id ? editsAt.get(r.id) : undefined}
                 {@const game = view === 'game' ? !!(r.id && nodes?.get(r.id)) : !!r.id && (r.edit !== undefined || !!nodes?.get(r.id))}
@@ -703,36 +793,40 @@
                 {@const words = view === 'game' && r.id ? wordsOf(r.id) : undefined}
                 {@const now = words ? readsAs(words, nodes?.get(r.id)) : undefined}
                 {@const gone = view === 'game' && r.id ? goneOf(r.id) : undefined}
+                {#snippet movedTag()}{#if view === 'game' && here?.some(h => h.e.op === 'move')}<small class="tag moved">moved</small>{/if}{/snippet}
                 {#snippet cells()}
                   <span class="no">{r.no ?? ''}</span>
                   {#if r.kind === 'line'}
                     <span class="sp">{names.get(r.speaker ?? '') ?? '—'}</span>
-                    <span class="tx">{#if now}<span class="new">{now.text}</span>{#if now.oldText !== undefined}<s class="old">{now.oldText}</s>{/if}{:else}{r.text}{/if}{#if r.stage}<small class="tag">({r.stage})</small>{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}</span>
+                    <span class="tx">{#if now}<span class="new">{now.text}</span>{#if now.oldText !== undefined}<s class="old">{now.oldText}</s>{/if}{:else}{r.text}{/if}{#if r.stage}<small class="tag">({r.stage})</small>{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}{@render movedTag()}</span>
                   {:else if r.kind === 'option'}
                     <span class="sp opt">You</span>
-                    <span class="tx">{#if now}<span class="new">{#if now.button}<span class="btn-text">[{now.button}]</span> {/if}{now.text}</span>{#if now.oldButton || now.oldText !== undefined}<s class="old">{now.oldButton ? `[${now.oldButton}] ` : ''}{now.oldText ?? ''}</s>{/if}{:else}{#if r.menu}<span class="btn-text">[{r.menu}]</span> {/if}{r.text}{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}</span>
+                    <span class="tx">{#if now}<span class="new">{#if now.button}<span class="btn-text">[{now.button}]</span> {/if}{now.text}</span>{#if now.oldButton || now.oldText !== undefined}<s class="old">{now.oldButton ? `[${now.oldButton}] ` : ''}{now.oldText ?? ''}</s>{/if}{:else}{#if r.menu}<span class="btn-text">[{r.menu}]</span> {/if}{r.text}{/if}{#if r.exit}<small class="tag">ends</small>{/if}{#if gone}<small class="tag out">taken out</small>{/if}{@render movedTag()}</span>
                   {:else}
                     <span class="kind k-{r.kind}">{r.kind === 'menu' ? 'The player chooses' : r.kind === 'if' ? 'Only if' : r.kind === 'else' ? 'Otherwise' : r.kind === 'do' ? 'Change' : r.kind === 'end' ? 'End' : r.kind === 'hub' ? (r.id && nodes?.get(r.id)?.k === 'link' ? 'Link' : 'Hub') : r.kind === 'scene' ? 'Scene' : r.kind === 'goto' ? (r.id ? 'Jump' : '') : ''}</span>
                     <span class="tx soft">{#if r.kind === 'if'}{rule(r.code ?? '')}{:else if r.kind === 'do'}{changes(r.code ?? '')}{:else if r.kind === 'end'}The conversation ends.{:else if r.kind === 'hub'}{r.text ? `“${r.text}”` : ''}{(r.ways ?? 0) > 1 ? `${r.text ? ', ' : ''}${r.ways} ways on` : ''}{:else if r.kind === 'scene'}{r.text ?? ''}{:else if r.kind === 'goto'}<span class="go">→ {r.part ? `Part ${r.part}` : lineNo(r.target) ? `the same as line ${lineNo(r.target)}` : r.target && nodes?.get(r.target) ? nodeLabel(r.target) : 'further up'}</span>{:else if r.kind === 'more'}The script goes on.{/if}</span>
                   {/if}
                   {#if view === 'after' && r.edits}<span class="mk">{r.edits.map(i => `E${i + 1}`).join(' ')}</span>{:else if here}<span class="mk">{here.map(h => `E${h.n}`).join(' ')}</span>{/if}
                 {/snippet}
+                {#each slots?.get(i) ?? [] as t (t)}<div class="l still slot" data-gi="else:{t}" style="--d: {depthOf(rows[t])}"><span class="no"></span><span class="kind k-else">Otherwise</span><span class="tx soft">nothing yet</span></div>{/each}
                 {#if r.kind === 'part'}
-                  <div class="parthead" id="part-{r.target}"><span class="no"></span><b>Part {r.part}</b></div>
+                  <div class="parthead" data-gi={i} id="part-{r.target}"><span class="no"></span><b>Part {r.part}</b></div>
                 {:else if game}
-                  <button class="l g k-{r.kind}" class:sel={(view === 'game' && (selRow === r.id || (!!edit && inRow(edit) && edit.anchor === r.id))) || (view === 'after' && r.edit !== undefined && edits[r.edit]?.id === selEdit)} class:edited={!!here || r.edit !== undefined} class:gone={!!gone}
+                  <button class="l g k-{r.kind}" class:sel={(view === 'game' && (selRow === r.id || (!!edit && inRow(edit) && edit.anchor === r.id))) || (view === 'after' && r.edit !== undefined && edits[r.edit]?.id === selEdit)} class:edited={!!here || r.edit !== undefined} class:gone={!!gone} class:moving={drag.moving.has(`gi:${i}`)} class:can={view === 'game' && !find.trim() && canMove(r)} data-gi={i}
                     id={view === 'game' ? `row-${r.id}` : undefined} data-row={r.id} style="--d: {d}" onclick={() => clickRow(r)} aria-pressed={selRow === r.id}>{@render cells()}</button>
                 {:else if r.kind === 'goto' && r.target}
-                  <button class="l g k-goto jumpto" style="--d: {d}" onclick={() => goTo(r)} title="Show it">{@render cells()}</button>
+                  <button class="l g k-goto jumpto" class:moving={drag.moving.has(`gi:${i}`)} data-gi={i} style="--d: {d}" onclick={() => goTo(r)} title="Show it">{@render cells()}</button>
                 {:else}
-                  <div class="l g k-{r.kind} still" style="--d: {d}">{@render cells()}</div>
+                  <div class="l g k-{r.kind} still" class:moving={drag.moving.has(`gi:${i}`)} data-gi={i} style="--d: {d}">{@render cells()}</div>
                 {/if}
                 {#if wide && view === 'game' && r.id && selRow === r.id && !picking}{@render quick(r, words, gone)}{/if}
                 {#if !wide && view === 'game' && r.id && selRow === r.id && !picking}<div class="inl">{@render quick(r, words, gone)}{#if more}{@render rowPanel(r)}{/if}</div>{/if}
                 {#if !wide && view === 'after' && edit && r.edit === editNo - 1 && firstOf.get(r.edit) === i}<div class="inl">{@render editForm(edit, editNo)}</div>{/if}
                 {#if here}{#each here as { e, n } (e.id)}{@render editRows(e, n, d)}{/each}{/if}
               {/each}
+              {#each visible.length === rows.length ? slots?.get(rows.length) ?? [] : [] as t (t)}<div class="l still slot" data-gi="else:{t}" style="--d: {depthOf(rows[t])}"><span class="no"></span><span class="kind k-else">Otherwise</span><span class="tx soft">nothing yet</span></div>{/each}
             </div>
+            {#if drag.on && drag.table === table}<DragLayer />{/if}
             {#if find.trim() && !matching.length}<p class="none nofind">No line here has these words. To search every conversation, use “Or find a line” above.</p>{/if}
             {#if matching.length > count}<div class="morebar"><button class="small" onclick={() => (count += 250)}>{find.trim() ? `Show more matching rows (${matching.length - count} left)` : `Show more of the script (${rows.length - count} rows left)`}</button></div>{/if}
           {/if}
@@ -744,7 +838,7 @@
           {#each edits as e, i (e.id)}
             {@const st = status(e)}
             <button class="erow-l" class:sel={selEdit === e.id} onclick={() => showEdit(e)}>
-              <span class="no">E{i + 1}</span><span class="lab">{editLabel(e.op, e.anchorKind)}</span><span class="at">at {anchorText(e)}</span>
+              <span class="no">E{i + 1}</span><span class="lab">{madeLabel(e)}</span><span class="at">{e.op === 'move' ? `${anchorText(e)}, now ${summary(e)}` : `at ${anchorText(e)}`}</span>
               {#if st !== 'ok' && st !== 'unknown'}<small class="flag">needs a look</small>{/if}
             </button>
             {#if !wide && selEdit === e.id && !(view === 'game' && rowIndex.has(e.anchor)) && !(view === 'after' && firstOf.has(i))}<div class="inl">{@render editForm(e, i + 1)}</div>{/if}
@@ -835,6 +929,16 @@
   .l.sel { background: var(--accent-soft); border-left-color: var(--accent); }
   .picking button.l.g { cursor: crosshair; }
   .picking button.l.g:hover { background: var(--hl-on); }
+  .l.moving { opacity: .4; }
+  .slot { opacity: .75; }
+  /* a row that can be dragged: the number column is its handle, as in a conversation's table */
+  .can .no { position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; align-self: stretch; min-height: 1.45em; }
+  .can .no::before { content: ''; position: absolute; left: 8px; top: .3em; width: 8px; height: 13px; opacity: 0;
+    background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.5px) 0 0 / 4px 4.4px; }
+  .can:hover .no::before, .can.sel .no::before { opacity: 1; }
+  @media (pointer: coarse) { .can .no::before { opacity: .7; left: 4px; } }
+  .picking .can .no { cursor: crosshair; }
+  .tag.moved { color: var(--accent-2); display: inline-block; }
   .l.edited:not(.sel) { border-left-color: var(--accent-line); }
   .no { text-align: right; padding-right: 14px; color: var(--faint); font-size: .88rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sp, .kind { padding-left: calc(var(--d) * 18px); padding-right: 12px; font-weight: 500; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -940,6 +1044,7 @@
     .pane { padding: 14px 12px; }
     .l { grid-template-columns: 40px minmax(0, 1fr) auto; padding-right: 12px; }
     .no { padding-right: 10px; }
+    .can .no::before { left: 1px; }
     .sp, .kind { padding-left: calc(var(--d) * 12px); }
     .sp.opt, .erow .kind { padding-left: calc(var(--d) * 12px + 12px); }
     .tx { grid-column: 2; padding-left: calc(var(--d) * 12px); }

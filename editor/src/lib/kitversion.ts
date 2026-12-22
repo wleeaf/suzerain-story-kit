@@ -10,7 +10,7 @@ import type { Mod } from './model.ts';
 import type { Compiled } from './compile.ts';
 import { isNarration } from './kinds.ts';
 import { PANEL_FILES } from './types/textedit.ts';
-import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE, WAY_ON_USE } from './types/convedit.ts';
+import { SEVERAL_MENUS, IN_PLACE_USE, PROLOGUE_USE, STAGE_USE, WAY_ON_USE, MOVE_USE } from './types/convedit.ts';
 import { RECORD_OPS } from './types/recordedit.ts';
 import { TURN_CODE_USE } from './types/turncode.ts';
 import { GAME_WAR_USE } from './types/gamewar.ts';
@@ -18,7 +18,7 @@ import { AUDIO_USE } from './audio.ts';
 import { CODE_KIT } from './code.ts';
 
 /** The Story Kit (ModKit Runtime) this editor goes with: runtime/Plugin.cs Version. */
-export const KIT_VERSION = '0.6.3';
+export const KIT_VERSION = '0.7.0';
 /** The Story Kit the player's game runs, from an index's stamp ("…|runtime 0.1.0|index 9"); '' when it doesn't say. */
 export const stampKit = (stamp: string | undefined) => /\|runtime (\d+\.\d+\.\d+)/.exec(stamp ?? '')?.[1] ?? '';
 /** The game's Story Kit when it is older than this editor's, so the writer should update it; '' otherwise. */
@@ -81,6 +81,8 @@ export const KIT_FEATURES: KitFeature[] = [
   // Runtime 0.6.3 (ConversationEdits): an added scene may wait on a rule, and "$next" beside "$to" is where the line went.
   { version: '0.6.3', what: 'scenes, or lines that go on somewhere else, that play only while a rule holds, in the game’s conversations',
     uses: (_mod, out) => !!out.uses?.includes(WAY_ON_USE) },
+  // Runtime 0.7.0 (ConversationEdits.Move): the "move" op.
+  { version: '0.7.0', what: 'moved lines and answers of the game’s conversations', uses: (_mod, out) => !!out.uses?.includes(MOVE_USE) },
 ];
 
 /**

@@ -99,10 +99,11 @@ with sync_playwright() as p:
         handle = handle or 'writing' in (s.get_attribute('class') or '')   # its text is for the cursor
         bx = s.bounding_box(); x = bx['x'] + (20 if handle else 70 if WIDTH < 700 else 300); y = bx['y'] + min(12, bx['height'] / 2)
         pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x, y + 9, steps=3)
-        for _ in range(60):   # a place out of sight: held at the edge until the page has scrolled to it
+        for _ in range(250):   # a place out of sight: held at the edge until the page has scrolled to it
             at = spot(to, where)
             if 110 < at < 690: break
             pg.mouse.move(x, 720 if at >= 690 else 80); pg.wait_for_timeout(40)
+        pg.mouse.move(x, 400); pg.wait_for_timeout(60)   # (off the edge: the page stands still)
         pg.mouse.move(x + dx, spot(to, where), steps=8); pg.wait_for_timeout(120)
         if name: shot(name)
         seen = pg.locator('main .line').count()
@@ -139,6 +140,16 @@ with sync_playwright() as p:
     ok(pg.locator('main .chip').count() == 0, 'selecting text in a line doesn’t drag it'); pg.mouse.up()
     dragto(b_, a, 'above', handle=True); until([b_, a, 'NEW1.', C2] + T[4:], 'a line being written moves by its handle')
     pg.keyboard.press('Escape')
+    # an "Otherwise" with nothing in it: hidden until a step is dragged, then a place like any other
+    dragto('NO.', b_, 'above', dx=OUT); pg.keyboard.press('Escape'); select(a); pg.keyboard.press('Escape')
+    E = [x if x[0] != 'if' else ['if', x[1], []] for x in T[4:]]
+    until(['NO.', b_, a, 'NEW1.', C2] + E, 'the last step of “Otherwise” goes out'); ok(pg.locator('main .lab').count() == 0, 'its label goes too')
+    s = line('NEW2.'); pg.evaluate("t => scrollBy(0, document.querySelector(`main [data-row='${t}']`).getBoundingClientRect().top - 330)", ids()['NEW2.']); pg.wait_for_timeout(80)
+    bx = s.bounding_box(); x = bx['x'] + (70 if WIDTH < 700 else 300); pg.mouse.move(x, bx['y'] + 10); pg.mouse.down(); pg.mouse.move(x, bx['y'] + 20, steps=3); pg.wait_for_timeout(150)
+    lab = pg.locator('main .lab.slot').bounding_box(); pg.mouse.move(x, lab['y'] + lab['height'] / 2, steps=6); pg.wait_for_timeout(120); shot('otherwise')
+    ok('Otherwise' in pg.locator('main .chip').inner_text(), 'the pointer says “Otherwise”'); pg.mouse.up(); pg.wait_for_timeout(250)
+    until(['NO.', b_, a, 'NEW1.', C2] + [['if', E[1][1], ['NEW2.']] if x[0] == 'if' else x for x in E if x != 'NEW2.'], 'a step goes into the empty “Otherwise”')
+    undo(); undo(); until([b_, a, 'NEW1.', C2] + T[4:], 'and back')
     # the page scrolls along at its edge
     pg.set_viewport_size({'width': WIDTH, 'height': 420}); pg.evaluate('scrollTo(0, 0)'); s = line(b_); s.scroll_into_view_if_needed(); pg.wait_for_timeout(200)
     bx = s.bounding_box(); y0 = pg.evaluate('scrollY'); pg.mouse.move(bx['x'] + 20, bx['y'] + 12); pg.mouse.down(); pg.mouse.move(bx['x'] + 20, 400, steps=6); pg.wait_for_timeout(700)

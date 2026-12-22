@@ -1018,6 +1018,22 @@ if (needIndex('Edits to the game’s own content, on a small made-up dialogue in
       const c2 = compile(m, ix, dxf), ids = c2.files._ConversationEdits.items.map((o: any) => o.id);
       ok(c2.errors.length === 0 && ids.join() === `${first.key}_2/1,${first.key}/1`, `lines added ${extra.op} a line another item takes out go out first: ` + ids.join() + c2.errors.join(' / '));
     }
+    // A moved line (Story Kit 0.7.0) takes what is added at it along, whichever edit was made first; with "only while",
+    // it is at its new place while the rule holds and at its own while it doesn't.
+    const mv = at('move', 'L3', { id: 'mv', target: 'L1', targetExpect: nodeOf('L1').f });
+    for (const es of [[added('after', 'Extra.'), mv], [mv, added('after', 'Extra.')]]) {
+      const m = played(es);
+      ok(m.c.errors.length === 0 && m.said.join('|') === 'Hello|Good|Extra.|Question?|Yes|Bye', 'a line moved up plays there, with the line added after it: ' + m.said.join('|') + m.c.errors.join(' / '));
+    }
+    for (const [met, want] of [[true, 'Hello|Good|Question?|Yes|Bye'], [false, 'Hello|Question?|Yes|Good|Bye']] as const) {
+      const m = editMod([mv]); (m.items.find(i => i.type === 'convedit') as any).only = 'TestMod.Met == true';
+      const c3 = compile(m, ix, dxf), pv = new GamePreview(structuredClone(c3.graphs['edit:EditTest_Conv']), mod.variables, id => id, { 'TestMod.Met': met });
+      const st: any[] = []; for (let i = 0; i < 12; i++) { const got = pv.advance(); st.push(...got); const q = got.find((x: any) => x.k === 'choices') as any; if (q) st.push(...pv.choose(q.options[0].id)); }
+      const said = st.filter(x => x.k === 'line').map((x: any) => x.text).join('|');
+      ok(c3.errors.length === 0 && said === want, `moved only while a rule holds (${met}): ${said} ${c3.errors.join(' / ')}`);
+    }
+    ok(compile(editMod([mv]), ix, dxf).manifest.requiresKit === '0.7.0', 'a mod that moves a line needs Story Kit 0.7.0');
+    ok(compile(editMod([at('move', 'L3', { id: 'mv' })]), ix, dxf).errors.some(e => e.includes('no place is picked')), 'a move with no place is reported');
     const words = at('text', 'L3', { id: 'w', text: 'New words.', rule: 'TestMod.Met == true' });
     const w = played([words, added('after', 'Extra.')], { 'TestMod.Met': true });
     ok(w.said.join('|').includes('New words.|Extra.'), 'lines added after new words with a rule play after them: ' + JSON.stringify(w.said));
