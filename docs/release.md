@@ -63,6 +63,9 @@ README's. Docs, tests and the editor's UI don't move them, so recording results 
 
 ## Before every release
 
+- **GitHub sends players to Nexus.** The install steps live only on the Nexus pages; the zips on GitHub are mirrors. Leave
+  install and "extract this zip" steps out of the release notes, and run `release/github-notes.py` after publishing a
+  release: it puts the Nexus link at the top of the newest one and marks the others as older versions.
 - **Updates are extract-over.** Players update by extracting the new kit zip over the old one (README-kit.txt,
   "Updating"; the editor's Set up notice). Files are replaced, never removed. So never rename or remove a file in
   `KitLoader/Mods`: KitLoader loads every top-level `*.dll` there, and the old one would keep loading beside the new.

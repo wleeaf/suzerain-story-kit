@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wleeaf/suzerain-story-kit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/wleeaf/suzerain-story-kit?label=release&color=1f6f62"></a>
+  <a href="https://www.nexusmods.com/suzerain/mods/22?tab=files"><img alt="Latest release" src="https://img.shields.io/github/v/release/wleeaf/suzerain-story-kit?label=release&color=1f6f62"></a>
   <a href="https://www.nexusmods.com/suzerain/mods/22"><img alt="Nexus Mods" src="https://img.shields.io/badge/Nexus%20Mods-download-d98f40"></a>
   <img alt="Suzerain 4.0" src="https://img.shields.io/badge/Suzerain-4.0-3d4a3e">
   <img alt="Windows, Linux, Steam Deck" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20Steam%20Deck-555">
