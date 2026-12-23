@@ -11,12 +11,14 @@ var glb = Glb.Read(File.ReadAllBytes(args[0])); var stage = new Stage(glb); doub
 var game = new FakeGame(); KitCore.Game = game; KitCore.RuntimeError = e => { Console.WriteLine("ERROR " + e); Environment.ExitCode = 1; }; Drive.Before(game.Vars);
 var log = new ModLog((l, s) => { if (l == 2 || Environment.GetEnvironmentVariable("VERBOSE") == "1") Console.WriteLine($"{l} {s}"); if (l == 2) Environment.ExitCode = 1; });
 var owner = new Owner(new ModInfo("test", "Test", "1", AppContext.BaseDirectory), log); KitCore.Owners[typeof(Drive).Assembly] = owner; MainThread.Attach(null);
-var code = (StoryCode)Activator.CreateInstance(typeof(Drive).Assembly.GetTypes().First(t => typeof(StoryCode).IsAssignableFrom(t) && !t.IsAbstract)); KitCore.Guard(owner, "Start", code.Start, true);
+var code = (StoryCode)Activator.CreateInstance(typeof(Drive).Assembly.GetTypes().First(t => typeof(StoryCode).IsAssignableFrom(t) && !t.IsAbstract)); typeof(StoryCode).GetProperty("Log").SetValue(code, log); KitCore.Guard(owner, "Start", code.Start, true);
 var worst = new Dictionary<string, (double mm, double at, string doing, int frames)>(); var tell = Environment.GetEnvironmentVariable("TELL") == "1"; stage.Told = s => { if (tell) Console.WriteLine($"  {stage.Now,6:0.0}  {s}"); }; stage.Lasts = Drive.Lasts;
 var scene = Scenes.Open(stage, args[1]); var snaps = Environment.GetEnvironmentVariable("SNAP"); var snap = new Dictionary<string, List<(string, Vector3[], int[])>>(); var rounds = new Dictionary<Glb.Model, Round>(); int step = 0; var bent = new Dictionary<string, (double b, double at, string doing)>(); var began = DateTime.UtcNow;
+var film = (Environment.GetEnvironmentVariable("FILM") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var f0, var f1, var fs] ? Enumerable.Range(0, 200).Select(i => double.Parse(f0) + i * double.Parse(fs)).TakeWhile(t => t <= double.Parse(f1)).ToList() : new();
 while (stage.Open && stage.Now < Drive.Seconds)
 {
     MainThread.Pump(); if (Drive.Busy(code)) { Thread.Sleep(1); continue; }
+    if (snaps != null && film.Count > 0 && stage.Now >= film[0]) { Directory.CreateDirectory(snaps); Write(Path.Combine(snaps, FormattableString.Invariant($"film-{film[0]:000.00}.obj")), Film()); film.RemoveAt(0); }
     stage.Step(1 / 60.0); KitCore.Guard(owner, "Drive", () => Drive.Tick(code, scene, stage)); if (step++ % 3 == 0) { Look(); foreach (var (who, b) in stage.Wrists()) { var doing = stage.Last.GetValueOrDefault(who) ?? who; if (b > bent.GetValueOrDefault(doing).b) bent[doing] = (b, stage.Now, who); } }
 }
 Console.WriteLine($"{stage.Now:0} s of the scene in {(DateTime.UtcNow - began).TotalSeconds:0} s; it ended: {stage.Ended ?? "no"}"); int bad = 0;
@@ -29,6 +31,12 @@ if (bad > 0) Environment.ExitCode = 1; return Environment.ExitCode;
 List<(string, Vector3[], int[])> Picture(List<(string name, Stage.Thing of, Vector3[] pts)> movers, Stage.Thing at)
 {
     var all = new List<(string, Vector3[], int[])> { ("at", new[] { at.Pos }, Array.Empty<int>()) }; foreach (var m in movers) if (m.of.Skin != null) { all.Add((m.name, m.pts, m.of.Model.Parts[all.Count(x => x.Item1 == m.name)].Triangles)); }
+    foreach (var t in stage.Things) if (t.Seen && t.Model != null && t.Skin == null && t.Name is not ("floor" or "rug")) foreach (var p in t.Model.Parts) all.Add((t.Name, p.Points.Select(t.Out).ToArray(), p.Triangles)); return all;
+}
+/// <summary>FILM="from to step": the whole scene at those times, into the folder SNAP.</summary>
+List<(string, Vector3[], int[])> Film()
+{
+    var all = new List<(string, Vector3[], int[])>(); foreach (var g in stage.Bent().GroupBy(b => b.of)) { int i = 0; foreach (var b in g) all.Add((b.of.Name, b.points, b.of.Model.Parts[i++].Triangles)); }
     foreach (var t in stage.Things) if (t.Seen && t.Model != null && t.Skin == null && t.Name is not ("floor" or "rug")) foreach (var p in t.Model.Parts) all.Add((t.Name, p.Points.Select(t.Out).ToArray(), p.Triangles)); return all;
 }
 void Write(string file, List<(string name, Vector3[] pts, int[] tri)> all)

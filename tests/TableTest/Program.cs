@@ -176,7 +176,7 @@ sealed class FakeView : ISceneView
     public void Move(int id, Spot to, double s, double l, Action done) => _due.Enqueue(() => { _o[id].At = to; done(); });
     public readonly List<string> Poses = new(), Told = new(); readonly Dictionary<int, (int of, Spot by)> _with = new();
     public bool Pose(string m, double s, double at, Action done) { Poses.Add(m); _due.Enqueue(done); return true; }
-    public void Reach(int id, Spot to, double s, double lift, double? turn, Action done) => _due.Enqueue(() => { _o[id].At = to; foreach (var (k, w) in _with) if (w.of == id) { _o[k].At = to + w.by; if (lift > .06) Told.Add("over"); } done(); });
+    public void Reach(int id, Spot to, double s, double lift, double? turn, double aside, Action done) => _due.Enqueue(() => { _o[id].At = to; foreach (var (k, w) in _with) if (w.of == id) { _o[k].At = to + w.by; if (lift > .06) Told.Add("over"); } done(); });
     public void Follow(int id, int other, bool upright) { _with.Remove(id); if (other >= 0) { _with[id] = (other, _o[id].At - _o[other].At); Told.Add(_o[id].Name); } }
     public double Height(int id) => .05;
     public bool Play(string m, Action done) => false; public void After(double s, Action done) => _due.Enqueue(done);

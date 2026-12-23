@@ -1150,17 +1150,21 @@ static class SelfTest
         }
         Case("3D scenes: an arm reaches");
         {
-            var q = System.Numerics.Quaternion.CreateFromYawPitchRoll(.3f, .7f, -.4f); System.Numerics.Vector3 s = new(.2f, .5f, .6f), e = new(.25f, .25f, .45f), w = new(.15f, .15f, .2f); var limb = new Limb(s, e, w, q, q); float up = (e - s).Length(), low = (w - e).Length();
+            var q = System.Numerics.Quaternion.CreateFromYawPitchRoll(.3f, .7f, -.4f); System.Numerics.Vector3 s = new(.2f, .5f, .6f), e = new(.25f, .25f, .45f), w = new(.2f, .35f, .2f); var limb = new Limb(s, e, w, q, q); float up = (e - s).Length(), low = (w - e).Length();
             var made = limb.To(w); Ok(Near(made.Elbow, e.X, e.Y, e.Z) && Math.Abs(System.Numerics.Quaternion.Dot(made.Upper, q)) > .9999f && Math.Abs(System.Numerics.Quaternion.Dot(made.Lower, q)) > .9999f, $"as it was made when the hand is where it was made: {made}");
-            var chance = new Random(5); bool holds = true, turns = true; float leant = 0;
+            var chance = new Random(5); bool holds = true, turns = true; float leant = 0, longest = 0;
             for (int i = 0; i < 400; i++)
             {
                 var to = new System.Numerics.Vector3((float)chance.NextDouble() - .5f, (float)chance.NextDouble() * .5f, (float)chance.NextDouble() * 1.2f - .7f); var b = limb.To(to);
-                holds &= Math.Abs((b.Elbow - b.Shoulder).Length() - up) < 1e-3f && Math.Abs((to - b.Elbow).Length() - low) < 1e-3f; leant = Math.Max(leant, (b.Shoulder - s).Length());
+                holds &= Math.Abs((b.Elbow - b.Shoulder).Length() - up) < 1e-3f && Math.Abs((to - b.Elbow).Length() - low) < 1e-3f; leant = Math.Max(leant, (b.Shoulder - s).Length()); longest = Math.Max(longest, (to - b.Shoulder).Length() / (up + low));
                 // the bone's own direction, as made, is where the turn takes it
                 var back = System.Numerics.Quaternion.Inverse(q); turns &= (System.Numerics.Vector3.Transform(System.Numerics.Vector3.Transform(e - s, back), b.Upper) - (b.Elbow - b.Shoulder)).Length() < 1e-3f && (System.Numerics.Vector3.Transform(System.Numerics.Vector3.Transform(w - e, back), b.Lower) - (to - b.Elbow)).Length() < 1e-3f;
             }
-            Ok(holds, "the bones keep their length wherever it reaches"); Ok(turns, "and are turned along it"); Ok(leant > .2f && limb.To(new(.2f, .3f, .3f)).Shoulder == s, "it leans only for what is too far");
+            Ok(holds, "the bones keep their length wherever it reaches"); Ok(turns, "and are turned along it"); Ok(leant > .2f && limb.To(new(.2f, .3f, .4f)).Shoulder == s, "it leans only for what is far");
+            Ok(longest is > .8f and < .9f, $"the elbow is never straight: at most {longest:0.00} of its length");
+            var over = new Limb(new(0, .42f, 0), new(-.1f, .2f, -.12f), new(0, .15f, -.36f), q, q); bool clear = true, steady = true; System.Numerics.Vector3? last = null;
+            for (int i = 0; i <= 200; i++) { var to = new System.Numerics.Vector3(-.2f + i * .002f, .12f, -.3f - i * .0025f); var b = over.To(to); clear &= b.Elbow.Y > to.Y - .01f; steady &= last is not { } l || (l - b.Elbow).Length() < .02f; last = b.Elbow; }
+            Ok(clear, "reaching down over a table, the elbow stays over the hand"); Ok(steady, "and doesn't jump on the way"); Ok(over.To(new(0, .5f, -.25f)).Elbow.Y < .4f, "for a hand held up it hangs");
             // whoever it belongs to walks round the table: the same reach, seen from the other side
             var about = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, 2.1f); var o = new Limb.Owner(new(.2f, 0, .6f), q, new(-.7f, .1f, .3f), about * q); var target = new System.Numerics.Vector3(.1f, .2f, .1f);
             var here = limb.To(target); var there = limb.To(o.Out(target), o); Ok((there.Elbow - o.Out(here.Elbow)).Length() < 1e-4f && (there.Shoulder - o.Out(here.Shoulder)).Length() < 1e-4f && (o.Back(o.Out(target)) - target).Length() < 1e-5f && Math.Abs(System.Numerics.Quaternion.Dot(there.Lower, about * here.Lower)) > .9999f, $"it goes along with its owner: {there}");

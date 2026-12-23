@@ -76,10 +76,10 @@ sealed class Stage : ISceneView
     public int Disc(Spot at, double r, string c, double h) { Things.Add(new Thing { Id = Things.Count, Name = "", P = In(at) }); return Things.Count - 1; }
     public void Remove(int id) { var t = Things[id]; Halt(t); foreach (var x in Things) if (x.Is(t)) x.Gone = true; }
     public void Move(int id, Spot to, double s, double lift, Action done) { var t = Things[id]; if (t.Gone) { done(); return; } Halt(t); _following.RemoveAll(f => f.What == t); _going.Add(new Going { What = t, From = t.Pos, To = In(to), Since = Now, Time = (float)s, Lift = (float)lift, Done = done }); }
-    public void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done)
+    public void Reach(int id, Spot to, double seconds, double lift, double? turn, double aside, Action done)
     {
         var t = Things[id]; var a = ArmOf(t); var from = t.Pos; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
-        a.Grip = t; a.At = from; var at = In(to); var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way); double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.X - s.X, at.Z - s.Z) - Angle(made.X, made.Z), 360);
+        a.Grip = t; a.At = from; var at = In(to); var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way); double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.X - s.X, at.Z - s.Z) - Angle(made.X, made.Z), 360); by += aside;
         _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done });
     }
     public bool Play(string m, Action done) => false;

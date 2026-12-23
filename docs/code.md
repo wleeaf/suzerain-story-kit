@@ -249,6 +249,15 @@ holds `taken`, for you to `Put` somewhere. It needs `Second` (an object of the w
 a movement of the bone `Second` belongs to, what it took is turned away into the palm meanwhile. A `Table` captures like that
 as soon as its hand can (`CanExchange`).
 
+A hand that lies dead still looks like a prop. `Stirs` names movements of single parts, a finger each, from how it lies (their
+start) to as far as it stirs (their end): while the hand rests, each goes a little way along its own and back, now and then
+farther, and the whole hand breathes and shifts a few millimetres. `hand.Still()` stops that for movements of your own, and
+`hand.Back()` lets it live again.
+
+Lights: a point light's shadows cost as much as six spots', so everybody's get coarser. Give a light that only fills the dark
+the custom property `shadows` = 0 in Blender (and tick *Custom Properties* in the export). A few spots close together, each
+with a part of the light, make shadows whose edges get softer the farther they fall.
+
 A hand should lie on the table, not in it, and that is hard to see from one side. `tests/SceneTest` plays your scene's code
 on your file without the game and lists what goes into what, how deep and when; its `Program.cs` says how to run it.
 

@@ -13,7 +13,7 @@ namespace ModKit.Runtime;
 /// </summary>
 public sealed class Glb
 {
-    public sealed class Node { public string Name; public int Parent = -1, Model = -1, Light = -1, Camera = -1, Skin = -1; public Vector3 At, Scale = Vector3.One; public Quaternion Turn = Quaternion.Identity; }
+    public sealed class Node { public string Name; public int Parent = -1, Model = -1, Light = -1, Camera = -1, Skin = -1; public bool Shadows = true; public Vector3 At, Scale = Vector3.One; public Quaternion Turn = Quaternion.Identity; }
     public sealed class Part
     {
         public Vector3[] Points, Normals; public Vector2[] Uv; public Vector4[] Tangents; public int[] Triangles; public int Material = -1;
@@ -283,6 +283,7 @@ public sealed class Glb
         foreach (var x in nodes)
         {
             var o = new Node { Name = Text(x, "name") ?? "object " + Nodes.Count, Model = Int(x, "mesh"), Camera = Int(x, "camera"), Light = Ext(x, "KHR_lights_punctual") is { } l ? Int(l, "light") : -1 };
+            if (x.TryGetProperty("extras", out var more) && more.ValueKind == JsonValueKind.Object && more.TryGetProperty("shadows", out var sh)) o.Shadows = !(sh.ValueKind == JsonValueKind.False || sh.ValueKind == JsonValueKind.Number && sh.GetDouble() == 0);   // a light with the custom property "shadows" = 0 casts none
             if (Nums(x, "matrix") is { } m)
             {
                 var mx = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);

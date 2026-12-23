@@ -231,7 +231,7 @@ sealed class Scene3DStage : ISceneView
         if (urp != null)
         {
             float far = 0; foreach (var s in _things.SelectMany(t => t.Shapes)) far = Math.Max(far, (s.Draw.bounds.center - _cam.transform.position).magnitude + s.Draw.bounds.extents.magnitude);
-            _shadowsWere = urp.shadowDistance; urp.shadowDistance = Math.Clamp(far, 3, 60);
+            _shadowsWere = urp.shadowDistance; urp.shadowDistance = Math.Clamp(far, 3, 60); Finer(urp);
         }
         KeepGameLightsOut(); Size();
         _open = true; Do(_spec.Start);
@@ -250,7 +250,7 @@ sealed class Scene3DStage : ISceneView
     Shown Shape(Thing o, Glb.Part p, Mesh mesh, Material mat, Glb.Material of)
     {
         var g = new GameObject(o.Name) { layer = Layer }; g.transform.SetParent(o.At, false); g.AddComponent<MeshFilter>().sharedMesh = mesh;
-        var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = of.Alpha == Glb.Alpha.Blend ? ShadowCastingMode.Off : ShadowCastingMode.On; r.receiveShadows = true;
+        var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = of.Alpha == Glb.Alpha.Blend ? ShadowCastingMode.Off : ShadowCastingMode.TwoSided; r.receiveShadows = true;
         var s = new Shown { Part = p, At = g.transform, Draw = r, Mat = mat, Of = of }; o.Shapes.Add(s); return s;
     }
 
@@ -298,7 +298,7 @@ sealed class Scene3DStage : ISceneView
         float watts = l.Power / 683f; u.intensity = (l.Kind == Glb.LightKind.Sun ? l.Power / MathF.PI : watts / MathF.PI) * (float)_spec.Brightness;
         u.range = l.Range > 0 ? l.Range : Math.Clamp((float)Math.Sqrt(u.intensity / 0.002f), 1, 100);
         if (l.Kind == Glb.LightKind.Spot) { u.spotAngle = Math.Min(l.Outer, 179); u.innerSpotAngle = Math.Min(l.Inner, u.spotAngle); }
-        u.cullingMask = 1 << Layer; u.shadows = LightShadows.Soft; u.shadowStrength = 1; u.shadowBias = 0.02f; u.shadowNormalBias = 0.3f; u.shadowNearPlane = 0.02f;
+        u.cullingMask = 1 << Layer; u.shadows = _glb.Nodes[node].Shadows ? LightShadows.Soft : LightShadows.None; u.shadowStrength = 1; u.shadowBias = 0.02f; u.shadowNormalBias = 0.3f; u.shadowNearPlane = 0.02f;
     }
 
     void See(Glb.Camera c, int node)
@@ -318,6 +318,20 @@ sealed class Scene3DStage : ISceneView
         float shape = (float)w / h, k = _lens.Shape > 0 && shape < _lens.Shape ? _lens.Shape / shape : 1;
         if (_lens.Flat) _cam.orthographicSize = _lens.Height * k; else _cam.fieldOfView = (float)(2 * Math.Atan(Math.Tan(_lens.Height * Math.PI / 360) * k) * 180 / Math.PI);
     }
+
+    /// <summary>The game draws few shadows, coarsely: a table seen from close by needs finer ones, and room for more lights.</summary>
+    void Finer(UniversalRenderPipelineAsset urp)
+    {
+        try
+        {
+            _shadowsGame = (urp.m_AdditionalLightsShadowmapResolution, urp.m_AdditionalLightsShadowResolutionTierHigh, urp.m_AdditionalLightsPerObjectLimit, urp.m_SoftShadowQuality);
+            int maps = _glb.Nodes.Where(n => n.Light >= 0 && n.Shadows).Sum(n => _glb.Lights[n.Light].Kind switch { Glb.LightKind.Point => 6, Glb.LightKind.Spot => 1, _ => 0 });
+            urp.m_AdditionalLightsShadowmapResolution = (UnityEngine.Rendering.Universal.ShadowResolution)4096; urp.m_AdditionalLightsShadowResolutionTierHigh = maps <= 4 ? 2048 : maps <= 16 ? 1024 : 512; urp.m_AdditionalLightsPerObjectLimit = 8; urp.m_SoftShadowQuality = SoftShadowQuality.High;
+            Plugin.Log.Msg($"3D scene {Name}: shadows in a map of 4096 (the game's: {(int)_shadowsGame.Value.atlas}), {urp.m_AdditionalLightsShadowResolutionTierHigh} each (the game's: {_shadowsGame.Value.each}), up to 8 lights (the game's: {_shadowsGame.Value.lights}), softness {_shadowsGame.Value.soft} -> High.");
+        }
+        catch (Exception e) { Plugin.Log.Msg($"3D scene {Name}: the shadows stay as the game has them ({e.Message})."); }
+    }
+    (UnityEngine.Rendering.Universal.ShadowResolution atlas, int each, int lights, SoftShadowQuality soft)? _shadowsGame;
 
     void KeepGameLightsOut()
     {
@@ -539,12 +553,12 @@ sealed class Scene3DStage : ISceneView
     public void Bright(int id, bool on) { T(id).Kept = on; Light(T(id)); }
     public void Remove(int id) { var t = T(id); if (t.Gone) return; Halt(t); foreach (var x in _things) if (x != t && x.Is(t)) { Halt(x); x.Gone = true; } t.Gone = true; if (_over != null && _over.Gone) _over = null; UnityEngine.Object.Destroy(t.At.gameObject); }
     public void Move(int id, Spot to, double seconds, double lift, Action done) { var t = T(id); if (t.Gone) { done(); return; } Halt(t); _following.RemoveAll(f => f.What == t); _going.Add(new Going { What = t, From = t.At.position, To = In(to), Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done }); }
-    public void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done)
+    public void Reach(int id, Spot to, double seconds, double lift, double? turn, double aside, Action done)
     {
         var t = T(id); if (t.Gone) { done(); return; } var a = ArmOf(t); var from = t.At.position - Away; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
         a.Grip = t; a.At = from; var at = In(to) - Away; var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way);
         // Left to itself the hand points partly the way the arm does.
-        double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(made.X, made.Z), 360);
+        double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(made.X, made.Z), 360); by += aside;
         _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done });
     }
 
@@ -699,7 +713,10 @@ sealed class Scene3DStage : ISceneView
         if (_gone) return; _gone = true; _build = null; Scenes.Gone(_code); MusicBack();
         foreach (var l in _dimmed) if (l != null) l.enabled = true;
         if (_set) { RenderSettings.ambientMode = _was.mode; RenderSettings.ambientLight = _was.light; RenderSettings.fog = _was.fog; RenderSettings.reflectionIntensity = _was.reflections; }
-        if (_shadowsWere >= 0 && GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>() is { } urp) urp.shadowDistance = _shadowsWere;
+        if (_shadowsWere >= 0 && GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>() is { } urp)
+        {
+            urp.shadowDistance = _shadowsWere; if (_shadowsGame is { } g) { urp.m_AdditionalLightsShadowmapResolution = g.atlas; urp.m_AdditionalLightsShadowResolutionTierHigh = g.each; urp.m_AdditionalLightsPerObjectLimit = g.lights; urp.m_SoftShadowQuality = g.soft; _shadowsGame = null; }
+        }
         if (_cam != null) _cam.targetTexture = null; if (_picture != null) { _picture.Release(); UnityEngine.Object.Destroy(_picture); }
         UnityEngine.Object.Destroy(_root); UnityEngine.Object.Destroy(_screen);
         foreach (var o in _made) if (o != null) UnityEngine.Object.Destroy(o);

@@ -194,7 +194,9 @@ public sealed class SceneObject
     /// <param name="lift">How high it goes on the way: up first, then over, then down.</param>
     /// <param name="turn">How the hand is turned around the upright axis, in degrees from how it was made (and its owner turned); left out, it
     /// points partly the way the arm does.</param>
-    public Task Reach(Spot place, double seconds, double lift = 0, double? turn = null) => Here ? _scene.Wait(done => _view.Reach(_id, place, seconds, lift, turn, done)) : new TaskCompletionSource<bool>().Task;
+    public Task Reach(Spot place, double seconds, double lift = 0, double? turn = null) => Reach(place, seconds, lift, turn, 0);
+    /// <param name="aside">Added to how it would be turned.</param>
+    internal Task Reach(Spot place, double seconds, double lift, double? turn, double aside) => Here ? _scene.Wait(done => _view.Reach(_id, place, seconds, lift, turn, aside, done)) : new TaskCompletionSource<bool>().Task;
 
     /// <summary>Goes along with another object from now on, as if held by it; null lets it go. Putting or moving it
     /// somewhere lets go too.</summary>
@@ -244,6 +246,10 @@ public sealed class Hand
     /// <summary>How far the fingers close on a thing, for a <see cref="Closed"/> that is a movement from open (0) to closed (1):
     /// less for what is wide. Null: all the way.</summary>
     public Func<SceneObject, double> Closes;
+    /// <summary>What keeps it alive while it rests: movements of single parts, a finger each, from how it lies (0) to as far as
+    /// it stirs (1). Each goes a little way along its movement and back, at its own pace, and the whole hand breathes and
+    /// shifts a little. None: it lies still.</summary>
+    public IReadOnlyList<string> Stirs = Array.Empty<string>();
     /// <summary>What it holds, or null.</summary>
     public SceneObject Holds { get; private set; }
     /// <summary>The object it holds things with, for reaches of your own.</summary>
@@ -260,12 +266,39 @@ public sealed class Hand
     /// <param name="lift">How high it goes on the way: over what stands about.</param>
     public void Back(bool now = false, double lift = .03)
     {
-        int mine = ++_doing; if (now) { Fingers(Resting, 0); _ = _grip.Reach(Rest, 0, 0, RestTurn); return; }
+        int mine = ++_doing; if (now) { Fingers(Resting, 0); _ = _grip.Reach(Rest, 0, 0, RestTurn); Stir(mine); return; }
         double time = Time(Rest, .5) + lift; _ = _grip.Reach(Rest, time, lift, RestTurn); Lie();
         // The fingers spread only once they are clear of what they let go of.
-        async void Lie() { await _scene.Wait(time * .5); if (_doing == mine) Fingers(Resting, time * .5 * Speed); }
+        async void Lie() { await _scene.Wait(time * .5); if (_doing != mine) return; Fingers(Resting, time * .5 * Speed); await _scene.Wait(time * .5 + .1); if (_doing == mine) Stir(mine); }
     }
-    int _doing;
+    int _doing; static readonly Random _any = new();
+
+    /// <summary>Stops stirring, for movements of your own; <see cref="Back"/> lets it live again.</summary>
+    public void Still() => _doing++;
+
+    void Stir(int mine)
+    {
+        if (Stirs.Count == 0) return; double Any(double from, double to) => from + _any.NextDouble() * (to - from);
+        foreach (var part in Stirs) Part(part); Whole();
+        // Mostly a little, the tip still where it lies; now and then a finger lifts.
+        async void Part(string part)
+        {
+            await _scene.Wait(Any(0, 2));
+            while (_doing == mine && _scene.IsOpen)
+            {
+                double k = _any.NextDouble(), to = k < .62 ? Any(0, .3) : k < .88 ? Any(.3, .6) : Any(.65, 1), time = to > .62 ? Any(.22, .4) : Any(.5, 1.5); _ = _scene.Pose(part, time, to); await _scene.Wait(time + (to > .62 ? Any(0, .15) : Any(.1, 1.6)));
+            }
+        }
+        async void Whole()
+        {
+            double x = 0, y = 0, turn = 0, settles = Any(6, 14); bool up = false; await _scene.Wait(Any(.1, .6));
+            while (_doing == mine && _scene.IsOpen)
+            {
+                double time = Any(1.5, 2.2); if ((settles -= time) < 0) { settles = Any(9, 22); x = Any(-.010, .010); y = Any(-.008, .008); turn = Any(-5, 5); time = Any(.5, .9); }
+                up = !up; _ = _grip.Reach(Rest + new Spot(x + Any(-.0012, .0012), y + Any(-.0012, .0012), up ? Any(.0008, .0018) : 0), time, 0, RestTurn, turn + Any(-.6, .6)); await _scene.Wait(time);
+            }
+        }
+    }
 
     /// <summary>Reaches for a thing and closes on it.</summary>
     /// <param name="at">Where to hold it, from its origin; null: just under its top.</param>
@@ -279,11 +312,11 @@ public sealed class Hand
 
     /// <summary>Touches a thing where it stands and shifts it to a place close by, along the table, without picking it up.</summary>
     /// <param name="turned">How it is turned afterwards; null: as it was.</param>
-    /// <param name="lift">How high the hand goes on its way there, over what stands between.</param>
+    /// <param name="lift">How high the hand goes on its way there, over what stands between; from farther off it goes higher.</param>
     public async Task Nudge(SceneObject thing, Spot place, double? turned = null, double lift = .03)
     {
         _doing++; var to = thing.Place + new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5));
-        Fingers(Open, .2); await _grip.Reach(to, Math.Clamp(.16 + _grip.Place.To(to) * 1.1, .2, .7) / Speed, lift); Close(thing, .08); await _scene.Wait(.07 / Speed); Did?.Invoke(thing, HandDid.Shifted);
+        Fingers(Open, .2); await _grip.Reach(to, Math.Clamp(.16 + _grip.Place.To(to) * 1.1, .2, .7) / Speed, Math.Max(lift, _grip.Place.To(to) * .22)); Close(thing, .08); await _scene.Wait(.07 / Speed); Did?.Invoke(thing, HandDid.Shifted);
         const int steps = 4; double from = thing.Turn, by = Math.IEEERemainder((turned ?? from) - from, 360); var was = thing.Place; _ = _grip.Reach(_grip.Place + (place - was), .14 / Speed);
         for (int i = 1; i <= steps; i++) { thing.Place = was + new Spot((place.X - was.X) * i / steps, (place.Y - was.Y) * i / steps, (place.Z - was.Z) * i / steps); if (by != 0) thing.Turn = from + by * i / steps; await _scene.Wait(.14 / steps / Speed); }
         thing.Place = place; if (turned is { } t) thing.Turn = t; Fingers(Open, .08); await _scene.Wait(.05 / Speed);
@@ -371,7 +404,7 @@ internal interface ISceneView
     void Move(int id, Spot to, double seconds, double lift, Action done);
     bool Play(string movement, Action done);
     bool Pose(string movement, double seconds, double at, Action done);
-    void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done);
+    void Reach(int id, Spot to, double seconds, double lift, double? turn, double aside, Action done);
     void Follow(int id, int other, bool upright);
     double Height(int id);
     void After(double seconds, Action done);

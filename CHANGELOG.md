@@ -27,6 +27,9 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   straightened by hand. Chess and draughts are ready to copy (`parts/`).
 - **One hand, two things**: a hand can take a thing with its other fingers and put what it holds in its place
   (`hand.Exchange`). A board game's captures use it by themselves when the hand can.
+- **Hands are alive**: a resting hand's fingers stir and the hand breathes and shifts a little (`hand.Stirs`). Arms never
+  lock straight: the farther a hand reaches, the more the body leans along, and the elbow stays clear of the table.
+- **Finer shadows** in 3D scenes than the game's own; a light with the custom property `shadows` = 0 casts none.
 - **Hands can be heard**: `hand.Did` tells your code when a hand took, put down or touched something, so that it can sound.
 - **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
   the scene ends.
