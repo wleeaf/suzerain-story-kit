@@ -6,16 +6,18 @@ namespace ModKit.Runtime;
 public sealed class SceneAct { public string Kind, Value; public object To; }
 /// <summary>What clicking an object does: the first click the first turn, the next click the next one. After the last
 /// turn: "repeat" it (the default), "cycle" back to the first, or "stop" being clickable.</summary>
-public sealed class SceneClick { public string Object, Label, Then = "repeat"; public List<List<SceneAct>> Turns = new(); }
+public sealed class SceneRule { public string Object, Label, Then = "repeat"; public List<List<SceneAct>> Turns = new(); }
 /// <summary>A 3D scene a conversation can play: a .glb file, and what its objects do.</summary>
 public sealed class Scene3DSpec
 {
     public string Name, Mod, Model, Path, Camera, Result;
     public List<SceneAct> Start = new();
-    public List<SceneClick> Clicks = new();
+    public List<SceneRule> Clicks = new();
     /// <summary>The light everywhere in the scene (red, green, blue, 0 to 1), and how strong the file's own lights are.</summary>
     public float[] Ambient = { .02f, .022f, .03f };
     public double Brightness = 1;
+    /// <summary>The mod's code runs it (StoryKit.Scenes): what it can do isn't all in this file.</summary>
+    public bool Code;
 }
 
 /// <summary>kit/Scene3D.json: 3D scenes, each a .glb file in the mod's scenes/ folder and what clicking its objects
@@ -31,7 +33,7 @@ public static class Scene3DKit
     public static List<Scene3DSpec> Parse(JsonElement root, string modId, string modDir, List<string> problems) =>
         KitDoc.Each(KitDoc.Items(root, FileType, Format), "3D scene", modId, problems, (o, p) =>
         {
-            var x = new Scene3DSpec { Name = WarKit.Str(o, "name"), Mod = modId, Model = WarKit.Str(o, "model"), Camera = WarKit.Str(o, "camera"), Result = WarKit.Str(o, "result"), Brightness = KitDoc.Num(o, "brightness", 0, 20, p) ?? 1 };
+            var x = new Scene3DSpec { Name = WarKit.Str(o, "name"), Mod = modId, Model = WarKit.Str(o, "model"), Camera = WarKit.Str(o, "camera"), Result = WarKit.Str(o, "result"), Brightness = KitDoc.Num(o, "brightness", 0, 20, p) ?? 1, Code = o.TryGetProperty("code", out var co) && co.ValueKind == JsonValueKind.True };
             if (o.TryGetProperty("ambient", out var am))
             {
                 var h = am.ValueKind == JsonValueKind.String ? am.GetString().TrimStart('#') : "";
@@ -44,7 +46,7 @@ public static class Scene3DKit
                 if (cl.ValueKind != JsonValueKind.Array) p.Add("\"clicks\" must be a list");
                 else foreach (var c in cl.EnumerateArray())
                 {
-                    var k = new SceneClick { Object = WarKit.Str(c, "object"), Label = WarKit.Str(c, "label"), Then = WarKit.Str(c, "then") ?? "repeat" };
+                    var k = new SceneRule { Object = WarKit.Str(c, "object"), Label = WarKit.Str(c, "label"), Then = WarKit.Str(c, "then") ?? "repeat" };
                     if (k.Object == null) { p.Add("a click has no \"object\" (the object's name in the 3D file)"); continue; }
                     var where = $"the click on {k.Object}";
                     if (x.Clicks.Any(q => q.Object == k.Object)) p.Add($"{k.Object} has two clicks; put them in one, as turns");
@@ -99,7 +101,8 @@ public static class Scene3DKit
         else if (x.Camera != null && !o.Cameras.Contains(x.Camera)) p.Add($"scenes/{x.Model} has no camera \"{x.Camera}\"{Near(x.Camera, o.Cameras)}");
         Acts(x.Start, "start");
         foreach (var c in x.Clicks) { Object(c.Object, "clicks"); foreach (var t in c.Turns) Acts(t, $"the click on {c.Object}"); }
-        if (!x.Clicks.Any(c => c.Turns.Any(t => t.Any(a => a.Kind == "end")))) p.Add("nothing in it ends the scene; give a click an \"end\" step");
+        if (x.Code) { if (x.Result == null) p.Add("has no \"result\" (the story variable the word it ends with goes into)"); }
+        else if (!x.Clicks.Any(c => c.Turns.Any(t => t.Any(a => a.Kind == "end")))) p.Add("nothing in it ends the scene; give a click an \"end\" step, or say \"code\": true if the mod's code runs it");
         else if (x.Result == null) p.Add("has no \"result\" (the story variable the word it ends with goes into)");
     }
 }

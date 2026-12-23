@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace StoryKit;
+
+/// <summary>
+/// 3D scenes run by code. The scene itself is a <c>.glb</c> file and an entry in <c>kit/Scene3D.json</c>
+/// (docs/mod-format.md, Scene3D) with <c>"code": true</c>; a conversation plays it, and this is where the mod's code
+/// takes over:
+/// <code>
+/// Scenes.Opened += scene =>
+/// {
+///     if (scene.Name != "safe") return;
+///     var dial = scene["dial"];
+///     dial.Clickable = true; dial.Label = "The dial";
+///     scene.Clicked += async click => { await dial.MoveTo(dial.Place + new Spot(0, 0, 0.1), 0.5); scene.End("open"); };
+/// };
+/// </code>
+/// When the scene goes away (its end, a loaded save), whatever waits for it with <c>await</c> stops there.
+/// </summary>
+public static class Scenes
+{
+    static readonly Hook<Action<Scene3D>> _opened = new("Scenes.Opened");
+
+    /// <summary>A scene is built and about to be shown (the screen is still dark, so set it up here).</summary>
+    public static event Action<Scene3D> Opened { add => _opened.Add(value, Assembly.GetCallingAssembly()); remove => _opened.Remove(value); }
+
+    /// <summary>The scene that is open, or null.</summary>
+    public static Scene3D Current { get; private set; }
+
+    internal static Scene3D Open(ISceneView view, string name) { var s = Current = new Scene3D(view, name); _opened.Fire(h => h(s)); return s; }
+    internal static void Gone(Scene3D s) { if (s == null) return; s.Leave(); if (Current == s) Current = null; }
+    /// <summary>How many errors that mod's code has had.</summary>
+    internal static int Errors(string mod) { foreach (var o in KitCore.Owners.Values) if (o.Mod.Id == mod) return o.Errors; return 0; }
+    /// <summary>Whether that mod's code is there to run a scene.</summary>
+    internal static bool Heard(string mod) => _opened.AnyOf(o => o != null && !o.Disabled && o.Mod.Id == mod);
+}
+
+/// <summary>A place in a scene, in metres, with the numbers Blender shows: X to the right, Y away, Z up.</summary>
+public readonly record struct Spot(double X, double Y, double Z)
+{
+    /// <summary>One place moved by another.</summary>
+    public static Spot operator +(Spot a, Spot b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    /// <summary>The way from one place to another.</summary>
+    public static Spot operator -(Spot a, Spot b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    /// <summary>Longer or shorter.</summary>
+    public static Spot operator *(Spot a, double k) => new(a.X * k, a.Y * k, a.Z * k);
+    /// <summary>How far apart two places are.</summary>
+    public double To(Spot o) { var d = this - o; return Math.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z); }
+}
+
+/// <summary>A click in a scene: on what, and where exactly.</summary>
+public sealed class SceneClick
+{
+    /// <summary>The clickable object (a part answers for the object it belongs to).</summary>
+    public SceneObject Object { get; }
+    /// <summary>The point of it that was clicked.</summary>
+    public Spot At { get; }
+    internal SceneClick(SceneObject o, Spot at) { Object = o; At = at; }
+}
+
+/// <summary>An open 3D scene. Everything here is for the game's main thread (events and what follows an await are).
+/// Once the scene has ended, calls do nothing.</summary>
+public sealed class Scene3D
+{
+    readonly ISceneView _view;
+    readonly Dictionary<int, SceneObject> _objects = new();
+    readonly Hook<Action<SceneClick>> _clicked = new("Scene3D.Clicked");
+    readonly CancellationTokenSource _closed = new();
+    readonly List<SceneButton> _buttons = new();
+    bool _gone;
+
+    internal Scene3D(ISceneView view, string name) { _view = view; Name = name; }
+
+    /// <summary>The scene's name in kit/Scene3D.json.</summary>
+    public string Name { get; }
+    /// <summary>False once it has ended.</summary>
+    public bool IsOpen => !_gone && _view.Open;
+    /// <summary>Cancelled when the scene goes away: for long work of your own on another thread.</summary>
+    public CancellationToken Closed => _closed.Token;
+
+    /// <summary>An object of the file by its name; an error when there is none.</summary>
+    public SceneObject this[string name] => Find(name) ?? throw new ArgumentException($"The scene {Name} has no object \"{name}\".");
+    /// <summary>An object of the file by its name, or null.</summary>
+    public SceneObject Find(string name) { int i = _view.Find(name); return i < 0 ? null : Object(i, name); }
+    internal SceneObject Object(int id, string name) { if (!_objects.TryGetValue(id, out var o)) _objects[id] = o = new SceneObject(this, _view, id, name); return o; }
+
+    /// <summary>The player clicked something clickable (<see cref="SceneObject.Clickable"/>, or a click in the scene's
+    /// own entry, after its steps).</summary>
+    public event Action<SceneClick> Clicked { add => _clicked.Add(value, Assembly.GetCallingAssembly()); remove => _clicked.Remove(value); }
+
+    /// <summary>A line at the bottom of the screen, until the next one; "" takes it away.</summary>
+    /// <param name="speaker">Who says it, shown above it.</param>
+    public void Say(string text, string speaker = null) { if (IsOpen) _view.Say(text ?? "", speaker); }
+
+    /// <summary>Plays a movement of the file; done when it ends.</summary>
+    public Task Play(string movement) => Wait(done => { if (!_view.Play(movement, done)) throw new ArgumentException($"The scene {Name} has no movement \"{movement}\"."); });
+
+    /// <summary>Waits, for as long as the scene is open.</summary>
+    public Task Wait(double seconds) => Wait(done => _view.After(seconds, done));
+
+    /// <summary>Asks the player to choose; the answer is the option's number (0 first). Nothing else can be clicked
+    /// meanwhile. One question at a time: a new one takes the place of the last, which then gets no answer.</summary>
+    public Task<int> Ask(string question, params string[] options)
+    {
+        if (options == null || options.Length == 0) throw new ArgumentException("Ask needs at least one option.");
+        var t = new TaskCompletionSource<int>(); if (IsOpen) _view.Ask(question ?? "", options, i => t.TrySetResult(i)); return t.Task;
+    }
+
+    /// <summary>A button at the right of the screen, under the ones already there.</summary>
+    public SceneButton Button(string text, Action pressed)
+    {
+        var b = new SceneButton(this, text, pressed, KitCore.OwnerOf(pressed, Assembly.GetCallingAssembly())); _buttons.Add(b); Changed(); return b;
+    }
+    internal void Changed() { if (IsOpen) _view.Buttons(_buttons); }
+    internal void Drop(SceneButton b) { _buttons.Remove(b); Changed(); }
+
+    /// <summary>A flat disc that shines by itself, lying in the scene: to mark a place.</summary>
+    /// <param name="colour">"#rrggbb", or "#rrggbbaa" to see through it.</param>
+    /// <param name="hole">How much of it is missing in the middle, 0 to 1: a ring.</param>
+    public SceneObject Disc(Spot at, double radius, string colour, double hole = 0) => IsOpen ? Object(_view.Disc(at, radius, colour, Math.Clamp(hole, 0, .99)), "") : new SceneObject(this, _view, -1, "");
+
+    /// <summary>Ends the scene. The word goes into the scene's result variable, and the conversation goes on.</summary>
+    public void End(string result) { if (IsOpen) _view.End(result ?? ""); }
+
+    /// <summary>What never comes when the scene goes away first: the code after the await just doesn't run.</summary>
+    internal Task Wait(Action<Action> start) { var t = new TaskCompletionSource<bool>(); if (IsOpen) start(() => t.TrySetResult(true)); return t.Task; }
+    internal void FireClicked(int id, string name, Spot at) { var c = new SceneClick(Object(id, name), at); _clicked.Fire(h => h(c)); }
+    /// <summary>Its code broke in a way it can't go on from: the scene closes, and the conversation goes on without it.</summary>
+    internal void Fail(Exception e) => Failed ??= e;
+    internal Exception Failed;
+    internal void Leave() { if (_gone) return; _gone = true; try { _closed.Cancel(); } catch (AggregateException e) { KitCore.RuntimeError?.Invoke("Scene3D.Closed: " + e); } }
+}
+
+/// <summary>An object of a scene.</summary>
+public sealed class SceneObject
+{
+    readonly Scene3D _scene; readonly ISceneView _view; readonly int _id;
+    bool _clickable, _bright, _brightens = true; string _label;
+    internal SceneObject(Scene3D scene, ISceneView view, int id, string name) { _scene = scene; _view = view; _id = id; Name = name; }
+    bool Here => _id >= 0 && _scene.IsOpen;
+
+    /// <summary>Its name in the file (or the one <see cref="Copy"/> gave it).</summary>
+    public string Name { get; }
+    /// <summary>Where it is: its origin, in the scene.</summary>
+    public Spot Place { get => Here ? _view.Place(_id) : default; set { if (Here) _view.Put(_id, value); } }
+    /// <summary>Turns it around the upright axis, in degrees, from how the file has it (seen from above, positive is
+    /// counterclockwise, as in Blender).</summary>
+    public double Turn { get => Here ? _view.Turned(_id) : 0; set { if (Here) _view.Turn(_id, value); } }
+    /// <summary>Shown or hidden, with everything that belongs to it.</summary>
+    public bool Visible { get => Here && _view.Shown(_id); set { if (Here) _view.Show(_id, value); } }
+    /// <summary>Whether the player can click it.</summary>
+    public bool Clickable { get => _clickable; set { _clickable = value; if (Here) _view.Clickable(_id, value, _label); } }
+    /// <summary>What it says while the pointer is on it.</summary>
+    public string Label { get => _label; set { _label = value; if (Here) _view.Clickable(_id, _clickable, value); } }
+    /// <summary>Whether it gets brighter under the pointer when it can be clicked (it does, unless you say false: for a
+    /// large thing whose clicks matter by where they land).</summary>
+    public bool Brightens { get => _brightens; set { _brightens = value; if (Here) _view.Brightens(_id, value); } }
+    /// <summary>Brighter, as under the pointer.</summary>
+    public bool Bright { get => _bright; set { _bright = value; if (Here) _view.Bright(_id, value); } }
+
+    /// <summary>Moves it there; done when it arrives. A new move takes over from one still going, whose await ends too.</summary>
+    /// <param name="lift">How high it is raised on the way.</param>
+    public Task MoveTo(Spot place, double seconds, double lift = 0) => Here ? _scene.Wait(done => _view.Move(_id, place, seconds, lift, done)) : new TaskCompletionSource<bool>().Task;
+
+    /// <summary>Another one like it, with all its parts, in the same place.</summary>
+    public SceneObject Copy(string name) => Here ? _scene.Object(_view.Copy(_id, name ?? Name), name ?? Name) : new SceneObject(_scene, _view, -1, name);
+
+    /// <summary>Takes it out of the scene for good.</summary>
+    public void Remove() { if (Here) _view.Remove(_id); }
+}
+
+/// <summary>A button of a scene.</summary>
+public sealed class SceneButton
+{
+    readonly Scene3D _scene; readonly Action _pressed; readonly Owner _owner; string _text; bool _visible = true;
+    internal SceneButton(Scene3D scene, string text, Action pressed, Owner owner) { _scene = scene; _text = text ?? ""; _pressed = pressed; _owner = owner; }
+    /// <summary>What it says.</summary>
+    public string Text { get => _text; set { if (_text == value) return; _text = value ?? ""; _scene.Changed(); } }
+    /// <summary>Whether it is there.</summary>
+    public bool Visible { get => _visible; set { if (_visible == value) return; _visible = value; _scene.Changed(); } }
+    /// <summary>Takes it away for good.</summary>
+    public void Remove() => _scene.Drop(this);
+    internal void Press() => KitCore.Guard(_owner, $"the button \"{_text}\"", () => _pressed?.Invoke());
+}
+
+/// <summary>The scene on screen, as the runtime makes it.</summary>
+internal interface ISceneView
+{
+    bool Open { get; }
+    int Find(string name);
+    Spot Place(int id);
+    void Put(int id, Spot at);
+    double Turned(int id);
+    void Turn(int id, double degrees);
+    bool Shown(int id);
+    void Show(int id, bool on);
+    void Clickable(int id, bool on, string label);
+    void Bright(int id, bool on);
+    void Brightens(int id, bool on);
+    int Copy(int id, string name);
+    int Disc(Spot at, double radius, string colour, double hole);
+    void Remove(int id);
+    void Move(int id, Spot to, double seconds, double lift, Action done);
+    bool Play(string movement, Action done);
+    void After(double seconds, Action done);
+    void Say(string text, string speaker);
+    void Ask(string question, string[] options, Action<int> answer);
+    void Buttons(IReadOnlyList<SceneButton> buttons);
+    void End(string result);
+}

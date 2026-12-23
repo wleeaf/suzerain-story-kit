@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppTMPro;
+using StoryKit;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -19,13 +20,24 @@ namespace ModKit.Runtime;
 /// under it and may change its room meanwhile, so its lights are kept out for as long as the scene is open. It steps
 /// aside while the escape menu shows.
 /// </summary>
-sealed class Scene3DStage
+sealed class Scene3DStage : ISceneView
 {
     const int Layer = 31, UiLayer = 5;   // 5: what the game asks for before its map takes a click (CameraManager.IsPointerOverUi)
     static readonly Vector3 Away = new(0, -4000, 0);
 
-    sealed class Shown { public Glb.Part Part; public Transform At; public Renderer Draw; public Material Mat; public int Node; }
-    sealed class Playing { public Glb.Clip Clip; public float Since; }
+    /// <summary>An object: one of the file's, a copy of one, or a disc the mod's code laid down.</summary>
+    sealed class Thing
+    {
+        public int Id; public string Name; public Transform At; public Thing Up; public readonly List<Shown> Shapes = new();
+        public Quaternion Made; public double Turned; public bool Gone;
+        /// <summary>What a click does: the scene's own entry for it, and whether the mod's code takes it.</summary>
+        public SceneRule Rule; public bool Code, Kept, Lit, Plain; public string Label;
+        public bool Is(Thing o) { for (var t = this; t != null; t = t.Up) if (t == o) return true; return false; }
+    }
+    sealed class Shown { public Glb.Part Part; public Transform At; public Renderer Draw; public Material Mat; public Glb.Material Of; public bool Own; }
+    sealed class Going { public Thing What; public Vector3 From, To; public float Since, Time, Lift; public Action Done; }
+    sealed class Pressable { public SceneButton Button; public int Answer = -1; public RectTransform Box; public RawImage Back; public TextMeshProUGUI Words; }
+    sealed class Playing { public Glb.Clip Clip; public float Since; public Action Done; }
 
     readonly Scene3DSpec _spec;
     readonly Action<string> _ended;
@@ -36,18 +48,22 @@ sealed class Scene3DStage
     readonly List<UnityEngine.Object> _made = new();
     readonly List<Light> _dimmed = new();
     readonly HashSet<int> _mine = new();
-    readonly List<Shown> _shown = new();
     readonly List<Playing> _playing = new();
-    readonly Dictionary<SceneClick, int> _clicked = new();
+    readonly Dictionary<SceneRule, int> _clicked = new();
+    readonly List<Thing> _things = new();
+    readonly List<Going> _going = new();
+    readonly List<(float at, Action done)> _later = new();
+    readonly List<Pressable> _buttons = new(), _options = new();
+    Action<int> _answer; Pressable _on; TMP_FontAsset _font;
+    Scene3D _code; int _errors;
     Glb _glb;
-    GameObject[] _objects;
     Camera _cam; Glb.Camera _lens;
     RenderTexture _picture; RawImage _view;
     TextMeshProUGUI _caption, _hint; GameObject _shade;
     IEnumerator _build;
     (AmbientMode mode, Color light, bool fog, float reflections) _was; bool _set;
     float _shadowsWere = -1, _lightsAt, _fadeFrom, _fadeTo, _fadeAt, _fadeTime; Action _faded;
-    SceneClick _over; string _result; bool _open, _gone;
+    Thing _over; string _result; bool _open, _gone;
     static EscapeMenuPanel _menu;
 
     public string Name => _spec.Name;
@@ -83,11 +99,11 @@ sealed class Scene3DStage
         // Darker towards the bottom, so the words read over any scene.
         var t = new Texture2D(1, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp }; var px = new Color32[32]; for (int i = 0; i < 32; i++) { float k = 1 - i / 31f; px[i] = new Color32(0, 0, 0, (byte)(200 * k * k * (3 - 2 * k))); }
         t.SetPixels32(new Il2CppStructArray<Color32>(px)); t.Apply(false, true); _made.Add(t); im.texture = t; _shade.SetActive(false);
-        var font = UnityEngine.Object.FindObjectsOfType<TextMeshProUGUI>().Where(x => x.font != null && x.isActiveAndEnabled && (x.text?.Length ?? 0) > 20).GroupBy(x => x.font.name).OrderByDescending(g => g.Count()).FirstOrDefault()?.First().font;
+        var font = _font = UnityEngine.Object.FindObjectsOfType<TextMeshProUGUI>().Where(x => x.font != null && x.isActiveAndEnabled && (x.text?.Length ?? 0) > 20).GroupBy(x => x.font.name).OrderByDescending(g => g.Count()).FirstOrDefault()?.First().font;
         TextMeshProUGUI Words(string name, float size, float low, float high)
         {
             var w = Full(name, 0.16f, low, 0.84f, high).AddComponent<TextMeshProUGUI>(); if (font != null) w.font = font;
-            w.fontSize = size; w.alignment = TextAlignmentOptions.Center; w.raycastTarget = false; w.text = ""; return w;
+            w.fontSize = size; w.enableAutoSizing = true; w.fontSizeMax = size; w.fontSizeMin = size * .6f; w.alignment = TextAlignmentOptions.Center; w.raycastTarget = false; w.text = ""; return w;
         }
         _caption = Words("caption", 34, 0.025f, 0.115f); _caption.color = new Color(0.95f, 0.93f, 0.88f);
         _hint = Words("hint", 27, 0.115f, 0.16f); _hint.color = new Color(1f, 0.85f, 0.58f);
@@ -110,7 +126,7 @@ sealed class Scene3DStage
         return _shaders[name] = s;
     }
     static Shader Solid => Find("Shader Graphs/S_PBR", "Assets/Shaders/S_PBR.shadergraph");
-    static Shader Clear => Find("Shader Graphs/S_PBRTransparent", "Assets/Shaders/S_PBRTransparent.shadergraph");
+    static Shader Glass => Find("Shader Graphs/S_PBRTransparent", "Assets/Shaders/S_PBRTransparent.shadergraph");
     static Shader Glowing => Find("Universal Render Pipeline/Unlit", "Packages/com.unity.render-pipelines.universal/Shaders/Unlit.shader");
 
     static readonly Glb.Material Plain = new() { Name = "plain", Colour = new(.6f, .6f, .6f, 1), Metal = 0, Rough = .6f };
@@ -152,7 +168,7 @@ sealed class Scene3DStage
         {
             // What glows is drawn in its own light alone: the game ships no material that is both lit and glowing.
             bool glows = m.Glow != N.Vector3.Zero;
-            var a = new Material(glows ? Glowing : m.Alpha == Glb.Alpha.Blend ? Clear : Solid) { name = m.Name }; _made.Add(a); mats.Add(a);
+            var a = new Material(glows ? Glowing : m.Alpha == Glb.Alpha.Blend ? Glass : Solid) { name = m.Name }; _made.Add(a); mats.Add(a);
             if (glows)
             {
                 a.SetColor("_BaseColor", new Color(m.Glow.X, m.Glow.Y, m.Glow.Z).gamma); a.SetFloat("_Cull", 0);
@@ -179,23 +195,17 @@ sealed class Scene3DStage
             }
             yield return null;
         }
-        _objects = _glb.Nodes.Select(n => new GameObject(n.Name) { layer = Layer }).ToArray();
-        for (int i = 0; i < _objects.Length; i++)
+        foreach (var n in _glb.Nodes) _things.Add(new Thing { Id = _things.Count, Name = n.Name, At = new GameObject(n.Name) { layer = Layer }.transform });
+        for (int i = 0; i < _glb.Nodes.Count; i++)
         {
-            var n = _glb.Nodes[i]; var t = _objects[i].transform; t.SetParent(n.Parent < 0 ? _root.transform : _objects[n.Parent].transform, false);
+            var n = _glb.Nodes[i]; var o = _things[i]; var t = o.At; o.Up = n.Parent < 0 ? null : _things[n.Parent]; t.SetParent(o.Up == null ? _root.transform : o.Up.At, false);
             t.localPosition = V(n.At); t.localRotation = new Quaternion(n.Turn.X, n.Turn.Y, n.Turn.Z, n.Turn.W); t.localScale = V(n.Scale);
+            o.Rule = _spec.Clicks.FirstOrDefault(c => c.Object == n.Name); o.Label = o.Rule?.Label;
         }
-        for (int i = 0; i < _objects.Length; i++)
+        for (int i = 0; i < _glb.Nodes.Count; i++)
         {
-            var n = _glb.Nodes[i]; bool clicks = Rule(i) != null;
-            if (n.Model >= 0) foreach (var p in _glb.Models[n.Model].Parts)
-                {
-                    var g = new GameObject(n.Name) { layer = Layer }; g.transform.SetParent(_objects[i].transform, false); g.AddComponent<MeshFilter>().sharedMesh = meshes[p];
-                    var mat = mats[p.Material >= 0 ? p.Material : ^1]; if (clicks) { mat = new Material(mat); _made.Add(mat); }   // its own, to brighten under the pointer
-                    var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; bool clear = p.Material >= 0 && _glb.Materials[p.Material].Alpha == Glb.Alpha.Blend;
-                    r.shadowCastingMode = clear ? ShadowCastingMode.Off : ShadowCastingMode.On; r.receiveShadows = true;
-                    _shown.Add(new Shown { Part = p, At = g.transform, Draw = r, Mat = mat, Node = i });
-                }
+            var n = _glb.Nodes[i]; _things[i].Made = _things[i].At.rotation;
+            if (n.Model >= 0) foreach (var p in _glb.Models[n.Model].Parts) Shape(_things[i], p, meshes[p], mats[p.Material >= 0 ? p.Material : ^1], p.Material >= 0 ? _glb.Materials[p.Material] : Plain);
             if (n.Light >= 0) Shine(_glb.Lights[n.Light], i);
             if (n.Camera >= 0 && (_cam == null || n.Name == _spec.Camera) && (_spec.Camera == null || n.Name == _spec.Camera)) See(_glb.Cameras[n.Camera], i);
         }
@@ -209,12 +219,16 @@ sealed class Scene3DStage
         var urp = GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>();
         if (urp != null)
         {
-            float far = 0; foreach (var s in _shown) far = Math.Max(far, (s.Draw.bounds.center - _cam.transform.position).magnitude + s.Draw.bounds.extents.magnitude);
+            float far = 0; foreach (var s in _things.SelectMany(t => t.Shapes)) far = Math.Max(far, (s.Draw.bounds.center - _cam.transform.position).magnitude + s.Draw.bounds.extents.magnitude);
             _shadowsWere = urp.shadowDistance; urp.shadowDistance = Math.Clamp(far, 3, 60);
         }
         KeepGameLightsOut(); Size();
-        Do(_spec.Start); yield return null; yield return null;
-        _view.color = Color.white; _open = true; _build = null;
+        _open = true; Do(_spec.Start);
+        _errors = Scenes.Errors(_spec.Mod); _code = Scenes.Open(this, Name);   // the mod's code sets it up while it is dark
+        if (_spec.Code && !Scenes.Heard(_spec.Mod)) throw new InvalidOperationException("the mod's code runs this scene, and none of it is listening (Scenes.Opened)");
+        if (_result != null) { _build = null; yield break; }   // the code ended it before it was shown
+        yield return null; yield return null;
+        _view.color = Color.white; _build = null;
         Plugin.Log.Msg($"3D scene {Name}: {_glb.Nodes.Count} objects, {_glb.TriangleCount} triangles, {_glb.Materials.Count} materials, {pictures.Count} pictures, {_glb.Lights.Count} lights.");
         Fade(1, 0, 0.8f, null);
     }
@@ -222,8 +236,15 @@ sealed class Scene3DStage
     static Il2CppStructArray<TTo> Copy<TFrom, TTo>(TFrom[] from) where TFrom : unmanaged where TTo : unmanaged
     { var r = new Il2CppStructArray<TTo>(from.Length); MemoryMarshal.Cast<TFrom, TTo>(from.AsSpan()).CopyTo(r.AsSpan()); return r; }
 
+    Shown Shape(Thing o, Glb.Part p, Mesh mesh, Material mat, Glb.Material of)
+    {
+        var g = new GameObject(o.Name) { layer = Layer }; g.transform.SetParent(o.At, false); g.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = of.Alpha == Glb.Alpha.Blend ? ShadowCastingMode.Off : ShadowCastingMode.On; r.receiveShadows = true;
+        var s = new Shown { Part = p, At = g.transform, Draw = r, Mat = mat, Of = of }; o.Shapes.Add(s); return s;
+    }
+
     /// <summary>Lights and cameras look the other way along Z in the file.</summary>
-    GameObject Back(string name, int node) { var g = new GameObject(name) { layer = Layer }; g.transform.SetParent(_objects[node].transform, false); g.transform.localRotation = Quaternion.Euler(0, 180, 0); return g; }
+    GameObject Back(string name, int node) { var g = new GameObject(name) { layer = Layer }; g.transform.SetParent(_things[node].At, false); g.transform.localRotation = Quaternion.Euler(0, 180, 0); return g; }
 
     void Shine(Glb.Light l, int node)
     {
@@ -265,6 +286,8 @@ sealed class Scene3DStage
     public void Update()
     {
         if (_gone) return;
+        // A scene its code no longer runs would never end: the conversation goes on without it instead.
+        if (_open && _spec.Code && _result == null) { if (_code?.Failed is { } bad) throw new InvalidOperationException("its code failed: " + bad.Message, bad); if (!Scenes.Heard(_spec.Mod) || Scenes.Errors(_spec.Mod) > _errors) throw new InvalidOperationException("its code failed (above in this log)"); }
         if (_build != null) { long until = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 80; while (_build != null && _build.MoveNext() && _build.Current == null && System.Diagnostics.Stopwatch.GetTimestamp() < until) { } }
         if (_fadeTime > 0)
         {
@@ -273,35 +296,46 @@ sealed class Scene3DStage
         }
         if (_menu == null) _menu = UnityEngine.Object.FindObjectOfType<EscapeMenuPanel>();
         bool aside = _menu != null && _menu.IsShowing(); if (_canvas.enabled == aside) _canvas.enabled = !aside;
-        if (!_open || aside) return;
+        if (!_open || _build != null || aside) return;
         if (Time.unscaledTime > _lightsAt) { _lightsAt = Time.unscaledTime + 0.25f; KeepGameLightsOut(); }
         Size(); Move();
-        var m = Mouse.current; var over = m == null || _result != null ? null : Under(m.position.ReadValue());
-        if (over != _over) { Mark(_over, false); Mark(over, true); _over = over; _hint.text = over?.Label ?? ""; Shade(); }
-        if (over != null && m.leftButton.wasPressedThisFrame) Click(over);
+        for (int i = 0; i < _later.Count; i++) if (Time.unscaledTime >= _later[i].at) { var d = _later[i].done; _later.RemoveAt(i--); d(); if (_gone) return; }
+        var m = Mouse.current; if (m == null) return; var at = m.position.ReadValue(); bool press = m.leftButton.wasPressedThisFrame;
+        var on = _result != null ? null : Pressed(at);
+        if (on != _on) { Paint(_on, false); Paint(on, true); _on = on; }
+        // While a question is open only its answers can be clicked.
+        Vector3 point = default; var over = _result != null || on != null || _answer != null ? null : Under(at, out point);
+        if (over != _over) { if (_over != null) Light(_over); _over = over; if (over != null) Light(over); }
+        var hint = over?.Label ?? ""; if (_hint.text != hint) { _hint.text = hint; Shade(); }
+        if (press && on != null) Press(on); else if (press && over != null) Click(over, point);
     }
 
     void Shade() { bool on = _caption.text.Length > 0 || _hint.text.Length > 0; if (_shade.activeSelf != on) _shade.SetActive(on); }
 
-    /// <summary>What a click on an object of the file does: its own rule, or that of what it is part of.</summary>
-    SceneClick Rule(int node)
+    bool Spent(SceneRule c) => c.Then == "stop" && _clicked.TryGetValue(c, out var n) && n >= c.Turns.Count;
+
+    /// <summary>The object that answers for this one when it is clicked: itself, or what it is part of.</summary>
+    Thing Answers(Thing o)
     {
-        for (int i = node; i >= 0; i = _glb.Nodes[i].Parent) if (_spec.Clicks.FirstOrDefault(c => c.Object == _glb.Nodes[i].Name) is { } r) return r;
+        for (var t = o; t != null; t = t.Up) if (t.Code) return t; else if (t.Rule != null) return Spent(t.Rule) ? null : t;
         return null;
     }
-    bool Spent(SceneClick c) => c.Then == "stop" && _clicked.TryGetValue(c, out var n) && n >= c.Turns.Count;
 
-    /// <summary>The nearest object at a point of the screen, by its own triangles, and the rule it answers to.</summary>
-    public SceneClick Under(Vector2 at)
+    /// <summary>The nearest object at a point of the screen, by its own triangles, and what answers for it.</summary>
+    Thing Under(Vector2 at, out Vector3 point)
     {
-        var ray = _cam.ScreenPointToRay(new Vector3(at.x, at.y, 0)); Shown best = null; float near = float.MaxValue;
-        foreach (var s in _shown)
+        var ray = _cam.ScreenPointToRay(new Vector3(at.x, at.y, 0)); Thing best = null; float near = float.MaxValue; point = default;
+        foreach (var o in _things)
         {
-            if (!s.Draw.gameObject.activeInHierarchy || !Meets(ray, s.Draw.bounds)) continue;
-            var o = s.At.InverseTransformPoint(ray.origin); var d = s.At.InverseTransformVector(ray.direction);   // not made one long, so distances stay the scene's
-            if (s.Part.Hit(new N.Vector3(o.x, o.y, o.z), new N.Vector3(d.x, d.y, d.z), out var far) && far < near) { near = far; best = s; }
+            if (o.Shapes.Count == 0 || o.Gone || !o.At.gameObject.activeInHierarchy) continue;
+            foreach (var s in o.Shapes)
+            {
+                if (s.Part == null || !Meets(ray, s.Draw.bounds)) continue;
+                var a = s.At.InverseTransformPoint(ray.origin); var d = s.At.InverseTransformVector(ray.direction);   // not made one long, so distances stay the scene's
+                if (s.Part.Hit(new N.Vector3(a.x, a.y, a.z), new N.Vector3(d.x, d.y, d.z), out var far) && far < near) { near = far; best = o; }
+            }
         }
-        var r = best == null ? null : Rule(best.Node); return r != null && !Spent(r) ? r : null;
+        if (best == null) return null; point = ray.origin + ray.direction * near; return Answers(best);
     }
 
     static bool Meets(Ray ray, Bounds b)
@@ -315,21 +349,27 @@ sealed class Scene3DStage
         return a <= z;
     }
 
-    void Mark(SceneClick c, bool on)
+    /// <summary>An object and its parts in their own colours, or brighter: under the pointer, or because the code says so.</summary>
+    void Light(Thing o)
     {
-        if (c == null) return;
-        foreach (var s in _shown)
-            if (Rule(s.Node) == c)
+        foreach (var t in _things)
+        {
+            if (t.Gone || !t.Is(o)) continue;
+            bool on = false; for (var u = t; u != null; u = u.Up) on |= u.Kept || u == _over && !u.Plain;
+            if (t.Lit == on) continue; t.Lit = on;
+            foreach (var s in t.Shapes)
             {
-                var m = s.Part.Material >= 0 ? _glb.Materials[s.Part.Material] : Plain; if (m.Glow != N.Vector3.Zero) continue; var col = Tint(m);
+                if (s.Of.Glow != N.Vector3.Zero) continue; var col = Tint(s.Of);
+                if (!s.Own) { s.Own = true; s.Mat = new Material(s.Mat); _made.Add(s.Mat); s.Draw.sharedMaterial = s.Mat; }   // the others that share it stay as they are
                 s.Mat.SetColor("_Base_Colour", on ? new Color(col.r * 1.3f + .04f, col.g * 1.3f + .04f, col.b * 1.3f + .04f, col.a) : col);
             }
+        }
     }
 
-    public void Click(SceneClick c)
+    void Click(Thing o, Vector3 at)
     {
-        _clicked.TryGetValue(c, out int n); _clicked[c] = n + 1;
-        Do(c.Turns[n < c.Turns.Count ? n : c.Then == "cycle" ? n % c.Turns.Count : c.Turns.Count - 1]);
+        if (o.Rule is { } c && !Spent(c)) { _clicked.TryGetValue(c, out int n); _clicked[c] = n + 1; Do(c.Turns[n < c.Turns.Count ? n : c.Then == "cycle" ? n % c.Turns.Count : c.Turns.Count - 1]); }
+        if (_result == null) _code?.FireClicked(o.Id, o.Name, Out(at));
     }
 
     void Do(List<SceneAct> acts)
@@ -337,57 +377,166 @@ sealed class Scene3DStage
         foreach (var a in acts)
             switch (a.Kind)
             {
-                case "say": _caption.text = a.Value; Shade(); break;
-                case "play": Play(a.Value); break;
+                case "say": Say(a.Value, null); break;
+                case "play": Play(a.Value, null); break;
                 case "show": case "hide": case "toggle":
-                    for (int i = 0; i < _objects.Length; i++) if (_glb.Nodes[i].Name == a.Value) _objects[i].SetActive(a.Kind == "show" || a.Kind == "toggle" && !_objects[i].activeSelf);
+                    for (int i = 0; i < _glb.Nodes.Count; i++) if (_things[i].Name == a.Value && !_things[i].Gone) { var g = _things[i].At.gameObject; g.SetActive(a.Kind == "show" || a.Kind == "toggle" && !g.activeSelf); }
                     break;
                 case "set": Scene3DBridge.Set(Name, a.Value, a.To); break;
                 case "end": Close(a.Value); return;
             }
     }
 
-    void Play(string name) { var c = _glb.Clips.FirstOrDefault(x => x.Name == name); if (c == null) return; _playing.RemoveAll(p => p.Clip == c); _playing.Add(new Playing { Clip = c, Since = Time.unscaledTime }); }
+    public bool Play(string name, Action done)
+    {
+        var c = _glb.Clips.FirstOrDefault(x => x.Name == name); if (c == null) return false;
+        var was = _playing.Find(p => p.Clip == c); if (was != null) { _playing.Remove(was); was.Done?.Invoke(); }
+        _playing.Add(new Playing { Clip = c, Since = Time.unscaledTime, Done = done }); return true;
+    }
 
     void Move()
     {
+        List<Action> done = null;
         for (int i = _playing.Count - 1; i >= 0; i--)
         {
             var p = _playing[i]; float t = Time.unscaledTime - p.Since;
             foreach (var k in p.Clip.Tracks)
             {
-                var v = Glb.Clip.At(k, t); var o = _objects[k.Node].transform;
+                if (_things[k.Node].Gone) continue; var v = Glb.Clip.At(k, t); var o = _things[k.Node].At;
                 if (k.What == Glb.What.Place) o.localPosition = new Vector3(v.X, v.Y, v.Z); else if (k.What == Glb.What.Turn) o.localRotation = new Quaternion(v.X, v.Y, v.Z, v.W); else o.localScale = new Vector3(v.X, v.Y, v.Z);
             }
-            if (t >= p.Clip.Length) _playing.RemoveAt(i);
+            if (t >= p.Clip.Length) { _playing.RemoveAt(i); if (p.Done != null) (done ??= new()).Add(p.Done); }
         }
+        for (int i = _going.Count - 1; i >= 0; i--)
+        {
+            var g = _going[i]; float k = g.Time <= 0 ? 1 : Math.Min(1, (Time.unscaledTime - g.Since) / g.Time), e = k * k * (3 - 2 * k);
+            g.What.At.position = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
+            if (k >= 1) { g.What.At.position = g.To; _going.RemoveAt(i); (done ??= new()).Add(g.Done); }
+        }
+        if (done != null) foreach (var d in done) d();
     }
+
+    // ---- what the mod's code asks for (StoryKit.Scene3D). Places are given as Blender has them: the file turns its up
+    // and mirrors, so what is right, away and up there is -x, -z and y here.
+    static Spot Out(Vector3 v) { v -= Away; return new(-v.x, -v.z, v.y); }
+    static Vector3 In(Spot s) => Away + new Vector3(-(float)s.X, (float)s.Z, -(float)s.Y);
+    Thing T(int id) => _things[id];
+
+    public bool Open => Ready;
+    public int Find(string name) { var t = _things.Find(x => x.Name == name && !x.Gone); return t?.Id ?? -1; }
+    public Spot Place(int id) => Out(T(id).At.position);
+    void Halt(Thing t) { for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].What == t) { var g = _going[i]; _going.RemoveAt(i); g.Done(); } }
+    public void Put(int id, Spot at) { if (T(id).Gone) return; Halt(T(id)); T(id).At.position = In(at); }
+    public double Turned(int id) => T(id).Turned;
+    public void Turn(int id, double degrees) { var t = T(id); if (t.Gone) return; t.Turned = degrees; t.At.rotation = Quaternion.AngleAxis(-(float)degrees, Vector3.up) * t.Made; }
+    public bool Shown3D(int id) => !T(id).Gone && T(id).At.gameObject.activeInHierarchy;
+    bool ISceneView.Shown(int id) => Shown3D(id);
+    public void Show(int id, bool on) { if (!T(id).Gone) T(id).At.gameObject.SetActive(on); }
+    public void Clickable(int id, bool on, string label) { var t = T(id); t.Code = on; t.Label = label ?? t.Rule?.Label; }
+    public void Brightens(int id, bool on) { T(id).Plain = !on; Light(T(id)); }
+    public void Bright(int id, bool on) { T(id).Kept = on; Light(T(id)); }
+    public void Remove(int id) { var t = T(id); if (t.Gone) return; Halt(t); foreach (var x in _things) if (x != t && x.Is(t)) { Halt(x); x.Gone = true; } t.Gone = true; if (_over != null && _over.Gone) _over = null; UnityEngine.Object.Destroy(t.At.gameObject); }
+    public void Move(int id, Spot to, double seconds, double lift, Action done) { var t = T(id); if (t.Gone) { done(); return; } Halt(t); _going.Add(new Going { What = t, From = t.At.position, To = In(to), Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done }); }
+    public void After(double seconds, Action done) => _later.Add((Time.unscaledTime + (float)seconds, done));
+
+    public int Copy(int id, string name)
+    {
+        var from = T(id); if (from.Gone) return -1;
+        Thing One(Thing f, Thing up)
+        {
+            var t = new Thing { Id = _things.Count, Name = up == null ? name : f.Name, Up = up, Made = f.Made, Turned = f.Turned, At = new GameObject(up == null ? name : f.Name) { layer = Layer }.transform }; _things.Add(t);
+            t.At.SetParent(up == null ? _root.transform : up.At, false);
+            if (up == null) { t.At.position = f.At.position; t.At.rotation = f.At.rotation; t.At.localScale = f.At.lossyScale; } else { t.At.localPosition = f.At.localPosition; t.At.localRotation = f.At.localRotation; t.At.localScale = f.At.localScale; }
+            if (up != null) t.At.gameObject.SetActive(f.At.gameObject.activeSelf);
+            foreach (var s in f.Shapes) { var mat = s.Mat; if (s.Own && s.Of.Glow == N.Vector3.Zero) { mat = new Material(mat); _made.Add(mat); mat.SetColor("_Base_Colour", Tint(s.Of)); } Shape(t, s.Part, s.At.GetComponent<MeshFilter>().sharedMesh, mat, s.Of).Own = s.Own; }
+            foreach (var c in _things.Where(x => x.Up == f && !x.Gone).ToArray()) One(c, t);
+            return t;
+        }
+        return One(from, null).Id;
+    }
+
+    public int Disc(Spot at, double radius, string colour, double hole)
+    {
+        var h = (colour ?? "").TrimStart('#'); if (h.Length is not (6 or 8) || !uint.TryParse(h, System.Globalization.NumberStyles.HexNumber, null, out var c)) throw new ArgumentException($"\"{colour}\" is not a colour like \"#ffcc66\" or \"#ffcc6680\"");
+        if (h.Length == 6) c = c << 8 | 255;
+        const int n = 48; var pts = new Vector3[n * 2]; var tri = new int[n * 6];
+        for (int i = 0; i < n; i++)
+        {
+            float a = i * 2 * MathF.PI / n, x = MathF.Cos(a), z = MathF.Sin(a); pts[i * 2] = new Vector3(x, 0, z); pts[i * 2 + 1] = new Vector3(x * (float)hole, 0, z * (float)hole);
+            int o = i * 2, q = (i + 1) % n * 2; (tri[i * 6], tri[i * 6 + 1], tri[i * 6 + 2], tri[i * 6 + 3], tri[i * 6 + 4], tri[i * 6 + 5]) = (o, o + 1, q, q, o + 1, q + 1);
+        }
+        var me = new Mesh { name = "disc" }; _made.Add(me); me.vertices = new Il2CppStructArray<Vector3>(pts); me.triangles = new Il2CppStructArray<int>(tri); me.RecalculateBounds();
+        var m = new Material(Glowing) { name = "disc", renderQueue = 3000 }; _made.Add(m); m.SetColor("_BaseColor", new Color32((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c)); m.SetFloat("_Cull", 0);
+        if ((c & 255) < 255) { m.SetFloat("_Surface", 1); m.SetFloat("_SrcBlend", 5); m.SetFloat("_DstBlend", 10); m.SetFloat("_ZWrite", 0); }
+        var t = new Thing { Id = _things.Count, Name = "", Made = Quaternion.identity, At = new GameObject("disc") { layer = Layer }.transform }; _things.Add(t); t.At.SetParent(_root.transform, false); t.At.position = In(at); t.At.localScale = new Vector3((float)radius, 1, (float)radius);
+        var s = Shape(t, null, me, m, Shining); s.Draw.shadowCastingMode = ShadowCastingMode.Off; s.Draw.receiveShadows = false; return t.Id;   // no part of its own: clicks go through it
+    }
+    static readonly Glb.Material Shining = new() { Name = "disc", Glow = N.Vector3.One };
+
+    public void Say(string text, string speaker) { _caption.text = string.IsNullOrEmpty(speaker) || text == "" ? text : $"<size=78%><color=#ffd994>{speaker}</color></size>\n{text}"; Shade(); }
+
+    Pressable Box(string text, float width, float right, float up, bool centre)
+    {
+        var g = new GameObject("button") { layer = UiLayer }; g.transform.SetParent(_screen.transform, false); var r = g.AddComponent<RectTransform>();
+        r.anchorMin = r.anchorMax = new Vector2(centre ? .5f : 1, 0); r.pivot = new Vector2(centre ? .5f : 1, 0); r.anchoredPosition = new Vector2(-right, up); r.sizeDelta = new Vector2(width, 54);
+        var b = new Pressable { Box = r, Back = g.AddComponent<RawImage>() }; b.Back.raycastTarget = false;
+        var line = new GameObject("line") { layer = UiLayer }; line.transform.SetParent(g.transform, false); var lr = line.AddComponent<RectTransform>(); lr.anchorMin = Vector2.zero; lr.anchorMax = new Vector2(1, 0); lr.offsetMin = Vector2.zero; lr.offsetMax = new Vector2(0, 2); var li = line.AddComponent<RawImage>(); li.color = new Color(.78f, .62f, .36f, .9f); li.raycastTarget = false;
+        var w = new GameObject("words") { layer = UiLayer }; w.transform.SetParent(g.transform, false); var wr = w.AddComponent<RectTransform>(); wr.anchorMin = Vector2.zero; wr.anchorMax = Vector2.one; wr.offsetMin = new Vector2(14, 4); wr.offsetMax = new Vector2(-14, -2);
+        b.Words = w.AddComponent<TextMeshProUGUI>(); if (_font != null) b.Words.font = _font; b.Words.enableAutoSizing = true; b.Words.fontSizeMax = 27; b.Words.fontSizeMin = 15; b.Words.alignment = TextAlignmentOptions.Center; b.Words.raycastTarget = false; b.Words.text = text;
+        Paint(b, false); _fade.transform.SetAsLastSibling(); return b;
+    }
+    static void Paint(Pressable b, bool on) { if (b == null || b.Back == null) return; b.Back.color = on ? new Color(.27f, .2f, .12f, .95f) : new Color(.05f, .045f, .04f, .82f); b.Words.color = on ? new Color(1, .93f, .78f) : new Color(.95f, .86f, .68f); }
+    void Clear(List<Pressable> l) { foreach (var b in l) { if (b == _on) _on = null; UnityEngine.Object.Destroy(b.Box.gameObject); } l.Clear(); }
+
+    public void Buttons(IReadOnlyList<SceneButton> all)
+    {
+        Clear(_buttons); var shown = all.Where(b => b.Visible).ToList();
+        for (int i = 0; i < shown.Count; i++) { var b = Box(shown[i].Text, 224, 28, 34 + (shown.Count - 1 - i) * 64, false); b.Button = shown[i]; _buttons.Add(b); }
+    }
+
+    public void Ask(string question, string[] options, Action<int> answer)
+    {
+        Clear(_options); _answer = answer; if (question != "") Say(question, null);
+        for (int i = 0; i < options.Length; i++) { var b = Box(options[i], 560, 0, 180 + (options.Length - 1 - i) * 64, true); b.Answer = i; _options.Add(b); }
+    }
+
+    Pressable Pressed(Vector2 at) => (_answer != null ? _options : _buttons).Find(b => RectTransformUtility.RectangleContainsScreenPoint(b.Box, at, null));
+    void Press(Pressable b)
+    {
+        if (b.Button != null) { b.Button.Press(); return; }
+        var a = _answer; _answer = null; Clear(_options); a?.Invoke(b.Answer);
+    }
+
+    public void End(string result) => Close(result);
 
     // ---- the end
     /// <summary>Fades out and ends with this word.</summary>
-    public void Close(string result) { if (_result != null || _gone) return; _result = result; _hint.text = ""; Fade(0, 1, 0.7f, () => { Remove(); _ended(result); }); }
+    public void Close(string result) { if (_result != null || _gone) return; _result = result; _hint.text = ""; Clear(_options); Clear(_buttons); _answer = null; Fade(0, 1, 0.7f, () => { Remove(); _ended(result); }); }
 
     /// <summary>Takes the scene away at once and puts the game's screen back as it was.</summary>
     public void Remove()
     {
-        if (_gone) return; _gone = true; _build = null;
+        if (_gone) return; _gone = true; _build = null; Scenes.Gone(_code);
         foreach (var l in _dimmed) if (l != null) l.enabled = true;
         if (_set) { RenderSettings.ambientMode = _was.mode; RenderSettings.ambientLight = _was.light; RenderSettings.fog = _was.fog; RenderSettings.reflectionIntensity = _was.reflections; }
         if (_shadowsWere >= 0 && GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>() is { } urp) urp.shadowDistance = _shadowsWere;
         if (_cam != null) _cam.targetTexture = null; if (_picture != null) { _picture.Release(); UnityEngine.Object.Destroy(_picture); }
         UnityEngine.Object.Destroy(_root); UnityEngine.Object.Destroy(_screen);
         foreach (var o in _made) if (o != null) UnityEngine.Object.Destroy(o);
-        _made.Clear(); _shown.Clear();
+        _made.Clear(); _things.Clear(); _going.Clear(); _later.Clear(); _buttons.Clear(); _options.Clear();
     }
 
     // ---- for the playtest
-    /// <summary>A point of the screen where a click reaches this object's rule, the most central one, or null.</summary>
+    /// <summary>A point of the screen where a click reaches this object, the most central one, or null.</summary>
     public Vector2? PointOn(string name)
     {
-        var rule = _spec.Clicks.FirstOrDefault(c => c.Object == name); if (rule == null) return null;
-        var hits = new List<Vector2>(); for (int y = 1; y < 60; y++) for (int x = 1; x < 100; x++) { var p = new Vector2(Screen.width * x / 100f, Screen.height * y / 60f); if (Under(p) == rule) hits.Add(p); }
+        var b = _options.Concat(_answer == null ? _buttons : new()).FirstOrDefault(x => x.Words.text == name); if (b != null) { var c = b.Box.TransformPoint(b.Box.rect.center); return new Vector2(c.x, c.y); }
+        var want = _things.Find(t => t.Name == name && !t.Gone); if (want == null) return null;
+        var hits = new List<Vector2>(); for (int y = 1; y < 60; y++) for (int x = 1; x < 100; x++) { var p = new Vector2(Screen.width * x / 100f, Screen.height * y / 60f); if (Under(p, out _) is { } t && t.Name == name) hits.Add(p); }
         if (hits.Count == 0) return null; float mx = hits.Average(p => p.x), my = hits.Average(p => p.y);
         return hits.OrderBy(p => (p.x - mx) * (p.x - mx) + (p.y - my) * (p.y - my)).First();
     }
-    public string OverName => _over?.Object;
+    /// <summary>Where a place of the scene is on the screen.</summary>
+    public Vector2 PointAt(Spot at) { var p = _cam.WorldToScreenPoint(In(at)); return new Vector2(p.x, p.y); }
+    public string OverName => _over?.Name ?? _on?.Words.text;
 }

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Board games without the game: the rules in parts/ against known counts of positions, the computer opponent, and a
+       table played by clicks in a stand-in for a 3D scene. Run: dotnet run -c Release. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <!-- CodeTest: the name the API lets see its inside. -->
+    <AssemblyName>CodeTest</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../parts/**/*.cs" />
+    <ProjectReference Include="../../api/StoryKit.Api.csproj" />
+  </ItemGroup>
+</Project>

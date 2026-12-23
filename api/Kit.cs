@@ -176,6 +176,7 @@ internal sealed class Hook<T> where T : Delegate
     }
 
     public bool Any { get { lock (_handlers) return _handlers.Count > 0; } }
+    public bool AnyOf(Func<Owner, bool> which) { lock (_handlers) return _handlers.Exists(h => which(h.owner)); }
 
     public void Fire(Action<T> call)
     {
