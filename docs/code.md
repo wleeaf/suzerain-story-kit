@@ -204,13 +204,29 @@ public class Safe : StoryCode
 | `scene.Clicked(click)` | `click.Object`, and `click.At`, the point that was clicked. |
 | `scene.Say(text, speaker)`, `scene.Ask(question, options…)`, `scene.Button(text, action)` | A line at the bottom; a question whose awaited answer is the option's number; a button at the right (`Text`, `Visible`, `Remove()`). |
 | `scene.Play("Movement")`, `scene.Wait(seconds)` | To `await`. |
+| `scene.Pose("Movement", seconds, at)` | Brings what a movement moves to how the movement has it (at its end, or at any point, 0 to 1), from wherever it is now: a hand that closes, a glass that empties. |
 | `scene.Disc(at, radius, colour, hole)` | A flat disc or ring that shines by itself, to mark a place. |
 | `scene.End("word")` | Ends it; the word goes into the scene's `result` variable. `scene.IsOpen`, `scene.Closed` (a cancellation token for long work of your own). |
-| An object | `Place`, `Turn`, `Visible`, `Clickable`, `Label`, `Bright`, `Brightens`, `MoveTo(place, seconds, lift)`, `Copy(name)`, `Remove()`. |
+| An object | `Place`, `Turn`, `Visible`, `Clickable`, `Label`, `Bright`, `Brightens`, `MoveTo(place, seconds, lift)`, `Copy(name)`, `Remove()`, `Height`; `Follow(other)` goes along with another object as if held by it, `Follow(null)` lets go; `Reach(place, seconds, lift, turn)`, below. |
 
 Places are a `Spot(X, Y, Z)` in metres, with the numbers Blender shows. When a scene goes away early (the player loads a
 save), what waits for it with `await` just doesn't go on. When the code that runs a scene fails, the scene closes and the
 conversation goes on from the step's second output, so a mistake never leaves the player stuck.
+
+**Arms and hands.** A model on bones (an armature in Blender) bends with them. When an arm has three of them, shoulder,
+elbow and wrist, each the parent of the next, and an object that belongs to the wrist, that object can `Reach` a place: the
+elbow bends as it should, and the shoulder leans after what is too far. `Hand` does the rest:
+
+```csharp
+var hand = new Hand(scene, "grip") { Open = "hand open", Closed = "hand closed", Resting = "hand resting", Rest = new Spot(0.4, -0.5, 0.8) };
+hand.Back(now: true);                          // where it waits when the scene opens
+await hand.Take(scene["key"]);                 // reaches over and closes on it
+await hand.Put(new Spot(0.1, 0, 0.75));        // carries it there and lets go
+hand.Back();
+```
+
+`Open`, `Closed` and `Resting` are movements of the file, one for each way the fingers can be; a single key frame is
+enough, since the kit blends from one to the next. The wrist may turn in them too.
 
 ### Tabletop: board games
 
@@ -229,6 +245,9 @@ table.Moved += move => { if (move.Taken != null) scene.Say("\"I needed that.\"",
 var end = await table.Play();
 scene.End(end.Winner == 0 ? "won" : end.Winner == 1 ? "lost" : "draw");
 ```
+
+Give a side a hand and it moves its pieces with it, and takes them back with it: `table.Hands[0] = hand;`. What is taken
+leaves the board first, and a piece is lifted only over what stands in its way.
 
 Two games are ready to copy into a mod's `code/` folder: [chess](../parts/chess/Chess.cs) and
 [draughts](../parts/draughts/Draughts.cs). Each says at the top which objects its 3D file needs. For another game, write

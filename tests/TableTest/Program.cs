@@ -78,11 +78,12 @@ int p2 = Match(() => new Chess(), i => { var o = Chess.Player(4); o.Chance = new
 Lap("matches");
 
 // ---- a table in a stand-in scene, played by clicks
-foreach (var (fen, name) in new[] { ((string)null, "chess") })
+foreach (bool hands in new[] { false, true })
 {
-    var view = new FakeView("board", "white king", "white queen", "white rook", "white bishop", "white knight", "white pawn", "black king", "black queen", "black rook", "black bishop", "black knight", "black pawn");
+    Hand[] Give(Scene3D s, Table t) { if (hands) for (int i = 0; i < 2; i++) t.Hands[i] = new Hand(s, "grip " + i) { Open = "open", Closed = "closed", Resting = "rest", Rest = new(5, 5 + i, 0) }; return t.Hands; }
+    var view = new FakeView("grip 0", "grip 1", "board", "white king", "white queen", "white rook", "white bishop", "white knight", "white pawn", "black king", "black queen", "black rook", "black bishop", "black knight", "black pawn");
     var scene = new Scene3D(view, "test"); view.Scene = scene; var g = new Chess("rnbqkbnr/ppp1pppp/8/8/3p4/5N2/PPPPPPBP/RNBQK2R w KQkq - 0 1"); var where = Chess.Squares(new(0, 0, 0), new(.7, .7, 0));
-    var made = new List<MoveMade>(); var t = new Table(scene, g, where) { Board = "board", Taken = (side, n) => new Spot(1 + side, n * .1, 0) }; t.Moved += made.Add;
+    var made = new List<MoveMade>(); var t = new Table(scene, g, where) { Board = "board", Taken = (side, n) => new Spot(1 + side, n * .1, 0) }; t.Moved += made.Add; Give(scene, t);
     var play = t.Play(); int Sq(string s) => Chess.Square(s);
     void Click(string square) { var p = view.At(where(Sq(square))); if (p != null && view.Can(p)) view.Click(p, where(Sq(square))); else if (view.Can("board")) view.Click("board", where(Sq(square)) + new Spot(.02, -.02, 0)); view.Run(); }
     bool Stands() => Enumerable.Range(0, 64).All(i => (g.At(i) == null) == (view.At(where(i)) == null) && (g.At(i) == null || view.At(where(i)).StartsWith(g.At(i))));
@@ -90,12 +91,17 @@ foreach (var (fen, name) in new[] { ((string)null, "chess") })
     Click("e2"); Eq(3, view.Discs, "the pawn and its two moves are marked"); Click("h5"); Eq(0, view.Discs, "a click elsewhere lets go of it"); Eq(0, g.Played, "and moves nothing");
     Click("e2"); Click("e4"); Ok(g.At(Sq("e4")) == "white pawn" && Stands(), "a pawn moves"); Eq(2, view.Discs, "the last move is marked");
     Click("d4"); Click("e3"); Eq("white pawn", made[^1].Taken, "en passant takes the pawn beside it"); Ok(Stands() && view.At(new(1, 0, 0))?.StartsWith("white pawn") == true, "and it stands beside the board");
-    Click("e1"); Click("g1"); Ok(g.At(Sq("f1")) == "white rook" && Stands(), "castling moves the rook too");
+    if (hands)
+    {
+        Eq(3, view.Told.Count(x => x != "over"), "three pieces were carried: " + string.Join(", ", view.Told)); var told = view.Told.Where(x => x != "over").ToList(); Ok(told[^2].StartsWith("white pawn") && told[^1].StartsWith("black pawn"), "what is taken leaves first");
+        Eq("open closed open rest", string.Join(" ", view.Poses.Take(4)), "the hand opens, closes, lets go and rests"); Ok(view.At(new(5, 6, 0)) == "grip 1", "each side has its own hand, back at its place");
+    }
+    Click("e1"); Click("g1"); if (hands) Ok(view.Told[^1] == "over", "the rook is lifted over the king: " + string.Join(", ", view.Told)); Ok(g.At(Sq("f1")) == "white rook" && Stands(), "castling moves the rook too");
     Ok(t.CanTakeBack, "black, also at the screen, can take back"); t.TakeBack(); view.Run(); Ok(g.At(Sq("e4")) == "white pawn" && g.At(Sq("d4")) == "black pawn" && g.Turn == 1 && Stands(), "back to black's turn, with the taken pawn on the board again"); Eq(1, g.Played, "one move is left");
     Click("d4"); Click("e3"); Eq(2, g.Played, "and it goes on");
     t.Stop(new Ending(0, "gave up")); view.Run(); Ok(play.IsCompletedSuccessfully && play.Result == new Ending(0, "gave up"), "giving up ends it");
 
-    view = new FakeView("board", "white king", "white pawn", "white queen", "white knight", "black king"); view.Scene = scene = new Scene3D(view, "test"); g = new Chess("8/P6k/8/8/8/8/7P/K7 w - - 0 1"); t = new Table(scene, g, where) { Board = "board" }; t.Players[1] = new Opponent { Depth = 1 }; t.LeastThinking = .1; play = t.Play(); view.Run();
+    view = new FakeView("grip 0", "grip 1", "board", "white king", "white pawn", "white queen", "white knight", "black king"); view.Scene = scene = new Scene3D(view, "test"); g = new Chess("8/P6k/8/8/8/8/7P/K7 w - - 0 1"); t = new Table(scene, g, where) { Board = "board" }; t.Players[1] = new Opponent { Depth = 1 }; t.LeastThinking = .1; Give(scene, t); play = t.Play(); view.Run();
     Click("a7"); Click("a8"); Ok(view.Options?.Length == 4 && g.Played == 0, "a promotion asks first"); view.Answer(1); for (int i = 0; i < 200 && g.Played < 2; i++) { view.Run(); Thread.Sleep(5); }
     view.Run(); Ok(g.At(Sq("a8")) == "white knight" && Stands(), "the pawn became what was chosen"); Eq(0, g.Turn, "the opponent answered by itself"); t.TakeBack(); view.Run(); Ok(g.Played == 0 && g.At(Sq("a7")) == "white pawn" && Stands(), "both moves are taken back, and the pawn is a pawn again");
 
@@ -117,7 +123,7 @@ foreach (var (fen, name) in new[] { ((string)null, "chess") })
 }
 // ---- the kit itself knows no particular game
 var repo = AppContext.BaseDirectory; while (!Directory.Exists(Path.Combine(repo, "runtime"))) repo = Path.GetDirectoryName(repo);
-foreach (var f in Directory.GetFiles(Path.Combine(repo, "api"), "*.cs").Concat(Directory.GetFiles(Path.Combine(repo, "runtime"), "Scene3D*.cs")).Append(Path.Combine(repo, "runtime", "Glb.cs")))
+foreach (var f in Directory.GetFiles(Path.Combine(repo, "api"), "*.cs").Concat(Directory.GetFiles(Path.Combine(repo, "runtime"), "Scene3D*.cs")).Append(Path.Combine(repo, "runtime", "Glb.cs")).Append(Path.Combine(repo, "runtime", "Limbs.cs")))
     foreach (var w in new[] { "chess", "draughts", "checkmate", "castl", "lucian", "promot" }) Ok(!File.ReadAllText(f).Contains(w, StringComparison.OrdinalIgnoreCase), $"{Path.GetFileName(f)} speaks of \"{w}\": that belongs in parts/ or in a mod");
 foreach (var f in Directory.GetFiles(Path.Combine(repo, "parts"), "*.cs", SearchOption.AllDirectories)) foreach (var w in new[] { "lucian", "sordland", "galade", "rizia" }) Ok(!File.ReadAllText(f).Contains(w, StringComparison.OrdinalIgnoreCase), $"{Path.GetFileName(f)} speaks of \"{w}\": that belongs in a mod");
 Lap("tables");
@@ -143,7 +149,7 @@ sealed class FakeView : ISceneView
     public void Answer(int i) { var a = _answer; _answer = null; Options = null; a(i); Run(); }
     public bool Open => Ended == null;
     public int Find(string name) => _o.FindIndex(o => o.Name == name && !o.Gone);
-    public Spot Place(int id) => _o[id].At; public void Put(int id, Spot at) => _o[id].At = at;
+    public Spot Place(int id) => _o[id].At; public void Put(int id, Spot at) { _with.Remove(id); _o[id].At = at; }
     public double Turned(int id) => 0; public void Turn(int id, double d) { }
     public bool Shown(int id) => _o[id].On; public void Show(int id, bool on) => _o[id].On = on;
     public void Clickable(int id, bool on, string label) => _o[id].Can = on; public void Bright(int id, bool on) { } public void Brightens(int id, bool on) { }
@@ -151,6 +157,11 @@ sealed class FakeView : ISceneView
     public int Disc(Spot at, double r, string c, double h) { _o.Add(new O { Name = "", At = at, Disc = true }); return _o.Count - 1; }
     public void Remove(int id) => _o[id].Gone = true;
     public void Move(int id, Spot to, double s, double l, Action done) => _due.Enqueue(() => { _o[id].At = to; done(); });
+    public readonly List<string> Poses = new(), Told = new(); readonly Dictionary<int, (int of, Spot by)> _with = new();
+    public bool Pose(string m, double s, double at, Action done) { Poses.Add(m); _due.Enqueue(done); return true; }
+    public void Reach(int id, Spot to, double s, double lift, double? turn, Action done) => _due.Enqueue(() => { _o[id].At = to; foreach (var (k, w) in _with) if (w.of == id) { _o[k].At = to + w.by; if (lift > .06) Told.Add("over"); } done(); });
+    public void Follow(int id, int other, bool upright) { _with.Remove(id); if (other >= 0) { _with[id] = (other, _o[id].At - _o[other].At); Told.Add(_o[id].Name); } }
+    public double Height(int id) => .05;
     public bool Play(string m, Action done) => false; public void After(double s, Action done) => _due.Enqueue(done);
     public void Say(string t, string s) { } public void Ask(string q, string[] o, Action<int> a) { Options = o; _answer = a; } public void Buttons(IReadOnlyList<SceneButton> b) { } public void End(string r) => Ended = r;
 }

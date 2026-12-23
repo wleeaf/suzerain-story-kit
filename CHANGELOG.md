@@ -11,8 +11,10 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   clicking its objects does is a short list in `kit/Scene3D.json`, no code needed, and the conversation goes on with how
   it ended ([mod-format.md](docs/mod-format.md), Scene3D).
 - **Scenes run by code**, for mods that need more: `Scenes` in the API ([code.md](docs/code.md)).
-- **Board games on a 3D table**: give the kit a game's rules and it does the pieces, the mouse, taking back and a computer
-  opponent. Chess and draughts are ready to copy (`parts/`).
+- **Bones, arms and hands** in scenes: a model bends with its armature, an arm reaches for a place with its elbow bending,
+  and a hand picks things up and puts them down.
+- **Board games on a 3D table**: give the kit a game's rules and it does the pieces, the mouse, the hands that move
+  them, taking back and a computer opponent. Chess and draughts are ready to copy (`parts/`).
 
 ## 0.7.0 (2026-12-22)
 

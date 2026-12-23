@@ -23,7 +23,7 @@ namespace ModKit.Runtime;
 sealed class Scene3DStage : ISceneView
 {
     const int Layer = 31, UiLayer = 5;   // 5: what the game asks for before its map takes a click (CameraManager.IsPointerOverUi)
-    static readonly Vector3 Away = new(0, -4000, 0);
+    static readonly Vector3 Away = new(0, -1000, 0);   // no further: places so far out lose the small movements of a hand
 
     /// <summary>An object: one of the file's, a copy of one, or a disc the mod's code laid down.</summary>
     sealed class Thing
@@ -35,7 +35,14 @@ sealed class Scene3DStage : ISceneView
         public bool Is(Thing o) { for (var t = this; t != null; t = t.Up) if (t == o) return true; return false; }
     }
     sealed class Shown { public Glb.Part Part; public Transform At; public Renderer Draw; public Material Mat; public Glb.Material Of; public bool Own; }
-    sealed class Going { public Thing What; public Vector3 From, To; public float Since, Time, Lift; public Action Done; }
+    sealed class Going { public Thing What; public Arm Arm; public Vector3 From, To; public float Since, Time, Lift, TurnFrom, TurnTo; public Action Done; }
+    /// <summary>A model held by bones, bent by the kit whenever they moved (<see cref="Bent"/>).</summary>
+    sealed class Held { public Thing Of; public Transform At; public Mesh Mesh; public Glb.Part Part; public Transform[] Bones; public N.Matrix4x4[] Into, Now, Was; public N.Vector3[] Points, Normals; public N.Vector4[] Tangents; public Il2CppStructArray<Vector3> P, Q; public Il2CppStructArray<Vector4> T; }
+    /// <summary>An arm once it has reached for something: from then on what it holds things with stays at its place.</summary>
+    sealed class Arm { public Thing Upper, Lower, Hand, Grip; public Limb Limb; public N.Quaternion LowerMade; public Quaternion HandTurn; public N.Vector3 Way; public Vector3 At; public float Turn; }
+    /// <summary>Things on their way to how a movement has them.</summary>
+    sealed class Posing { public List<(Glb.Track track, Vector4 from, Vector4 to)> Tracks = new(); public float Since, Time; public Action Done; }
+    sealed class Following { public Thing What, Of; public Vector3 At; public Quaternion Turn; public bool Upright; }
     sealed class Pressable { public SceneButton Button; public int Answer = -1; public RectTransform Box; public RawImage Back; public TextMeshProUGUI Words; }
     sealed class Playing { public Glb.Clip Clip; public float Since; public Action Done; }
 
@@ -52,6 +59,10 @@ sealed class Scene3DStage : ISceneView
     readonly Dictionary<SceneRule, int> _clicked = new();
     readonly List<Thing> _things = new();
     readonly List<Going> _going = new();
+    readonly List<Held> _held = new();
+    readonly Dictionary<Thing, Arm> _arms = new();   // by the hand
+    readonly List<Posing> _posing = new();
+    readonly List<Following> _following = new();
     readonly List<(float at, Action done)> _later = new();
     readonly List<Pressable> _buttons = new(), _options = new();
     Action<int> _answer; Pressable _on; TMP_FontAsset _font;
@@ -205,7 +216,7 @@ sealed class Scene3DStage : ISceneView
         for (int i = 0; i < _glb.Nodes.Count; i++)
         {
             var n = _glb.Nodes[i]; _things[i].Made = _things[i].At.rotation;
-            if (n.Model >= 0) foreach (var p in _glb.Models[n.Model].Parts) Shape(_things[i], p, meshes[p], mats[p.Material >= 0 ? p.Material : ^1], p.Material >= 0 ? _glb.Materials[p.Material] : Plain);
+            if (n.Model >= 0) foreach (var p in _glb.Models[n.Model].Parts) { var mat = mats[p.Material >= 0 ? p.Material : ^1]; var of = p.Material >= 0 ? _glb.Materials[p.Material] : Plain; if (n.Skin >= 0 && p.Joints != null) Hold(_things[i], p, mat, of, _glb.Skins[n.Skin]); else Shape(_things[i], p, meshes[p], mat, of); }
             if (n.Light >= 0) Shine(_glb.Lights[n.Light], i);
             if (n.Camera >= 0 && (_cam == null || n.Name == _spec.Camera) && (_spec.Camera == null || n.Name == _spec.Camera)) See(_glb.Cameras[n.Camera], i);
         }
@@ -241,6 +252,37 @@ sealed class Scene3DStage : ISceneView
         var g = new GameObject(o.Name) { layer = Layer }; g.transform.SetParent(o.At, false); g.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = of.Alpha == Glb.Alpha.Blend ? ShadowCastingMode.Off : ShadowCastingMode.On; r.receiveShadows = true;
         var s = new Shown { Part = p, At = g.transform, Draw = r, Mat = mat, Of = of }; o.Shapes.Add(s); return s;
+    }
+
+    /// <summary>A model on bones: a mesh of its own, which changes. Clicks go through it.</summary>
+    void Hold(Thing o, Glb.Part p, Material mat, Glb.Material of, Glb.Skin skin)
+    {
+        int n = p.Points.Length; var me = new Mesh { name = o.Name }; _made.Add(me); if (n > 65535) me.indexFormat = IndexFormat.UInt32;
+        me.vertices = Copy<N.Vector3, Vector3>(p.Points); me.normals = Copy<N.Vector3, Vector3>(p.Normals); me.uv = Copy<N.Vector2, Vector2>(p.Uv); if (p.Tangents != null) me.tangents = Copy<N.Vector4, Vector4>(p.Tangents); me.triangles = new Il2CppStructArray<int>(p.Triangles);
+        var s = Shape(o, null, me, mat, of);
+        _held.Add(new Held
+        {
+            Of = o, At = s.At, Mesh = me, Part = p, Bones = skin.Bones.Select(b => _things[b].At).ToArray(), Into = skin.Into, Now = new N.Matrix4x4[skin.Bones.Length], Points = new N.Vector3[n], Normals = new N.Vector3[n], Tangents = p.Tangents == null ? null : new N.Vector4[n],
+            P = new(n), Q = new(n), T = p.Tangents == null ? null : new(n),
+        });
+        Bend(_held[^1]);
+    }
+
+    static void Bend(Held h)
+    {
+        if (!h.At.gameObject.activeInHierarchy) return;
+        var home = h.At.worldToLocalMatrix; bool same = h.Was != null;
+        for (int i = 0; i < h.Bones.Length; i++)
+        {
+            var m = home * h.Bones[i].localToWorldMatrix;   // written for points as columns there, as rows here
+            var k = h.Into[i] * new N.Matrix4x4(m.m00, m.m10, m.m20, m.m30, m.m01, m.m11, m.m21, m.m31, m.m02, m.m12, m.m22, m.m32, m.m03, m.m13, m.m23, m.m33);
+            h.Now[i] = k; same = same && k == h.Was[i];
+        }
+        if (same) return; h.Was ??= new N.Matrix4x4[h.Now.Length]; Array.Copy(h.Now, h.Was, h.Now.Length);
+        Bent.Bend(h.Part, h.Now, h.Points, h.Normals, h.Tangents);
+        MemoryMarshal.Cast<N.Vector3, Vector3>(h.Points.AsSpan()).CopyTo(h.P.AsSpan()); h.Mesh.vertices = h.P; MemoryMarshal.Cast<N.Vector3, Vector3>(h.Normals.AsSpan()).CopyTo(h.Q.AsSpan()); h.Mesh.normals = h.Q;
+        if (h.T != null) { MemoryMarshal.Cast<N.Vector4, Vector4>(h.Tangents.AsSpan()).CopyTo(h.T.AsSpan()); h.Mesh.tangents = h.T; }
+        h.Mesh.RecalculateBounds();
     }
 
     /// <summary>Lights and cameras look the other way along Z in the file.</summary>
@@ -402,18 +444,69 @@ sealed class Scene3DStage : ISceneView
             var p = _playing[i]; float t = Time.unscaledTime - p.Since;
             foreach (var k in p.Clip.Tracks)
             {
-                if (_things[k.Node].Gone) continue; var v = Glb.Clip.At(k, t); var o = _things[k.Node].At;
-                if (k.What == Glb.What.Place) o.localPosition = new Vector3(v.X, v.Y, v.Z); else if (k.What == Glb.What.Turn) o.localRotation = new Quaternion(v.X, v.Y, v.Z, v.W); else o.localScale = new Vector3(v.X, v.Y, v.Z);
+                if (_things[k.Node].Gone) continue; var v = Glb.Clip.At(k, t); Set(k, new Vector4(v.X, v.Y, v.Z, v.W));
             }
             if (t >= p.Clip.Length) { _playing.RemoveAt(i); if (p.Done != null) (done ??= new()).Add(p.Done); }
+        }
+        for (int i = _posing.Count - 1; i >= 0; i--)
+        {
+            var p = _posing[i]; float k = p.Time <= 0 ? 1 : Math.Min(1, (Time.unscaledTime - p.Since) / p.Time), e = k * k * (3 - 2 * k);
+            foreach (var (t, from, to) in p.Tracks)
+            {
+                if (_things[t.Node].Gone) continue; if (t.What != Glb.What.Turn) { Set(t, Vector4.Lerp(from, to, e)); continue; }
+                var q = Quaternion.Slerp(new Quaternion(from.x, from.y, from.z, from.w), new Quaternion(to.x, to.y, to.z, to.w), e); Set(t, new Vector4(q.x, q.y, q.z, q.w));
+            }
+            if (k >= 1) { _posing.RemoveAt(i); (done ??= new()).Add(p.Done); }
         }
         for (int i = _going.Count - 1; i >= 0; i--)
         {
             var g = _going[i]; float k = g.Time <= 0 ? 1 : Math.Min(1, (Time.unscaledTime - g.Since) / g.Time), e = k * k * (3 - 2 * k);
-            g.What.At.position = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
-            if (k >= 1) { g.What.At.position = g.To; _going.RemoveAt(i); (done ??= new()).Add(g.Done); }
+            if (g.Arm != null) { var w = Limb.Way(new(g.From.x, g.From.y, g.From.z), new(g.To.x, g.To.y, g.To.z), g.Lift, k); g.Arm.At = V(w); g.Arm.Turn = g.TurnFrom + (g.TurnTo - g.TurnFrom) * e; }
+            else g.What.At.position = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
+            if (k >= 1) { if (g.Arm == null) g.What.At.position = g.To; _going.RemoveAt(i); (done ??= new()).Add(g.Done); }
         }
-        if (done != null) foreach (var d in done) d();
+        foreach (var a in _arms.Values) Solve(a);
+        foreach (var f in _following)
+        {
+            if (f.What.Gone || f.Of.Gone) continue; f.What.At.position = f.Of.At.position + f.Of.At.rotation * f.At; if (!f.Upright) f.What.At.rotation = f.Of.At.rotation * f.Turn;
+        }
+        foreach (var h in _held) Bend(h);
+        if (done != null) foreach (var d in done) d?.Invoke();
+    }
+
+    /// <summary>Puts one thing where a movement has it. An arm's hand is turned from how its arm was made, wherever the arm is now.</summary>
+    void Set(Glb.Track k, Vector4 v)
+    {
+        var t = _things[k.Node];
+        if (k.What == Glb.What.Place) t.At.localPosition = new Vector3(v.x, v.y, v.z); else if (k.What == Glb.What.Size) t.At.localScale = new Vector3(v.x, v.y, v.z);
+        else { var q = new Quaternion(v.x, v.y, v.z, v.w); if (_arms.TryGetValue(t, out var a)) a.HandTurn = q; else t.At.localRotation = q; }
+    }
+    Vector4 Get(Glb.Track k)
+    {
+        var t = _things[k.Node]; if (k.What == Glb.What.Place) return t.At.localPosition; if (k.What == Glb.What.Size) return t.At.localScale;
+        var q = _arms.TryGetValue(t, out var a) ? a.HandTurn : t.At.localRotation; return new Vector4(q.x, q.y, q.z, q.w);
+    }
+
+    void Solve(Arm a)
+    {
+        if (a.Hand.Gone || a.Upper.Gone) return;
+        var hand = Quaternion.AngleAxis(-a.Turn, Vector3.up) * new Quaternion(a.LowerMade.X, a.LowerMade.Y, a.LowerMade.Z, a.LowerMade.W) * a.HandTurn;
+        var wrist = a.At - hand * a.Grip.At.localPosition; var b = a.Limb.To(new(wrist.x, wrist.y, wrist.z));
+        a.Upper.At.position = Away + V(b.Shoulder); a.Upper.At.rotation = new Quaternion(b.Upper.X, b.Upper.Y, b.Upper.Z, b.Upper.W); a.Lower.At.rotation = new Quaternion(b.Lower.X, b.Lower.Y, b.Lower.Z, b.Lower.W); a.Hand.At.rotation = hand;
+    }
+
+    /// <summary>Where an object of the file is as the file has it, in the scene's own space.</summary>
+    (N.Vector3 at, N.Quaternion turn) MadeAt(int node)
+    {
+        var n = _glb.Nodes[node]; if (n.Parent < 0) return (n.At, n.Turn); var (at, turn) = MadeAt(n.Parent); return (at + N.Vector3.Transform(n.At, turn), turn * n.Turn);
+    }
+
+    Arm ArmOf(Thing grip)
+    {
+        var hand = grip.Up; if (hand != null && _arms.TryGetValue(hand, out var a)) return a; var lower = hand?.Up; var upper = lower?.Up;
+        if (upper == null || hand.Id >= _glb.Nodes.Count) throw new ArgumentException($"\"{grip.Name}\" can't reach: it has to belong to a hand, at the end of two bones (shoulder, elbow, wrist)");
+        var (s, su) = MadeAt(upper.Id); var (e, el) = MadeAt(lower.Id); var (w, _) = MadeAt(hand.Id); var made = MadeAt(grip.Id).at - s;
+        return _arms[hand] = new Arm { Upper = upper, Lower = lower, Hand = hand, Grip = grip, Limb = new Limb(s, e, w, su, el), LowerMade = el, HandTurn = hand.At.localRotation, Way = made, At = grip.At.position - Away };
     }
 
     // ---- what the mod's code asks for (StoryKit.Scene3D). Places are given as Blender has them: the file turns its up
@@ -426,7 +519,7 @@ sealed class Scene3DStage : ISceneView
     public int Find(string name) { var t = _things.Find(x => x.Name == name && !x.Gone); return t?.Id ?? -1; }
     public Spot Place(int id) => Out(T(id).At.position);
     void Halt(Thing t) { for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].What == t) { var g = _going[i]; _going.RemoveAt(i); g.Done(); } }
-    public void Put(int id, Spot at) { if (T(id).Gone) return; Halt(T(id)); T(id).At.position = In(at); }
+    public void Put(int id, Spot at) { if (T(id).Gone) return; Halt(T(id)); _following.RemoveAll(f => f.What == T(id)); T(id).At.position = In(at); }
     public double Turned(int id) => T(id).Turned;
     public void Turn(int id, double degrees) { var t = T(id); if (t.Gone) return; t.Turned = degrees; t.At.rotation = Quaternion.AngleAxis(-(float)degrees, Vector3.up) * t.Made; }
     public bool Shown3D(int id) => !T(id).Gone && T(id).At.gameObject.activeInHierarchy;
@@ -436,12 +529,44 @@ sealed class Scene3DStage : ISceneView
     public void Brightens(int id, bool on) { T(id).Plain = !on; Light(T(id)); }
     public void Bright(int id, bool on) { T(id).Kept = on; Light(T(id)); }
     public void Remove(int id) { var t = T(id); if (t.Gone) return; Halt(t); foreach (var x in _things) if (x != t && x.Is(t)) { Halt(x); x.Gone = true; } t.Gone = true; if (_over != null && _over.Gone) _over = null; UnityEngine.Object.Destroy(t.At.gameObject); }
-    public void Move(int id, Spot to, double seconds, double lift, Action done) { var t = T(id); if (t.Gone) { done(); return; } Halt(t); _going.Add(new Going { What = t, From = t.At.position, To = In(to), Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done }); }
+    public void Move(int id, Spot to, double seconds, double lift, Action done) { var t = T(id); if (t.Gone) { done(); return; } Halt(t); _following.RemoveAll(f => f.What == t); _going.Add(new Going { What = t, From = t.At.position, To = In(to), Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done }); }
+    public void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done)
+    {
+        var t = T(id); if (t.Gone) { done(); return; } var a = ArmOf(t); var from = t.At.position - Away; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
+        a.Grip = t; a.At = from; var at = In(to) - Away; var s = a.Limb.Shoulder;
+        // Left to itself the hand points partly the way the arm does.
+        double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(a.Way.X, a.Way.Z), 360);
+        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done });
+    }
+
+    public bool Pose(string movement, double seconds, double at, Action done)
+    {
+        var c = _glb.Clips.FirstOrDefault(x => x.Name == movement); if (c == null) return false;
+        var p = new Posing { Since = Time.unscaledTime, Time = (float)seconds, Done = done };
+        foreach (var k in c.Tracks)
+        {
+            foreach (var o in _posing) o.Tracks.RemoveAll(x => x.track.Node == k.Node && x.track.What == k.What);   // the newest has its way
+            var v = Glb.Clip.At(k, (float)(c.Length * Math.Clamp(at, 0, 1))); if (!_things[k.Node].Gone) p.Tracks.Add((k, Get(k), new Vector4(v.X, v.Y, v.Z, v.W)));
+        }
+        _posing.Add(p); return true;
+    }
+
+    public void Follow(int id, int other, bool upright)
+    {
+        var t = T(id); _following.RemoveAll(f => f.What == t); if (other < 0 || t.Gone || T(other).Gone) return; Halt(t); var o = T(other).At; var back = Quaternion.Inverse(o.rotation);
+        _following.Add(new Following { What = t, Of = T(other), At = back * (t.At.position - o.position), Turn = back * t.At.rotation, Upright = upright });
+    }
+
+    public double Height(int id)
+    {
+        var t = T(id); float top = t.At.position.y; foreach (var o in _things) if (!o.Gone && o.Is(t)) foreach (var s in o.Shapes) top = Math.Max(top, s.Draw.bounds.max.y); return top - t.At.position.y;
+    }
+
     public void After(double seconds, Action done) => _later.Add((Time.unscaledTime + (float)seconds, done));
 
     public int Copy(int id, string name)
     {
-        var from = T(id); if (from.Gone) return -1;
+        var from = T(id); if (from.Gone) return -1; if (_held.Any(h => h.Of.Is(from))) throw new ArgumentException($"\"{from.Name}\" is moved by bones, so it can't be copied");
         Thing One(Thing f, Thing up)
         {
             var t = new Thing { Id = _things.Count, Name = up == null ? name : f.Name, Up = up, Made = f.Made, Turned = f.Turned, At = new GameObject(up == null ? name : f.Name) { layer = Layer }.transform }; _things.Add(t);
@@ -523,7 +648,7 @@ sealed class Scene3DStage : ISceneView
         if (_cam != null) _cam.targetTexture = null; if (_picture != null) { _picture.Release(); UnityEngine.Object.Destroy(_picture); }
         UnityEngine.Object.Destroy(_root); UnityEngine.Object.Destroy(_screen);
         foreach (var o in _made) if (o != null) UnityEngine.Object.Destroy(o);
-        _made.Clear(); _things.Clear(); _going.Clear(); _later.Clear(); _buttons.Clear(); _options.Clear();
+        _made.Clear(); _things.Clear(); _going.Clear(); _held.Clear(); _arms.Clear(); _posing.Clear(); _following.Clear(); _later.Clear(); _buttons.Clear(); _options.Clear();
     }
 
     // ---- for the playtest
@@ -532,7 +657,12 @@ sealed class Scene3DStage : ISceneView
     {
         var b = _options.Concat(_answer == null ? _buttons : new()).FirstOrDefault(x => x.Words.text == name); if (b != null) { var c = b.Box.TransformPoint(b.Box.rect.center); return new Vector2(c.x, c.y); }
         var want = _things.Find(t => t.Name == name && !t.Gone); if (want == null) return null;
-        var hits = new List<Vector2>(); for (int y = 1; y < 60; y++) for (int x = 1; x < 100; x++) { var p = new Vector2(Screen.width * x / 100f, Screen.height * y / 60f); if (Under(p, out _) is { } t && t.Name == name) hits.Add(p); }
+        // Only where the object is on the screen: looking everywhere takes seconds.
+        float l = Screen.width, r = 0, lo = Screen.height, hi = 0;
+        foreach (var s in _things.Where(t => !t.Gone && t.Is(want)).SelectMany(t => t.Shapes)) for (int i = 0; i < 8; i++)
+            { var b8 = s.Draw.bounds; var q = _cam.WorldToScreenPoint(new Vector3((i & 1) == 0 ? b8.min.x : b8.max.x, (i & 2) == 0 ? b8.min.y : b8.max.y, (i & 4) == 0 ? b8.min.z : b8.max.z)); if (q.z <= 0) continue; l = Math.Min(l, q.x); r = Math.Max(r, q.x); lo = Math.Min(lo, q.y); hi = Math.Max(hi, q.y); }
+        l = Math.Max(l, 1); lo = Math.Max(lo, 1); r = Math.Min(r, Screen.width - 1); hi = Math.Min(hi, Screen.height - 1); if (l >= r || lo >= hi) return null;
+        var hits = new List<Vector2>(); for (int y = 1; y < 24; y++) for (int x = 1; x < 24; x++) { var p = new Vector2(l + (r - l) * x / 24f, lo + (hi - lo) * y / 24f); if (Under(p, out _) is { } t && t.Name == name) hits.Add(p); }
         if (hits.Count == 0) return null; float mx = hits.Average(p => p.x), my = hits.Average(p => p.y);
         return hits.OrderBy(p => (p.x - mx) * (p.x - mx) + (p.y - my) * (p.y - my)).First();
     }

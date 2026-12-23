@@ -194,6 +194,8 @@ public sealed class Table
     public TableGame Game { get; }
     /// <summary>Who plays each side: an opponent, or null for the player at the screen.</summary>
     public Opponent[] Players { get; } = new Opponent[2];
+    /// <summary>The hand that moves each side's pieces; null: they move by themselves.</summary>
+    public Hand[] Hands { get; } = new Hand[2];
     /// <summary>The object of the file to copy for a piece, by the piece's name (its own name, unless you say otherwise).
     /// The object itself is hidden.</summary>
     public Func<string, string> Model = piece => piece;
@@ -225,7 +227,7 @@ public sealed class Table
     readonly List<(string name, int side, SceneObject piece)> _off = new();
     readonly List<SceneObject> _marks = new(), _last = new();
     readonly Stack<MoveMade> _made = new();
-    int _chosen = -1; bool _asking; TaskCompletionSource<Move?> _person; CancellationTokenSource _think; Ending _stopped; bool _started;
+    int _chosen = -1; bool _asking, _undoing; TaskCompletionSource<Move?> _person; CancellationTokenSource _think; Ending _stopped; bool _started;
 
     /// <summary>A game on a table.</summary>
     /// <param name="where">Where each place is in the scene (where the origin of a piece on it goes).</param>
@@ -269,15 +271,27 @@ public sealed class Table
     }
 
     /// <summary>Whether the player can take a move back now: it is their turn, and they have made one.</summary>
-    public bool CanTakeBack => _person != null && !_asking && _made.Any(x => x.Side == Game.Turn);
+    public bool CanTakeBack => _person != null && !_asking && !_undoing && _made.Any(x => x.Side == Game.Turn);
 
     /// <summary>Takes back the player's last move, and what was answered to it.</summary>
     public void TakeBack()
     {
         if (!CanTakeBack) return; int side = Game.Turn; Choose(-1);
+        if (Hands[0] != null || Hands[1] != null) { Offer(false); ByHand(side); return; }
         // Back to the start of the player's last turn, all the moves of it.
         do { Game.Back(); _made.Pop(); } while (_made.Any(x => x.Side == side) && !(Game.Turn == side && (_made.Count == 0 || _made.Peek().Side != side)));
         MarkLast(); var p = _person; _ = Then(Settle(null, MoveSeconds), () => p.TrySetResult(null)); Offer(false);
+    }
+    /// <summary>Move by move, each by the hand that made it.</summary>
+    async void ByHand(int side)
+    {
+        try
+        {
+            var p = _person; _undoing = true;
+            do { Game.Back(); var was = _made.Pop(); MarkLast(); await Settle(null, MoveSeconds, was.Side); } while (_made.Any(x => x.Side == side) && !(Game.Turn == side && (_made.Count == 0 || _made.Peek().Side != side)));
+            _undoing = false; p.TrySetResult(null);
+        }
+        catch (Exception e) { _scene.Fail(e); }
     }
     static async Task Then(Task t, Action done) { await t; done(); }
 
@@ -311,7 +325,7 @@ public sealed class Table
 
     async Task Hand(SceneClick c)
     {
-        if (_person == null || _asking) return;
+        if (_person == null || _asking || _undoing) return;
         int place = -1;
         foreach (var (p, o) in _on) if (o.piece == c.Object) place = p;
         if (place < 0)
@@ -338,17 +352,18 @@ public sealed class Table
         // What it took: a piece that was somewhere and now is nowhere.
         var gone = before.Where((p, i) => p != null && i != m.From && Game.At(i) != p).ToList(); for (int i = 0; i < before.Length; i++) if (i != m.To && Game.At(i) is { } p && before[i] != p) gone.Remove(p);
         var made = new MoveMade(m, side, name, gone.FirstOrDefault(), Game.Played); _made.Push(made);
-        await Settle(m, MoveSeconds); MarkLast(); Moved?.Invoke(made);
+        await Settle(m, MoveSeconds, side); MarkLast(); Moved?.Invoke(made);
     }
 
     /// <summary>Brings the pieces to where the game has them: those that can go there do, the rest leave or are new.</summary>
-    async Task Settle(Move? by, double seconds)
+    async Task Settle(Move? by, double seconds, int side = 0)
     {
         var going = new List<Task>(); var after = new List<Action>(); double lift = Lift ?? _apart * .8;
         var want = new Dictionary<int, string>(); for (int i = 0; i < Game.Places; i++) if (Game.At(i) is { } p) want[i] = p;
         var loose = new List<(int from, string name, SceneObject piece)>();
         foreach (var (place, p) in _on.ToArray()) if (by?.From == place || !want.TryGetValue(place, out var w) || w != p.name || by?.To == place) { loose.Add((place, p.name, p.piece)); _on.Remove(place); }
-        void Go(SceneObject o, Spot to, double high) => going.Add(seconds <= 0 ? Put(o, to) : o.MoveTo(to, seconds, high));
+        var hand = seconds > 0 ? Hands[side] : null; var jobs = new List<(SceneObject piece, Spot to)>();
+        void Go(SceneObject o, Spot to, double high) { if (hand != null) jobs.Add((o, to)); else going.Add(seconds <= 0 ? Put(o, to) : o.MoveTo(to, seconds, high)); }
         Task Put(SceneObject o, Spot to) { o.Place = to; return Task.CompletedTask; }
         if (by is { From: >= 0 } b && loose.FindIndex(l => l.from == b.From) is >= 0 and var k)
         {
@@ -366,12 +381,26 @@ public sealed class Table
         }
         foreach (var (_, name, piece) in loose)
         {
-            piece.Clickable = false; int side = by == null ? 0 : 1 - _made.Peek().Side;
-            if (by != null && Taken?.Invoke(side, _off.Count(o => o.side == side)) is { } to) { _off.Add((name, side, piece)); Go(piece, to, lift * 2); }
+            piece.Clickable = false; int lost = 1 - side;
+            if (by != null && Taken?.Invoke(lost, _off.Count(o => o.side == lost)) is { } to) { _off.Add((name, lost, piece)); if (hand != null) jobs.Insert(0, (piece, to)); else Go(piece, to, lift * 2); }
             else after.Add(piece.Remove);
         }
         foreach (var g in going) await g;
+        foreach (var (piece, to) in jobs) { await hand.Take(piece); await hand.Put(to, Over(piece, to)); }
+        if (jobs.Count > 0) hand.Back();
         foreach (var a in after) a();
+    }
+
+    /// <summary>How high a hand lifts a piece on its way: over the tallest that stands there, or just off the board.</summary>
+    double Over(SceneObject piece, Spot to)
+    {
+        var from = piece.Place; double dx = to.X - from.X, dy = to.Y - from.Y, all = dx * dx + dy * dy, most = 0; if (all <= 0) return 0;
+        foreach (var (_, o) in _on.Values)
+        {
+            if (o == piece) continue; var at = o.Place; double k = ((at.X - from.X) * dx + (at.Y - from.Y) * dy) / all; if (k is < 0 or > 1) continue;
+            double x = from.X + dx * k - at.X, y = from.Y + dy * k - at.Y; if (x * x + y * y < _apart * _apart * .5) most = Math.Max(most, o.Height);
+        }
+        return most > 0 ? most + .02 : Math.Max(.02, _apart * .4);
     }
 
     SceneObject New(string name, int place, bool shown)

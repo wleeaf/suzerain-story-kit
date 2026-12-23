@@ -28,6 +28,7 @@
     <Compile Include="../../runtime/WarMapKit.cs" />
     <Compile Include="../../runtime/KitFiles.cs" />
     <Compile Include="../../runtime/Glb.cs" />
+    <Compile Include="../../runtime/Limbs.cs" />
     <Compile Include="../../runtime/Scene3DKit.cs" />
     <Compile Include="../../runtime/WarIndex.cs" />
     <Compile Include="../../runtime/KitTypes.cs" />

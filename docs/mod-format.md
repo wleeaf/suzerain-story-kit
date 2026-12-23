@@ -746,9 +746,10 @@ opens over a scene as usual.
 
 **From Blender:** File, Export, glTF 2.0, format *glTF Binary*, with Cameras and Punctual Lights ticked under Include, and
 Compression off. Lit so, the scene looks in the game as in Blender's render with the *Standard* view. What carries over:
-objects and parents, names, one camera, point, spot and sun lights, object movements (each action by its name), and
+objects and parents, names, one camera, point, spot and sun lights, object movements (each action by its name), models on
+bones (an armature, up to four bones for each point), and
 Principled BSDF materials with a colour, roughness, metal, normal and alpha, as values or PNG or JPEG pictures. What
-doesn't: area lights, the world's background (use `ambient`), bones and shape keys, procedural textures (bake them), and a
+doesn't: area lights, the world's background (use `ambient`), shape keys, procedural textures (bake them), and a
 material that glows and is lit at once (a glowing one shows its glow alone). What a file asks for that isn't read is in
 the game's log; a name that isn't in the file is in the load report.
 

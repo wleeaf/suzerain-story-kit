@@ -99,6 +99,11 @@ public sealed class Scene3D
     /// <summary>Plays a movement of the file; done when it ends.</summary>
     public Task Play(string movement) => Wait(done => { if (!_view.Play(movement, done)) throw new ArgumentException($"The scene {Name} has no movement \"{movement}\"."); });
 
+    /// <summary>Brings what a movement moves to how the movement has it, from wherever it is now: a hand that closes, a
+    /// face that changes. Done when it is there. A newer pose of the same things takes over.</summary>
+    /// <param name="at">Where in the movement: 1 its end, 0 its start.</param>
+    public Task Pose(string movement, double seconds = 0, double at = 1) => Wait(done => { if (!_view.Pose(movement, seconds, at, done)) throw new ArgumentException($"The scene {Name} has no movement \"{movement}\"."); });
+
     /// <summary>Waits, for as long as the scene is open.</summary>
     public Task Wait(double seconds) => Wait(done => _view.After(seconds, done));
 
@@ -166,11 +171,80 @@ public sealed class SceneObject
     /// <param name="lift">How high it is raised on the way.</param>
     public Task MoveTo(Spot place, double seconds, double lift = 0) => Here ? _scene.Wait(done => _view.Move(_id, place, seconds, lift, done)) : new TaskCompletionSource<bool>().Task;
 
-    /// <summary>Another one like it, with all its parts, in the same place.</summary>
+    /// <summary>For what a hand holds things with (an object that belongs to the hand, at the end of two bones: shoulder,
+    /// elbow, wrist): brings it there by bending the arm. Where that is too far, the shoulder comes along. From then on it
+    /// stays there, however the hand closes or turns. A new reach takes over from one still going, whose await ends too.</summary>
+    /// <param name="lift">How high it goes on the way: up first, then over, then down.</param>
+    /// <param name="turn">How the hand is turned around the upright axis, in degrees from how it was made; left out, it
+    /// points partly the way the arm does.</param>
+    public Task Reach(Spot place, double seconds, double lift = 0, double? turn = null) => Here ? _scene.Wait(done => _view.Reach(_id, place, seconds, lift, turn, done)) : new TaskCompletionSource<bool>().Task;
+
+    /// <summary>Goes along with another object from now on, as if held by it; null lets it go. Putting or moving it
+    /// somewhere lets go too.</summary>
+    /// <param name="upright">It stays turned as it is, and only its place follows.</param>
+    public void Follow(SceneObject other, bool upright = false) { if (Here) _view.Follow(_id, other == null ? -1 : other._id, upright); }
+
+    /// <summary>How far it reaches above its own origin, in metres.</summary>
+    public double Height => Here ? _view.Height(_id) : 0;
+
+    /// <summary>Another one like it, with all its parts, in the same place. What bones move can't be copied.</summary>
     public SceneObject Copy(string name) => Here ? _scene.Object(_view.Copy(_id, name ?? Name), name ?? Name) : new SceneObject(_scene, _view, -1, name);
 
     /// <summary>Takes it out of the scene for good.</summary>
     public void Remove() { if (Here) _view.Remove(_id); }
+}
+
+/// <summary>
+/// A hand that picks things up and puts them down, one after another. In the 3D file it is an arm on bones (shoulder,
+/// elbow, wrist) with an object at the hand where it holds things, and a movement for each way the fingers can be.
+/// <code>
+/// var hand = new Hand(scene, "grip") { Open = "hand open", Closed = "hand closed", Resting = "hand resting", Rest = new Spot(0.4, -0.5, 0.8) };
+/// await hand.Take(scene["key"]);
+/// await hand.Put(new Spot(0.1, 0, 0.75));
+/// hand.Back();
+/// </code>
+/// </summary>
+public sealed class Hand
+{
+    readonly Scene3D _scene; readonly SceneObject _grip;
+    /// <summary>A hand; <paramref name="grip"/> is the object of the file where it holds things.</summary>
+    public Hand(Scene3D scene, string grip) { _scene = scene ?? throw new ArgumentNullException(nameof(scene)); _grip = scene[grip]; }
+
+    /// <summary>The movements that open the fingers, close them, and let them lie ("" for none).</summary>
+    public string Open = "", Closed = "", Resting = "";
+    /// <summary>Where it waits.</summary>
+    public Spot Rest;
+    /// <summary>How the hand is turned at rest, in degrees from how it was made; null: as the arm points.</summary>
+    public double? RestTurn;
+    /// <summary>How quick it is: 2 is twice as fast.</summary>
+    public double Speed = 1;
+    /// <summary>What it holds, or null.</summary>
+    public SceneObject Holds { get; private set; }
+    /// <summary>The object it holds things with, for reaches of your own.</summary>
+    public SceneObject Grip => _grip;
+
+    double Time(Spot to, double least) => Math.Clamp(.24 + _grip.Place.To(to) * 1.15, least, .85) / Speed;
+    void Fingers(string how, double seconds) { if (how != "") _ = _scene.Pose(how, seconds / Speed); }
+
+    /// <summary>Goes to its place of rest, at once when <paramref name="now"/> says so. It can be sent elsewhere meanwhile.</summary>
+    public void Back(bool now = false) { Fingers(Resting, now ? 0 : .5); _ = _grip.Reach(Rest, now ? 0 : Time(Rest, .5), now ? 0 : .03, RestTurn); }
+
+    /// <summary>Reaches for a thing and closes on it.</summary>
+    /// <param name="at">Where to hold it, from its origin; null: just under its top.</param>
+    /// <param name="turn">See <see cref="SceneObject.Reach"/>.</param>
+    public async Task Take(SceneObject thing, Spot? at = null, double? turn = null)
+    {
+        var to = thing.Place + (at ?? new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5))); double time = Time(to, .34);
+        Fingers(Open, .3); await _grip.Reach(to, time, .045, turn); Fingers(Closed, .1); await _scene.Wait(.1 / Speed); thing.Follow(_grip, upright: true); Holds = thing;
+    }
+
+    /// <summary>Puts what it holds there (its origin) and opens.</summary>
+    /// <param name="lift">How high it is raised on the way.</param>
+    public async Task Put(Spot place, double lift = .03, double? turn = null)
+    {
+        if (Holds is not { } thing) return; var to = _grip.Place + (place - thing.Place);
+        await _grip.Reach(to, Time(to, .36), lift, turn); thing.Place = place; Holds = null; Fingers(Open, .12); await _scene.Wait(.07 / Speed);
+    }
 }
 
 /// <summary>A button of a scene.</summary>
@@ -206,6 +280,10 @@ internal interface ISceneView
     void Remove(int id);
     void Move(int id, Spot to, double seconds, double lift, Action done);
     bool Play(string movement, Action done);
+    bool Pose(string movement, double seconds, double at, Action done);
+    void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done);
+    void Follow(int id, int other, bool upright);
+    double Height(int id);
     void After(double seconds, Action done);
     void Say(string text, string speaker);
     void Ask(string question, string[] options, Action<int> answer);

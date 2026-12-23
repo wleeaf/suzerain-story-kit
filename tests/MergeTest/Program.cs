@@ -1136,7 +1136,32 @@ static class SelfTest
             No(SmallGlb(j => j.Replace("\"byteLength\":100", "\"byteLength\":100,\"uri\":\"desk.bin\"")), "one .glb file");
             No(SmallGlb(j => j.Replace("\"count\":3,\"type\":\"VEC3\"", "\"count\":900,\"type\":\"VEC3\"")), "cut short");
             No(SmallGlb(j => j.Replace("\"name\":\"Lid\"", "\"name\":\"Lid\",\"children\":[0]")), "inside itself");
-            Ok(Glb.Read(SmallGlb(j => j.Replace("\"mesh\":0", "\"mesh\":0,\"skin\":0"))).Problems.Single().Contains("bones"), "what isn't read is said");
+            No(SmallGlb(j => j.Replace("\"mesh\":0", "\"mesh\":0,\"skin\":0")), "doesn't hold together");
+        }
+        Case("3D scene file: a model held by bones bends with them");
+        {
+            // The triangle hangs on two bones, Box and Eye: its picture's numbers serve as weights (0 1, 1 1, 0 0: all on the second, half and half, on the first).
+            var g = Glb.Read(SmallGlb(j => j.Replace("\"mesh\":0}", "\"mesh\":0,\"skin\":0}").Replace("\"POSITION\":0,", "\"POSITION\":0,\"JOINTS_0\":4,\"WEIGHTS_0\":5,").Replace("\"materials\":", "\"skins\":[{\"joints\":[0,2]}],\"materials\":")
+                .Replace("\"count\":2,\"type\":\"VEC4\"}]", "\"count\":2,\"type\":\"VEC4\"},{\"componentType\":5121,\"count\":3,\"type\":\"VEC4\"},{\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}]")));
+            var p = g.Models[0].Parts[0]; Ok(g.Nodes[1].Skin == 0 && g.Skins[0].Bones.SequenceEqual(new[] { 0, 2 }) && p.Joints.Length == 12 && p.Weights[0] == System.Numerics.Vector4.UnitX, "bones and weights are read: " + string.Join("; ", g.Problems));
+            p.Joints[1] = p.Joints[5] = p.Joints[9] = 1; p.Weights = new System.Numerics.Vector4[] { new(1, 0, 0, 0), new(.5f, .5f, 0, 0), new(0, 1, 0, 0) };
+            var at = new System.Numerics.Vector3[3]; var no = new System.Numerics.Vector3[3]; var up = System.Numerics.Matrix4x4.CreateTranslation(0, 2, 0); var turned = System.Numerics.Matrix4x4.CreateRotationY(MathF.PI / 2);
+            Bent.Bend(p, new[] { up, turned }, at, no, null); Ok(Near(at[0], 0, 2, 0) && Near(at[1], -.5f, 1, .5f) && Near(at[2], 0, 1, 0) && Near(no[2], 1, 0, 0), $"each point goes with its bones: {at[0]} {at[1]} {at[2]}, {no[2]}");
+        }
+        Case("3D scenes: an arm reaches");
+        {
+            var q = System.Numerics.Quaternion.CreateFromYawPitchRoll(.3f, .7f, -.4f); System.Numerics.Vector3 s = new(.2f, .5f, .6f), e = new(.25f, .25f, .45f), w = new(.15f, .15f, .2f); var limb = new Limb(s, e, w, q, q); float up = (e - s).Length(), low = (w - e).Length();
+            var made = limb.To(w); Ok(Near(made.Elbow, e.X, e.Y, e.Z) && Math.Abs(System.Numerics.Quaternion.Dot(made.Upper, q)) > .9999f && Math.Abs(System.Numerics.Quaternion.Dot(made.Lower, q)) > .9999f, $"as it was made when the hand is where it was made: {made}");
+            var chance = new Random(5); bool holds = true, turns = true; float leant = 0;
+            for (int i = 0; i < 400; i++)
+            {
+                var to = new System.Numerics.Vector3((float)chance.NextDouble() - .5f, (float)chance.NextDouble() * .5f, (float)chance.NextDouble() * 1.2f - .7f); var b = limb.To(to);
+                holds &= Math.Abs((b.Elbow - b.Shoulder).Length() - up) < 1e-3f && Math.Abs((to - b.Elbow).Length() - low) < 1e-3f; leant = Math.Max(leant, (b.Shoulder - s).Length());
+                // the bone's own direction, as made, is where the turn takes it
+                var back = System.Numerics.Quaternion.Inverse(q); turns &= (System.Numerics.Vector3.Transform(System.Numerics.Vector3.Transform(e - s, back), b.Upper) - (b.Elbow - b.Shoulder)).Length() < 1e-3f && (System.Numerics.Vector3.Transform(System.Numerics.Vector3.Transform(w - e, back), b.Lower) - (to - b.Elbow)).Length() < 1e-3f;
+            }
+            Ok(holds, "the bones keep their length wherever it reaches"); Ok(turns, "and are turned along it"); Ok(leant > .2f && limb.To(new(.2f, .3f, .3f)).Shoulder == s, "it leans only for what is too far");
+            var way = Enumerable.Range(0, 101).Select(i => Limb.Way(default, new(.3f, 0, 0), .1f, i / 100f)).ToList(); Ok(way[0] == default && Near(way[100], .3f, 0, 0) && Math.Abs(way.Max(v => v.Y) - .1f) < 1e-3f && way[10].X == 0 && way[10].Y > .02f && Near(way[86] with { Y = 0 }, .3f, 0, 0) && way[86].Y > .03f, "up first, over, then down onto the place");
         }
         Case("3D scenes: kit/Scene3D.json against its file");
         {

@@ -13,10 +13,12 @@ namespace ModKit.Runtime;
 /// </summary>
 public sealed class Glb
 {
-    public sealed class Node { public string Name; public int Parent = -1, Model = -1, Light = -1, Camera = -1; public Vector3 At, Scale = Vector3.One; public Quaternion Turn = Quaternion.Identity; }
+    public sealed class Node { public string Name; public int Parent = -1, Model = -1, Light = -1, Camera = -1, Skin = -1; public Vector3 At, Scale = Vector3.One; public Quaternion Turn = Quaternion.Identity; }
     public sealed class Part
     {
         public Vector3[] Points, Normals; public Vector2[] Uv; public Vector4[] Tangents; public int[] Triangles; public int Material = -1;
+        /// <summary>For a model held by bones: each point's four, by their place in the <see cref="Skin"/>, and how much each holds it.</summary>
+        public int[] Joints; public Vector4[] Weights;
         /// <summary>Whether a ray in the model's own space meets it (either side), and how far along.</summary>
         public bool Hit(Vector3 o, Vector3 d, out float far)
         {
@@ -35,6 +37,8 @@ public sealed class Glb
         }
     }
     public sealed class Model { public string Name; public List<Part> Parts = new(); }
+    /// <summary>The bones that hold a model: objects of the file, and for each what takes the model as made into the bone's own space.</summary>
+    public sealed class Skin { public int[] Bones; public Matrix4x4[] Into; }
     public enum Alpha { Solid, Cut, Blend }
     public sealed class Material
     {
@@ -76,6 +80,7 @@ public sealed class Glb
     public readonly List<Light> Lights = new();
     public readonly List<Camera> Cameras = new();
     public readonly List<Clip> Clips = new();
+    public readonly List<Skin> Skins = new();
     public readonly List<string> Problems = new();
     public int TriangleCount => Models.Sum(m => m.Parts.Sum(p => p.Triangles.Length / 3));
 
@@ -247,6 +252,12 @@ public sealed class Glb
                     for (int k = 0; k < n; k++) { float a = q[k * 2] * sh.scale.X, b = q[k * 2 + 1] * sh.scale.Y; part.Uv[k] = new(a * co + b * si + sh.off.X, 1 - (b * co - a * si + sh.off.Y)); }
                 }
                 else if (shifts.ContainsKey(part.Material)) Note($"the model {m.Name} has a material with a picture but no UV map, so the picture isn't placed; unwrap it");
+                if (at.TryGetProperty("JOINTS_0", out var jo) && at.TryGetProperty("WEIGHTS_0", out var we))
+                {
+                    if (at.TryGetProperty("JOINTS_1", out _)) Note($"the model {m.Name} has points held by more than four bones; the first four count");
+                    part.Joints = Floats(jo.GetInt32(), 4).Select(q => (int)q).ToArray(); var q4 = Floats(we.GetInt32(), 4); part.Weights = new Vector4[n];
+                    for (int k = 0; k < n; k++) { var q = new Vector4(q4[k * 4], q4[k * 4 + 1], q4[k * 4 + 2], q4[k * 4 + 3]); float all = q.X + q.Y + q.Z + q.W; part.Weights[k] = all > 1e-6f ? q / all : Vector4.UnitX; }
+                }
                 if (part.Material >= 0 && Materials[part.Material].BumpMap >= 0) Along(part);
                 if (part.Material >= 0 && Materials[part.Material].TwoSided && Open(part)) Back(part);
                 m.Parts.Add(part);
@@ -281,11 +292,26 @@ public sealed class Glb
             if (Nums(x, "translation") is { } t) o.At = Flip(t[0], t[1], t[2]);
             if (Nums(x, "rotation") is { } r) o.Turn = FlipTurn(r[0], r[1], r[2], r[3]);
             if (Nums(x, "scale") is { } s) o.Scale = new(s[0], s[1], s[2]);
-            if (x.TryGetProperty("skin", out _)) Note($"the object {o.Name} is moved by bones, which isn't supported; it stands still");
+            o.Skin = o.Model >= 0 ? Int(x, "skin") : -1;
             Nodes.Add(o);
         }
         for (int k = 0; k < nodes.Length; k++) if (nodes[k].TryGetProperty("children", out var ch)) foreach (var c in ch.EnumerateArray()) Nodes[c.GetInt32()].Parent = k;
         for (int k = 0; k < Nodes.Count; k++) { int up = k, steps = 0; while ((up = Nodes[up].Parent) >= 0) if (++steps > Nodes.Count) throw Bad("is damaged (an object is inside itself); export it again"); }
+        foreach (var x in Arr(root, "skins"))
+        {
+            var k = new Skin { Bones = x.GetProperty("joints").EnumerateArray().Select(q => q.GetInt32()).ToArray() }; k.Into = Enumerable.Repeat(Matrix4x4.Identity, k.Bones.Length).ToArray();
+            if (x.TryGetProperty("inverseBindMatrices", out var ib))
+            {
+                // Sixteen numbers, a column after another: read as rows they are the same matrix for points written as rows.
+                var f = Floats(ib.GetInt32(), 16); for (int q = 0; q < k.Bones.Length; q++) { int o = q * 16; k.Into[q] = new(f[o], -f[o + 1], -f[o + 2], 0, -f[o + 4], f[o + 5], f[o + 6], 0, -f[o + 8], f[o + 9], f[o + 10], 0, -f[o + 12], f[o + 13], f[o + 14], 1); }
+            }
+            Skins.Add(k);
+        }
+        foreach (var o in Nodes)
+        {
+            if (o.Skin < 0) continue; var k = Skins[o.Skin]; if (k.Bones.Any(b => b < 0 || b >= Nodes.Count)) throw Bad("is damaged (a bone that isn't there); export it again");
+            foreach (var p in Models[o.Model].Parts) if (p.Joints != null && p.Joints.Any(j => j < 0 || j >= k.Bones.Length)) throw Bad("is damaged (a model names a bone it doesn't have); export it again");
+        }
         foreach (var x in Arr(root, "animations"))
         {
             var c = new Clip { Name = Text(x, "name") ?? "movement " + Clips.Count }; var sm = Arr(x, "samplers").ToArray();
@@ -327,6 +353,7 @@ public sealed class Glb
         int n = p.Points.Length, m = p.Triangles.Length;
         p.Points = p.Points.Concat(p.Points).ToArray(); p.Uv = p.Uv.Concat(p.Uv).ToArray(); p.Normals = p.Normals.Concat(p.Normals.Select(v => -v)).ToArray();
         if (p.Tangents != null) p.Tangents = p.Tangents.Concat(p.Tangents.Select(v => new Vector4(v.X, v.Y, v.Z, -v.W))).ToArray();
+        if (p.Joints != null) { p.Joints = p.Joints.Concat(p.Joints).ToArray(); p.Weights = p.Weights.Concat(p.Weights).ToArray(); }
         var t = new int[m * 2]; Array.Copy(p.Triangles, t, m); for (int i = 0; i + 2 < m; i += 3) { t[m + i] = p.Triangles[i] + n; t[m + i + 1] = p.Triangles[i + 2] + n; t[m + i + 2] = p.Triangles[i + 1] + n; }
         p.Triangles = t;
     }

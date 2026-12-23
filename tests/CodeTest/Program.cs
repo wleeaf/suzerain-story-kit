@@ -76,6 +76,7 @@ Check(!Directory.GetFiles(cache, "bad-mod.*").Any(), "a failed build leaves noth
     var doc = File.ReadAllText(Path.Combine(repo, "docs", "code.md"));
     string Block(string has) => doc.Split("```csharp").Skip(1).Select(b => b.Split("```")[0]).Single(b => b.Contains(has));
     var docs = Mod("docs-mod", ("Safe.cs", Block("class Safe")), ("Game.cs", "using StoryKit.Tabletop;\npublic static class Game { public static async System.Threading.Tasks.Task Run(Scene3D scene) {\n" + Block("new Table(scene") + "\n} }"),
+        ("Hands.cs", "public static class Hands { public static async System.Threading.Tasks.Task Run(Scene3D scene) {\n" + Block("new Hand(scene") + "\n} }"),
         ("Chess.cs", File.ReadAllText(Path.Combine(repo, "parts", "chess", "Chess.cs"))), ("Draughts.cs", File.ReadAllText(Path.Combine(repo, "parts", "draughts", "Draughts.cs"))));
     var rd = CodeCompiler.Build("docs-mod", docs, Sources(docs), new List<string>(), refs, cache, "stamp 1");
     Check(rd.Ok, "the docs' scene examples and both games compile: " + string.Join("; ", rd.Errors));
