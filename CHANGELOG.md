@@ -3,6 +3,17 @@
 The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) and the editor at
 [storykit.wleeaf.dev](https://storykit.wleeaf.dev). 0.2.0 was never released, so 0.3.0 lists everything since 0.1.0.
 
+## 0.8.0 (not released yet)
+
+### For writers
+
+- **3D scenes in conversations.** Build a scene in Blender, export it as one `.glb`, and a conversation plays it: what
+  clicking its objects does is a short list in `kit/Scene3D.json`, no code needed, and the conversation goes on with how
+  it ended ([mod-format.md](docs/mod-format.md), Scene3D).
+- **Scenes run by code**, for mods that need more: `Scenes` in the API ([code.md](docs/code.md)).
+- **Board games on a 3D table**: give the kit a game's rules and it does the pieces, the mouse, taking back and a computer
+  opponent. Chess and draughts are ready to copy (`parts/`).
+
 ## 0.7.0 (2026-12-22)
 
 ### For players

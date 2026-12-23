@@ -57,6 +57,7 @@ var two = new Opponent { Depth = 4, Seconds = 20 }; two.Think(new Chess("kbK5/pp
 Eq("Nxd5", Say("4k3/8/8/3q4/8/2N5/8/4K3 w - - 0 1", 3), "a queen for nothing");
 Eq("Kf1", Say("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1", 1).Replace("Kxe2", "Kf1"), "a rook for nothing");
 var rush = new Opponent { Depth = 30, Seconds = .5 }; var t0 = System.Diagnostics.Stopwatch.StartNew(); rush.Think(new Chess()); Ok(t0.ElapsedMilliseconds < 900, $"stops in time ({t0.ElapsedMilliseconds} ms)"); Console.WriteLine($"  chess from the start in 0.5 s: {rush.Last}");
+var kept = new Chess(); string before = State(kept); new Opponent { Depth = 30, Seconds = .05 }.Think(kept); Eq(before, State(kept), "the game is as it was when its time runs out");
 var mid = new Opponent { Depth = 30, Seconds = 3 }; mid.Think(new Chess("r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10")); Console.WriteLine($"  a full middle game in 3 s: {mid.Last}");
 var cancel = new CancellationTokenSource(100); Eq(null, new Opponent { Depth = 30, Seconds = 20 }.Choose(new Chess(), cancel.Token).Result, "a stopped opponent makes no move");
 var loose = Enumerable.Range(0, 12).Select(i => new Opponent { Depth = 2, Looseness = 60, Chance = new Random(i) }.Think(new Chess())).Distinct().Count(); Ok(loose > 2, $"a loose opponent varies ({loose} first moves)");
@@ -73,7 +74,7 @@ int Match(Func<TableGame> make, Func<int, Opponent> a, Func<int, Opponent> b, in
     }); return points;
 }
 int p1 = Match(() => new Draughts(), i => new() { Depth = 5 }, i => new() { Depth = 1 }, 16); Ok(p1 > 22, $"draughts: looking further wins ({p1} of 32)");
-int p2 = Match(() => new Chess(), i => { var o = Chess.Player(3); o.Chance = new Random(i); return o; }, i => { var o = Chess.Player(1); o.Chance = new Random(i + 99); return o; }, 10); Ok(p2 > 14, $"chess: level 3 beats level 1 ({p2} of 20)");
+int p2 = Match(() => new Chess(), i => { var o = Chess.Player(4); o.Chance = new Random(i); return o; }, i => { var o = Chess.Player(2); o.Chance = new Random(i + 99); return o; }, 10); Ok(p2 > 14, $"chess: level 4 beats level 2 ({p2} of 20)");
 Lap("matches");
 
 // ---- a table in a stand-in scene, played by clicks
@@ -86,7 +87,7 @@ foreach (var (fen, name) in new[] { ((string)null, "chess") })
     void Click(string square) { var p = view.At(where(Sq(square))); if (p != null && view.Can(p)) view.Click(p, where(Sq(square))); else if (view.Can("board")) view.Click("board", where(Sq(square)) + new Spot(.02, -.02, 0)); view.Run(); }
     bool Stands() => Enumerable.Range(0, 64).All(i => (g.At(i) == null) == (view.At(where(i)) == null) && (g.At(i) == null || view.At(where(i)).StartsWith(g.At(i))));
     view.Run(); Ok(Stands(), "the pieces are set out"); Ok(!view.Can("board"), "the board takes no clicks until a piece is chosen");
-    Click("e2"); Eq(2, view.Discs, "a pawn's two moves are marked"); Click("h5"); Eq(0, view.Discs, "a click elsewhere lets go of it"); Eq(0, g.Played, "and moves nothing");
+    Click("e2"); Eq(3, view.Discs, "the pawn and its two moves are marked"); Click("h5"); Eq(0, view.Discs, "a click elsewhere lets go of it"); Eq(0, g.Played, "and moves nothing");
     Click("e2"); Click("e4"); Ok(g.At(Sq("e4")) == "white pawn" && Stands(), "a pawn moves"); Eq(2, view.Discs, "the last move is marked");
     Click("d4"); Click("e3"); Eq("white pawn", made[^1].Taken, "en passant takes the pawn beside it"); Ok(Stands() && view.At(new(1, 0, 0))?.StartsWith("white pawn") == true, "and it stands beside the board");
     Click("e1"); Click("g1"); Ok(g.At(Sq("f1")) == "white rook" && Stands(), "castling moves the rook too");

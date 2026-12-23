@@ -305,7 +305,7 @@ sealed class Scene3DStage : ISceneView
         if (on != _on) { Paint(_on, false); Paint(on, true); _on = on; }
         // While a question is open only its answers can be clicked.
         Vector3 point = default; var over = _result != null || on != null || _answer != null ? null : Under(at, out point);
-        if (over != _over) { if (_over != null) Light(_over); _over = over; if (over != null) Light(over); }
+        if (over != _over) { var was = _over; _over = over; if (was != null) Light(was); if (over != null) Light(over); }
         var hint = over?.Label ?? ""; if (_hint.text != hint) { _hint.text = hint; Shade(); }
         if (press && on != null) Press(on); else if (press && over != null) Click(over, point);
     }

@@ -85,9 +85,10 @@ public sealed class Opponent
         return await Task.Run(() => Think(copy, stop));
     }
 
-    /// <summary>Thinks here and now, in the game given (left as it was, unless it is stopped).</summary>
+    /// <summary>Thinks here and now; the game stays as it is.</summary>
     public Move? Think(TableGame game, CancellationToken stop = default)
     {
+        game = game.Copy();   // stopped in the middle of a line, it is left there
         var moves = game.Moves.ToArray(); if (moves.Length == 0) return null;
         var s = new Search { Game = game, Stop = stop, Until = Environment.TickCount64 + (long)(Seconds * 1000), Seen = new Entry[game.Key == 0 ? 0 : Slots] };
         var scores = new int[moves.Length]; int depthDone = 0;
@@ -299,7 +300,7 @@ public sealed class Table
     {
         if (_chosen >= 0 && Piece(_chosen) is { } was) was.Bright = false;
         foreach (var m in _marks) m.Remove(); _marks.Clear(); _chosen = place; if (place < 0) return;
-        Piece(place).Bright = true;
+        Piece(place).Bright = true; Mark(_marks, place, GoColour, .47, .88);
         foreach (var to in Game.Moves.Where(m => m.From == place).Select(m => m.To).Distinct())
             if (Game.At(to) != null) Mark(_marks, to, TakeColour, .47, .8); else Mark(_marks, to, GoColour, .17, 0);
     }

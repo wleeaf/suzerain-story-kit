@@ -174,6 +174,66 @@ default is, with a line in the log that names the options. The file is read when
 to 30), over the game; several stack up, newest on top. For a short confirmation of something the player did, such as
 a key pressed; the story belongs in the game's own panels. Safe from any thread.
 
+### Scenes: a 3D scene run by code
+
+A scene is a `.glb` file and an entry in `kit/Scene3D.json` ([mod-format.md](mod-format.md), Scene3D); a conversation
+plays it. Many scenes need no code. For one that does, say `"code": true` in its entry and take it from there:
+
+```csharp
+public class Safe : StoryCode
+{
+    public override void Start() => Scenes.Opened += scene => { if (scene.Name == "safe") Run(scene); };
+
+    void Run(Scene3D scene)
+    {
+        int turns = 0; var dial = scene["dial"]; dial.Clickable = true; dial.Label = "The dial";
+        scene.Button("Leave it", () => scene.End("left"));
+        scene.Clicked += async click =>
+        {
+            dial.Turn += 30; if (++turns < 4) return;
+            dial.Clickable = false; await scene.Play("Open door"); await scene.Wait(1); scene.End("open");
+        };
+    }
+}
+```
+
+| Member | |
+|---|---|
+| `Scenes.Opened(scene)` | A scene is built and about to be shown; the screen is still dark, so set it up here. `Scenes.Current` is the open one, or null. |
+| `scene["name"]`, `scene.Find("name")` | An object of the file by its name (`Find` gives null when there is none). |
+| `scene.Clicked(click)` | `click.Object`, and `click.At`, the point that was clicked. |
+| `scene.Say(text, speaker)`, `scene.Ask(question, options…)`, `scene.Button(text, action)` | A line at the bottom; a question whose awaited answer is the option's number; a button at the right (`Text`, `Visible`, `Remove()`). |
+| `scene.Play("Movement")`, `scene.Wait(seconds)` | To `await`. |
+| `scene.Disc(at, radius, colour, hole)` | A flat disc or ring that shines by itself, to mark a place. |
+| `scene.End("word")` | Ends it; the word goes into the scene's `result` variable. `scene.IsOpen`, `scene.Closed` (a cancellation token for long work of your own). |
+| An object | `Place`, `Turn`, `Visible`, `Clickable`, `Label`, `Bright`, `Brightens`, `MoveTo(place, seconds, lift)`, `Copy(name)`, `Remove()`. |
+
+Places are a `Spot(X, Y, Z)` in metres, with the numbers Blender shows. When a scene goes away early (the player loads a
+save), what waits for it with `await` just doesn't go on. When the code that runs a scene fails, the scene closes and the
+conversation goes on from the step's second output, so a mistake never leaves the player stuck.
+
+### Tabletop: board games
+
+`using StoryKit.Tabletop;` A `TableGame` is the rules of a game for two sides: its places, the piece on each, whose turn
+it is, the legal moves, making one and taking it back, and how it ended. From that alone:
+
+- `Table` puts it in a scene. It copies the file's objects as pieces, lets the player pick one up and shows where it can
+  go, moves the pieces for both sides, stands what was taken beside the board, and takes moves back.
+- `Opponent` plays it, by looking ahead. Give the game a `Score()` (who stands better) and it plays with sense; `Depth`,
+  `Seconds` and `Looseness` say how well.
+
+```csharp
+var table = new Table(scene, new Chess(), Chess.Squares(scene["a1"].Place, scene["h8"].Place)) { Board = "board" };
+table.Players[1] = Chess.Player(3);            // the other side; null is the player at the screen
+table.Moved += move => { if (move.Taken != null) scene.Say("\"I needed that.\"", "Your opponent"); };
+var end = await table.Play();
+scene.End(end.Winner == 0 ? "won" : end.Winner == 1 ? "lost" : "draw");
+```
+
+Two games are ready to copy into a mod's `code/` folder: [chess](../parts/chess/Chess.cs) and
+[draughts](../parts/draughts/Draughts.cs). Each says at the top which objects its 3D file needs. For another game, write
+its rules the same way; draughts is the shorter one to start from.
+
 ### Keys
 
 `Keys.Pressed("F8")`, `Keys.Held("LeftCtrl")`, `Keys.Released(...)`, `Keys.Exists(name)`; read them in `Update()`. Key

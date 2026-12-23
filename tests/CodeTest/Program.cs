@@ -70,6 +70,17 @@ var rb = CodeCompiler.Build("bad-mod", bad, Sources(bad), new List<string>(), re
 Check(!rb.Ok && rb.Errors.Count > 0 && rb.Errors[0].StartsWith("code/Broken.cs(3,"), "a compile error names code/Broken.cs and its line: " + string.Join("; ", rb.Errors));
 Check(!Directory.GetFiles(cache, "bad-mod.*").Any(), "a failed build leaves nothing in the cache");
 
+// ---- 2b. The docs' 3D scene examples, with the games to copy, compile as a mod's own code ----
+{
+    var repo = AppContext.BaseDirectory; while (repo != null && !File.Exists(Path.Combine(repo, "docs", "code.md"))) repo = Path.GetDirectoryName(repo);
+    var doc = File.ReadAllText(Path.Combine(repo, "docs", "code.md"));
+    string Block(string has) => doc.Split("```csharp").Skip(1).Select(b => b.Split("```")[0]).Single(b => b.Contains(has));
+    var docs = Mod("docs-mod", ("Safe.cs", Block("class Safe")), ("Game.cs", "using StoryKit.Tabletop;\npublic static class Game { public static async System.Threading.Tasks.Task Run(Scene3D scene) {\n" + Block("new Table(scene") + "\n} }"),
+        ("Chess.cs", File.ReadAllText(Path.Combine(repo, "parts", "chess", "Chess.cs"))), ("Draughts.cs", File.ReadAllText(Path.Combine(repo, "parts", "draughts", "Draughts.cs"))));
+    var rd = CodeCompiler.Build("docs-mod", docs, Sources(docs), new List<string>(), refs, cache, "stamp 1");
+    Check(rd.Ok, "the docs' scene examples and both games compile: " + string.Join("; ", rd.Errors));
+}
+
 // ---- 3. Run the good mod against the stand-in game ----
 var game = new FakeGame();
 KitCore.Game = game;

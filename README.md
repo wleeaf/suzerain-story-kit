@@ -32,6 +32,7 @@ editor's rules can't say, a mod can carry C# that the game compiles itself.
 | [`runtime/`](runtime) | **ModKit Runtime**: loads each mod in `StoryMods/` into the game's own story database. A mod for [KitLoader](https://github.com/wleeaf/suzerain-kitloader), the kit's loader. |
 | [`api/`](api) | **The Story Kit API** (`StoryKit.Api.dll`): what a mod's code calls. Documented in [docs/code.md](docs/code.md). |
 | [`editor/`](editor) | **The editor website**: forms, wizards and lessons that write mods. It runs in the browser; nothing is uploaded. |
+| [`parts/`](parts) | Code to copy into a mod: chess and draughts for a 3D table ([Tabletop](docs/code.md)). |
 | [`examples/`](examples) | Story mods with code: community mods ported to the kit. [`templates/code-mod`](templates/code-mod): a mod to start from. |
 | [`tools/`](tools) | The war index, the importer that ported The Zille War, and test helpers. |
 | [`release/`](release) | The player zip, its READMEs and the site deploy. |

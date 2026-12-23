@@ -81,12 +81,13 @@ public sealed class Chess : TableGame
         return i => new Spot(a1.X + fx * (i & 7) + rx * (i >> 3), a1.Y + fy * (i & 7) + ry * (i >> 3), a1.Z + (h8.Z - a1.Z) * ((i & 7) + (i >> 3)) / 14);
     }
 
-    /// <summary>A computer player: 1 (makes easy mistakes) to 6 (as well as it can in a few seconds).</summary>
+    /// <summary>A computer player, from 1 (a beginner, who overlooks a lot) over 3 (a fair club evening) to 6 (as well as it
+    /// can in a few seconds).</summary>
     public static Opponent Player(int level) => Math.Clamp(level, 1, 6) switch
     {
-        1 => new() { Depth = 1, Looseness = 120, Seconds = 1 }, 2 => new() { Depth = 2, Looseness = 70, Seconds = 1 },
-        3 => new() { Depth = 3, Looseness = 40, Seconds = 1.5 }, 4 => new() { Depth = 4, Looseness = 20, Seconds = 2 },
-        5 => new() { Depth = 6, Looseness = 8, Seconds = 3 }, _ => new() { Depth = 20, Looseness = 0, Seconds = 5 },
+        1 => new() { Depth = 1, Looseness = 320, Seconds = 1 }, 2 => new() { Depth = 1, Looseness = 120, Seconds = 1 },
+        3 => new() { Depth = 2, Looseness = 70, Seconds = 1 }, 4 => new() { Depth = 3, Looseness = 40, Seconds = 1.5 },
+        5 => new() { Depth = 5, Looseness = 12, Seconds = 3 }, _ => new() { Depth = 20, Looseness = 0, Seconds = 5 },
     };
 
     // ---- the moves

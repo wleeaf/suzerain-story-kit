@@ -729,6 +729,7 @@ A 3D scene a conversation can play: a `.glb` file from Blender (or any 3D progra
   default), `cycle` or `stop` (no longer clickable).
 - Steps: `say` a line at the bottom, `play` a movement of the file (it stays where it ends), `show`, `hide` or `toggle` an
   object or light, `set` a story variable (`{"set": "MyMod.Seen", "to": true}`), `end` the scene with a word.
+- `"code": true` when the mod's C# runs the scene ([code.md](code.md), Scenes); `clicks` may then be left out.
 - The word goes into the `result` variable, a text the mod declares in `data/_Variables.json`.
 
 A conversation plays it with a step that waits, followed by ordinary conditions on the result:
