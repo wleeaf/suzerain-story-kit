@@ -38,7 +38,7 @@ public sealed class Handshake
     const double Length = 0.40;    // from an elbow to the palm
     const double Second = 0.42;    // the other sees the hand and comes
     const double Touch = 1.32;     // the webs of the thumbs meet
-    readonly Random _any = new(); double _parts = double.MaxValue, _nod = double.MaxValue, _now, _late;
+    readonly Random _any = new(); double _parts = double.MaxValue, _now, _late;
 
     // Without a jolt at either end, and with the speed people's hands have in between.
     static double Goes(double t, double from, double takes) { double k = Math.Clamp((t - from) / takes, 0, 1); return k * k * k * (10 + k * (6 * k - 15)); }
@@ -50,7 +50,7 @@ public sealed class Handshake
     }
 
     /// <summary>How high the joined hands are over where they met.</summary>
-    double Height(double t) => 0.006 * Goes(t, Touch - 0.22, 0.26) * (1 - Goes(t, Touch + 0.1, 0.3)) + Swung(t - Touch - 0.07, Deep, Swing, Swings) + Swung(t - _nod, Deep * 0.42, Swing * 0.95, 1.5) - 0.012 * Goes(t, _parts, 0.45)
+    double Height(double t) => 0.006 * Goes(t, Touch - 0.22, 0.26) * (1 - Goes(t, Touch + 0.1, 0.3)) + Swung(t - Touch - 0.07, Deep, Swing, Swings) - 0.012 * Goes(t, _parts, 0.45)
         + 0.0012 * Math.Sin(t * 2.1) * Goes(t, Touch + 0.6, 0.6);
 
     Held Where(int who, double t)
@@ -73,7 +73,7 @@ public sealed class Handshake
     /// <summary>Until they have shaken hands. They hold on; <see cref="Part"/> lets go.</summary>
     public async Task Meet()
     {
-        _parts = _nod = double.MaxValue; for (int i = 0; i < 2; i++) _of[i].Hand.Still(); _now = 0;
+        _parts = double.MaxValue; for (int i = 0; i < 2; i++) _of[i].Hand.Still(); _now = 0;
         SetsOut(0); Pose(0, _of[0].Offer, 0.6); _ = _clasp[0].Reach(t => Where(0, _now = t), 600, 0.85);
         await _scene.Wait(Second); _late = _now; SetsOut(1); Pose(1, _of[1].Offer, 0.55); _ = _clasp[1].Reach(t => Where(1, t + _late), 600, Touch - Second - 0.12);
         double left = Touch - 0.3 - _now; await _scene.Wait(left); Meets(0.3 + 0.07);
@@ -81,8 +81,6 @@ public sealed class Handshake
         await _scene.Wait(0.29); Pose(1, _of[1].Shake, 0.24); await _scene.Wait(0.04); Pose(0, _of[0].Shake, 0.26);
         await _scene.Wait(Swing * Swings);
     }
-    /// <summary>One small shake more, as with a word that is meant.</summary>
-    public void Nod() => _nod = _now + 0.02;
     /// <summary>They let go and draw back; done when both hands are on their way to where they rest.</summary>
     public async Task Part()
     {
