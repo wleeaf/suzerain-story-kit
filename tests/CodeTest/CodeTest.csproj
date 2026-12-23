@@ -37,6 +37,7 @@
     <Compile Include="../../runtime/MainMenuLookKit.cs" />
     <Compile Include="../../runtime/SaveImportKit.cs" />
     <Compile Include="../../runtime/MenuMarkerText.cs" />
+    <Compile Include="../../runtime/ModOptionsText.cs" />
     <Compile Include="../../runtime/PanelTitles.cs" />
     <Compile Include="../../runtime/UnitTypeAttempts.cs" />
     <Compile Include="../../runtime/HudSlotsKit.cs" />

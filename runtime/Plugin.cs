@@ -57,7 +57,7 @@ public static class Plugin
         Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone), typeof(UnitsOnNewGame), typeof(UnitsOnLoad), typeof(UnitsOnRefund));
         Patch(typeof(NewsPictureOnArticle), typeof(NewsOrderOnSetup), typeof(PlacesBeforeTokenSetup), typeof(MapPaintOnLayers), typeof(MapPaintOnFragment), typeof(WarMapBeforeTiles), typeof(WarMapCameraCentre), typeof(WarMapCameraDeploy));
         Patch(typeof(SaveKeepsQuotes), typeof(TextVersionsOnFormat), typeof(TurnStartFacts), typeof(TurnStartFactsAfterInstruction));
-        Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow), typeof(MenuMarkerOnPage), typeof(MenuMarkerOnHide));
+        Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow), typeof(MenuMarkerOnPage), typeof(MenuMarkerOnHide), typeof(ModOptionsOnMainMenu), typeof(ModOptionsOnPause));
         Patch(typeof(PrologueHeadingOnSetup), typeof(PrologueHeadingOnShow), typeof(PrologueHeadingOnText));
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));

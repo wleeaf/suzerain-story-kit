@@ -94,7 +94,21 @@ public sealed class Scene3D
 
     /// <summary>A line at the bottom of the screen, until the next one; "" takes it away.</summary>
     /// <param name="speaker">Who says it, shown above it.</param>
-    public void Say(string text, string speaker = null) { if (IsOpen) _view.Say(text ?? "", speaker); }
+    /// <param name="voice">A sound of the mod (see <see cref="Sound"/>) that is this line spoken. The next line, spoken or
+    /// not, cuts it short. The answer is that sound, to wait for its end.</param>
+    public SceneSound Say(string text, string speaker = null, string voice = null) { var who = Assembly.GetCallingAssembly(); if (IsOpen) _view.Say(text ?? "", speaker); _voice?.Stop(); return _voice = Make(voice, 1, 1, who); }
+    SceneSound _voice;
+
+    /// <summary>Plays a sound of the mod: audio/&lt;name&gt;.ogg or .wav, by its name alone. It is as loud as the player
+    /// has sound effects, and stops with the scene.</summary>
+    /// <param name="volume">0 to 1.</param><param name="pitch">2 is an octave higher and twice as fast.</param>
+    public SceneSound Sound(string name, double volume = 1, double pitch = 1) => Make(name, volume, pitch, Assembly.GetCallingAssembly());
+    SceneSound Make(string name, double volume, double pitch, Assembly who)
+    {
+        if (string.IsNullOrEmpty(name) || !IsOpen) return new SceneSound(_view, -1, Task.CompletedTask);
+        var t = new TaskCompletionSource<bool>(); var mod = KitCore.OwnerOf(who)?.Mod.Id; int id = _view.Sound(name.StartsWith("mod:") || mod == null ? name : $"mod:{mod}/{name}", Math.Clamp(volume, 0, 1), Math.Clamp(pitch, .1, 4), () => t.TrySetResult(true));
+        return new SceneSound(_view, id, id < 0 ? Task.CompletedTask : t.Task);
+    }
 
     /// <summary>Plays a movement of the file; done when it ends.</summary>
     public Task Play(string movement) => Wait(done => { if (!_view.Play(movement, done)) throw new ArgumentException($"The scene {Name} has no movement \"{movement}\"."); });
@@ -238,6 +252,18 @@ public sealed class Hand
         Fingers(Open, .3); await _grip.Reach(to, time, .045, turn); Fingers(Closed, .1); await _scene.Wait(.1 / Speed); thing.Follow(_grip, upright: true); Holds = thing;
     }
 
+    /// <summary>Touches a thing where it stands and shifts it to a place close by, along the table, without picking it up.</summary>
+    /// <param name="turned">How it is turned afterwards; null: as it was.</param>
+    /// <param name="lift">How high the hand goes on its way there, over what stands between.</param>
+    public async Task Nudge(SceneObject thing, Spot place, double? turned = null, double lift = .03)
+    {
+        var to = thing.Place + new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5));
+        Fingers(Open, .2); await _grip.Reach(to, Math.Clamp(.16 + _grip.Place.To(to) * 1.1, .2, .7) / Speed, lift); Fingers(Closed, .08); await _scene.Wait(.07 / Speed);
+        const int steps = 4; double from = thing.Turn, by = Math.IEEERemainder((turned ?? from) - from, 360); var was = thing.Place; _ = _grip.Reach(_grip.Place + (place - was), .14 / Speed);
+        for (int i = 1; i <= steps; i++) { thing.Place = was + new Spot((place.X - was.X) * i / steps, (place.Y - was.Y) * i / steps, (place.Z - was.Z) * i / steps); if (by != 0) thing.Turn = from + by * i / steps; await _scene.Wait(.14 / steps / Speed); }
+        thing.Place = place; if (turned is { } t) thing.Turn = t; Fingers(Open, .08); await _scene.Wait(.05 / Speed);
+    }
+
     /// <summary>Puts what it holds there (its origin) and opens.</summary>
     /// <param name="lift">How high it is raised on the way.</param>
     public async Task Put(Spot place, double lift = .03, double? turn = null)
@@ -245,6 +271,19 @@ public sealed class Hand
         if (Holds is not { } thing) return; var to = _grip.Place + (place - thing.Place);
         await _grip.Reach(to, Time(to, .36), lift, turn); thing.Place = place; Holds = null; Fingers(Open, .12); await _scene.Wait(.07 / Speed);
     }
+}
+
+/// <summary>A sound that plays in a scene.</summary>
+public sealed class SceneSound
+{
+    readonly ISceneView _view; readonly int _id;
+    internal SceneSound(ISceneView view, int id, Task done) { _view = view; _id = id; Done = done; }
+    /// <summary>Done when it has played, or was stopped; at once when there is no such sound.</summary>
+    public Task Done { get; }
+    /// <summary>Whether it still plays.</summary>
+    public bool Playing => !Done.IsCompleted;
+    /// <summary>Ends it, softly.</summary>
+    public void Stop() { if (Playing && _view.Open) _view.Hush(_id); }
 }
 
 /// <summary>A button of a scene.</summary>
@@ -286,6 +325,8 @@ internal interface ISceneView
     double Height(int id);
     void After(double seconds, Action done);
     void Say(string text, string speaker);
+    int Sound(string key, double volume, double pitch, Action done);
+    void Hush(int id);
     void Ask(string question, string[] options, Action<int> answer);
     void Buttons(IReadOnlyList<SceneButton> buttons);
     void End(string result);

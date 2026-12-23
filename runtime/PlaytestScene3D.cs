@@ -8,6 +8,7 @@ namespace ModKit.Runtime;
 /// <summary>
 /// The playtest's hand in 3D scenes: playtest.json "scenes3d": a list for each scene as it comes, of objects to click
 /// with the game's real mouse, one after another, and "@shot name", "@wait 2", "@hover object", "@escape" (the key),
+/// "@modoptions" (the page of the open menu) and "@set key 1" there (its arrows, or its slider),
 /// "at 0.1 -0.2 0.75" (a place of the scene), a button by its words,
 /// "@checkpoint" (one made, then the escape menu's Load Last Checkpoint). A scene past the last list gets the last
 /// list again; without the setting, a scene is ended by its first click that ends it, so a run never hangs in one.
@@ -48,6 +49,8 @@ static class PlaytestScene3D
         else if (what.StartsWith("@wait")) { _at = now + float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture); }
         else if (what == "@speed") Playtest.Say($"    {_frames / Math.Max(.01f, now - _since):0} frames a second, the slowest {_slow * 1000:0} ms");
         else if (what == "@escape") { PlaytestCamera.SetKey(Key.Escape, true); _phase = 4; }
+        else if (what == "@modoptions") Playtest.Say("    the menu's Mod Options: " + ModOptions.Press());
+        else if (what.StartsWith("@set ")) { var w = what.Split(' '); Playtest.Say($"    {what}: {ModOptions.Turn(w[1], int.Parse(w[2]))}"); }
         else if (what == "@end") { Playtest.Say("    ended by the playtest"); s.Close("playtest"); }
         else if (what == "@checkpoint")
         {

@@ -10,8 +10,9 @@ using System.Threading;
 namespace StoryKit;
 
 /// <summary>
-/// A mod's settings: choices the player makes once (not per game). Ask for one with its default and a label; the
-/// player can change it in <c>StoryMods/.settings/&lt;mod&gt;.json</c>, where every setting a mod asked for is
+/// A mod's settings: choices the player makes once (not per game). Ask for one with its default and a label, in Start,
+/// and it is on the page "Mod Options" of the game's menus, where the player changes it at any time (see
+/// <see cref="Changed"/>). It is kept in <c>StoryMods/.settings/&lt;mod&gt;.json</c>, where every setting a mod asked for is
 /// written with its label (and, for a choice or a key, what it may be), and a mod update never overwrites it.
 /// <code>
 /// bool loud = Settings.Bool("announce", true, "Announce the loan in the news");
@@ -31,8 +32,43 @@ public static class Settings
         public JsonObject Values = new();
         public JsonObject Labels = new();
         public JsonObject Options = new();
+        public readonly List<Item> Items = new();
         public bool Dirty;
         public Timer Timer;
+    }
+
+    /// <summary>A setting a mod asked for, as the menu page shows it.</summary>
+    internal sealed class Item
+    {
+        public Owner Owner; public string Key, Label; public Type Type; public JsonNode Fallback;
+        /// <summary>What it may be (a choice), else null.</summary>
+        public string[] Options;
+        /// <summary>The least, the most and the step of a number, when the mod said so.</summary>
+        public double? Least, Most, Step;
+        public bool IsKey;
+        public JsonNode Value { get { var f = Load(Owner); lock (f) return f.Values[Key] ?? Fallback; } }
+    }
+
+    /// <summary>The player changed a setting of this mod on the menu page; the text is its key. Read it again: every
+    /// call that asks for it gives the new value.</summary>
+    public static event Action<string> Changed { add => _changed.Add(value, Assembly.GetCallingAssembly()); remove => _changed.Remove(value); }
+    static readonly Hook<Action<string>> _changed = new("Settings.Changed");
+
+    /// <summary>Every setting with a label that a mod's code asked for since the game started, mod by mod.</summary>
+    internal static IReadOnlyList<Item> Asked() { File[] all; lock (Files) all = Files.Values.ToArray(); return all.SelectMany(f => { lock (f) return f.Items.Where(i => !string.IsNullOrEmpty(i.Label)).ToArray(); }).ToArray(); }
+
+    /// <summary>The player chose this on the menu page.</summary>
+    internal static void Choose(Item item, JsonNode value)
+    {
+        var f = Load(item.Owner);
+        lock (f) { if (f.Values[item.Key]?.ToJsonString() == value?.ToJsonString()) return; f.Values[item.Key] = value == null ? null : JsonNode.Parse(value.ToJsonString()); Touch(f); }
+        _changed.Fire(item.Owner, h => h(item.Key));
+    }
+
+    static Item Note(File f, string key, string label, Type type, object fallback)
+    {
+        var i = f.Items.Find(x => x.Key == key); if (i == null) f.Items.Add(i = new Item { Owner = f.Owner, Key = key });
+        i.Type = type; i.Fallback = JsonSerializer.SerializeToNode(fallback); if (!string.IsNullOrEmpty(label)) i.Label = label; return i;
     }
 
     static readonly Dictionary<Owner, File> Files = new();
@@ -46,6 +82,21 @@ public static class Settings
 
     /// <summary>A whole-number setting.</summary>
     public static int Int(string key, int fallback, string label = null) => Read(Assembly.GetCallingAssembly(), key, fallback, label);
+
+    /// <summary>A whole-number setting between two others; what is outside counts as the nearest of them.</summary>
+    public static int Int(string key, int fallback, int least, int most, string label = null, int step = 1)
+    {
+        var caller = Assembly.GetCallingAssembly(); if (least >= most) throw new ArgumentException("the most has to be more than the least", nameof(most));
+        int v = Read(caller, key, fallback, label); Between(caller, key, least, most, Math.Max(1, step)); return Math.Clamp(v, least, most);
+    }
+
+    /// <summary>A number setting between two others; what is outside counts as the nearest of them.</summary>
+    public static double Number(string key, double fallback, double least, double most, string label = null, double step = 0)
+    {
+        var caller = Assembly.GetCallingAssembly(); if (!(least < most)) throw new ArgumentException("the most has to be more than the least", nameof(most));
+        double v = Read(caller, key, fallback, label); Between(caller, key, least, most, step > 0 ? step : (most - least) / 20); return Math.Clamp(v, least, most);
+    }
+    static void Between(Assembly caller, string key, double least, double most, double step) { var f = Load(Who(caller)); lock (f) { var i = f.Items.Find(x => x.Key == key); (i.Least, i.Most, i.Step) = (least, most, step); } }
 
     /// <summary>A number setting.</summary>
     public static double Number(string key, double fallback, string label = null) => Read(Assembly.GetCallingAssembly(), key, fallback, label);
@@ -80,8 +131,8 @@ public static class Settings
         var caller = Assembly.GetCallingAssembly();
         var owner = Who(caller);
         var f = Load(owner);
-        lock (f) { if (SetIfChanged(f.Options, key, "a key: LeftCtrl, F1, Space, Digit1, Escape, ... (Unity's Input System names)")) Changed(f); }
-        var value = Read(caller, key, fallback, label);
+        lock (f) { if (SetIfChanged(f.Options, key, "a key: LeftCtrl, F1, Space, Digit1, Escape, ... (Unity's Input System names)")) Touch(f); }
+        var value = Read(caller, key, fallback, label); lock (f) f.Items.Find(x => x.Key == key).IsKey = true;
         if (Keys.Input == null || Keys.Exists(value)) return value;
         owner.Log.Warn($"Setting \"{key}\": there is no key \"{value}\"; using {fallback}.");
         return fallback;
@@ -93,7 +144,7 @@ public static class Settings
     {
         if (string.IsNullOrEmpty(key)) throw new ArgumentException("a setting needs a key", nameof(key));
         var f = Load(Who(Assembly.GetCallingAssembly()));
-        lock (f) { f.Values[key] = JsonSerializer.SerializeToNode(value); Changed(f); }
+        lock (f) { f.Values[key] = JsonSerializer.SerializeToNode(value); Touch(f); }
     }
 
     static string ReadChoice(Assembly caller, string key, string fallback, string[] options, string label)
@@ -103,9 +154,9 @@ public static class Settings
         lock (f)
         {
             var list = new JsonArray(options.Select(o => (JsonNode)JsonValue.Create(o)).ToArray());
-            if (f.Options[key]?.ToJsonString() != list.ToJsonString()) { f.Options[key] = list; Changed(f); }
+            if (f.Options[key]?.ToJsonString() != list.ToJsonString()) { f.Options[key] = list; Touch(f); }
         }
-        var text = Read(caller, key, fallback, label);
+        var text = Read(caller, key, fallback, label); lock (f) f.Items.Find(x => x.Key == key).Options = options.ToArray();
         var match = options.FirstOrDefault(o => string.Equals(o, text?.Trim(), StringComparison.OrdinalIgnoreCase));
         if (match != null) return match;
         owner.Log.Warn($"Setting \"{key}\" is \"{text}\", which isn't one of {string.Join(", ", options)}; using {fallback}.");
@@ -119,7 +170,7 @@ public static class Settings
         var f = Load(owner);
         lock (f)
         {
-            bool changed = !string.IsNullOrEmpty(label) && SetIfChanged(f.Labels, key, label);
+            Note(f, key, label, typeof(T), fallback); bool changed = !string.IsNullOrEmpty(label) && SetIfChanged(f.Labels, key, label);
             T value = fallback;
             if (f.Values.TryGetPropertyValue(key, out var node) && node != null)
             {
@@ -130,7 +181,7 @@ public static class Settings
                 }
             }
             else { f.Values[key] = JsonSerializer.SerializeToNode(fallback); changed = true; }
-            if (changed) Changed(f);
+            if (changed) Touch(f);
             return value;
         }
     }
@@ -169,7 +220,7 @@ public static class Settings
     static JsonObject Clone(JsonObject o) => (JsonObject)JsonNode.Parse(o.ToJsonString());
 
     /// <summary>Marks the file to be written a moment after the last change (the caller holds the file's lock).</summary>
-    static void Changed(File f)
+    static void Touch(File f)
     {
         f.Dirty = true;
         if (f.Timer == null) f.Timer = new Timer(_ => { lock (f) Write(f); }, null, WriteDelayMs, Timeout.Infinite);
@@ -190,7 +241,7 @@ public static class Settings
         f.Dirty = false;
         var root = new JsonObject
         {
-            ["about"] = "Settings of a story mod. Change a value under \"settings\" and start the game again; \"labels\" says what each is, \"options\" what a choice or a key may be.",
+            ["about"] = "Settings of a story mod. Change them on the page Mod Options of the game's menu, or here under \"settings\" while the game is closed; \"labels\" says what each is, \"options\" what a choice or a key may be.",
             ["settings"] = Clone(f.Values),
             ["labels"] = Clone(f.Labels),
         };

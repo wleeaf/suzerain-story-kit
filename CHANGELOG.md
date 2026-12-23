@@ -5,8 +5,17 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 
 ## 0.8.0 (not released yet)
 
+### For players
+
+- **Mod Options.** Mods with settings have a page of their own in the game, under Options in the main menu and in the
+  pause menu: switches, choices, sliders and keys, mod by mod. A change counts at once, no restart and no file to edit.
+
 ### For writers
 
+- **Settings reach the player**: every setting your code asks for with a label is on that page (`Settings`), and
+  `Settings.Changed` tells you when one was changed. Numbers can have limits and are sliders then.
+- **Sounds and voices in 3D scenes**: `scene.Sound(…)`, and `scene.Say(line, speaker, voice)` speaks a line. They follow
+  the player's volume. A scene's time also stands still while the pause menu is open.
 - **3D scenes in conversations.** Build a scene in Blender, export it as one `.glb`, and a conversation plays it: what
   clicking its objects does is a short list in `kit/Scene3D.json`, no code needed, and the conversation goes on with how
   it ended ([mod-format.md](docs/mod-format.md), Scene3D).
@@ -14,7 +23,8 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 - **Bones, arms and hands** in scenes: a model bends with its armature, an arm reaches for a place with its elbow bending,
   and a hand picks things up and puts them down. Whoever it belongs to can move and turn, and the arm goes along.
 - **Board games on a 3D table**: give the kit a game's rules and it does the pieces, the mouse, the hands that move
-  them, taking back and a computer opponent. Chess and draughts are ready to copy (`parts/`).
+  them, taking back and a computer opponent. Pieces can start untidy and be
+  straightened by hand. Chess and draughts are ready to copy (`parts/`).
 
 ## 0.7.0 (2026-12-22)
 

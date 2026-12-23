@@ -148,17 +148,22 @@ editor's rules should see too, declare a variable in the editor and use `Vars`.
 | Member | |
 |---|---|
 | `Settings.Bool("key", default, "label")`, `Int`, `Number`, `Text` | A yes/no, a whole number, a number, a text. |
+| `Settings.Int("volume", 60, 0, 100, "label", step: 5)`, `Settings.Number(…)` | A number between two others: a slider in the menu. |
 | `Settings.Choice("mode", "muted", new[] { "off", "unmuted", "muted" }, "label")` | One of a few words: matched in any case, returned as written in the options. `Settings.Choice("mode", Mode.Muted, "label")` does the same with an enum's names. |
 | `Settings.Key("stopKey", "F8", "label")` | A key, by the names `Keys` takes; a name the keyboard doesn't have falls back. |
+| `Settings.Changed += key => …` | The player changed one of your settings in the menu. Ask for it again to have its new value. |
 | `Settings.Set("key", value)` | Changes one (a counter, a remembered choice). The file is written a moment after the last change and when the game closes, so it may change every frame. |
 
-The player changes settings in the file while the game is closed: the file is read when the game starts, so a change
-made while it runs counts from the next start.
+The player changes them in the game: **Mod Options**, under Options in the main menu and in the pause menu, lists every
+setting your code asked for with a label, under your mod's name, and a change counts at once. So ask for all of them in
+`Start` (a setting first asked for in the middle of a story isn't on the page before that), give each a short label, and
+don't keep the answer in a field: call `Settings` again when you need it, or listen to `Settings.Changed`. A setting
+without a label stays off the page. A `Text` is shown there but changed in the file.
 
 Settings are per player, not per game: `StoryMods/.settings/<mod>.json` lists every setting the mod asked for with its
 label (and, under `options`, what a choice or a key may be), and a mod update never overwrites it. A value the player
 wrote that doesn't fit (a word for a number, a choice that isn't an option, a key that doesn't exist) is not used: the
-default is, with a line in the log that names the options. The file is read when the game starts.
+default is, with a line in the log that names the options. The file is read when the game starts, so change it there only while the game is closed.
 
 ### Game: the program around the story
 
@@ -202,6 +207,7 @@ public class Safe : StoryCode
 | `Scenes.Opened(scene)` | A scene is built and about to be shown; the screen is still dark, so set it up here. `Scenes.Current` is the open one, or null. |
 | `scene["name"]`, `scene.Find("name")` | An object of the file by its name (`Find` gives null when there is none). |
 | `scene.Clicked(click)` | `click.Object`, and `click.At`, the point that was clicked. |
+| `scene.Sound("name", volume, pitch)`, `scene.Say(text, speaker, "voice")` | Plays the mod's `audio/name.ogg` (or `.wav`), as loud as the player has sound effects. A line's voice is such a sound; the next line cuts it short. Both answer with the sound: `await sound.Done`, `Playing`, `Stop()`. |
 | `scene.Say(text, speaker)`, `scene.Ask(question, options…)`, `scene.Button(text, action)` | A line at the bottom; a question whose awaited answer is the option's number; a button at the right (`Text`, `Visible`, `Remove()`). |
 | `scene.Play("Movement")`, `scene.Wait(seconds)` | To `await`. |
 | `scene.Pose("Movement", seconds, at)` | Brings what a movement moves to how the movement has it (at its end, or at any point, 0 to 1), from wherever it is now: a hand that closes, a glass that empties. |
@@ -253,6 +259,12 @@ scene.End(end.Winner == 0 ? "won" : end.Winner == 1 ? "lost" : "draw");
 
 Give a side a hand and it moves its pieces with it, and takes them back with it: `table.Hands[0] = hand;`. What is taken
 leaves the board first, and a piece is lifted only over what stands in its way.
+
+Before the game, `table.Untidy()` sets the pieces out as if they had been put back in a hurry, and
+`await table.Straighten(hand, places, stop)` has a hand touch each into the middle of its place, in your order; whatever
+is left when `stop` is cancelled slides there by itself. (`hand.Nudge(thing, place)` is that touch for anything else.)
+How long an opponent takes at least is `table.LeastThinking`; set it anew each time `Thinking` begins and no two moves
+take equally long.
 
 Two games are ready to copy into a mod's `code/` folder: [chess](../parts/chess/Chess.cs) and
 [draughts](../parts/draughts/Draughts.cs). Each says at the top which objects its 3D file needs. For another game, write

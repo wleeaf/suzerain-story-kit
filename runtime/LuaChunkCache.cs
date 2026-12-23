@@ -32,7 +32,7 @@ static class LuaChunkCache
     {
         if (globalContext != null || code == null) return true;
         // A new game or a loaded save makes a new script: chunks of the old one would run against its globals.
-        if (__instance.Pointer != _script) { _chunks.Clear(); _script = __instance.Pointer; }
+        if (__instance.Pointer != _script) { _chunks.Clear(); _script = __instance.Pointer; GameBridge.Install(__instance); }
         var key = code.Length > MaxLength ? LongKey(code) : code;
         if (!_chunks.TryGetValue(key, out var fn))
         {

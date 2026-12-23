@@ -210,7 +210,8 @@ public sealed class Table
     public double MoveSeconds = 0.5;
     /// <summary>See <see cref="MoveSeconds"/>.</summary>
     public double? Lift;
-    /// <summary>The least time an opponent takes, so its moves can be followed.</summary>
+    /// <summary>The least time an opponent takes, so its moves can be followed. It can be another for each move: set it when
+    /// <see cref="Thinking"/> begins.</summary>
     public double LeastThinking = 0.8;
     /// <summary>The marks: where the chosen piece can go, what it can take, and the last move ("" for none).</summary>
     public string GoColour = "#8fc98acc", TakeColour = "#d9694fcc", LastColour = "#d8b25a70";
@@ -245,6 +246,39 @@ public sealed class Table
         if (Board != null) { var b = _scene[Board]; b.Brightens = false; }
         _ = Settle(null, 0);
         _scene.Clicked += Clicked;
+    }
+
+    /// <summary>Pieces that were put down in a hurry: each a little off the middle of its place, and turned a little.
+    /// Set them out first (<see cref="Set"/>); <see cref="Straighten"/> puts them right.</summary>
+    /// <param name="off">How far at most, as a part of the distance between places.</param><param name="turned">At most, in degrees.</param>
+    public void Untidy(double off = .19, double turned = 25, Random chance = null)
+    {
+        Set(); chance ??= new Random();
+        foreach (var (place, p) in _on)
+        {
+            double a = chance.NextDouble() * Math.PI * 2, r = (.45 + .55 * chance.NextDouble()) * off * _apart; p.piece.Place = _where(place) + new Spot(Math.Cos(a) * r, Math.Sin(a) * r, 0);
+            p.piece.Turn = Turned + (chance.NextDouble() * 2 - 1) * turned;
+        }
+    }
+
+    /// <summary>A hand goes over the pieces on these places, in this order, and sets each in the middle with a light touch.
+    /// Whatever is left when <paramref name="stop"/> comes slides there by itself. Done when all of them stand right.</summary>
+    /// <param name="touched">Called as each is set right, with its place.</param>
+    public async Task Straighten(Hand hand, IEnumerable<int> places, CancellationToken stop = default, Action<int> touched = null)
+    {
+        Set(); var all = places.Where(_on.ContainsKey).ToList(); int i = 0;
+        for (; i < all.Count && hand != null && !stop.IsCancellationRequested; i++)
+        {
+            var piece = _on[all[i]].piece; double lift = .02; foreach (var (_, o) in _on.Values) if (o != piece && Between(hand.Grip.Place, piece.Place, o.Place)) lift = Math.Max(lift, o.Height * .9);
+            await hand.Nudge(piece, _where(all[i]), Turned, lift); touched?.Invoke(all[i]);
+        }
+        var rest = new List<Task>(); for (; i < all.Count; i++) { var p = _on[all[i]].piece; p.Turn = Turned; rest.Add(p.MoveTo(_where(all[i]), .25)); }
+        foreach (var r in rest) await r; hand?.Back();
+    }
+    bool Between(Spot from, Spot to, Spot at)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, all = dx * dx + dy * dy; if (all <= _apart * _apart * 1.2) return false; double k = ((at.X - from.X) * dx + (at.Y - from.Y) * dy) / all; if (k is < 0 or > 1) return false;
+        double x = from.X + dx * k - at.X, y = from.Y + dy * k - at.Y; return x * x + y * y < _apart * _apart * .3;
     }
 
     /// <summary>Plays the game to its end, and says how it ended.</summary>

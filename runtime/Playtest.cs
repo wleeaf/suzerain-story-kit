@@ -74,6 +74,7 @@ public static class Playtest
     static List<string> _play = new();
     static bool _fast;
     /// <summary>"menuOnly": photograph the main menu and stop.</summary>
+    static bool _modPage, _modShot;
     static bool _menuOnly;
     /// <summary>"prologue": the new campaign plays the prologue (photographed line by line) instead of skipping it.</summary>
     static bool _prologue;
@@ -377,6 +378,8 @@ public static class Playtest
                 // The screenshot is written at the end of the frame: whatever starts the game in this frame would hide
                 // the menu (and the kit's line on it) first, so the next step goes on.
                 if (!_menuShot) { _menuShot = true; Shot("menu"); _at = now + 1; return; }
+                if (_menuOnly && !_modPage) { _modPage = true; bool on = ModOptions.Press(); Say("the menu's Mod Options: " + on); if (on) { _at = now + 1.5f; return; } }
+                if (_menuOnly && !_modShot) { _modShot = true; Shot("mod-options"); _at = now + 1; return; }
                 if (_menuOnly) { Stop("the main menu (\"menuOnly\")"); return; }
                 if (_loadTurn > 0 || _loadFile != null) { LoadStart(now); return; }
                 menu.OnNewGameClick();

@@ -108,6 +108,15 @@ foreach (bool hands in new[] { false, true })
     // a game whose rules break closes the scene instead of hanging it
     view = new FakeView("board", "x"); view.Scene = scene = new Scene3D(view, "test"); t = new Table(scene, new Broken(), i => new Spot(i, 0, 0)) { Board = "board" }; play = t.Play(); view.Run(); view.Click(view.At(default), default); view.Run(); Ok(scene.Failed is InvalidOperationException, "a rule that throws fails the scene");
 }
+// ---- put down in a hurry, and set right by a hand; an opponent's time for each move; sounds
+{
+    var view = new FakeView("grip 0", "board", "white king", "white pawn", "black king", "black pawn"); var scene = new Scene3D(view, "test"); view.Scene = scene; var g = new Chess("4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1"); Spot Where(int i) => new((i & 7) * .1, (i >> 3) * .1, 0);
+    var t = new Table(scene, g, Where) { Board = "board" }; t.Set(); view.Run(); int Right() => Enumerable.Range(0, 64).Count(i => g.At(i) != null && view.At(Where(i)) != null); Eq(10, Right(), "set out right");
+    t.Untidy(.16, 14, new Random(2)); Eq(0, Right(), "then every piece a little off"); var touched = new List<int>(); var hand = new Hand(scene, "grip 0") { Open = "open", Closed = "closed", Rest = new(5, 5, 0) };
+    var job = t.Straighten(hand, new[] { 8, 9, 10, 11, 4, 20 }, default, touched.Add); view.Run(); Ok(job.IsCompletedSuccessfully && touched.SequenceEqual(new[] { 8, 9, 10, 11, 4 }) && Right() == 5, "a hand sets its own right, in order: " + string.Join(", ", touched));
+    var stop = new CancellationTokenSource(); touched.Clear(); job = t.Straighten(hand, new[] { 48, 49, 50, 51, 60 }, stop.Token, i => { touched.Add(i); stop.Cancel(); }); view.Run(); Ok(job.IsCompletedSuccessfully && touched.Count == 1 && Right() == 10, "told to stop, the rest slides into place");
+    var s = scene.Sound("mod:x/tap", .5); Ok(s.Playing && view.Sounds.SequenceEqual(new[] { "mod:x/tap" }), "a sound plays"); view.Run(); Ok(s.Done.IsCompleted && !s.Playing, "and ends"); Ok(scene.Say("Hm.", "A").Done.IsCompleted, "a line without a voice is done at once"); s = scene.Say("Hm.", "A", "mod:x/hm"); Ok(s.Playing, "one with a voice when it was spoken");
+}
 // ---- draughts on the same table: one piece takes two, and the turn stays
 {
     var view = new FakeView("board", "dark man", "dark king", "light man", "light king"); var scene = new Scene3D(view, "test"); view.Scene = scene; var g = new Draughts(); Spot Where(int i) => new((i & 7) * .1, (i >> 3) * .1, 0);
@@ -163,5 +172,6 @@ sealed class FakeView : ISceneView
     public void Follow(int id, int other, bool upright) { _with.Remove(id); if (other >= 0) { _with[id] = (other, _o[id].At - _o[other].At); Told.Add(_o[id].Name); } }
     public double Height(int id) => .05;
     public bool Play(string m, Action done) => false; public void After(double s, Action done) => _due.Enqueue(done);
+    public readonly List<string> Sounds = new(); public int Sound(string k, double v, double p, Action done) { Sounds.Add(k); _due.Enqueue(done); return Sounds.Count; } public void Hush(int id) { }
     public void Say(string t, string s) { } public void Ask(string q, string[] o, Action<int> a) { Options = o; _answer = a; } public void Buttons(IReadOnlyList<SceneButton> b) { } public void End(string r) => Ended = r;
 }

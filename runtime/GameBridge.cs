@@ -125,14 +125,18 @@ sealed class GameBridge : IGame, IFragments, IInput
     }
 
     /// <summary>Puts the mods' functions into the game's Lua, once per Lua state (a new game or a load may make a new one).</summary>
-    internal static void Install()
+    /// <param name="fresh">A state that is about to run its first code: the game tries conditions while it still loads, before
+    /// the usual chance comes. They are put in again then, since the variables' tables come in between.</param>
+    internal static void Install(Il2CppMoonSharp.Interpreter.Script fresh = null)
     {
         if (Functions.Count == 0) return;
-        var engine = VeinsRuntimeManager.Lua;
-        if (engine == null) return;
-        Il2CppMoonSharp.Interpreter.Script lua;
-        try { lua = engine._lua; } catch { return; }
-        if (lua == null || lua.Pointer == _installedIn) return;
+        var lua = fresh;
+        if (lua == null)
+        {
+            var engine = VeinsRuntimeManager.Lua; if (engine == null) return;
+            try { lua = engine._lua; } catch { return; }
+            if (lua == null || lua.Pointer == _installedIn) return;
+        }
         foreach (var f in Functions.Values)
         {
             try
@@ -154,6 +158,7 @@ sealed class GameBridge : IGame, IFragments, IInput
             }
             catch (Exception e) { Plugin.Log.Error($"Script.Function {f.Name}: cannot give it to the game's script: {e.Message}"); }
         }
+        if (fresh != null) return;
         _installedIn = lua.Pointer;
         Plugin.Log.Msg($"Story code: {Functions.Count} function(s) in the game's script ({string.Join(", ", Functions.Keys)}).");
     }

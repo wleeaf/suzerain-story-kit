@@ -269,8 +269,11 @@ var setSrc = Mod("set-mod", ("Set.cs", """
             Got.Add(Settings.Choice("mode2", Mode.muted, "Mode two").ToString());
             Got.Add(Settings.Key("key", "F8", "A key"));
             Got.Add(Settings.Key("key2", "F8", "Another key"));
+            Settings.Changed += key => Changes.Add(key + " " + Settings.Choice("mode", "muted", new[] { "off", "unmuted", "muted" }) + " " + Settings.Int("loud", 40, 0, 100, "How loud", 5));
+            Settings.Int("loud", 40, 0, 100, "How loud", 5); Settings.Text("name", "Bo", "A name"); Settings.Int("rate", 5, "A rate"); Settings.Bool("bare", true);
             Got.Add(Settings.Choice("fresh", "on", new[] { "off", "on" }, "Not in the file yet"));
         }
+        public static List<string> Changes = new();
         public static void Count(int n) { for (int i = 1; i <= n; i++) Settings.Set("count", i); }
     }
     """));
@@ -301,6 +304,17 @@ Check(File.ReadAllText(setFile).Contains("\"count\": 500"), "a moment after the 
 sType.GetMethod("Count").Invoke(null, new object[] { 7 });
 Settings.FlushAll();   // what the runtime does when the game closes
 Check(File.ReadAllText(setFile).Contains("\"count\": 7"), "pending changes are written when the game closes");
+
+// the page Mod Options: what was asked for with a label, what each may be, and what a change does
+{
+    var asked = Settings.Asked().Where(i => i.Owner == sowner).ToList(); Settings.Item I(string k) => asked.Find(i => i.Key == k); var changes = (List<string>)sType.GetField("Changes").GetValue(null);
+    Check(I("mode") != null && I("bare") == null && I("mode").Label == "Mode", "the page lists what has a label: " + string.Join(", ", asked.Select(i => i.Key)));
+    var (words, stands) = ModOptionsText.Values(I("mode")); Check(words.Count == 3 && ModOptionsText.Shown(words[stands]) == "unmuted", "a choice stands where the player's value is");
+    Settings.Choose(I("mode"), words[0]); Check(changes.SequenceEqual(new[] { "mode off 40" }), "the mod hears of a change and reads the new value: " + string.Join(", ", changes)); Settings.Choose(I("mode"), words[0]); Check(changes.Count == 1, "the same again is no change");
+    Settings.Choose(I("loud"), ModOptionsText.At(I("loud"), 3)); Check(changes[^1] == "loud off 15" && I("loud").Step == 5, "a slider's step is its value: " + changes[^1]);
+    var (nums, n) = ModOptionsText.Values(I("rate")); Check(ModOptionsText.Shown(nums[n]) == "5" && ModOptionsText.Shown(nums[n + 1]) == "6", "a number without limits goes up and down by one"); var (keys, _) = ModOptionsText.Values(I("key")); Check(keys.Count > 40, "a key goes through the keyboard");
+    Check(!ModOptionsText.CanShow(I("name")) && ModOptionsText.CanShow(I("rate")), "a free text is changed in the file"); Settings.FlushAll(); Check(File.ReadAllText(setFile).Contains("\"loud\": 15"), "and what was chosen is kept");
+}
 
 // ---- 8. Game, Ui, lines, the log from threads ----
 var window = new FakeWindow { IsFocused = false };

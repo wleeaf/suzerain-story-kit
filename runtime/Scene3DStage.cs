@@ -120,7 +120,7 @@ sealed class Scene3DStage : ISceneView
         _hint = Words("hint", 27, 0.115f, 0.16f); _hint.color = new Color(1f, 0.85f, 0.58f);
     }
 
-    void Fade(float from, float to, float time, Action then) { _fadeFrom = from; _fadeTo = to; _fadeAt = Time.unscaledTime; _fadeTime = time; _faded = then; }
+    void Fade(float from, float to, float time, Action then) { _fadeFrom = from; _fadeTo = to; _fadeAt = Now; _fadeTime = time; _faded = then; }
 
     // ---- building it, a little each frame
     /// <summary>One of the shaders the game ships. Its own standard one (Universal Render Pipeline/Lit) comes without
@@ -325,6 +325,8 @@ sealed class Scene3DStage : ISceneView
     }
 
     // ---- while it is open
+    /// <summary>The scene's own time: it stands still while the pause menu is over it.</summary>
+    float Now => Time.unscaledTime - _asideFor; float _asideFor;
     public void Update()
     {
         if (_gone) return;
@@ -333,15 +335,16 @@ sealed class Scene3DStage : ISceneView
         if (_build != null) { long until = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 80; while (_build != null && _build.MoveNext() && _build.Current == null && System.Diagnostics.Stopwatch.GetTimestamp() < until) { } }
         if (_fadeTime > 0)
         {
-            float k = Math.Min(1, (Time.unscaledTime - _fadeAt) / _fadeTime); _fade.color = new Color(0, 0, 0, _fadeFrom + (_fadeTo - _fadeFrom) * k);
+            float k = Math.Min(1, (Now - _fadeAt) / _fadeTime); _fade.color = new Color(0, 0, 0, _fadeFrom + (_fadeTo - _fadeFrom) * k);
             if (k >= 1) { _fadeTime = 0; var f = _faded; _faded = null; f?.Invoke(); if (_gone) return; }
         }
         if (_menu == null) _menu = UnityEngine.Object.FindObjectOfType<EscapeMenuPanel>();
-        bool aside = _menu != null && _menu.IsShowing(); if (_canvas.enabled == aside) _canvas.enabled = !aside;
+        bool aside = _menu != null && _menu.IsShowing(); if (_canvas.enabled == aside) { _canvas.enabled = !aside; foreach (var s in _sounds) if (aside) s.From.Pause(); else s.From.UnPause(); }
+        if (aside) _asideFor += Time.unscaledDeltaTime;
         if (!_open || _build != null || aside) return;
-        if (Time.unscaledTime > _lightsAt) { _lightsAt = Time.unscaledTime + 0.25f; KeepGameLightsOut(); }
-        Size(); Move();
-        for (int i = 0; i < _later.Count; i++) if (Time.unscaledTime >= _later[i].at) { var d = _later[i].done; _later.RemoveAt(i--); d(); if (_gone) return; }
+        if (Now > _lightsAt) { _lightsAt = Now + 0.25f; KeepGameLightsOut(); }
+        Size(); Move(); Listen(); if (_gone) return;
+        for (int i = 0; i < _later.Count; i++) if (Now >= _later[i].at) { var d = _later[i].done; _later.RemoveAt(i--); d(); if (_gone) return; }
         var m = Mouse.current; if (m == null) return; var at = m.position.ReadValue(); bool press = m.leftButton.wasPressedThisFrame;
         var on = _result != null ? null : Pressed(at);
         if (on != _on) { Paint(_on, false); Paint(on, true); _on = on; }
@@ -433,7 +436,7 @@ sealed class Scene3DStage : ISceneView
     {
         var c = _glb.Clips.FirstOrDefault(x => x.Name == name); if (c == null) return false;
         var was = _playing.Find(p => p.Clip == c); if (was != null) { _playing.Remove(was); was.Done?.Invoke(); }
-        _playing.Add(new Playing { Clip = c, Since = Time.unscaledTime, Done = done }); return true;
+        _playing.Add(new Playing { Clip = c, Since = Now, Done = done }); return true;
     }
 
     void Move()
@@ -441,7 +444,7 @@ sealed class Scene3DStage : ISceneView
         List<Action> done = null;
         for (int i = _playing.Count - 1; i >= 0; i--)
         {
-            var p = _playing[i]; float t = Time.unscaledTime - p.Since;
+            var p = _playing[i]; float t = Now - p.Since;
             foreach (var k in p.Clip.Tracks)
             {
                 if (_things[k.Node].Gone) continue; var v = Glb.Clip.At(k, t); Set(k, new Vector4(v.X, v.Y, v.Z, v.W));
@@ -450,7 +453,7 @@ sealed class Scene3DStage : ISceneView
         }
         for (int i = _posing.Count - 1; i >= 0; i--)
         {
-            var p = _posing[i]; float k = p.Time <= 0 ? 1 : Math.Min(1, (Time.unscaledTime - p.Since) / p.Time), e = k * k * (3 - 2 * k);
+            var p = _posing[i]; float k = p.Time <= 0 ? 1 : Math.Min(1, (Now - p.Since) / p.Time), e = k * k * (3 - 2 * k);
             foreach (var (t, from, to) in p.Tracks)
             {
                 if (_things[t.Node].Gone) continue; if (t.What != Glb.What.Turn) { Set(t, Vector4.Lerp(from, to, e)); continue; }
@@ -460,7 +463,7 @@ sealed class Scene3DStage : ISceneView
         }
         for (int i = _going.Count - 1; i >= 0; i--)
         {
-            var g = _going[i]; float k = g.Time <= 0 ? 1 : Math.Min(1, (Time.unscaledTime - g.Since) / g.Time), e = k * k * (3 - 2 * k);
+            var g = _going[i]; float k = g.Time <= 0 ? 1 : Math.Min(1, (Now - g.Since) / g.Time), e = k * k * (3 - 2 * k);
             if (g.Arm != null) { var w = Limb.Way(new(g.From.x, g.From.y, g.From.z), new(g.To.x, g.To.y, g.To.z), g.Lift, k); g.Arm.At = V(w); g.Arm.Turn = g.TurnFrom + (g.TurnTo - g.TurnFrom) * e; }
             else g.What.At.position = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
             if (k >= 1) { if (g.Arm == null) g.What.At.position = g.To; _going.RemoveAt(i); (done ??= new()).Add(g.Done); }
@@ -535,20 +538,20 @@ sealed class Scene3DStage : ISceneView
     public void Brightens(int id, bool on) { T(id).Plain = !on; Light(T(id)); }
     public void Bright(int id, bool on) { T(id).Kept = on; Light(T(id)); }
     public void Remove(int id) { var t = T(id); if (t.Gone) return; Halt(t); foreach (var x in _things) if (x != t && x.Is(t)) { Halt(x); x.Gone = true; } t.Gone = true; if (_over != null && _over.Gone) _over = null; UnityEngine.Object.Destroy(t.At.gameObject); }
-    public void Move(int id, Spot to, double seconds, double lift, Action done) { var t = T(id); if (t.Gone) { done(); return; } Halt(t); _following.RemoveAll(f => f.What == t); _going.Add(new Going { What = t, From = t.At.position, To = In(to), Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done }); }
+    public void Move(int id, Spot to, double seconds, double lift, Action done) { var t = T(id); if (t.Gone) { done(); return; } Halt(t); _following.RemoveAll(f => f.What == t); _going.Add(new Going { What = t, From = t.At.position, To = In(to), Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done }); }
     public void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done)
     {
         var t = T(id); if (t.Gone) { done(); return; } var a = ArmOf(t); var from = t.At.position - Away; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
         a.Grip = t; a.At = from; var at = In(to) - Away; var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way);
         // Left to itself the hand points partly the way the arm does.
         double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(made.X, made.Z), 360);
-        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done });
+        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done });
     }
 
     public bool Pose(string movement, double seconds, double at, Action done)
     {
         var c = _glb.Clips.FirstOrDefault(x => x.Name == movement); if (c == null) return false;
-        var p = new Posing { Since = Time.unscaledTime, Time = (float)seconds, Done = done };
+        var p = new Posing { Since = Now, Time = (float)seconds, Done = done };
         foreach (var k in c.Tracks)
         {
             foreach (var o in _posing) o.Tracks.RemoveAll(x => x.track.Node == k.Node && x.track.What == k.What);   // the newest has its way
@@ -568,7 +571,7 @@ sealed class Scene3DStage : ISceneView
         var t = T(id); float top = t.At.position.y; foreach (var o in _things) if (!o.Gone && o.Is(t)) foreach (var s in o.Shapes) top = Math.Max(top, s.Draw.bounds.max.y); return top - t.At.position.y;
     }
 
-    public void After(double seconds, Action done) => _later.Add((Time.unscaledTime + (float)seconds, done));
+    public void After(double seconds, Action done) => _later.Add((Now + (float)seconds, done));
 
     public int Copy(int id, string name)
     {
@@ -602,6 +605,29 @@ sealed class Scene3DStage : ISceneView
         var t = new Thing { Id = _things.Count, Name = "", Made = Quaternion.identity, At = new GameObject("disc") { layer = Layer }.transform }; _things.Add(t); t.At.SetParent(_root.transform, false); t.At.position = In(at); t.At.localScale = new Vector3((float)radius, 1, (float)radius);
         var s = Shape(t, null, me, m, Shining); s.Draw.shadowCastingMode = ShadowCastingMode.Off; s.Draw.receiveShadows = false; return t.Id;   // no part of its own: clicks go through it
     }
+    // ---- sounds
+    sealed class Noise { public int Id; public AudioSource From; public Action Done; public float Loud, Since, Fade = -1; }
+    readonly List<Noise> _sounds = new(); int _soundIds; static AudioManager _audio;
+    public int Sound(string key, double volume, double pitch, Action done)
+    {
+        var clip = AudioBridge.Clip(key); if (clip == null) return -1;
+        var a = new GameObject("sound") { layer = Layer }.AddComponent<AudioSource>(); a.transform.SetParent(_root.transform, false); a.playOnAwake = false; a.spatialBlend = 0; a.loop = false; a.clip = clip; a.volume = (float)volume; a.pitch = (float)pitch;
+        // Through the game's own sound effects, so the player's volume holds.
+        try { if (_audio == null) _audio = UnityEngine.Object.FindObjectOfType<AudioManager>(); if (_audio != null) a.outputAudioMixerGroup = _audio.sfxAudioMixerGroup; } catch (Exception e) { Plugin.Log.Warning("3D scenes: the game's sound volume: " + e.Message); }
+        a.Play(); Playtest.Cue($"sound {key}"); _sounds.Add(new Noise { Id = ++_soundIds, From = a, Done = done, Loud = (float)volume, Since = Now }); return _soundIds;
+    }
+    public void Hush(int id) { var s = _sounds.Find(x => x.Id == id); if (s != null && s.Fade < 0) s.Fade = Now; }
+    void Listen()
+    {
+        List<Action> done = null;
+        for (int i = _sounds.Count - 1; i >= 0; i--)
+        {
+            var s = _sounds[i]; float k = s.Fade < 0 ? 1 : 1 - (Now - s.Fade) / .12f; if (s.Fade >= 0) s.From.volume = s.Loud * Math.Max(0, k);
+            if (k > 0 && (s.From.isPlaying || Now - s.Since < .1f)) continue; UnityEngine.Object.Destroy(s.From.gameObject); _sounds.RemoveAt(i); (done ??= new()).Add(s.Done);
+        }
+        if (done != null) foreach (var d in done) d?.Invoke();
+    }
+
     static readonly Glb.Material Shining = new() { Name = "disc", Glow = N.Vector3.One };
 
     public void Say(string text, string speaker) { _caption.text = string.IsNullOrEmpty(speaker) || text == "" ? text : $"<size=78%><color=#ffd994>{speaker}</color></size>\n{text}"; Shade(); }
@@ -654,7 +680,7 @@ sealed class Scene3DStage : ISceneView
         if (_cam != null) _cam.targetTexture = null; if (_picture != null) { _picture.Release(); UnityEngine.Object.Destroy(_picture); }
         UnityEngine.Object.Destroy(_root); UnityEngine.Object.Destroy(_screen);
         foreach (var o in _made) if (o != null) UnityEngine.Object.Destroy(o);
-        _made.Clear(); _things.Clear(); _going.Clear(); _held.Clear(); _arms.Clear(); _posing.Clear(); _following.Clear(); _later.Clear(); _buttons.Clear(); _options.Clear();
+        _made.Clear(); _things.Clear(); _going.Clear(); _held.Clear(); _arms.Clear(); _posing.Clear(); _following.Clear(); _later.Clear(); _sounds.Clear(); _buttons.Clear(); _options.Clear();
     }
 
     // ---- for the playtest

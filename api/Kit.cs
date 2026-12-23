@@ -178,10 +178,12 @@ internal sealed class Hook<T> where T : Delegate
     public bool Any { get { lock (_handlers) return _handlers.Count > 0; } }
     public bool AnyOf(Func<Owner, bool> which) { lock (_handlers) return _handlers.Exists(h => which(h.owner)); }
 
-    public void Fire(Action<T> call)
+    public void Fire(Action<T> call) => Fire(null, call);
+    /// <summary>Only for one mod's handlers (null: for all).</summary>
+    public void Fire(Owner only, Action<T> call)
     {
-        (Owner, T)[] list;
-        lock (_handlers) { if (_handlers.Count == 0) return; list = _handlers.ToArray(); }
+        (Owner owner, T)[] list;
+        lock (_handlers) { if (_handlers.Count == 0) return; list = _handlers.FindAll(h => only == null || h.owner == only).ToArray(); }
         foreach (var (owner, h) in list) KitCore.Guard(owner, _name, () => call(h));
     }
 }
