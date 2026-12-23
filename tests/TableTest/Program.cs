@@ -108,7 +108,7 @@ foreach (bool hands in new[] { false, true })
     if (hands)   // a hand with fingers to spare changes one piece for the other
     {
         view = new FakeView("grip 0", "grip 1", "second 0", "board", "white king", "white queen", "black king", "black rook", "black pawn"); view.Scene = scene = new Scene3D(view, "test"); g = new Chess("4k3/8/8/3r4/8/8/3Q4/4K3 w - - 0 1"); t = new Table(scene, g, where) { Board = "board", Taken = (side, n) => new Spot(1 + side, n * .1, 0) }; Give(scene, t);
-        t.Hands[0].Second = "second 0"; t.Hands[0].SecondClosed = "second closed"; t.Hands[0].FirstOpen = "first open"; t.Hands[0].Tucks = "tuck"; var did = new List<string>(); t.Hands[0].Did += (o, d) => did.Add($"{d} {o.Name.Split(' ')[1]}"); Ok(t.Hands[0].CanExchange && !t.Hands[1].CanExchange, "only one of them can");
+        t.Hands[0].Second = "second 0"; t.Hands[0].SecondClosed = "second closed"; t.Hands[0].FirstOpen = "first open"; t.Hands[0].Tucks = "tuck"; var did = new List<string>(); t.Hands[0].Did += (o, d, _) => did.Add($"{d} {o.Name.Split(' ')[1]}"); Ok(t.Hands[0].CanExchange && !t.Hands[1].CanExchange, "only one of them can");
         play = t.Play(); view.Run(); Click("d2"); Click("d5"); Ok(g.At(Sq("d5")) == "white queen" && Stands(), "the queen stands where the rook stood"); Ok(view.At(new(2, 0, 0))?.StartsWith("black rook") == true, "and the rook beside the board"); Eq("Took queen, Took rook, Put queen, Put rook", string.Join(", ", did), "one movement"); Ok(t.Hands[0].Holds == null, "the hand is empty again");
         Click("e8"); Click("f8"); t.TakeBack(); view.Run(); Ok(g.Played == 0 && Stands(), "and it can be taken back");
     }
@@ -124,6 +124,14 @@ foreach (bool hands in new[] { false, true })
     var job = t.Straighten(hand, new[] { 8, 9, 10, 11, 4, 20 }, default, touched.Add); view.Run(); Ok(job.IsCompletedSuccessfully && touched.SequenceEqual(new[] { 8, 9, 10, 11, 4 }) && Right() == 5, "a hand sets its own right, in order: " + string.Join(", ", touched));
     var stop = new CancellationTokenSource(); touched.Clear(); job = t.Straighten(hand, new[] { 48, 49, 50, 51, 60 }, stop.Token, i => { touched.Add(i); stop.Cancel(); }); view.Run(); Ok(job.IsCompletedSuccessfully && touched.Count == 1 && Right() == 10, "told to stop, the rest slides into place");
     var s = scene.Sound("mod:x/tap", .5); Ok(s.Playing && view.Sounds.SequenceEqual(new[] { "mod:x/tap" }), "a sound plays"); view.Run(); Ok(s.Done.IsCompleted && !s.Playing, "and ends"); Ok(scene.Say("Hm.", "A").Done.IsCompleted, "a line without a voice is done at once"); s = scene.Say("Hm.", "A", "mod:x/hm"); Ok(s.Playing, "one with a voice when it was spoken");
+}
+// ---- what is heard when it is seen: hands tell it earlier by what a sound takes, and a sound can be asked for at a moment
+{
+    var view = new FakeView("grip 0", "cup") { SoundTakes = .08 }; var scene = new Scene3D(view, "test"); view.Scene = scene; var told = new List<string>(); var hand = new Hand(scene, "grip 0") { Rest = new(1, 1, 0) }; hand.Did += (o, d, at) => told.Add(FormattableString.Invariant($"{d} {o.Name} {at.X:0.0}"));
+    scene.SoundDelay = .2; Ok(Math.Abs(scene.SoundTakes - .28) < 1e-9, "the device's delay is added"); scene.SoundDelay = 3; Ok(scene.SoundDelay == .5, "within reason"); scene.SoundDelay = .2;
+    scene["cup"].Place = new(.2, 0, 0); var job = hand.Take(scene["cup"]); view.Run(); job = hand.Put(new(.6, 0, 0)); view.Run(); Eq("Took cup 0.2, Put cup 0.6", string.Join(", ", told), "told once each, with the place where it will be");
+    scene.Sound("a", 1, 1, 1.0); scene.Sound("b", 1, 1, .1); scene.Sound("c"); Ok(Math.Abs(view.Waits[^3] - .72) < 1e-9 && view.Waits[^2] == 0 && view.Waits[^1] == 0, "a sound starts earlier than it should be heard, or at once"); view.Run();
+    var asked = new List<double>(); job = scene["grip 0"].Reach(t => { asked.Add(t); return new Held(new(t, 0, 0), 0, 10); }, 2, .5); view.Run(); Ok(job.IsCompletedSuccessfully && asked.Count > 0 && Math.Abs(scene["grip 0"].Place.X - 2) < 1e-9, "a hand goes a way of the mod's own");
 }
 // ---- draughts on the same table: one piece takes two, and the turn stays
 {
@@ -180,6 +188,6 @@ sealed class FakeView : ISceneView
     public void Follow(int id, int other, bool upright) { _with.Remove(id); if (other >= 0) { _with[id] = (other, _o[id].At - _o[other].At); Told.Add(_o[id].Name); } }
     public double Height(int id) => .05;
     public bool Play(string m, Action done) => false; public void After(double s, Action done) => _due.Enqueue(done);
-    public readonly List<string> Sounds = new(); public int Sound(string k, double v, double p, Action done) { Sounds.Add(k); _due.Enqueue(done); return Sounds.Count; } public void Hush(int id) { } public void Music(double v, double s) { }
+    public readonly List<double> Waits = new(); public readonly List<string> Sounds = new(); public double SoundTakes { get; set; } public void Reach(int id, Func<double, Held> way, double s, double joins, Action done) => _due.Enqueue(() => { _o[id].At = way(s).Place; done(); }); public int Sound(string k, double v, double p, double wait, Action done) { Sounds.Add(k); Waits.Add(wait); _due.Enqueue(done); return Sounds.Count; } public void Hush(int id) { } public void Music(double v, double s) { }
     public void Say(string t, string s) { } public void Ask(string q, string[] o, Action<int> a) { Options = o; _answer = a; } public void Buttons(IReadOnlyList<SceneButton> b) { } public void End(string r) => Ended = r;
 }

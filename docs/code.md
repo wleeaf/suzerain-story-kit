@@ -236,11 +236,25 @@ hand.Back();
 enough, since the kit blends from one to the next. The wrist may turn in them too. When `Closed` is a movement from the
 open hand to the closed one, `Closes` says how far the fingers close on each thing, so that they don't sink into a wide one.
 
-`Did` tells you what the hand has just done, which is when it can be heard:
+`Did` tells you what the hand does, for the sound of it. A sound takes a moment from being started to being heard, so `Did`
+comes that much earlier, and a sound you start right there is heard as the thing lands. `place` is where it lands:
 
 ```csharp
-hand.Did += (thing, did) => { if (did == HandDid.Put) scene.Sound("put-down"); };   // also Took and Shifted
+hand.Did += (thing, did, place) => { if (did == HandDid.Put) scene.Sound("put-down"); };   // also Took and Shifted
 ```
+
+For everything else that is heard when it is seen, tell `Sound` when: `scene.Sound("cup-down", after: 1.0)` is heard in one
+second, however long sound takes (`scene.SoundTakes`). Wireless headphones add a fifth of a second that the game can't know
+of; ask the player in your mod's options, and give the answer to `scene.SoundDelay`.
+
+What isn't a straight line, like a wave or a stir, is a way of your own: a function from the time to a place, and how the
+hand is turned and tipped there. The next reach goes on from the speed the hand has, so nothing stops in between:
+
+```csharp
+_ = grip.Reach(t => new Held(over + new Spot(0.04 * Math.Cos(6 * t), 0.04 * Math.Sin(6 * t), 0)), seconds: 3, joins: 0.5);   // stirs; gets there in half a second
+```
+
+Two people who shake hands are ready to copy: `parts/hands/Handshake.cs` says what it needs.
 
 A hand can change one thing for another in one movement, the way a chess player captures: it brings what it holds, takes the
 other with the fingers that are free, and puts its own down there. `await hand.Exchange(taken, place)` does that; then it

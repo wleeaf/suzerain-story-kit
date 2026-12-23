@@ -30,7 +30,11 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 - **Hands are alive**: a resting hand's fingers stir and the hand breathes and shifts a little (`hand.Stirs`). Arms never
   lock straight: the farther a hand reaches, the more the body leans along, and the elbow stays clear of the table.
 - **Finer shadows** in 3D scenes than the game's own; a light with the custom property `shadows` = 0 casts none.
-- **Hands can be heard**: `hand.Did` tells your code when a hand took, put down or touched something, so that it can sound.
+- **Hands can be heard**: `hand.Did` tells your code when a hand takes, puts down or touches something, so that it can sound.
+- **Sounds come right when things happen**: the kit starts them earlier by what the game takes to make them heard, and
+  `scene.Sound("door", after: 1)` is heard in exactly a second. `scene.SoundDelay` makes up for wireless headphones.
+- **Movements of your own for a hand** (`Reach` with a function): any way through the air, turned and tipped as you like, and
+  the next movement goes on from its speed. A handshake made with it is ready to copy (`parts/hands`).
 - **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
   the scene ends.
 - **A check for things that go through each other** (`tests/SceneTest`): plays a mod's scene without the game and lists

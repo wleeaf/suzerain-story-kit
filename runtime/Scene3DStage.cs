@@ -35,11 +35,11 @@ sealed class Scene3DStage : ISceneView
         public bool Is(Thing o) { for (var t = this; t != null; t = t.Up) if (t == o) return true; return false; }
     }
     sealed class Shown { public Glb.Part Part; public Transform At; public Renderer Draw; public Material Mat; public Glb.Material Of; public bool Own; }
-    sealed class Going { public Thing What; public Arm Arm; public Vector3 From, To; public float Since, Time, Lift, TurnFrom, TurnTo; public Action Done; }
+    sealed class Going { public Thing What; public Arm Arm; public Vector3 From, To; public float Since, Time, Lift, TurnFrom, TurnTo, TipFrom, Joins; public N.Vector3 Speed; public Func<double, StoryKit.Held> Own; public Action Done; }
     /// <summary>A model held by bones, bent by the kit whenever they moved (<see cref="Bent"/>).</summary>
     sealed class Held { public Thing Of; public Transform At; public Mesh Mesh; public Glb.Part Part; public Transform[] Bones; public N.Matrix4x4[] Into, Now, Was; public N.Vector3[] Points, Normals; public N.Vector4[] Tangents; public Il2CppStructArray<Vector3> P, Q; public Il2CppStructArray<Vector4> T; }
     /// <summary>An arm once it has reached for something: from then on what it holds things with stays at its place.</summary>
-    sealed class Arm { public Thing Owner, Upper, Lower, Hand, Grip; public Limb Limb; public N.Quaternion LowerMade; public Quaternion HandTurn; public N.Vector3 Way; public Vector3 At; public float Turn; }
+    sealed class Arm { public Thing Owner, Upper, Lower, Hand, Grip; public Limb Limb; public N.Quaternion LowerMade; public Quaternion HandTurn; public N.Vector3 Way, Speed; public Vector3 At; public float Turn, Tip, Moved; }
     /// <summary>Things on their way to how a movement has them.</summary>
     sealed class Posing { public List<(Glb.Track track, Vector4 from, Vector4 to)> Tracks = new(); public float Since, Time; public Action Done; }
     sealed class Following { public Thing What, Of; public Vector3 At; public Quaternion Turn; public bool Upright; }
@@ -478,7 +478,8 @@ sealed class Scene3DStage : ISceneView
         for (int i = _going.Count - 1; i >= 0; i--)
         {
             var g = _going[i]; float k = g.Time <= 0 ? 1 : Math.Min(1, (Now - g.Since) / g.Time), e = k * k * (3 - 2 * k);
-            if (g.Arm != null) { var w = Limb.Way(new(g.From.x, g.From.y, g.From.z), new(g.To.x, g.To.y, g.To.z), g.Lift, k); g.Arm.At = V(w); g.Arm.Turn = g.TurnFrom + (g.TurnTo - g.TurnFrom) * e; }
+            if (g.Own != null) Along(g);
+            else if (g.Arm != null) { var w = Limb.Way(new(g.From.x, g.From.y, g.From.z), new(g.To.x, g.To.y, g.To.z), g.Lift, k) + Limb.Carried(g.Speed, g.Time, k); g.Arm.At = V(w); g.Arm.Turn = g.TurnFrom + (g.TurnTo - g.TurnFrom) * e; g.Arm.Tip = g.TipFrom * (1 - e); }
             else g.What.At.position = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
             if (k >= 1) { if (g.Arm == null) g.What.At.position = g.To; _going.RemoveAt(i); (done ??= new()).Add(g.Done); }
         }
@@ -507,7 +508,7 @@ sealed class Scene3DStage : ISceneView
     void Solve(Arm a)
     {
         if (a.Hand.Gone || a.Upper.Gone) return;
-        var o = OwnerOf(a); var made = o.Turned * a.LowerMade; var hand = Quaternion.AngleAxis(-a.Turn, Vector3.up) * new Quaternion(made.X, made.Y, made.Z, made.W) * a.HandTurn;
+        var o = OwnerOf(a); var made = o.Turned * a.LowerMade; var tip = Limb.Tip(o.Way(a.Way), a.Tip); var hand = Quaternion.AngleAxis(-a.Turn, Vector3.up) * new Quaternion(tip.X, tip.Y, tip.Z, tip.W) * new Quaternion(made.X, made.Y, made.Z, made.W) * a.HandTurn;
         var wrist = a.At - hand * a.Grip.At.localPosition; var b = a.Limb.To(new(wrist.x, wrist.y, wrist.z), o);
         a.Upper.At.position = Away + V(b.Shoulder); a.Upper.At.rotation = new Quaternion(b.Upper.X, b.Upper.Y, b.Upper.Z, b.Upper.W); a.Lower.At.rotation = new Quaternion(b.Lower.X, b.Lower.Y, b.Lower.Z, b.Lower.W); a.Hand.At.rotation = hand;
     }
@@ -559,7 +560,19 @@ sealed class Scene3DStage : ISceneView
         a.Grip = t; a.At = from; var at = In(to) - Away; var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way);
         // Left to itself the hand points partly the way the arm does.
         double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(made.X, made.Z), 360); by += aside;
-        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done });
+        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, TipFrom = a.Tip, Speed = Now - a.Moved < .1f ? a.Speed : default, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done }); a.Speed = default;
+    }
+    public void Reach(int id, Func<double, StoryKit.Held> way, double seconds, double joins, Action done)
+    {
+        var t = T(id); if (t.Gone) { done(); return; } var a = ArmOf(t); var from = t.At.position - Away; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
+        a.Grip = t; a.At = from; a.Speed = default; a.Moved = Now; _going.Add(new Going { What = t, Arm = a, Own = way, From = from, TurnFrom = a.Turn, TipFrom = a.Tip, Joins = (float)joins, Since = Now, Time = (float)seconds, Done = done });
+    }
+    /// <summary>A hand on a way of the mod's own, and how fast it goes.</summary>
+    void Along(Going g)
+    {
+        float t = Math.Min(Now - g.Since, g.Time), k = g.Joins <= 0 ? 1 : Limb.Smooth(t / g.Joins); var a = g.Arm; StoryKit.Held h; try { h = g.Own(t); } catch (Exception e) { KitCore.RuntimeError("a way of a hand: " + e); g.Time = 0; return; }
+        var at = Vector3.Lerp(g.From, In(h.Place) - Away, k); float dt = Now - a.Moved; if (dt > 1e-4f) { var by = (at - a.At) / dt; a.Speed = new(by.x, by.y, by.z); a.Moved = Now; }
+        a.At = at; a.Turn = g.TurnFrom + ((float)h.Turn - g.TurnFrom) * k; a.Tip = g.TipFrom + ((float)h.Tip - g.TipFrom) * k;
     }
 
     public bool Pose(string movement, double seconds, double at, Action done)
@@ -622,13 +635,22 @@ sealed class Scene3DStage : ISceneView
     // ---- sounds
     sealed class Noise { public int Id; public AudioSource From; public Action Done; public float Loud, Since, Fade = -1; }
     readonly List<Noise> _sounds = new(); int _soundIds; static AudioManager _audio;
-    public int Sound(string key, double volume, double pitch, Action done)
+    /// <summary>Unity keeps four buffers and mixes ahead by about three and a half of them; how long one is shows in how its
+    /// clock steps. What Windows adds after that is about what a picture takes to be seen.</summary>
+    public double SoundTakes => 3.5 * _buffer;
+    static double _buffer = 1024 / 48000.0, _clock, _step = 1; static int _steps;
+    static void Paces()
+    {
+        if (_steps > 60) return; double now = AudioSettings.dspTime, by = now - _clock; _clock = now; if (by <= .001 || by > .2) return; _step = Math.Min(_step, by);
+        if (++_steps > 60) { _buffer = _step; Plugin.Log.Msg($"3D scenes: a sound takes {3.5 * _buffer * 1000:0} ms to be heard (buffers of {_buffer * 1000:0.0} ms)."); }
+    }
+    public int Sound(string key, double volume, double pitch, double wait, Action done)
     {
         var clip = AudioBridge.Clip(key); if (clip == null) return -1;
         var a = new GameObject("sound") { layer = Layer }.AddComponent<AudioSource>(); a.transform.SetParent(_root.transform, false); a.playOnAwake = false; a.spatialBlend = 0; a.loop = false; a.clip = clip; a.volume = (float)volume; a.pitch = (float)pitch;
         // Through the game's own sound effects, so the player's volume holds.
         try { if (_audio == null) _audio = UnityEngine.Object.FindObjectOfType<AudioManager>(); if (_audio != null) a.outputAudioMixerGroup = _audio.sfxAudioMixerGroup; } catch (Exception e) { Plugin.Log.Warning("3D scenes: the game's sound volume: " + e.Message); }
-        a.Play(); Playtest.Cue($"sound {key}"); _sounds.Add(new Noise { Id = ++_soundIds, From = a, Done = done, Loud = (float)volume, Since = Now }); return _soundIds;
+        if (wait > .002) a.PlayDelayed((float)wait); else a.Play(); Playtest.Cue($"sound {key}"); _sounds.Add(new Noise { Id = ++_soundIds, From = a, Done = done, Loud = (float)volume, Since = Now + (float)wait }); return _soundIds;
     }
     // The game's music, quieter while the scene is open: through its mixer, so what the player sets meanwhile still counts.
     const string MusicVolume = "MusicVolume"; UnityEngine.Audio.AudioMixer _mixer; float _musicOwn, _musicSet, _musicFrom = 1, _musicTo = 1, _musicNow = 1, _musicSince, _musicTime;
@@ -657,6 +679,7 @@ sealed class Scene3DStage : ISceneView
     void Listen()
     {
         List<Action> done = null;
+        Paces();
         for (int i = _sounds.Count - 1; i >= 0; i--)
         {
             var s = _sounds[i]; float k = s.Fade < 0 ? 1 : 1 - (Now - s.Fade) / .12f; if (s.Fade >= 0) s.From.volume = s.Loud * Math.Max(0, k);

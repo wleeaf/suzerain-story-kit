@@ -112,10 +112,16 @@ public sealed class Limb
     static Matrix4x4 Frame(Vector3 along, Vector3 axis) { var x = Vector3.Normalize(along); var y = Vector3.Cross(axis, x); return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, axis.X, axis.Y, axis.Z, 0, 0, 0, 0, 1); }
     static Quaternion Turn(Matrix4x4 from, Matrix4x4 to) => Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(from) * to));
 
+    /// <summary>Raises the front of a hand that points along a way, by so many degrees.</summary>
+    public static Quaternion Tip(Vector3 way, float degrees) { var level = new Vector3(way.X, 0, way.Z); return degrees == 0 || level.LengthSquared() < 1e-8f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(level, Vector3.UnitY)), degrees * MathF.PI / 180); }
+    /// <summary>From one thing to another without a jolt at either end, 0 to 1.</summary>
+    public static float Smooth(float x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+    /// <summary>What is left, that far on a way of so many seconds, of the speed something came with.</summary>
+    public static Vector3 Carried(Vector3 speed, float seconds, float k) => speed * (seconds * k * (1 - k) * (1 - k));
+
     /// <summary>Where a hand is on its way, 0 to 1: up first, then over, then down onto the place.</summary>
     public static Vector3 Way(Vector3 from, Vector3 to, float lift, float k)
     {
-        static float Smooth(float x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
         float over = lift > 0 ? Smooth((k - .1f) / .76f) : Smooth(k); var v = Vector3.Lerp(from, to, over); v.Y = from.Y + (to.Y - from.Y) * Smooth(k) + lift * MathF.Sin(MathF.PI * k); return v;
     }
 }

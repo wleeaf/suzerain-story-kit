@@ -14,8 +14,8 @@ sealed class Stage : ISceneView
         public bool Seen => !Gone && On && (Up == null || Up.Seen); public bool Is(Thing o) { for (var t = this; t != null; t = t.Up) if (t == o) return true; return false; }
         public Matrix4x4 World => Matrix4x4.CreateScale(Size) * Matrix4x4.CreateFromQuaternion(Rot) * Matrix4x4.CreateTranslation(Pos);
     }
-    sealed class Going { public Thing What; public Arm Arm; public Vector3 From, To; public double Since; public float Time, Lift, TurnFrom, TurnTo; public Action Done; }
-    sealed class Arm { public Thing Owner, Upper, Lower, Hand, Grip; public Limb Limb; public Quaternion LowerMade, HandTurn; public Vector3 Way, At; public float Turn; }
+    sealed class Going { public Thing What; public Arm Arm; public Vector3 From, To; public double Since; public float Time, Lift, TurnFrom, TurnTo, TipFrom, Joins; public Vector3 Speed; public Func<double, Held> Own; public Action Done; }
+    sealed class Arm { public Thing Owner, Upper, Lower, Hand, Grip; public Limb Limb; public Quaternion LowerMade, HandTurn; public Vector3 Way, At, Speed; public float Turn, Tip; public double Moved; }
     sealed class Posing { public List<(Glb.Track track, Vector4 from, Vector4 to)> Tracks = new(); public double Since; public float Time; public Action Done; }
     sealed class Following { public Thing What, Of; public Vector3 At; public Quaternion Turn; public bool Upright; }
     readonly Glb _glb; public readonly List<Thing> Things = new(); readonly List<Going> _going = new(); readonly List<Posing> _posing = new(); readonly List<Following> _following = new(); readonly Dictionary<Thing, Arm> _arms = new();
@@ -41,7 +41,8 @@ sealed class Stage : ISceneView
         for (int i = _going.Count - 1; i >= 0; i--)
         {
             var g = _going[i]; float k = g.Time <= 0 ? 1 : (float)Math.Min(1, (Now - g.Since) / g.Time), e = k * k * (3 - 2 * k);
-            if (g.Arm != null) { g.Arm.At = Limb.Way(g.From, g.To, g.Lift, k); g.Arm.Turn = g.TurnFrom + (g.TurnTo - g.TurnFrom) * e; } else g.What.Pos = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
+            if (g.Own != null) Along(g);
+            else if (g.Arm != null) { g.Arm.At = Limb.Way(g.From, g.To, g.Lift, k) + Limb.Carried(g.Speed, g.Time, k); g.Arm.Turn = g.TurnFrom + (g.TurnTo - g.TurnFrom) * e; g.Arm.Tip = g.TipFrom * (1 - e); } else g.What.Pos = Vector3.Lerp(g.From, g.To, e) + new Vector3(0, g.Lift * MathF.Sin(MathF.PI * e), 0);
             if (k >= 1) { if (g.Arm == null) g.What.Pos = g.To; _going.RemoveAt(i); done.Add(g.Done); }
         }
         foreach (var a in _arms.Values) Solve(a);
@@ -53,7 +54,7 @@ sealed class Stage : ISceneView
     static Quaternion Up(float degrees) => Quaternion.CreateFromAxisAngle(Vector3.UnitY, degrees * MathF.PI / 180);
     void Solve(Arm a)
     {
-        var o = OwnerOf(a); var hand = Up(-a.Turn) * (o.Turned * a.LowerMade) * a.HandTurn; var b = a.Limb.To(a.At - Vector3.Transform(a.Grip.P, hand), o); a.Upper.Pos = b.Shoulder; a.Upper.Rot = b.Upper; a.Lower.Rot = b.Lower; a.Hand.Rot = hand;
+        var o = OwnerOf(a); var hand = Up(-a.Turn) * Limb.Tip(o.Way(a.Way), a.Tip) * (o.Turned * a.LowerMade) * a.HandTurn; var b = a.Limb.To(a.At - Vector3.Transform(a.Grip.P, hand), o); a.Upper.Pos = b.Shoulder; a.Upper.Rot = b.Upper; a.Lower.Rot = b.Lower; a.Hand.Rot = hand;
     }
     Limb.Owner OwnerOf(Arm a) { if (a.Owner == null) return Limb.Owner.Still; var (at, turn) = MadeAt(a.Owner.Id); return new(at, turn, a.Owner.Pos, a.Owner.Rot); }
     (Vector3 at, Quaternion turn) MadeAt(int node) { var n = _glb.Nodes[node]; if (n.Parent < 0) return (n.At, n.Turn); var (at, turn) = MadeAt(n.Parent); return (at + Vector3.Transform(n.At, turn), turn * n.Turn); }
@@ -80,7 +81,18 @@ sealed class Stage : ISceneView
     {
         var t = Things[id]; var a = ArmOf(t); var from = t.Pos; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
         a.Grip = t; a.At = from; var at = In(to); var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way); double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.X - s.X, at.Z - s.Z) - Angle(made.X, made.Z), 360); by += aside;
-        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done });
+        _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, TipFrom = a.Tip, Speed = Now - a.Moved < .1 ? a.Speed : default, Since = Now, Time = (float)seconds, Lift = (float)lift, Done = done }); a.Speed = default;
+    }
+    public void Reach(int id, Func<double, Held> way, double seconds, double joins, Action done)
+    {
+        var t = Things[id]; var a = ArmOf(t); var from = t.Pos; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
+        a.Grip = t; a.At = from; a.Speed = default; a.Moved = Now; _going.Add(new Going { What = t, Arm = a, Own = way, From = from, TurnFrom = a.Turn, TipFrom = a.Tip, Joins = (float)joins, Since = Now, Time = (float)seconds, Done = done });
+    }
+    void Along(Going g)
+    {
+        float t = (float)Math.Min(Now - g.Since, g.Time), k = g.Joins <= 0 ? 1 : Limb.Smooth(t / g.Joins); var a = g.Arm; var h = g.Own(t);
+        var at = Vector3.Lerp(g.From, In(h.Place), k); double dt = Now - a.Moved; if (dt > 1e-4) { a.Speed = (at - a.At) / (float)dt; a.Moved = Now; }
+        a.At = at; a.Turn = g.TurnFrom + ((float)h.Turn - g.TurnFrom) * k; a.Tip = g.TipFrom + ((float)h.Tip - g.TipFrom) * k;
     }
     public bool Play(string m, Action done) => false;
     public bool Pose(string movement, double seconds, double at, Action done)
@@ -92,7 +104,7 @@ sealed class Stage : ISceneView
     public void Follow(int id, int other, bool upright) { var t = Things[id]; _following.RemoveAll(f => f.What == t); if (other < 0) return; Halt(t); var o = Things[other]; var back = Quaternion.Conjugate(o.Rot); _following.Add(new Following { What = t, Of = o, At = Vector3.Transform(t.Pos - o.Pos, back), Turn = back * t.Rot, Upright = upright }); }
     public double Height(int id) { var t = Things[id]; float top = t.Pos.Y; foreach (var o in Things) if (!o.Gone && o.Is(t) && o.Model != null) foreach (var p in o.Model.Parts) foreach (var v in p.Points) top = Math.Max(top, o.Out(v).Y); return top - t.Pos.Y; }
     public void After(double s, Action done) => _later.Add((Now + s, done));
-    public int Sound(string k, double v, double p, Action done) { Sounds.Add(k); Told("sound " + k); _later.Add((Now + (Lasts?.Invoke(k) ?? 1), done)); return Sounds.Count; } public Func<string, double> Lasts; public void Hush(int id) { } public void Music(double v, double s) => Told($"music at {v}");
+    public double SoundTakes => .1; public int Sound(string k, double v, double p, double wait, Action done) { Sounds.Add(k); Told($"sound {k}{(wait > 0 ? $" in {wait:0.00}" : "")}"); _later.Add((Now + wait + (Lasts?.Invoke(k) ?? 1), done)); return Sounds.Count; } public Func<string, double> Lasts; public void Hush(int id) { } public void Music(double v, double s) => Told($"music at {v}");
     public void Say(string t, string s) { if (t != "") Told($"{s}: {t}"); } public void Ask(string q, string[] o, Action<int> a) => Answer = a; public void Buttons(IReadOnlyList<SceneButton> b) => Shown = b.ToArray(); public void End(string r) => Ended = r;
 
     /// <summary>How far each wrist is bent: the angle between the forearm and the hand.</summary>
