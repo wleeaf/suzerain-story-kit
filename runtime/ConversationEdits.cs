@@ -76,7 +76,9 @@ public static class ConversationEdits
 {
     public const string FileName = "_ConversationEdits";
     static readonly string[] Ops = { "insertAfter", "addScene", "addChanges", "redirect", "addOption", "gate", "hide", "replaceText", "setCode", "relink", "move" };
-    static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment", "FlowJump" };
+    /// <summary>A node file the game reads when it is there but ships none of, before the first node goes in.</summary>
+    internal static readonly byte[] NoItems = Encoding.UTF8.GetBytes("{\"items\":[]}");
+    static readonly string[] NewTypes = { "FlowDialogueFragment", "FlowCondition", "FlowInstruction", "FlowHub", "FlowFragment", "FlowJump", "FlowRoll" };
 
     /// <summary>Shared by every mod of one load: which mods edited which nodes, for the report.</summary>
     public sealed class Shared
@@ -723,11 +725,17 @@ public static class ConversationEdits
             case "FlowJump":
                 o["Target"] = Str(n, "Target") ?? "";
                 break;
+            case "FlowRoll":
+                // The flow stops here until it is answered from outside (FlowRunner.SubmitRollResult): a scene. Output 0: it
+                // was played; 1: it could not be shown.
+                o["DisplayName"] = Str(n, "DisplayName") ?? ""; o["RollType"] = Str(n, "RollType") ?? "";
+                o["Difficulty"] = Clone(n["Difficulty"]) ?? JsonValue.Create(0); o["RollNodeModifiers"] = new JsonArray();
+                break;
             default:
                 o["DisplayName"] = Str(n, "DisplayName") ?? "";
                 break;
         }
-        int want = type == "FlowCondition" ? 2 : 1;
+        int want = type is "FlowCondition" or "FlowRoll" ? 2 : 1;
         var pins = (JsonArray)o["OutputPins"];
         while (pins.Count < want) pins.Add(new JsonObject { ["NextNodeIds"] = new JsonArray() });
         foreach (var pin in pins) if (pin is JsonObject po && po["NextNodeIds"] is not JsonArray) po["NextNodeIds"] = new JsonArray();
@@ -1166,7 +1174,9 @@ public static class ConversationEdits
             }
             foreach (var (file, repl) in byFile)
             {
-                if (!_files.TryGetValue(file, out var f)) throw new FormatException($"the game has no {file}");
+                // The game reads some node files only when they are there, and ships none of its own (FlowRollData).
+                if (!_files.TryGetValue(file, out var f) && file != "FlowRollData") throw new FormatException($"the game has no {file}");
+                if (f.bytes == null) { var (s0, e0, l0) = JsonMerge.ScanItems(NoItems, new[] { "Id" }); f = (NoItems, s0, e0, l0); }
                 setFile(file, JsonMerge.Rebuild(f.bytes, f.start, f.end, f.elems, repl, adds.TryGetValue(file, out var al) ? al : new()));
             }
         }

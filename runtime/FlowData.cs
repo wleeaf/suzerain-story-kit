@@ -205,7 +205,7 @@ public static class FlowItems
     public static readonly string[] NodeFiles =
     {
         "FlowDialogueData", "FlowFragmentData", "FlowDialogueFragmentData", "FlowConditionData", "FlowInstructionData",
-        "FlowHubData", "FlowJumpData", "FlowConnectorData", "FlowCommentData",
+        "FlowHubData", "FlowJumpData", "FlowConnectorData", "FlowCommentData", "FlowRollData",
     };
     public static string TypeOf(string file) => file.EndsWith("Data", StringComparison.Ordinal) ? file[..^4] : file;
 }

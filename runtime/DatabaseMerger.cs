@@ -77,7 +77,7 @@ public static class DatabaseMerger
                     if (name == ConversationEdits.FileName)
                     {
                         using var edoc = JsonDocument.Parse(StoryMod.ReadText(path), StoryMod.JsonOptions);
-                        ConversationEdits.Apply(db, edoc.RootElement, rec, edits, (f, bytes) => { vanilla.Keep(f); before.TryAdd(f, db.Save(f)); db.SetUtf8(f, bytes); });
+                        ConversationEdits.Apply(db, edoc.RootElement, rec, edits, (f, bytes) => { if (!db.Has(f)) db.SetUtf8(f, ConversationEdits.NoItems); vanilla.Keep(f); before.TryAdd(f, db.Save(f)); db.SetUtf8(f, bytes); });
                         if (rec.NotPlaced.Count > 0 || rec.Problems.Count > 0) warn(rec.ToString()); else info(rec.ToString());
                         continue;
                     }
@@ -307,6 +307,7 @@ public sealed class MergeDb : IDatabaseTexts
     public void Set(string file, string json) { var e = Of(file); e.Text = json; e.Utf8 = null; e.Changed = true; }
     public void SetUtf8(string file, byte[] utf8)
     {
+        if (!Has(file)) _files[file] = new Entry();   // a file the game reads but ships none of
         var e = Of(file);
         if (ReferenceEquals(e.Utf8, utf8)) return;   // the merge changed nothing
         e.Utf8 = utf8; e.Text = null; e.Changed = true;

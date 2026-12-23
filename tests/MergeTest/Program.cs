@@ -1104,6 +1104,20 @@ static class SelfTest
             Ok(Node(db, "0xL1")!["IsStartNode"]!.GetValue<bool>(), "start flag kept");
         }
 
+        Case("conversation edit: a step that waits for a scene, in a game with no file for it");
+        {
+            const string scene = "{\"$type\": \"FlowRoll\", \"Id\": \"0xN1\", \"RollType\": \"StoryKit.Scene\", \"DisplayName\": \"desk\", \"OutputPins\": [{\"NextNodeIds\": [\"0xN2\"]}, {\"NextNodeIds\": [\"$next\"]}]}";
+            string After(string id, string anchor, string fp, string n1, string n2) => Edit(id, "insertAfter", anchor, fp,
+                $$""", "entry": "{{n1}}", "nodes": [{{scene.Replace("0xN1", n1).Replace("0xN2", n2)}}, {{L("0xC4", "Back", "\"$next\"", n2)}}]""");
+            var (db, rec, _) = RunEdits("ce-scene", ("m1", EditFile(After("s1", "0xL1", fL1, "0xN1", "0xN2"), After("s2", "0xL3", fL3, "0xN3", "0xN4"))));
+            Ok(rec.Edits?.Count == 2 && rec.Edits.All(e => e.Applied), "both applied: " + rec);
+            void Eq(string want, string got, string what) => Ok(want == got, $"{what}: wanted {want}, got {got}");
+            Eq("0xN1", Outs(db, "0xL1"), "the line leads to it");
+            Eq("0xN2|0xL2", Outs(db, "0xN1") + "|" + Outs(db, "0xN1", 1), "shown, or on without it");
+            Ok(JsonNode.Parse(db.Get("FlowRollData"))!["items"]!.AsArray().Count == 2, "both in the game's file");
+            Eq("StoryKit.Scene", Node(db, "0xN3")?["RollType"]?.GetValue<string>(), "its kind"); Eq("0", Node(db, "0xN3")?["Difficulty"]?.ToJsonString(), "completed");
+        }
+
         Case("conversation edit: a missing anchor or a changed line is reported, not applied");
         {
             var (db, rec, _) = RunEdits("ce-missing", ("m1", EditFile(
