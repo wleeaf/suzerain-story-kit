@@ -229,6 +229,12 @@ public sealed class Hand
 
     /// <summary>The movements that open the fingers, close them, and let them lie ("" for none).</summary>
     public string Open = "", Closed = "", Resting = "";
+    /// <summary>For taking one thing while it holds another (<see cref="Exchange"/>): the object where the other fingers hold
+    /// it, the movement that closes them (from ready, 0, to closed, 1), the one that opens only the first fingers, and, if the
+    /// file has it, the one that turns the second object away into the palm.</summary>
+    public string Second = "", SecondClosed = "", FirstOpen = "", Tucks = "";
+    /// <summary>Whether the file has what <see cref="Exchange"/> needs.</summary>
+    public bool CanExchange => Second != "" && SecondClosed != "" && FirstOpen != "";
     /// <summary>Where it waits.</summary>
     public Spot Rest;
     /// <summary>How the hand is turned at rest, in degrees from how it was made; null: as the arm points.</summary>
@@ -283,11 +289,34 @@ public sealed class Hand
         thing.Place = place; if (turned is { } t) thing.Turn = t; Fingers(Open, .08); await _scene.Wait(.05 / Speed);
     }
 
+    /// <summary>Takes a thing with the other fingers and puts what it holds in its place, in one movement. Then it holds the
+    /// thing it took, for you to <see cref="Put"/> somewhere.</summary>
+    /// <param name="place">Where what it holds now goes (its origin).</param>
+    /// <param name="lift">How high it goes on the way there.</param>
+    public async Task Exchange(SceneObject taken, Spot place, double lift = .03)
+    {
+        if (Holds is not { } own || !CanExchange) return; _doing++; var second = _scene[Second]; double top = Math.Max(taken.Height - .008, taken.Height * .5), least = place.Z + _grip.Place.Z - own.Place.Z + .006;
+        // The other fingers over its head, and what is held already beside it, just over the table.
+        Spot Over() { var to = taken.Place + new Spot(0, 0, top) + (_grip.Place - second.Place); return new(to.X, to.Y, Math.Max(to.Z, least)); }
+        Fingers(SecondClosed, .2, 0); var at = Over(); await _grip.Reach(at, Time(at, .3), lift); at = Over(); _ = _grip.Reach(at, .09 / Speed); Fingers(SecondClosed, .09);
+        var up = second.Place + (at - _grip.Place) - (taken.Place + new Spot(0, 0, top)); _ = taken.MoveTo(taken.Place + up, .09 / Speed); await _scene.Wait(.1 / Speed);
+        _turned = taken.Turn; _top = top; taken.Follow(second); Did?.Invoke(taken, HandDid.Took); if (Tucks != "") Fingers(Tucks, .16);
+        await _grip.Reach(_grip.Place + (place - own.Place), .26 / Speed, .03); own.Place = place; Did?.Invoke(own, HandDid.Put); Fingers(FirstOpen, .12); await _scene.Wait(.06 / Speed); Holds = taken; _second = true;
+    }
+    bool _second; double _turned, _top;   // how it was turned and how high it is held, before it was tucked away
+
     /// <summary>Puts what it holds there (its origin) and opens.</summary>
     /// <param name="lift">How high it is raised on the way.</param>
     public async Task Put(Spot place, double lift = .03, double? turn = null)
     {
-        if (Holds is not { } thing) return; _doing++; var to = _grip.Place + (place - thing.Place);
+        if (Holds is not { } thing) return; _doing++;
+        if (_second)   // out of the palm again, over its place, and down
+        {
+            _second = false; var over = place + new Spot(0, 0, _top + .03) + (_grip.Place - _scene[Second].Place); double time = Time(over, .36); _ = _grip.Reach(over, time, lift, turn);
+            await _scene.Wait(time * .45); if (Tucks != "") Fingers(Tucks, time * .5 * Speed, 0); await _scene.Wait(time * .55); lift = 0;
+            await _grip.Reach(_grip.Place + (place - thing.Place), .15 / Speed, 0, turn); thing.Place = place; thing.Turn = _turned; Holds = null; Did?.Invoke(thing, HandDid.Put); Fingers(Open, .12); await _scene.Wait(.07 / Speed); return;
+        }
+        var to = _grip.Place + (place - thing.Place);
         await _grip.Reach(to, Time(to, .36), lift, turn); thing.Place = place; Holds = null; Did?.Invoke(thing, HandDid.Put); Fingers(Open, .12); await _scene.Wait(.07 / Speed);
     }
 }

@@ -420,6 +420,11 @@ public sealed class Table
             else after.Add(piece.Remove);
         }
         foreach (var g in going) await g;
+        if (hand is { CanExchange: true } && by is { From: >= 0 } m && jobs.Count == 2 && jobs[1].to is var goes && jobs[0].piece.Place.To(goes) < _apart * .4)
+        {
+            // What is taken stands where the piece goes: the hand brings the piece, and changes the one for the other.
+            var ((lost, aside), (own, _)) = (jobs[0], jobs[1]); jobs.Clear(); await hand.Take(own, lift: Clear(hand.Grip.Place, own.Place, own)); await hand.Exchange(lost, goes, Over(own, goes)); await hand.Put(aside, Over(lost, aside) + _apart * .4); hand.Back(lift: Clear(hand.Grip.Place, hand.Rest));
+        }
         foreach (var (piece, to) in jobs) { await hand.Take(piece, lift: Clear(hand.Grip.Place, piece.Place, piece)); await hand.Put(to, Over(piece, to)); }
         if (jobs.Count > 0) hand.Back(lift: Clear(hand.Grip.Place, hand.Rest));
         foreach (var a in after) a();

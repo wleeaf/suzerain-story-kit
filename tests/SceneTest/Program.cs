@@ -57,7 +57,7 @@ void Look()
 /// <summary>A thing that is round, more or less: how wide it is at each height, without what sticks out on one side.</summary>
 sealed class Round
 {
-    public Vector3 Lo, Hi; /// <summary>The height of its largest level face: a table's top, whatever stands up from it.</summary>
+    public Vector3 Lo, Hi; /// <summary>The height of its highest large level face: a table's top, not the rim that stands up from it, nor a ledge below.</summary>
     public float Top; readonly float[] _wide; const float Slice = .0025f;
     public Round(Glb.Model m)
     {
@@ -69,7 +69,9 @@ sealed class Round
     void Level(Glb.Model m)
     {
         var at = new Dictionary<int, float>(); foreach (var p in m.Parts) for (int i = 0; i < p.Triangles.Length; i += 3) { Vector3 a = p.Points[p.Triangles[i]], b = p.Points[p.Triangles[i + 1]], c = p.Points[p.Triangles[i + 2]]; var n = Vector3.Cross(b - a, c - a); if (p.Normals[p.Triangles[i]].Y > .95f) { int k = (int)MathF.Round((a.Y + b.Y + c.Y) / 3 * 2000); at[k] = at.GetValueOrDefault(k) + n.Length(); } }
-        Top = at.Count == 0 ? Hi.Y : at.OrderByDescending(x => x.Value).First().Key / 2000f;
+        if (at.Count == 0) { Top = Hi.Y; return; }
+        float Wide(int k) => at.GetValueOrDefault(k - 1) + at.GetValueOrDefault(k) + at.GetValueOrDefault(k + 1); float most = at.Keys.Max(Wide); Top = at.Where(x => Wide(x.Key) > most * .3f).OrderByDescending(x => x.Key).First() is var top && at.GetValueOrDefault(top.Key - 1) > top.Value ? (top.Key - 1) / 2000f : top.Key / 2000f;
+        if (Environment.GetEnvironmentVariable("VERBOSE") == "1" || Environment.GetEnvironmentVariable("TELL") == "1") Console.WriteLine($"  the top of {m.Name}: {Top:0.0000} of {Hi.Y:0.0000}; level: " + string.Join(", ", at.OrderByDescending(x => x.Value).Take(4).Select(x => $"{x.Key / 2000f:0.0000} ({x.Value:0.000})")));
     }
     static IEnumerable<Vector3> Inside(Vector3 a, Vector3 b, Vector3 c) { int n = Math.Clamp((int)(Math.Max((a - b).Length(), Math.Max((b - c).Length(), (c - a).Length())) / .002f), 1, 40); for (int i = 0; i <= n; i++) for (int k = 0; k <= n - i; k++) yield return a + (b - a) * i / n + (c - a) * k / n; }
     public double Deep(Vector3 p) { int k = (int)Math.Floor((p.Y - Lo.Y) / Slice); if (k < 0 || k >= _wide.Length) return 0; double side = _wide[k] - Math.Sqrt(p.X * p.X + p.Z * p.Z); return side <= 0 ? 0 : Math.Min(side, Math.Min(p.Y - Lo.Y, Hi.Y - p.Y)); }

@@ -242,6 +242,13 @@ open hand to the closed one, `Closes` says how far the fingers close on each thi
 hand.Did += (thing, did) => { if (did == HandDid.Put) scene.Sound("put-down"); };   // also Took and Shifted
 ```
 
+A hand can change one thing for another in one movement, the way a chess player captures: it brings what it holds, takes the
+other with the fingers that are free, and puts its own down there. `await hand.Exchange(taken, place)` does that; then it
+holds `taken`, for you to `Put` somewhere. It needs `Second` (an object of the wrist where those fingers hold), `SecondClosed`
+(a movement of only those fingers, from ready to closed) and `FirstOpen` (one of only the others, letting go). With `Tucks`,
+a movement of the bone `Second` belongs to, what it took is turned away into the palm meanwhile. A `Table` captures like that
+as soon as its hand can (`CanExchange`).
+
 A hand should lie on the table, not in it, and that is hard to see from one side. `tests/SceneTest` plays your scene's code
 on your file without the game and lists what goes into what, how deep and when; its `Program.cs` says how to run it.
 

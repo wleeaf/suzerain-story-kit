@@ -105,6 +105,14 @@ foreach (bool hands in new[] { false, true })
     Click("a7"); Click("a8"); Ok(view.Options?.Length == 4 && g.Played == 0, "a promotion asks first"); view.Answer(1); for (int i = 0; i < 200 && g.Played < 2; i++) { view.Run(); Thread.Sleep(5); }
     view.Run(); Ok(g.At(Sq("a8")) == "white knight" && Stands(), "the pawn became what was chosen"); Eq(0, g.Turn, "the opponent answered by itself"); t.TakeBack(); view.Run(); Ok(g.Played == 0 && g.At(Sq("a7")) == "white pawn" && Stands(), "both moves are taken back, and the pawn is a pawn again");
 
+    if (hands)   // a hand with fingers to spare changes one piece for the other
+    {
+        view = new FakeView("grip 0", "grip 1", "second 0", "board", "white king", "white queen", "black king", "black rook", "black pawn"); view.Scene = scene = new Scene3D(view, "test"); g = new Chess("4k3/8/8/3r4/8/8/3Q4/4K3 w - - 0 1"); t = new Table(scene, g, where) { Board = "board", Taken = (side, n) => new Spot(1 + side, n * .1, 0) }; Give(scene, t);
+        t.Hands[0].Second = "second 0"; t.Hands[0].SecondClosed = "second closed"; t.Hands[0].FirstOpen = "first open"; t.Hands[0].Tucks = "tuck"; var did = new List<string>(); t.Hands[0].Did += (o, d) => did.Add($"{d} {o.Name.Split(' ')[1]}"); Ok(t.Hands[0].CanExchange && !t.Hands[1].CanExchange, "only one of them can");
+        play = t.Play(); view.Run(); Click("d2"); Click("d5"); Ok(g.At(Sq("d5")) == "white queen" && Stands(), "the queen stands where the rook stood"); Ok(view.At(new(2, 0, 0))?.StartsWith("black rook") == true, "and the rook beside the board"); Eq("Took queen, Took rook, Put queen, Put rook", string.Join(", ", did), "one movement"); Ok(t.Hands[0].Holds == null, "the hand is empty again");
+        Click("e8"); Click("f8"); t.TakeBack(); view.Run(); Ok(g.Played == 0 && Stands(), "and it can be taken back");
+    }
+
     // a game whose rules break closes the scene instead of hanging it
     view = new FakeView("board", "x"); view.Scene = scene = new Scene3D(view, "test"); t = new Table(scene, new Broken(), i => new Spot(i, 0, 0)) { Board = "board" }; play = t.Play(); view.Run(); view.Click(view.At(default), default); view.Run(); Ok(scene.Failed is InvalidOperationException, "a rule that throws fails the scene");
 }
