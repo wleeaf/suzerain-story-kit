@@ -228,6 +228,11 @@ hand.Back();
 `Open`, `Closed` and `Resting` are movements of the file, one for each way the fingers can be; a single key frame is
 enough, since the kit blends from one to the next. The wrist may turn in them too.
 
+Whoever the arm belongs to can walk about: give the object above the shoulder (the armature) a new `Place` or `Turn` and
+the arm goes along, while the hand stays where it reached until you send it elsewhere. An object that belongs to the wrist
+can be a tool as well as a grip: put one at the tip of a spout, let it `Reach` over a cup, and the tip stays there while a
+`Pose` tips the pot.
+
 ### Tabletop: board games
 
 `using StoryKit.Tabletop;` A `TableGame` is the rules of a game for two sides: its places, the piece on each, whose turn

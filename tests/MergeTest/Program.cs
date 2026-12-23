@@ -1161,6 +1161,10 @@ static class SelfTest
                 var back = System.Numerics.Quaternion.Inverse(q); turns &= (System.Numerics.Vector3.Transform(System.Numerics.Vector3.Transform(e - s, back), b.Upper) - (b.Elbow - b.Shoulder)).Length() < 1e-3f && (System.Numerics.Vector3.Transform(System.Numerics.Vector3.Transform(w - e, back), b.Lower) - (to - b.Elbow)).Length() < 1e-3f;
             }
             Ok(holds, "the bones keep their length wherever it reaches"); Ok(turns, "and are turned along it"); Ok(leant > .2f && limb.To(new(.2f, .3f, .3f)).Shoulder == s, "it leans only for what is too far");
+            // whoever it belongs to walks round the table: the same reach, seen from the other side
+            var about = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, 2.1f); var o = new Limb.Owner(new(.2f, 0, .6f), q, new(-.7f, .1f, .3f), about * q); var target = new System.Numerics.Vector3(.1f, .2f, .1f);
+            var here = limb.To(target); var there = limb.To(o.Out(target), o); Ok((there.Elbow - o.Out(here.Elbow)).Length() < 1e-4f && (there.Shoulder - o.Out(here.Shoulder)).Length() < 1e-4f && (o.Back(o.Out(target)) - target).Length() < 1e-5f && Math.Abs(System.Numerics.Quaternion.Dot(there.Lower, about * here.Lower)) > .9999f, $"it goes along with its owner: {there}");
+            var still = limb.To(target, Limb.Owner.Still); Ok((still.Elbow - here.Elbow).Length() < 1e-6f && (still.Shoulder - here.Shoulder).Length() < 1e-6f && Math.Abs(System.Numerics.Quaternion.Dot(still.Upper, here.Upper)) > .99999f, "and is as before when nobody moved");
             var way = Enumerable.Range(0, 101).Select(i => Limb.Way(default, new(.3f, 0, 0), .1f, i / 100f)).ToList(); Ok(way[0] == default && Near(way[100], .3f, 0, 0) && Math.Abs(way.Max(v => v.Y) - .1f) < 1e-3f && way[10].X == 0 && way[10].Y > .02f && Near(way[86] with { Y = 0 }, .3f, 0, 0) && way[86].Y > .03f, "up first, over, then down onto the place");
         }
         Case("3D scenes: kit/Scene3D.json against its file");

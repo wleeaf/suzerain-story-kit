@@ -64,6 +64,23 @@ public sealed class Limb
         return new(s, Turn(_upperFrame, Frame(elbow - s, n)) * _upperMade, elbow, Turn(_lowerFrame, Frame(wrist - elbow, n)) * _lowerMade);
     }
 
+    /// <summary>The same for a place in the scene when whoever the arm belongs to has been moved and turned.</summary>
+    public Bend To(Vector3 wrist, in Owner o)
+    {
+        var b = To(o.Back(wrist)); return new(o.Out(b.Shoulder), Quaternion.Normalize(o.Turned * b.Upper), o.Out(b.Elbow), Quaternion.Normalize(o.Turned * b.Lower));
+    }
+
+    /// <summary>How far the one the arm belongs to has been moved and turned from how the file has them.</summary>
+    public readonly struct Owner
+    {
+        readonly Vector3 _made, _now; public readonly Quaternion Turned;
+        public Owner(Vector3 made, Quaternion madeTurn, Vector3 now, Quaternion nowTurn) { _made = made; _now = now; Turned = Quaternion.Normalize(nowTurn * Quaternion.Conjugate(madeTurn)); }
+        public static readonly Owner Still = new(default, Quaternion.Identity, default, Quaternion.Identity);
+        public Vector3 Out(Vector3 p) => _now + Way(p - _made);
+        public Vector3 Back(Vector3 p) => _made + Vector3.Transform(p - _now, Quaternion.Conjugate(Turned));
+        public Vector3 Way(Vector3 v) => Vector3.Transform(v, Turned);
+    }
+
     /// <summary>A bone's way and the axis its elbow bends about, as a turn (rows are the axes).</summary>
     static Matrix4x4 Frame(Vector3 along, Vector3 axis) { var x = Vector3.Normalize(along); var y = Vector3.Cross(axis, x); return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, axis.X, axis.Y, axis.Z, 0, 0, 0, 0, 1); }
     static Quaternion Turn(Matrix4x4 from, Matrix4x4 to) => Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(from) * to));

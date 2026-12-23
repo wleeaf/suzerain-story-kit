@@ -173,9 +173,9 @@ public sealed class SceneObject
 
     /// <summary>For what a hand holds things with (an object that belongs to the hand, at the end of two bones: shoulder,
     /// elbow, wrist): brings it there by bending the arm. Where that is too far, the shoulder comes along. From then on it
-    /// stays there, however the hand closes or turns. A new reach takes over from one still going, whose await ends too.</summary>
+    /// stays there, however the hand closes or turns, and whoever the arm belongs to can be moved and turned (Place, Turn). A new reach takes over from one still going, whose await ends too.</summary>
     /// <param name="lift">How high it goes on the way: up first, then over, then down.</param>
-    /// <param name="turn">How the hand is turned around the upright axis, in degrees from how it was made; left out, it
+    /// <param name="turn">How the hand is turned around the upright axis, in degrees from how it was made (and its owner turned); left out, it
     /// points partly the way the arm does.</param>
     public Task Reach(Spot place, double seconds, double lift = 0, double? turn = null) => Here ? _scene.Wait(done => _view.Reach(_id, place, seconds, lift, turn, done)) : new TaskCompletionSource<bool>().Task;
 

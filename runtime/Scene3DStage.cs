@@ -39,7 +39,7 @@ sealed class Scene3DStage : ISceneView
     /// <summary>A model held by bones, bent by the kit whenever they moved (<see cref="Bent"/>).</summary>
     sealed class Held { public Thing Of; public Transform At; public Mesh Mesh; public Glb.Part Part; public Transform[] Bones; public N.Matrix4x4[] Into, Now, Was; public N.Vector3[] Points, Normals; public N.Vector4[] Tangents; public Il2CppStructArray<Vector3> P, Q; public Il2CppStructArray<Vector4> T; }
     /// <summary>An arm once it has reached for something: from then on what it holds things with stays at its place.</summary>
-    sealed class Arm { public Thing Upper, Lower, Hand, Grip; public Limb Limb; public N.Quaternion LowerMade; public Quaternion HandTurn; public N.Vector3 Way; public Vector3 At; public float Turn; }
+    sealed class Arm { public Thing Owner, Upper, Lower, Hand, Grip; public Limb Limb; public N.Quaternion LowerMade; public Quaternion HandTurn; public N.Vector3 Way; public Vector3 At; public float Turn; }
     /// <summary>Things on their way to how a movement has them.</summary>
     sealed class Posing { public List<(Glb.Track track, Vector4 from, Vector4 to)> Tracks = new(); public float Since, Time; public Action Done; }
     sealed class Following { public Thing What, Of; public Vector3 At; public Quaternion Turn; public bool Upright; }
@@ -490,9 +490,15 @@ sealed class Scene3DStage : ISceneView
     void Solve(Arm a)
     {
         if (a.Hand.Gone || a.Upper.Gone) return;
-        var hand = Quaternion.AngleAxis(-a.Turn, Vector3.up) * new Quaternion(a.LowerMade.X, a.LowerMade.Y, a.LowerMade.Z, a.LowerMade.W) * a.HandTurn;
-        var wrist = a.At - hand * a.Grip.At.localPosition; var b = a.Limb.To(new(wrist.x, wrist.y, wrist.z));
+        var o = OwnerOf(a); var made = o.Turned * a.LowerMade; var hand = Quaternion.AngleAxis(-a.Turn, Vector3.up) * new Quaternion(made.X, made.Y, made.Z, made.W) * a.HandTurn;
+        var wrist = a.At - hand * a.Grip.At.localPosition; var b = a.Limb.To(new(wrist.x, wrist.y, wrist.z), o);
         a.Upper.At.position = Away + V(b.Shoulder); a.Upper.At.rotation = new Quaternion(b.Upper.X, b.Upper.Y, b.Upper.Z, b.Upper.W); a.Lower.At.rotation = new Quaternion(b.Lower.X, b.Lower.Y, b.Lower.Z, b.Lower.W); a.Hand.At.rotation = hand;
+    }
+
+    /// <summary>The arm goes along when the object its shoulder belongs to is moved or turned.</summary>
+    Limb.Owner OwnerOf(Arm a)
+    {
+        if (a.Owner == null) return Limb.Owner.Still; var (at, turn) = MadeAt(a.Owner.Id); var p = a.Owner.At.position - Away; var q = a.Owner.At.rotation; return new(at, turn, new(p.x, p.y, p.z), new(q.x, q.y, q.z, q.w));
     }
 
     /// <summary>Where an object of the file is as the file has it, in the scene's own space.</summary>
@@ -506,7 +512,7 @@ sealed class Scene3DStage : ISceneView
         var hand = grip.Up; if (hand != null && _arms.TryGetValue(hand, out var a)) return a; var lower = hand?.Up; var upper = lower?.Up;
         if (upper == null || hand.Id >= _glb.Nodes.Count) throw new ArgumentException($"\"{grip.Name}\" can't reach: it has to belong to a hand, at the end of two bones (shoulder, elbow, wrist)");
         var (s, su) = MadeAt(upper.Id); var (e, el) = MadeAt(lower.Id); var (w, _) = MadeAt(hand.Id); var made = MadeAt(grip.Id).at - s;
-        return _arms[hand] = new Arm { Upper = upper, Lower = lower, Hand = hand, Grip = grip, Limb = new Limb(s, e, w, su, el), LowerMade = el, HandTurn = hand.At.localRotation, Way = made, At = grip.At.position - Away };
+        return _arms[hand] = new Arm { Owner = upper.Up, Upper = upper, Lower = lower, Hand = hand, Grip = grip, Limb = new Limb(s, e, w, su, el), LowerMade = el, HandTurn = hand.At.localRotation, Way = made, At = grip.At.position - Away };
     }
 
     // ---- what the mod's code asks for (StoryKit.Scene3D). Places are given as Blender has them: the file turns its up
@@ -533,9 +539,9 @@ sealed class Scene3DStage : ISceneView
     public void Reach(int id, Spot to, double seconds, double lift, double? turn, Action done)
     {
         var t = T(id); if (t.Gone) { done(); return; } var a = ArmOf(t); var from = t.At.position - Away; for (int i = _going.Count - 1; i >= 0; i--) if (_going[i].Arm == a) { var g = _going[i]; _going.RemoveAt(i); g.Done?.Invoke(); }
-        a.Grip = t; a.At = from; var at = In(to) - Away; var s = a.Limb.Shoulder;
+        a.Grip = t; a.At = from; var at = In(to) - Away; var o = OwnerOf(a); var s = o.Out(a.Limb.Shoulder); var made = o.Way(a.Way);
         // Left to itself the hand points partly the way the arm does.
-        double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(a.Way.X, a.Way.Z), 360);
+        double Angle(double x, double z) => Math.Atan2(-z, -x) * 180 / Math.PI; double by = turn ?? .6 * Math.IEEERemainder(Angle(at.x - s.X, at.z - s.Z) - Angle(made.X, made.Z), 360);
         _going.Add(new Going { What = t, Arm = a, From = from, To = at, TurnFrom = a.Turn, TurnTo = (float)by, Since = Time.unscaledTime, Time = (float)seconds, Lift = (float)lift, Done = done });
     }
 
