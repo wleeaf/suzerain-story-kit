@@ -395,7 +395,7 @@ older index offline.
 Some things a story needs live in Unity assets, not in the game's database: the war board, above all. A mod describes
 them in `kit/<Type>.json`, and the runtime builds the game objects from it. A kit file is versioned (`"format": 1`;
 a newer format, an unknown type or a file that is not JSON leaves the whole mod out, like a broken data file). Items
-that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`, `SaveImport`, `MainMenuLook`; pictures go in `images/`.
+that are wrong are skipped one by one and reported. Kit types so far: `WarOperation`, `Objective`, `UnitType`, `WarMap`, `NewsPicture`, `MapPlace`, `MapPaint`, `SceneOrder`, `Credits`, `SaveImport`, `MainMenuLook`, `Scene3D`; pictures go in `images/`.
 
 ### WarOperation (format 1)
 
@@ -706,6 +706,50 @@ becomes smaller only if it can't fit; the rest of the menu is left as it is. Pla
 the menu shows or changes page, so the game's canvas scaling keeps it right at any resolution; the log says where, and
 that it is clear of the Story Kit's line in the top-left corner. The menu has one logo: when several mods have a look,
 the last mod in load order wins, and the load report of that mod says whose look it replaces.
+
+### Scene3D (format 1)
+
+A 3D scene a conversation can play: a `.glb` file from Blender (or any 3D program that exports glTF 2.0) in the mod's
+`scenes/` folder, and what clicking its objects does. No code is needed.
+
+```
+{"format": 1, "items": [{
+  "name": "study", "model": "study.glb", "result": "MyMod.Study",
+  "ambient": "#26282f", "brightness": 1, "camera": "Camera",          all three optional
+  "start": [{"say": "The desk is as he left it."}],
+  "clicks": [
+    {"object": "drawer", "label": "The middle drawer", "then": "stop", "do": [{"play": "Open drawer"}, {"say": "It gives."}]},
+    {"object": "lamp", "label": "The lamp", "then": "cycle", "do": [[{"hide": "lamp light"}], [{"show": "lamp light"}]]},
+    {"object": "letter", "label": "A letter", "do": [{"end": "found"}]}]}]}
+```
+
+- `object` is the object's name in the 3D file, exactly. A part without a click of its own answers for the object it is
+  parented to. `label` is shown while the pointer is on it.
+- `do` is a list of steps, or a list of such lists, one for each click in turn. After the last: `then` is `repeat` (the
+  default), `cycle` or `stop` (no longer clickable).
+- Steps: `say` a line at the bottom, `play` a movement of the file (it stays where it ends), `show`, `hide` or `toggle` an
+  object or light, `set` a story variable (`{"set": "MyMod.Seen", "to": true}`), `end` the scene with a word.
+- The word goes into the `result` variable, a text the mod declares in `data/_Variables.json`.
+
+A conversation plays it with a step that waits, followed by ordinary conditions on the result:
+
+```
+{"$type": "FlowRoll", "Id": "0x…1", "RollType": "StoryKit.Scene3D", "DisplayName": "study",
+ "OutputPins": [{"NextNodeIds": ["0x…2"]}, {"NextNodeIds": ["$next"]}]}
+{"$type": "FlowCondition", "Id": "0x…2", "Expression": "MyMod.Study == \"found\"", "OutputPins": […]}
+```
+
+The first output follows the scene; the second is taken when it can't be shown, so the conversation never hangs. A save
+holds no place inside a conversation: loading one starts the conversation again, and the scene with it. The escape menu
+opens over a scene as usual.
+
+**From Blender:** File, Export, glTF 2.0, format *glTF Binary*, with Cameras and Punctual Lights ticked under Include, and
+Compression off. Lit so, the scene looks in the game as in Blender's render with the *Standard* view. What carries over:
+objects and parents, names, one camera, point, spot and sun lights, object movements (each action by its name), and
+Principled BSDF materials with a colour, roughness, metal, normal and alpha, as values or PNG or JPEG pictures. What
+doesn't: area lights, the world's background (use `ambient`), bones and shape keys, procedural textures (bake them), and a
+material that glows and is lit at once (a glowing one shows its glow alone). What a file asks for that isn't read is in
+the game's log; a name that isn't in the file is in the load report.
 
 ### SaveImport (format 1)
 

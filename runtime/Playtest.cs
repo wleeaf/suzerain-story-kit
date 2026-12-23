@@ -17,7 +17,7 @@ namespace ModKit.Runtime;
 /// {"pack": "StoryPack_Rizia", "target": "ModKitTest_Hello", "maxMinutes": 15, "seed": 0, "campaign": "ModKit Playtest"}
 /// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
-/// for conversation responses, tried in order), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
+/// for conversation responses, tried in order), "scenes3d" (what to click in each 3D scene, see PlaytestScene3D), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
 /// "menuOnly": true (photograph the main menu and stop), "prologue": true (a new campaign plays the story's prologue instead
 /// of skipping it; every prologue line is photographed, as at the end of the story), "stopAfter": "regex" (the run stops a
 /// few seconds after a line matching it is shown, photographed), "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
@@ -166,6 +166,7 @@ public static class Playtest
                 Bare = r.TryGetProperty("bare", out var br) && br.ValueKind == JsonValueKind.True;
                 NoMods = Bare || r.TryGetProperty("noMods", out var nm) && nm.ValueKind == JsonValueKind.True;
                 _prefer = StrList(r, "prefer");
+                PlaytestScene3D.Read(r);
                 PlaytestProbe.Watch = StrList(r, "watch");
                 PlaytestProbe.Vars = StrList(r, "vars");
                 if (r.TryGetProperty("picks", out var pk) && pk.ValueKind == JsonValueKind.Object)
@@ -206,7 +207,7 @@ public static class Playtest
     /// <summary>After a cue that names a mod's track or sound: what the game's audio sources are playing now.</summary>
     public static void CueState(string name) { if (Armed && name != null && name.Contains(ImageKit.Prefix)) Say("    ♪ now: " + AudioState()); }
 
-    static void Say(string s)
+    internal static void Say(string s)
     {
         Plugin.Log.Msg("[Playtest] " + s);
         try { _tx?.WriteLine(s); } catch { }

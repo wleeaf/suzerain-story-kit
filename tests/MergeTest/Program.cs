@@ -290,6 +290,7 @@ static class SelfTest
             FirstStartCases();
             AtomicWrite();
             ConversationEditCases();
+        Scene3DCases();
             MoveCases();
             FlowNodeEditCases();
             StageDirectionCases();
@@ -1087,6 +1088,71 @@ static class SelfTest
         }
     }
 
+    /// <summary>A .glb of one triangle facing +Z with a picture's UVs, a sun, a camera and a movement.</summary>
+    static byte[] SmallGlb(Func<string, string> change = null)
+    {
+        var f = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0, /*uv*/ 0, 1, 1, 1, 0, 0, /*times*/ 0, 2, /*turns*/ 0, 0, 0, 1, 0, 0.70710678f, 0, 0.70710678f };
+        var bin = new byte[f.Length * 4]; Buffer.BlockCopy(f, 0, bin, 0, bin.Length);
+        var json = """
+        {"asset":{"version":"2.0"},"extensionsUsed":["KHR_lights_punctual"],"extensionsRequired":["KHR_lights_punctual"],"buffers":[{"byteLength":100}],
+         "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},{"buffer":0,"byteOffset":60,"byteLength":8},{"buffer":0,"byteOffset":68,"byteLength":32}],
+         "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":2,"componentType":5126,"count":2,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":2,"type":"VEC4"}],
+         "materials":[{"name":"Paint","pbrMetallicRoughness":{"baseColorFactor":[1,0,0,0.5],"metallicFactor":0},"alphaMode":"BLEND"}],
+         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],"cameras":[{"type":"perspective","perspective":{"yfov":0.5,"aspectRatio":2}}],
+         "extensions":{"KHR_lights_punctual":{"lights":[{"type":"directional","intensity":3}]}},
+         "nodes":[{"name":"Box","translation":[1,2,3],"children":[1]},{"name":"Lid","mesh":0},{"name":"Eye","camera":0},{"name":"Sun","extensions":{"KHR_lights_punctual":{"light":0}}}],
+         "animations":[{"name":"Open","channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}}],"samplers":[{"input":2,"output":3}]}]}
+        """;
+        if (change != null) json = change(json);
+        var j = Encoding.UTF8.GetBytes(json.PadRight((Encoding.UTF8.GetByteCount(json) + 3) / 4 * 4));
+        using var m = new MemoryStream(); using var w = new BinaryWriter(m);
+        w.Write(0x46546C67); w.Write(2); w.Write(28 + j.Length + bin.Length); w.Write(j.Length); w.Write(0x4E4F534A); w.Write(j); w.Write(bin.Length); w.Write(0x004E4942); w.Write(bin); w.Flush(); return m.ToArray();
+    }
+
+    static void Scene3DCases()
+    {
+        static bool Near(System.Numerics.Vector3 a, float x, float y, float z) => (a - new System.Numerics.Vector3(x, y, z)).Length() < 1e-4f;
+        Case("3D scene file: read into the game's directions");
+        {
+            var g = Glb.Read(SmallGlb());
+            Ok(g.Problems.Count == 0 && g.TriangleCount == 1, "clean: " + string.Join("; ", g.Problems));
+            Ok(Near(g.Nodes[0].At, -1, 2, 3) && g.Nodes[1].Parent == 0 && g.Nodes[0].Parent == -1, "places, X mirrored; what is in what");
+            var p = g.Models[0].Parts[0];
+            Ok(Near(p.Points[1], -1, 0, 0) && Near(p.Normals[0], 0, 0, 1), $"faces the way it did: {p.Normals[0]}");
+            Ok(p.Uv[0].Y == 0 && p.Uv[2].Y == 1, "pictures the right way up");
+            Ok(p.Hit(new(-.2f, .2f, 5), new(0, 0, -1), out var far) && Math.Abs(far - 5) < 1e-4f && !p.Hit(new(.2f, .2f, 5), new(0, 0, -1), out _) && !p.Hit(new(-.2f, .2f, 5), new(0, 0, 1), out _), "a click meets it, and only it");
+            Ok(g.Materials[0].Alpha == Glb.Alpha.Blend && g.Materials[0].Metal == 0 && g.Lights[0].Kind == Glb.LightKind.Sun && Math.Abs(g.Cameras[0].Height - 28.6479f) < .01f, "material, light, camera");
+            var two = Glb.Read(SmallGlb(j => j.Replace("\"alphaMode\"", "\"doubleSided\":true,\"alphaMode\""))).Models[0].Parts[0];
+            Ok(two.Triangles.Length == 6 && Near(two.Normals[3], 0, 0, -1), "a thin sheet marked two-sided gets a back");
+            var k = g.Clips[0].Tracks[0]; var mid = Glb.Clip.At(k, 1); var end = Glb.Clip.At(k, 9);
+            Ok(g.Clips[0].Length == 2 && Math.Abs(mid.Y + .38268f) < 1e-3f && Math.Abs(end.Y + .70711f) < 1e-3f, $"half way and at the end, turned the mirrored way: {mid} {end}");
+        }
+        Case("3D scene file: one that can't be used says what to do");
+        {
+            void No(byte[] d, string why) { try { Glb.Read(d); Ok(false, "read: " + why); } catch (FormatException e) { Ok(e.Message.Contains(why), e.Message); } }
+            No(Encoding.UTF8.GetBytes("BLENDER-v500 and more and more"), "is not a .glb file");
+            No(SmallGlb()[..^40], "cut short");
+            No(SmallGlb(j => j.Replace("\"extensionsRequired\":[", "\"extensionsRequired\":[\"KHR_draco_mesh_compression\",")), "Compression switched off");
+            No(SmallGlb(j => j.Replace("\"byteLength\":100", "\"byteLength\":100,\"uri\":\"desk.bin\"")), "one .glb file");
+            No(SmallGlb(j => j.Replace("\"count\":3,\"type\":\"VEC3\"", "\"count\":900,\"type\":\"VEC3\"")), "cut short");
+            No(SmallGlb(j => j.Replace("\"name\":\"Lid\"", "\"name\":\"Lid\",\"children\":[0]")), "inside itself");
+            Ok(Glb.Read(SmallGlb(j => j.Replace("\"mesh\":0", "\"mesh\":0,\"skin\":0"))).Problems.Single().Contains("bones"), "what isn't read is said");
+        }
+        Case("3D scenes: kit/Scene3D.json against its file");
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ssk-scene3d-" + Environment.ProcessId); Directory.CreateDirectory(Path.Combine(dir, "scenes")); File.WriteAllBytes(Path.Combine(dir, "scenes", "a.glb"), SmallGlb());
+            (List<Scene3DSpec> s, string p) Read(string item) { var p = new List<string>(); return (Scene3DKit.Parse(JsonDocument.Parse("{\"format\":1,\"items\":[" + item + "]}").RootElement, "m", dir, p), string.Join("; ", p)); }
+            const string good = """{"name":"a","model":"a.glb","result":"M.R","ambient":"#ff0000","clicks":[{"object":"Lid","label":"The lid","then":"stop","do":[{"play":"Open"},{"say":"Creak."}]},{"object":"Box","do":[[{"set":"M.N","to":2}],[{"end":"done"}]]}]}""";
+            var (s, p) = Read(good);
+            Ok(p == "" && s.Single().Clicks[0].Turns.Count == 1 && s[0].Clicks[1].Turns.Count == 2 && s[0].Clicks[1].Turns[0][0].To is 2.0 && s[0].Ambient[0] == 1, "read: " + p);
+            void No(string from, string to, string why) { var (l, q) = Read(good.Replace(from, to)); Ok(l.Count == 0 && q.Contains(why), $"{to}: {q}"); }
+            No("\"object\":\"Lid\"", "\"object\":\"lid\"", "there is \"Lid\""); No("\"play\":\"Open\"", "\"play\":\"Shut\"", "it has Open"); No("{\"end\":\"done\"}", "{\"say\":\"Hm.\"}", "nothing in it ends the scene");
+            No("a.glb", "b.glb", "scenes/b.glb is not in the mod"); No("a.glb", "../a.glb", "must be a file in the mod's scenes folder"); No(",\"to\":2", "", "needs a \"to\""); No("\"say\":\"Creak.\"", "\"shout\":\"Creak.\"", "is not a step");
+            No("\"result\":\"M.R\",", "", "has no \"result\""); No("\"then\":\"stop\"", "\"then\":\"never\"", "use one of repeat, cycle, stop"); No("\"model\":\"a.glb\"", "\"model\":\"a.glb\",\"camera\":\"Box\"", "no camera \"Box\"");
+            Directory.Delete(dir, true);
+        }
+    }
+
     static void ConversationEditCases()
     {
         var fL1 = FpLine("0xC4", "Hello"); var fL3 = FpLine("0xC4", "Good"); var fL4 = FpLine("0xC4", "Bad");
@@ -1106,7 +1172,7 @@ static class SelfTest
 
         Case("conversation edit: a step that waits for a scene, in a game with no file for it");
         {
-            const string scene = "{\"$type\": \"FlowRoll\", \"Id\": \"0xN1\", \"RollType\": \"StoryKit.Scene\", \"DisplayName\": \"desk\", \"OutputPins\": [{\"NextNodeIds\": [\"0xN2\"]}, {\"NextNodeIds\": [\"$next\"]}]}";
+            const string scene = "{\"$type\": \"FlowRoll\", \"Id\": \"0xN1\", \"RollType\": \"StoryKit.Scene3D\", \"DisplayName\": \"desk\", \"OutputPins\": [{\"NextNodeIds\": [\"0xN2\"]}, {\"NextNodeIds\": [\"$next\"]}]}";
             string After(string id, string anchor, string fp, string n1, string n2) => Edit(id, "insertAfter", anchor, fp,
                 $$""", "entry": "{{n1}}", "nodes": [{{scene.Replace("0xN1", n1).Replace("0xN2", n2)}}, {{L("0xC4", "Back", "\"$next\"", n2)}}]""");
             var (db, rec, _) = RunEdits("ce-scene", ("m1", EditFile(After("s1", "0xL1", fL1, "0xN1", "0xN2"), After("s2", "0xL3", fL3, "0xN3", "0xN4"))));
@@ -1115,7 +1181,7 @@ static class SelfTest
             Eq("0xN1", Outs(db, "0xL1"), "the line leads to it");
             Eq("0xN2|0xL2", Outs(db, "0xN1") + "|" + Outs(db, "0xN1", 1), "shown, or on without it");
             Ok(JsonNode.Parse(db.Get("FlowRollData"))!["items"]!.AsArray().Count == 2, "both in the game's file");
-            Eq("StoryKit.Scene", Node(db, "0xN3")?["RollType"]?.GetValue<string>(), "its kind"); Eq("0", Node(db, "0xN3")?["Difficulty"]?.ToJsonString(), "completed");
+            Eq("StoryKit.Scene3D", Node(db, "0xN3")?["RollType"]?.GetValue<string>(), "its kind"); Eq("0", Node(db, "0xN3")?["Difficulty"]?.ToJsonString(), "completed");
         }
 
         Case("conversation edit: a missing anchor or a changed line is reported, not applied");

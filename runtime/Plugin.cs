@@ -64,6 +64,7 @@ public static class Plugin
         Patch(typeof(ChapterOnStepEnd), typeof(ChapterOnEvaluate), typeof(NewGameStartOnCampaign), typeof(NewGameStartOnLoad), typeof(NewGameStartAtPrologueEnd), typeof(NewGameStartBeforeTurn));
         Patch(typeof(HudSlotAdded), typeof(HudSlotRemoved), typeof(HudSlotsOnSetup), typeof(HudSlotsAfterDump), typeof(HudSlotsAfterDefaults));
         Patch(typeof(KeepsakeCardOnInspect));
+        Patch(typeof(Scene3DOnRoll), typeof(Scene3DOnLeave));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
         if (CodeMods.WithCode.Any() || ForeignMods.Any)
             Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnLoadCheckpoint), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
@@ -127,7 +128,8 @@ public static class Plugin
         WarIndexStart.Update();
         HudSlots.Update();
         SmkBridge.Update();
-        if (Playtest.Armed) { PtCardShot.Update(); Playtest.Update(); }
+        Scene3DBridge.Update();
+        if (Playtest.Armed) { PtCardShot.Update(); PlaytestScene3D.Update(); Playtest.Update(); }
     }
 
     /// <summary>The game is closing (KitLoader's OnQuit).</summary>

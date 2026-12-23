@@ -750,7 +750,7 @@ static class PlaytestCamera
         Delta(k, lo - k.stateBlock.byteOffset, data);
     }
 
-    static void MouseTo(Vector2 p)
+    internal static void MouseTo(Vector2 p)
     {
         var m = Mouse.current;
         if (m == null) return;
@@ -779,6 +779,15 @@ static class PlaytestCamera
         var c = m.rightButton.stateBlock;
         uint bit = c.byteOffset * 8 + c.bitOffset;
         // The buttons share a byte: write it whole, the right button's bit set or clear.
+        Delta(m, bit / 8 - m.stateBlock.byteOffset, new[] { (byte)(down ? 1 << (int)(bit % 8) : 0) });
+    }
+
+    internal static void LeftButton(bool down)
+    {
+        var m = Mouse.current;
+        if (m == null) return;
+        var c = m.leftButton.stateBlock;
+        uint bit = c.byteOffset * 8 + c.bitOffset;
         Delta(m, bit / 8 - m.stateBlock.byteOffset, new[] { (byte)(down ? 1 << (int)(bit % 8) : 0) });
     }
 
