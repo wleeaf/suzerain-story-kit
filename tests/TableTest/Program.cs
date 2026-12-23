@@ -172,6 +172,6 @@ sealed class FakeView : ISceneView
     public void Follow(int id, int other, bool upright) { _with.Remove(id); if (other >= 0) { _with[id] = (other, _o[id].At - _o[other].At); Told.Add(_o[id].Name); } }
     public double Height(int id) => .05;
     public bool Play(string m, Action done) => false; public void After(double s, Action done) => _due.Enqueue(done);
-    public readonly List<string> Sounds = new(); public int Sound(string k, double v, double p, Action done) { Sounds.Add(k); _due.Enqueue(done); return Sounds.Count; } public void Hush(int id) { }
+    public readonly List<string> Sounds = new(); public int Sound(string k, double v, double p, Action done) { Sounds.Add(k); _due.Enqueue(done); return Sounds.Count; } public void Hush(int id) { } public void Music(double v, double s) { }
     public void Say(string t, string s) { } public void Ask(string q, string[] o, Action<int> a) { Options = o; _answer = a; } public void Buttons(IReadOnlyList<SceneButton> b) { } public void End(string r) => Ended = r;
 }

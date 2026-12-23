@@ -103,6 +103,9 @@ public sealed class Scene3D
     /// has sound effects, and stops with the scene.</summary>
     /// <param name="volume">0 to 1.</param><param name="pitch">2 is an octave higher and twice as fast.</param>
     public SceneSound Sound(string name, double volume = 1, double pitch = 1) => Make(name, volume, pitch, Assembly.GetCallingAssembly());
+    /// <summary>How loud the game's own music is while the scene is open, as a part of how loud the player has it: 0 is
+    /// silent, 1 as it was. It comes back by itself when the scene goes away.</summary>
+    public void Music(double volume, double seconds = 1.5) { if (IsOpen) _view.Music(Math.Clamp(volume, 0, 1), Math.Max(0, seconds)); }
     SceneSound Make(string name, double volume, double pitch, Assembly who)
     {
         if (string.IsNullOrEmpty(name) || !IsOpen) return new SceneSound(_view, -1, Task.CompletedTask);
@@ -232,24 +235,40 @@ public sealed class Hand
     public double? RestTurn;
     /// <summary>How quick it is: 2 is twice as fast.</summary>
     public double Speed = 1;
+    /// <summary>How far the fingers close on a thing, for a <see cref="Closed"/> that is a movement from open (0) to closed (1):
+    /// less for what is wide. Null: all the way.</summary>
+    public Func<SceneObject, double> Closes;
     /// <summary>What it holds, or null.</summary>
     public SceneObject Holds { get; private set; }
     /// <summary>The object it holds things with, for reaches of your own.</summary>
     public SceneObject Grip => _grip;
 
+    /// <summary>It took a thing, put it down, or shifted it where it stands: for the sound of it.</summary>
+    public event Action<SceneObject, HandDid> Did;
+
     double Time(Spot to, double least) => Math.Clamp(.24 + _grip.Place.To(to) * 1.15, least, .85) / Speed;
-    void Fingers(string how, double seconds) { if (how != "") _ = _scene.Pose(how, seconds / Speed); }
+    void Fingers(string how, double seconds, double far = 1) { if (how != "") _ = _scene.Pose(how, seconds / Speed, far); }
+    void Close(SceneObject on, double seconds) => Fingers(Closed, seconds, Closes?.Invoke(on) ?? 1);
 
     /// <summary>Goes to its place of rest, at once when <paramref name="now"/> says so. It can be sent elsewhere meanwhile.</summary>
-    public void Back(bool now = false) { Fingers(Resting, now ? 0 : .5); _ = _grip.Reach(Rest, now ? 0 : Time(Rest, .5), now ? 0 : .03, RestTurn); }
+    /// <param name="lift">How high it goes on the way: over what stands about.</param>
+    public void Back(bool now = false, double lift = .03)
+    {
+        int mine = ++_doing; if (now) { Fingers(Resting, 0); _ = _grip.Reach(Rest, 0, 0, RestTurn); return; }
+        double time = Time(Rest, .5) + lift; _ = _grip.Reach(Rest, time, lift, RestTurn); Lie();
+        // The fingers spread only once they are clear of what they let go of.
+        async void Lie() { await _scene.Wait(time * .5); if (_doing == mine) Fingers(Resting, time * .5 * Speed); }
+    }
+    int _doing;
 
     /// <summary>Reaches for a thing and closes on it.</summary>
     /// <param name="at">Where to hold it, from its origin; null: just under its top.</param>
     /// <param name="turn">See <see cref="SceneObject.Reach"/>.</param>
-    public async Task Take(SceneObject thing, Spot? at = null, double? turn = null)
+    /// <param name="lift">How high the hand goes on its way there, over what stands between.</param>
+    public async Task Take(SceneObject thing, Spot? at = null, double? turn = null, double lift = .045)
     {
-        var to = thing.Place + (at ?? new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5))); double time = Time(to, .34);
-        Fingers(Open, .3); await _grip.Reach(to, time, .045, turn); Fingers(Closed, .1); await _scene.Wait(.1 / Speed); thing.Follow(_grip, upright: true); Holds = thing;
+        _doing++; var to = thing.Place + (at ?? new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5))); double time = Time(to, .34);
+        time += Math.Max(0, lift - .045); Fingers(Open, .25); await _grip.Reach(to, time, lift, turn); Close(thing, .1); await _scene.Wait(.1 / Speed); thing.Follow(_grip, upright: true); Holds = thing; Did?.Invoke(thing, HandDid.Took);
     }
 
     /// <summary>Touches a thing where it stands and shifts it to a place close by, along the table, without picking it up.</summary>
@@ -257,8 +276,8 @@ public sealed class Hand
     /// <param name="lift">How high the hand goes on its way there, over what stands between.</param>
     public async Task Nudge(SceneObject thing, Spot place, double? turned = null, double lift = .03)
     {
-        var to = thing.Place + new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5));
-        Fingers(Open, .2); await _grip.Reach(to, Math.Clamp(.16 + _grip.Place.To(to) * 1.1, .2, .7) / Speed, lift); Fingers(Closed, .08); await _scene.Wait(.07 / Speed);
+        _doing++; var to = thing.Place + new Spot(0, 0, Math.Max(thing.Height - .008, thing.Height * .5));
+        Fingers(Open, .2); await _grip.Reach(to, Math.Clamp(.16 + _grip.Place.To(to) * 1.1, .2, .7) / Speed, lift); Close(thing, .08); await _scene.Wait(.07 / Speed); Did?.Invoke(thing, HandDid.Shifted);
         const int steps = 4; double from = thing.Turn, by = Math.IEEERemainder((turned ?? from) - from, 360); var was = thing.Place; _ = _grip.Reach(_grip.Place + (place - was), .14 / Speed);
         for (int i = 1; i <= steps; i++) { thing.Place = was + new Spot((place.X - was.X) * i / steps, (place.Y - was.Y) * i / steps, (place.Z - was.Z) * i / steps); if (by != 0) thing.Turn = from + by * i / steps; await _scene.Wait(.14 / steps / Speed); }
         thing.Place = place; if (turned is { } t) thing.Turn = t; Fingers(Open, .08); await _scene.Wait(.05 / Speed);
@@ -268,10 +287,13 @@ public sealed class Hand
     /// <param name="lift">How high it is raised on the way.</param>
     public async Task Put(Spot place, double lift = .03, double? turn = null)
     {
-        if (Holds is not { } thing) return; var to = _grip.Place + (place - thing.Place);
-        await _grip.Reach(to, Time(to, .36), lift, turn); thing.Place = place; Holds = null; Fingers(Open, .12); await _scene.Wait(.07 / Speed);
+        if (Holds is not { } thing) return; _doing++; var to = _grip.Place + (place - thing.Place);
+        await _grip.Reach(to, Time(to, .36), lift, turn); thing.Place = place; Holds = null; Did?.Invoke(thing, HandDid.Put); Fingers(Open, .12); await _scene.Wait(.07 / Speed);
     }
 }
+
+/// <summary>What a <see cref="Hand"/> did with a thing.</summary>
+public enum HandDid { /** <summary>Closed on it.</summary> */ Took, /** <summary>Put it down.</summary> */ Put, /** <summary>Shifted it where it stands.</summary> */ Shifted }
 
 /// <summary>A sound that plays in a scene.</summary>
 public sealed class SceneSound
@@ -327,6 +349,7 @@ internal interface ISceneView
     void Say(string text, string speaker);
     int Sound(string key, double volume, double pitch, Action done);
     void Hush(int id);
+    void Music(double volume, double seconds);
     void Ask(string question, string[] options, Action<int> answer);
     void Buttons(IReadOnlyList<SceneButton> buttons);
     void End(string result);

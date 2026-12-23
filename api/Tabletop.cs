@@ -273,7 +273,7 @@ public sealed class Table
             await hand.Nudge(piece, _where(all[i]), Turned, lift); touched?.Invoke(all[i]);
         }
         var rest = new List<Task>(); for (; i < all.Count; i++) { var p = _on[all[i]].piece; p.Turn = Turned; rest.Add(p.MoveTo(_where(all[i]), .25)); }
-        foreach (var r in rest) await r; hand?.Back();
+        foreach (var r in rest) await r; hand?.Back(lift: Clear(hand.Grip.Place, hand.Rest));
     }
     bool Between(Spot from, Spot to, Spot at)
     {
@@ -420,9 +420,20 @@ public sealed class Table
             else after.Add(piece.Remove);
         }
         foreach (var g in going) await g;
-        foreach (var (piece, to) in jobs) { await hand.Take(piece); await hand.Put(to, Over(piece, to)); }
-        if (jobs.Count > 0) hand.Back();
+        foreach (var (piece, to) in jobs) { await hand.Take(piece, lift: Clear(hand.Grip.Place, piece.Place, piece)); await hand.Put(to, Over(piece, to)); }
+        if (jobs.Count > 0) hand.Back(lift: Clear(hand.Grip.Place, hand.Rest));
         foreach (var a in after) a();
+    }
+
+    /// <summary>How high an empty hand goes from one place to another: a hand is wide, so over all that stands near its way.</summary>
+    double Clear(Spot from, Spot to, SceneObject except = null)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, all = dx * dx + dy * dy, most = 0;
+        foreach (var o in _on.Values.Select(p => p.piece).Concat(_off.Select(p => p.piece)))
+        {
+            if (o == except) continue; var at = o.Place; double k = all <= 0 ? 0 : Math.Clamp(((at.X - from.X) * dx + (at.Y - from.Y) * dy) / all, 0, 1), x = from.X + dx * k - at.X, y = from.Y + dy * k - at.Y; if (x * x + y * y < _apart * _apart * 1.7) most = Math.Max(most, o.Height);
+        }
+        return Math.Max(.045, most * 1.05);
     }
 
     /// <summary>How high a hand lifts a piece on its way: over the tallest that stands there, or just off the board.</summary>

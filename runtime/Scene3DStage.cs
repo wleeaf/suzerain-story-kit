@@ -340,7 +340,7 @@ sealed class Scene3DStage : ISceneView
         }
         if (_menu == null) _menu = UnityEngine.Object.FindObjectOfType<EscapeMenuPanel>();
         bool aside = _menu != null && _menu.IsShowing(); if (_canvas.enabled == aside) { _canvas.enabled = !aside; foreach (var s in _sounds) if (aside) s.From.Pause(); else s.From.UnPause(); }
-        if (aside) _asideFor += Time.unscaledDeltaTime;
+        if (aside) _asideFor += Time.unscaledDeltaTime; Quieter();
         if (!_open || _build != null || aside) return;
         if (Now > _lightsAt) { _lightsAt = Now + 0.25f; KeepGameLightsOut(); }
         Size(); Move(); Listen(); if (_gone) return;
@@ -616,6 +616,29 @@ sealed class Scene3DStage : ISceneView
         try { if (_audio == null) _audio = UnityEngine.Object.FindObjectOfType<AudioManager>(); if (_audio != null) a.outputAudioMixerGroup = _audio.sfxAudioMixerGroup; } catch (Exception e) { Plugin.Log.Warning("3D scenes: the game's sound volume: " + e.Message); }
         a.Play(); Playtest.Cue($"sound {key}"); _sounds.Add(new Noise { Id = ++_soundIds, From = a, Done = done, Loud = (float)volume, Since = Now }); return _soundIds;
     }
+    // The game's music, quieter while the scene is open: through its mixer, so what the player sets meanwhile still counts.
+    const string MusicVolume = "MusicVolume"; UnityEngine.Audio.AudioMixer _mixer; float _musicOwn, _musicSet, _musicFrom = 1, _musicTo = 1, _musicNow = 1, _musicSince, _musicTime;
+    public void Music(double volume, double seconds)
+    {
+        try
+        {
+            if (_mixer == null)
+            {
+                if (_audio == null) _audio = UnityEngine.Object.FindObjectOfType<AudioManager>(); _mixer = _audio?.musicAudioMixerGroup?.audioMixer;
+                if (_mixer == null || !_mixer.GetFloat(MusicVolume, out _musicOwn)) { _mixer = null; Plugin.Log.Warning("3D scenes: the game's music volume was not found; it stays as it is."); return; }
+                _musicSet = _musicOwn; Plugin.Log.Msg($"3D scene {Name}: the music goes to {volume:0.##} of the player's own volume ({_musicOwn:0.#} dB).");
+            }
+            _musicFrom = _musicNow; _musicTo = (float)volume; _musicSince = Now; _musicTime = (float)seconds;
+        }
+        catch (Exception e) { _mixer = null; Plugin.Log.Warning("3D scenes: the game's music volume: " + e.Message); }
+    }
+    void Quieter()
+    {
+        if (_mixer == null) return; if (_mixer.GetFloat(MusicVolume, out var is_) && Math.Abs(is_ - _musicSet) > .05f) _musicOwn = is_;   // the player moved the slider
+        _musicNow = _musicTime <= 0 ? _musicTo : _musicFrom + (_musicTo - _musicFrom) * Math.Min(1, (Now - _musicSince) / _musicTime);
+        _mixer.SetFloat(MusicVolume, _musicSet = Math.Max(-80, _musicOwn + 20 * MathF.Log10(Math.Max(_musicNow, 1e-4f))));
+    }
+    void MusicBack() { if (_mixer == null) return; try { if (_mixer.GetFloat(MusicVolume, out var is_) && Math.Abs(is_ - _musicSet) > .05f) _musicOwn = is_; _mixer.SetFloat(MusicVolume, _musicOwn); } catch (Exception e) { Plugin.Log.Warning("3D scenes: the game's music volume: " + e.Message); } _mixer = null; }
     public void Hush(int id) { var s = _sounds.Find(x => x.Id == id); if (s != null && s.Fade < 0) s.Fade = Now; }
     void Listen()
     {
@@ -673,7 +696,7 @@ sealed class Scene3DStage : ISceneView
     /// <summary>Takes the scene away at once and puts the game's screen back as it was.</summary>
     public void Remove()
     {
-        if (_gone) return; _gone = true; _build = null; Scenes.Gone(_code);
+        if (_gone) return; _gone = true; _build = null; Scenes.Gone(_code); MusicBack();
         foreach (var l in _dimmed) if (l != null) l.enabled = true;
         if (_set) { RenderSettings.ambientMode = _was.mode; RenderSettings.ambientLight = _was.light; RenderSettings.fog = _was.fog; RenderSettings.reflectionIntensity = _was.reflections; }
         if (_shadowsWere >= 0 && GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>() is { } urp) urp.shadowDistance = _shadowsWere;

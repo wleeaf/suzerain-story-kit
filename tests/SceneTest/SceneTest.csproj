@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A mod's 3D scene without the game: its own code runs on its own .glb, in its own time, and every moment is looked at:
+       where arms and what they carry go into something solid. Run: dotnet run -c Release -p:Mod=/path/to/mod -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><RollForward>Major</RollForward><LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable><CheckEolTargetFramework>false</CheckEolTargetFramework><NoWarn>CS1998;CS0649;CS0169</NoWarn>
+    <!-- CodeTest: the name the API lets see its inside. -->
+    <AssemblyName>CodeTest</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="StoryKit" />
+    <Compile Include="../../runtime/Glb.cs;../../runtime/Limbs.cs" />
+    <Compile Include="$(Mod)/code/**/*.cs" />
+    <Compile Include="$(Drive)" Condition="'$(Drive)' != ''" />
+    <ProjectReference Include="../../api/StoryKit.Api.csproj" />
+  </ItemGroup>
+</Project>

@@ -209,6 +209,7 @@ public class Safe : StoryCode
 | `scene.Clicked(click)` | `click.Object`, and `click.At`, the point that was clicked. |
 | `scene.Sound("name", volume, pitch)`, `scene.Say(text, speaker, "voice")` | Plays the mod's `audio/name.ogg` (or `.wav`), as loud as the player has sound effects. A line's voice is such a sound; the next line cuts it short. Both answer with the sound: `await sound.Done`, `Playing`, `Stop()`. |
 | `scene.Say(text, speaker)`, `scene.Ask(question, options…)`, `scene.Button(text, action)` | A line at the bottom; a question whose awaited answer is the option's number; a button at the right (`Text`, `Visible`, `Remove()`). |
+| `scene.Music(volume, seconds)` | The game's music while the scene is open, as a part (0 to 1) of how loud the player has it. It comes back when the scene goes. |
 | `scene.Play("Movement")`, `scene.Wait(seconds)` | To `await`. |
 | `scene.Pose("Movement", seconds, at)` | Brings what a movement moves to how the movement has it (at its end, or at any point, 0 to 1), from wherever it is now: a hand that closes, a glass that empties. |
 | `scene.Disc(at, radius, colour, hole)` | A flat disc or ring that shines by itself, to mark a place. |
@@ -232,7 +233,17 @@ hand.Back();
 ```
 
 `Open`, `Closed` and `Resting` are movements of the file, one for each way the fingers can be; a single key frame is
-enough, since the kit blends from one to the next. The wrist may turn in them too.
+enough, since the kit blends from one to the next. The wrist may turn in them too. When `Closed` is a movement from the
+open hand to the closed one, `Closes` says how far the fingers close on each thing, so that they don't sink into a wide one.
+
+`Did` tells you what the hand has just done, which is when it can be heard:
+
+```csharp
+hand.Did += (thing, did) => { if (did == HandDid.Put) scene.Sound("put-down"); };   // also Took and Shifted
+```
+
+A hand should lie on the table, not in it, and that is hard to see from one side. `tests/SceneTest` plays your scene's code
+on your file without the game and lists what goes into what, how deep and when; its `Program.cs` says how to run it.
 
 Whoever the arm belongs to can walk about: give the object above the shoulder (the armature) a new `Place` or `Turn` and
 the arm goes along, while the hand stays where it reached until you send it elsewhere. An object that belongs to the wrist

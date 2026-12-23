@@ -25,6 +25,11 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 - **Board games on a 3D table**: give the kit a game's rules and it does the pieces, the mouse, the hands that move
   them, taking back and a computer opponent. Pieces can start untidy and be
   straightened by hand. Chess and draughts are ready to copy (`parts/`).
+- **Hands can be heard**: `hand.Did` tells your code when a hand took, put down or touched something, so that it can sound.
+- **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
+  the scene ends.
+- **A check for things that go through each other** (`tests/SceneTest`): plays a mod's scene without the game and lists
+  where arms, hands and what they carry go into a table, a cup or each other, and how far each wrist bends.
 
 ## 0.7.0 (2026-12-22)
 
