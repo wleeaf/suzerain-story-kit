@@ -32,7 +32,7 @@ public static class InterfaceHooks
     static bool _installed;
     static int _lang = -1;
     static LanguageInfo _info;
-    static bool _rtl, _shape;
+    static bool _rtl, _shape, _dotted;
     /// <summary>Components turned right to left by the kit: their own alignment and letter spacing.</summary>
     static readonly Dictionary<IntPtr, (HorizontalAlignmentOptions align, float spacing)> _turned = new();
     static readonly Dictionary<string, (HorizontalAlignmentOptions align, float spacing)> _turnedByName = new(StringComparer.Ordinal);
@@ -51,6 +51,7 @@ public static class InterfaceHooks
         _info = Localisation.InfoOf(_lang);
         _rtl = _info?.RightToLeft == true;
         _shape = _rtl && _info.KitShapes;
+        _dotted = _info?.DottedI == true;
         var flag = modsDir == null ? null : Path.Combine(modsDir, ".interface-texts");
         if (flag != null && File.Exists(flag) && DateTime.Now - File.GetLastWriteTime(flag) < TimeSpan.FromDays(1))
         {
@@ -63,7 +64,7 @@ public static class InterfaceHooks
             }
             catch (Exception e) { Plugin.Log.Warning("Translations: cannot write interface-texts.txt: " + e.Message); }
         }
-        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && Localisation.FontFiles.Count == 0 && _collect == null) return;
+        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && !_dotted && Localisation.FontFiles.Count == 0 && _collect == null) return;
         _installed = true;
         Plugin.PatchInterface();
         Plugin.Log.Msg($"Translations: {Localisation.Name(_lang)} on screen: {Localisation.InterfaceCount(_lang)} interface text(s)" +
@@ -86,7 +87,7 @@ public static class InterfaceHooks
                 Fonts(t);
                 if (t.m_inputSource != TMP_Text.TextInputSources.TextString && t.m_inputSource != TMP_Text.TextInputSources.TextInputBox) continue;
                 var text = t.m_text;
-                var shown = Text(text);
+                var shown = Capitals(t, Text(text));
                 bool turned = t.m_isRightToLeft;
                 Direction(t, shown);
                 if (shown != text) { t.text = shown; changed++; }
@@ -107,7 +108,7 @@ public static class InterfaceHooks
             var src = t.m_inputSource;
             if (src != TMP_Text.TextInputSources.TextString && src != TMP_Text.TextInputSources.TextInputBox) return;
             var text = t.m_text;
-            var shown = Text(text);
+            var shown = Capitals(t, Text(text));
             if (!ReferenceEquals(shown, text) && shown != text) t.m_text = shown;
             Direction(t, shown);
         }
@@ -121,13 +122,15 @@ public static class InterfaceHooks
         long at = Stopwatch.GetTimestamp();
         try
         {
-            var shown = Text(text);
+            var shown = Capitals(t, Text(text));
             text = shown;
             Direction(t, shown);
         }
         catch (Exception e) { Once("set", e); }
         finally { Count(at); }
     }
+
+    static string Capitals(TMP_Text t, string text) => _dotted ? Localisation.Capitals(_lang, text, (t.fontStyle & FontStyles.UpperCase) != 0) : text;
 
     /// <summary>What to show for an English (or already translated) text.</summary>
     static string Text(string text)
@@ -161,7 +164,7 @@ public static class InterfaceHooks
             if (char.IsLetter(c) && c > 0x7F) return; // accented or another script: already translated, or a name
             if (char.IsLetter(c)) latin = true;
         }
-        if (!latin) return;
+        if (!latin || Localisation.Translated(_lang, text)) return;
         var line = text.Replace("\r", "").Replace("\n", "\\n");
         if (!_collected.Add(line)) return;
         try { _collect.WriteLine(line); } catch { _collect = null; }

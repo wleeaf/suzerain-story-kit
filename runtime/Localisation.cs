@@ -131,6 +131,10 @@ public static class Localisation
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("texts", out var list) || list.ValueKind != JsonValueKind.Array)
             { rec.Problems.Add($"lang/{language}.json must be {{\"texts\": [...]}}; not read"); return; }
             string Top(string k) => root.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            var capitals = Top("capitals");
+            if (capitals is "turkish" or "latin") { if (lang >= FirstKitLanguage) InfoFor(lang).DottedI = capitals == "turkish"; }
+            else if (capitals != null) rec.Problems.Add($"lang/{language}.json: \"capitals\" is \"turkish\" or \"latin\", not \"{capitals}\"; ignored");
+            else if (lang >= FirstKitLanguage && DottedLanguages.Contains(language.Trim())) InfoFor(lang).DottedI ??= true;
             var dir = Top("direction"); var shaping = Top("shaping");
             if (dir != null || shaping != null)
             {
@@ -177,11 +181,13 @@ public static class Localisation
                         {
                             if (source.Trim().Length == 0) { rec.Problems.Add($"{where}: an empty \"source\"; skipped"); continue; }
                             InfoFor(lang).Ui[source] = text; ui++;
+                            if (InfoFor(lang).DottedI == true) Heading(InfoFor(lang), text, Fingerprint.Text(source));
                         }
                         else if (expect != null)
                         {
                             if (expect.Length != 8) { rec.Problems.Add($"{where}: \"expect\" is not a fingerprint (8 hex digits); skipped"); continue; }
                             InfoFor(lang).UiByPrint[expect.ToLowerInvariant()] = text; ui++;
+                            if (InfoFor(lang).DottedI == true) Heading(InfoFor(lang), text, expect.ToLowerInvariant());
                         }
                         else if (match != null)
                         {
@@ -209,7 +215,65 @@ public static class Localisation
         var byId = TextsOf(lang);
         if (!byId.TryGetValue(id, out var byFp)) byId[id] = byFp = new(StringComparer.Ordinal);
         byFp[expect] = text;
+        if (InfoOf(lang) is { DottedI: true } info) Heading(info, text, expect);
     }
+
+    /// <summary>Languages whose capital i has a dot (İ) and whose dotless ı is I in capitals.</summary>
+    static readonly HashSet<string> DottedLanguages = new(StringComparer.OrdinalIgnoreCase) { "Turkish", "Türkçe", "Azerbaijani", "Azeri" };
+
+    /// <summary>Remembers a translation short enough for a heading, for <see cref="Capitals"/>. One that is the English
+    /// itself (a name) isn't: LIVIA stays LIVIA.</summary>
+    static void Heading(LanguageInfo info, string text, string expect)
+    {
+        if (text.Length is > 0 and <= 90 && text.AsSpan().IndexOfAny('i', 'ı') >= 0 && Fingerprint.Text(text) != expect) info.Headings.Add(text.Trim());
+    }
+
+    static readonly System.Text.RegularExpressions.Regex CapsTagRx = new(@"<(/?)(?:uppercase|allcaps)>|<[A-Za-z/#][^<>\n]*>", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The game writes headings in capitals by itself (a component's capitals style, or &lt;uppercase&gt; tags),
+    /// the English way: i becomes I. In a language with a dotted capital (Turkish: "Ekonomi" is "EKONOMİ") the letters are
+    /// put right before that. <paramref name="all"/>: the whole text is shown in capitals; otherwise only what is between
+    /// the tags. Only the language's own words are touched: a piece that is one of the translations, or that has a letter
+    /// English doesn't have; a name or a text still in English keeps its I.</summary>
+    public static string Capitals(int lang, string text, bool all)
+    {
+        if (string.IsNullOrEmpty(text) || InfoOf(lang) is not { DottedI: true } info || text.AsSpan().IndexOfAny('i', 'ı') < 0) return text;
+        if (!all && text.IndexOf("<uppercase>", StringComparison.OrdinalIgnoreCase) < 0 && text.IndexOf("<allcaps>", StringComparison.OrdinalIgnoreCase) < 0) return text;
+        var sb = new System.Text.StringBuilder(text.Length);
+        int pos = 0; bool on = all;
+        void Piece(int to)
+        {
+            var piece = text[pos..to];
+            sb.Append(on && Own(info, piece) ? piece.Replace('i', 'İ').Replace('ı', 'I') : piece);
+        }
+        foreach (System.Text.RegularExpressions.Match m in CapsTagRx.Matches(text))
+        {
+            Piece(m.Index);
+            sb.Append(m.Value);
+            pos = m.Index + m.Length;
+            if (!all && (m.Value.EndsWith("uppercase>", StringComparison.OrdinalIgnoreCase) || m.Value.EndsWith("allcaps>", StringComparison.OrdinalIgnoreCase))) on = m.Groups[1].Length == 0;
+        }
+        Piece(text.Length);
+        return sb.ToString();
+    }
+
+    /// <summary>Whether a text on screen is one of the language's own translations already, as written or in its capitals
+    /// (for the list of what is still untranslated; collected at the first call).</summary>
+    public static bool Translated(int lang, string text)
+    {
+        if (InfoOf(lang) is not { } info) return false;
+        if (info.Own == null)
+        {
+            info.Own = new(StringComparer.Ordinal);
+            void Put(string t) { t = t.Trim(); if (t.Length is 0 or > 400) return; info.Own.Add(t); if (info.DottedI == true) info.Own.Add(t.Replace('i', 'İ').Replace('ı', 'I')); }
+            foreach (var byFp in TextsOf(lang).Values) foreach (var t in byFp.Values) Put(t);
+            foreach (var t in info.Ui.Values) Put(t);
+            foreach (var t in info.UiByPrint.Values) Put(t);
+        }
+        return info.Own.Contains(text.Trim());
+    }
+
+    static bool Own(LanguageInfo info, string piece) => piece.AsSpan().IndexOfAny("çğıöşüəÇĞİÖŞÜƏ") >= 0 || info.Headings.Contains(piece.Trim());
 
     /// <summary>At the end of the merge, which kit language is shown. <paramref name="setting"/> is the player's choice
     /// ("language" in StoryMods/.kit-settings.json), or null: a kit language a mod translates into, or "English" for none
@@ -402,6 +466,12 @@ public sealed class LanguageInfo
     /// <summary>Whether the kit shapes the texts (joins Arabic letters, puts runs of numbers and Latin letters the right
     /// way round, mirrors brackets); otherwise the mod's texts come prepared for TextMeshPro's right-to-left layout.</summary>
     public bool KitShapes = true;
+    /// <summary>Capital i is İ and capital ı is I (<see cref="Localisation.Capitals"/>); null: not said.</summary>
+    public bool? DottedI;
+    /// <summary>The translations that may be headings, in a language with <see cref="DottedI"/>.</summary>
+    public readonly HashSet<string> Headings = new(StringComparer.Ordinal);
+    /// <summary>Every translation, for <see cref="Localisation.Translated"/>; null until asked.</summary>
+    public HashSet<string> Own;
     /// <summary>English → translation.</summary>
     public readonly Dictionary<string, string> Ui = new(StringComparer.Ordinal);
     /// <summary>Fingerprint of the English (<see cref="Fingerprint.Text"/>) → translation: a mod that doesn't copy the

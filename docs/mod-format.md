@@ -202,6 +202,11 @@ own settings back. `"shaping"` says who prepares the text for that layout:
 - `"prepared"`: the texts are already as the layout wants them (Arabic in presentation forms, reading order, runs of
   numbers turned round, brackets mirrored), as packs made for the game's files are; the kit changes nothing in them.
 
+**Capitals.** The game puts many headings in capitals by itself, the English way (`i` → `I`). For Turkish and
+Azerbaijani (or any language file with `"capitals": "turkish"`) the kit writes the dotted capital first, so "Ekonomi"
+shows as "EKONOMİ"; `"capitals": "latin"` turns that off. Only the translation's own words change: a name that is the
+same in English ("LIVIA SUNO") and a text without a translation keep their `I`.
+
 **Fonts.** The game's own fonts fall back to Noto fonts for Arabic, Chinese, Japanese, Korean, Thai, Bengali and
 Devanagari (its Noto Sans Arabic has every Arabic presentation form), so most languages need no font. A mod may bring
 fonts in `fonts/` (`.ttf` or `.otf`, with the font's licence next to it): the kit makes a TextMeshPro font of each

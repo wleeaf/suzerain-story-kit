@@ -3402,6 +3402,32 @@ static class SelfTest
             Ok(Localisation.KitLanguage == it && said.Contains("no mod translates"), "a language not installed: the installed one, and the player is told: " + said);
         }
 
+        Case("a language with a dotted capital i: headings the game puts in capitals");
+        {
+            Localisation.Clear();
+            var tr = new MergeRecord();
+            Localisation.Read("Turkish", """
+                {"texts": [{"id": "0xT1", "source": "Economy", "text": "Ekonomi"}, {"id": "0xT2", "source": "Livia Suno", "text": "Livia Suno"}],
+                 "interface": [{"source": "Decisions", "text": "Kararlar ve sonradan gelenler"}, {"source": "Archive", "text": "Eski"}]}
+                """, tr);
+            int l = Localisation.LanguageOf("Turkish");
+            string All(string t) => Localisation.Capitals(l, t, true);
+            Ok(tr.Problems.Count == 0 && All("Ekonomi") == "Ekonomİ", "a translated heading: " + All("Ekonomi"));
+            Ok(All("Eski") == "Eskİ", "an interface text");
+            Ok(All("Livia Suno") == "Livia Suno", "a name that is the same in English keeps its I");
+            Ok(All("Kingdom of Rizia") == "Kingdom of Rizia", "a text still in English");
+            Ok(All("Dışişleri Bakanı +1") == "DIşİşlerİ BakanI +1", "any text with a letter English lacks: " + All("Dışişleri Bakanı +1"));
+            Ok(All("<b>Ekonomi</b>\n<sprite name=politics>") == "<b>Ekonomİ</b>\n<sprite name=politics>", "tags are left alone");
+            Ok(Localisation.Capitals(l, "Ekonomi", false) == "Ekonomi", "not in capitals: as it is");
+            Ok(Localisation.Capitals(l, "<uppercase><color=#fff>Ekonomi</color></uppercase>: Ekonomi", false) == "<uppercase><color=#fff>Ekonomİ</color></uppercase>: Ekonomi", "only between the tags");
+            Ok(Localisation.Translated(l, " Eski") && Localisation.Translated(l, "Ekonomİ") && !Localisation.Translated(l, "Economy"), "what counts as translated already");
+            Localisation.Read("Italian", """{"texts": [{"id": "0xT1", "source": "Economy", "text": "Economia"}]}""", tr);
+            Ok(Localisation.Capitals(Localisation.LanguageOf("Italian"), "Economia", true) == "Economia", "another language: nothing");
+            Localisation.Read("Tatar", """{"capitals": "turkish", "texts": [{"id": "0xT1", "source": "Economy", "text": "Iqtisadi"}]}""", tr);
+            Ok(Localisation.Capitals(Localisation.LanguageOf("Tatar"), "Iqtisadi", true) == "Iqtİsadİ", "asked for with \"capitals\"");
+            Localisation.Clear();
+        }
+
         Case("kit languages: several installed: the settings pick, else the first by name; right to left and shaping are read");
         {
             var db = Game();
