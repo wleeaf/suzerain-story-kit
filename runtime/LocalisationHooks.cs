@@ -88,6 +88,9 @@ public static class LocalisationHooks
         catch { return -1; }
     }
 
+    /// <summary>The language texts are shown in: the kit language, else the one of Options.</summary>
+    internal static int Shown() => Localisation.KitLanguage >= 0 ? Localisation.KitLanguage : Localisation.Effective(Language());
+
     static int GameCount(int lang)
     {
         try

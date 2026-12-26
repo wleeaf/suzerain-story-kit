@@ -222,8 +222,31 @@ public static class Localisation
                     }
                 }
             }
+            int vals = 0;
+            if (root.TryGetProperty("values", out var valueList))
+            {
+                if (valueList.ValueKind != JsonValueKind.Array) rec.Problems.Add($"lang/{language}.json: \"values\" must be a list; not read");
+                else
+                {
+                    i = 0;
+                    foreach (var e in valueList.EnumerateArray())
+                    {
+                        i++;
+                        string S(string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                        var (variable, source, expect, text) = (S("variable"), S("source"), S("expect"), S("text"));
+                        var where = $"lang/{language}.json value {i}";
+                        if (text == null) { rec.Problems.Add($"{where} has no \"text\"; skipped"); continue; }
+                        if (string.IsNullOrWhiteSpace(variable)) { rec.Problems.Add($"{where} names no \"variable\" (such as \"RiziaDLCText.RoyalJet\"); skipped"); continue; }
+                        expect ??= string.IsNullOrWhiteSpace(source) ? null : Fingerprint.Text(source.Trim());
+                        if (expect is not { Length: 8 }) { rec.Problems.Add($"{where} doesn't say which English it translates (\"source\", or \"expect\" with its fingerprint); skipped"); continue; }
+                        var values = InfoFor(lang).Values;
+                        if (!values.TryGetValue(variable.Trim(), out var byPrint)) values[variable.Trim()] = byPrint = new(StringComparer.Ordinal);
+                        byPrint[expect.ToLowerInvariant()] = text; vals++;
+                    }
+                }
+            }
             if (ui + pat > 0) InfoFor(lang).Cache.Clear();
-            rec.Notes.Add($"lang/{language}.json: {n} translated text(s)" + (ui + pat > 0 ? $", {ui} interface text(s)" + (pat > 0 ? $" and {pat} pattern(s)" : "") : "") +
+            rec.Notes.Add($"lang/{language}.json: {n} translated text(s)" + (ui + pat > 0 ? $", {ui} interface text(s)" + (pat > 0 ? $" and {pat} pattern(s)" : "") : "") + (vals > 0 ? $", {vals} value(s) of variables" : "") +
                 (InfoOf(lang) is { RightToLeft: true } li ? $"; right to left, {(li.KitShapes ? "shaped by the kit" : "prepared by the mod")}" : ""));
         }
     }
@@ -392,6 +415,29 @@ public static class Localisation
         return depth == 0 ? Pieces(info, english) : null;
     }
 
+    static readonly System.Text.RegularExpressions.Regex SlotRx = new(@"\{([^{}]*)\}", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static bool HasValues(int lang) => InfoOf(lang) is { Values.Count: > 0 };
+
+    /// <summary>A text on its way to have its {Set.Variable} slots filled: a slot whose variable holds an English the
+    /// language file translates ("values") gets the translation; the others stay for the game to fill.
+    /// <paramref name="valueOf"/> reads a variable. The variable itself keeps its English, which the game's rules
+    /// compare. Spaces around the value are kept.</summary>
+    public static string Slots(int lang, string text, Func<string, string> valueOf)
+    {
+        if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0 || InfoOf(lang) is not { Values.Count: > 0 } info) return text;
+        return SlotRx.Replace(text, m =>
+        {
+            if (!info.Values.TryGetValue(m.Groups[1].Value.Trim(), out var byPrint)) return m.Value;
+            var value = valueOf(m.Groups[1].Value.Trim());
+            if (string.IsNullOrWhiteSpace(value)) return m.Value;
+            var core = value.Trim();
+            if (!byPrint.TryGetValue(Fingerprint.Text(core), out var t)) return m.Value;
+            int s = value.IndexOf(core, StringComparison.Ordinal);
+            return value[..s] + t + value[(s + core.Length)..];
+        });
+    }
+
     static readonly System.Text.RegularExpressions.Regex TagRx = new(@"<[A-Za-z/#][^<>\n]*>|\n", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>A text the game put together from rich text tags around its own words ("&lt;uppercase&gt;You&lt;/uppercase&gt; :"):
@@ -519,6 +565,8 @@ public sealed class LanguageInfo
     /// game's English.</summary>
     public readonly Dictionary<string, string> UiByPrint = new(StringComparer.Ordinal);
     public readonly List<UiPattern> Patterns = new();
+    /// <summary>What the game's scripts put into a text's {Set.Variable}: variable → fingerprint of the English → translation.</summary>
+    public readonly Dictionary<string, Dictionary<string, string>> Values = new(StringComparer.Ordinal);
     /// <summary>Lookups done (misses too: null).</summary>
     public readonly Dictionary<string, string> Cache = new(StringComparer.Ordinal);
 }

@@ -3490,6 +3490,30 @@ static class SelfTest
             Localisation.Clear();
         }
 
+        Case("a language's translations of the values scripts put into a text's {slots}");
+        {
+            Localisation.Clear();
+            var rec = new MergeRecord();
+            Localisation.Read("Italian", $$"""
+                {"texts": [{"id": "0xF1", "source": "hi", "text": "ciao"}],
+                 "values": [{"variable": "Set.Jet", "source": "The Golden Eagle", "text": "L'Aquila d'Oro"},
+                            {"variable": "Set.Foes", "expect": "{{Fingerprint.Text("House Azaro and")}}", "text": "Casa Azaro e"},
+                            {"variable": "Set.Jet", "source": "x"}, {"source": "y", "text": "z"}, {"variable": "Set.Jet", "text": "z"}]}
+                """, rec);
+            int l = Localisation.LanguageOf("Italian");
+            var vars = new Dictionary<string, string> { ["Set.Jet"] = "The Golden Eagle", ["Set.Foes"] = " House Azaro and ", ["Set.Name"] = "Hugo" };
+            string Fill(string t) => Localisation.Slots(l, t, n => vars.GetValueOrDefault(n, ""));
+            Ok(rec.Problems.Count == 3 && rec.Notes.Any(n => n.Contains("2 value(s)")), "read; no text, no variable, no English are reported: " + string.Join(" | ", rec.Problems));
+            Ok(Fill("A bordo del {Set.Jet}.") == "A bordo del L'Aquila d'Oro.", "a value: " + Fill("A bordo del {Set.Jet}."));
+            Ok(Fill("con{Set.Foes}altri, {Set.Name} {Set.Jet}") == "con Casa Azaro e altri, {Set.Name} L'Aquila d'Oro", "by fingerprint, spaces kept; a slot without translations stays");
+            vars["Set.Jet"] = "The Silver Eagle";
+            Ok(Fill("{Set.Jet}") == "{Set.Jet}", "another value: left for the game");
+            vars["Set.Jet"] = "";
+            Ok(Fill("{Set.Jet} {}") == "{Set.Jet} {}", "an empty one too");
+            Ok(Localisation.Slots(1, "{Set.Foes}", n => vars[n]) == "{Set.Foes}" && !Localisation.HasValues(1) && Localisation.HasValues(l), "another language has none");
+            Localisation.Clear();
+        }
+
         Case("kit languages: several installed: the settings pick, else the first by name; right to left and shaping are read");
         {
             var db = Game();

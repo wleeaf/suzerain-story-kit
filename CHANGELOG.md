@@ -37,6 +37,8 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   the next movement goes on from its speed. A handshake made with it is ready to copy (`parts/hands`).
 - **Turkish capitals**: headings the game shows in capitals write a Turkish or Azerbaijani translation's `i` as `İ`
   ("EKONOMİ", not "EKONOMI"). Names that are the same in English stay as they are.
+- **Translations reach the words scripts put into sentences** (the name of the royal jet, whom you fight in a civil war):
+  `"values"` in a language file ([mod-format.md](docs/mod-format.md)).
 - **Letters the game's fonts lack, in the same typeface**: a font file named as one of the game's fonts
   (`fonts/Lora-Bold SDF.ttf`) fills in for that font only.
 - **Names in capital headings** keep a plain I in Turkish and the like: `"names"` in a language file.

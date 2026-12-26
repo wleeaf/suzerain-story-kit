@@ -57,7 +57,7 @@ public static class TextVersions
         return rows != null && rows.Count > 0 && (rows[0]?.Instruction ?? "").Contains(TextVersionRow.WrittenOnceMark);
     }
 
-    static string Value(string name)
+    internal static string Value(string name)
     {
         try { return VeinsLuaHelper.GetVariable(name)?.AsString ?? ""; } catch { return ""; }
     }
@@ -90,7 +90,20 @@ public static class TextVersions
 [HarmonyPatch(typeof(StringExtensions), nameof(StringExtensions.ToVariableFormatted))]
 static class TextVersionsOnFormat
 {
-    static void Prefix(string text) { using var _ = Perf.Time("TextVersions"); TextVersions.Refresh(text); }
+    static void Prefix(ref string text)
+    {
+        using var _ = Perf.Time("TextVersions");
+        TextVersions.Refresh(text);
+        try
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return;
+            int lang = LocalisationHooks.Shown();
+            if (!Localisation.HasValues(lang)) return;
+            var t = Localisation.Slots(lang, text, TextVersions.Value);
+            if (!ReferenceEquals(t, text) && t != text) text = t;
+        }
+        catch (Exception e) { Plugin.Log.Warning("Translations: values: " + e.Message); }
+    }
 }
 
 /// <summary>
