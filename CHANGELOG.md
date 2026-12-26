@@ -45,6 +45,7 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 - **The credits in your language**: a translation's interface texts now reach the credits roll.
 - **Mods' lines in the credits show** (`Credits`): the game never asked the kit for them, so they were missing from the roll.
 - **Map pictures can be replaced**: `images/game/` works for the pictures on the game's maps, and takes `.dds` files.
+  A `.dds` file with its mipmaps keeps them.
 - **Room between the lines of headings** for languages with accents on capitals: `"lineHeights"` in a language file.
 - **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
   the scene ends.

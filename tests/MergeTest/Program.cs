@@ -2936,6 +2936,11 @@ static class SelfTest
             dxt5[128] = 9; dxt5[129] = 8; for (int i = 0; i < 6; i++) dxt5[130 + i] = (byte)(rows >> (8 * i));
             var a = Dds.FromBottom(dxt5, 4, 4, true); ulong back = 0; for (int i = 0; i < 6; i++) back |= (ulong)a[2 + i] << (8 * i);
             Ok(a[0] == 9 && a[1] == 8 && back == (0x444UL | 0x333UL << 12 | 0x222UL << 24 | 0x111UL << 36), "and its transparency");
+            var small = DdsFile("DXT1", 8, 8, 32 + 8 + 8 + 8); small[128] = 5; small[128 + 32] = 6; small[128 + 40] = 7; small[128 + 48] = 8;
+            Ok(Dds.Pixels(small, 8, 8, false).levels == 1, "a file that doesn't say it holds smaller copies gives its one picture");
+            small[28] = 4; var (px, n) = Dds.Pixels(small, 8, 8, false);
+            Ok(n == 4 && px.Length == 56 && px[16] == 5 && px[32] == 6 && px[40] == 7 && px[48] == 8, "one with the whole row down to 1x1 gives them all, the biggest first");
+            small[28] = 3; Ok(Dds.Pixels(small, 8, 8, false).levels == 1, "and with a few of them only the full picture");
             Kit.Clear();
         }
 

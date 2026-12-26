@@ -252,7 +252,8 @@ public static class ImageKit
 /// <summary>
 /// DDS pictures: already packed for the graphics card (DXT1, or DXT5 with transparency), as the game keeps its own big
 /// pictures. A 4096x4096 map piece is 8 MB on disk and in video memory and is there at once, where a PNG of it has to be
-/// decoded and packed first. Only the full-size picture is used, not the smaller copies a file may also hold.
+/// decoded and packed first. A file that holds the whole row of smaller copies (mipmaps, down to 1x1) keeps them, so a
+/// picture with fine lines stays calm when it's shown small; with fewer copies only the full-size picture is used.
 /// </summary>
 public static class Dds
 {
@@ -274,7 +275,30 @@ public static class Dds
         return length < Header + Size(w, h, alpha) ? (w, h, alpha, "is a damaged DDS file (too short)") : (w, h, alpha, null);
     }
 
-    public static int Size(int w, int h, bool alpha) => w / 4 * (h / 4) * (alpha ? 16 : 8);
+    public static int Size(int w, int h, bool alpha) => (w + 3) / 4 * ((h + 3) / 4) * (alpha ? 16 : 8);
+
+    /// <summary>How many sizes of the picture the file holds that can be used: all of them down to 1x1, or just the first.</summary>
+    public static int Levels(byte[] head, int w, int h, bool alpha, long length)
+    {
+        int full = 1; long size = Header + Size(w, h, alpha);
+        for (int a = w, b = h; a > 1 || b > 1; full++) { a = Math.Max(1, a / 2); b = Math.Max(1, b / 2); size += Size(a, b, alpha); }
+        return BitConverter.ToUInt32(head, 28) >= full && length >= size ? full : 1;
+    }
+
+    /// <summary>Every size of the picture that can be used, the biggest first, each turned as Unity keeps it.</summary>
+    public static (byte[] data, int levels) Pixels(byte[] file, int w, int h, bool alpha)
+    {
+        int levels = Levels(file, w, h, alpha, file.Length);
+        if (levels == 1) return (FromBottom(file, w, h, alpha), 1);
+        var all = new MemoryStream(file.Length);
+        for (int i = 0, at = Header; i < levels; i++)
+        {
+            int a = Math.Max(1, w >> i), b = Math.Max(1, h >> i);
+            all.Write(FromBottom(file, a, b, alpha, at));
+            at += Size(a, b, alpha);
+        }
+        return (all.ToArray(), levels);
+    }
 
     public static (int w, int h, string problem) Check(string path)
     {
@@ -289,14 +313,14 @@ public static class Dds
 
     /// <summary>The picture's packed blocks with the bottom row first, as Unity keeps them (a DDS has the top one first):
     /// the rows of blocks change places, and the four rows inside each block.</summary>
-    public static byte[] FromBottom(byte[] file, int w, int h, bool alpha)
+    public static byte[] FromBottom(byte[] file, int w, int h, bool alpha, int from = Header)
     {
-        int size = alpha ? 16 : 8, row = w / 4 * size, rows = h / 4;
+        int size = alpha ? 16 : 8, row = (w + 3) / 4 * size, rows = (h + 3) / 4;
         var to = new byte[row * rows];
         for (int y = 0; y < rows; y++)
         {
             int at = (rows - 1 - y) * row;
-            Buffer.BlockCopy(file, Header + y * row, to, at, row);
+            Buffer.BlockCopy(file, from + y * row, to, at, row);
             for (int b = at; b < at + row; b += size)
             {
                 int c = b;

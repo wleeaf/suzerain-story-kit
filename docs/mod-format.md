@@ -565,7 +565,8 @@ replaced the same way. Nothing else is needed: no data file names it. When two m
 other's load report says so. Pictures the game doesn't load through its asset loader (some interface art built into
 its scenes) can't be replaced this way. A replacement may also be a `.dds` file
 (DXT1/BC1, or DXT5/BC3 with transparency; sides in multiples of 4), which the graphics card takes as it is: better for a
-map, whose pieces are 4096x4096. Give it the size and colours of the original. This is what portrait packs become: [tools/convert-asset-mod.py](../tools/convert-asset-mod.py)
+map, whose pieces are 4096x4096. Give it the size and colours of the original. If it holds the whole row of mipmaps, down
+to 1x1, those are used too, which keeps fine lines calm on a map seen from afar. This is what portrait packs become: [tools/convert-asset-mod.py](../tools/convert-asset-mod.py)
 turns an asset-bundle portrait mod into such a folder.
 
 **How it runs.** The game loads every picture through one generic method, `AssetLoader.LoadAsset<T>(key, extension)`,

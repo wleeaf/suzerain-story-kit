@@ -40,8 +40,8 @@ static class ImageBridge
         var bytes = File.ReadAllBytes(file);
         var (w, h, alpha, problem) = Dds.Read(bytes, bytes.Length);
         if (problem != null) throw new InvalidDataException($"{file} {problem}");
-        var data = Dds.FromBottom(bytes, w, h, alpha);
-        var tex = new Texture2D(w, h, alpha ? TextureFormat.DXT5 : TextureFormat.DXT1, false);
+        var (data, levels) = Dds.Pixels(bytes, w, h, alpha);
+        var tex = new Texture2D(w, h, alpha ? TextureFormat.DXT5 : TextureFormat.DXT1, levels > 1);
         var pin = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned);
         try { tex.LoadRawTextureData(pin.AddrOfPinnedObject(), data.Length); }
         finally { pin.Free(); }
