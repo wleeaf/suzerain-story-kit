@@ -137,6 +137,22 @@ public static class Localisation
             if (capitals is "turkish" or "latin") { if (lang >= FirstKitLanguage) InfoFor(lang).DottedI = capitals == "turkish"; }
             else if (capitals != null) rec.Problems.Add($"lang/{language}.json: \"capitals\" is \"turkish\" or \"latin\", not \"{capitals}\"; ignored");
             else if (lang >= FirstKitLanguage && DottedLanguages.Contains(language.Trim())) InfoFor(lang).DottedI ??= true;
+            if (root.TryGetProperty("names", out var names))
+            {
+                if (names.ValueKind != JsonValueKind.Array) rec.Problems.Add($"lang/{language}.json: \"names\" is a list of names; ignored");
+                else foreach (var one in names.EnumerateArray())
+                    if (one.ValueKind == JsonValueKind.String)
+                        foreach (System.Text.RegularExpressions.Match w in System.Text.RegularExpressions.Regex.Matches(one.GetString(), @"\p{L}+")) InfoFor(lang).Names.Add(w.Value);
+            }
+            if (root.TryGetProperty("lineHeights", out var lh))
+            {
+                if (lh.ValueKind != JsonValueKind.Object) rec.Problems.Add($"lang/{language}.json: \"lineHeights\" is {{\"a font of the game\": 1.2}}; ignored");
+                else foreach (var f in lh.EnumerateObject())
+                {
+                    if (f.Value.ValueKind == JsonValueKind.Number && f.Value.GetDouble() is >= 0.5 and <= 3 and var by) InfoFor(lang).LineHeights[f.Name.EndsWith(" SDF") ? f.Name : f.Name + " SDF"] = (float)by;
+                    else rec.Problems.Add($"lang/{language}.json: \"lineHeights\" of {f.Name} must be a number from 0.5 to 3; ignored");
+                }
+            }
             var dir = Top("direction"); var shaping = Top("shaping");
             if (dir != null || shaping != null)
             {
@@ -246,7 +262,7 @@ public static class Localisation
         void Piece(int to)
         {
             var piece = text[pos..to];
-            sb.Append(on && Own(info, piece) ? piece.Replace('i', 'İ').Replace('ı', 'I') : piece);
+            sb.Append(on && Own(info, piece) ? Dotted(info, piece) : piece);
         }
         foreach (System.Text.RegularExpressions.Match m in CapsTagRx.Matches(text))
         {
@@ -267,12 +283,29 @@ public static class Localisation
         if (info.Own == null)
         {
             info.Own = new(StringComparer.Ordinal);
-            void Put(string t) { t = t.Trim(); if (t.Length is 0 or > 400) return; info.Own.Add(t); if (info.DottedI == true) info.Own.Add(t.Replace('i', 'İ').Replace('ı', 'I')); }
+            void Put(string t) { t = t.Trim(); if (t.Length is 0 or > 400) return; info.Own.Add(t); if (info.DottedI == true) info.Own.Add(Dotted(info, t)); }
             foreach (var byFp in TextsOf(lang).Values) foreach (var t in byFp.Values) Put(t);
             foreach (var t in info.Ui.Values) Put(t);
             foreach (var t in info.UiByPrint.Values) Put(t);
         }
         return info.Own.Contains(text.Trim());
+    }
+
+    /// <summary>i becomes İ and ı becomes I, except in the words of the language file's "names" (ARMADINE INDUSTRIES).</summary>
+    static string Dotted(LanguageInfo info, string text)
+    {
+        if (info.Names.Count == 0) return text.Replace('i', 'İ').Replace('ı', 'I');
+        var sb = new System.Text.StringBuilder(text.Length);
+        for (int i = 0; i < text.Length;)
+        {
+            int to = i;
+            while (to < text.Length && char.IsLetter(text[to])) to++;
+            if (to == i) { sb.Append(text[i++]); continue; }
+            var word = text[i..to];
+            sb.Append(info.Names.Contains(word) ? word : word.Replace('i', 'İ').Replace('ı', 'I'));
+            i = to;
+        }
+        return sb.ToString();
     }
 
     static bool Own(LanguageInfo info, string piece) => piece.AsSpan().IndexOfAny("çğıöşüəÇĞİÖŞÜƏ") >= 0 || info.Headings.Contains(piece.Trim());
@@ -474,6 +507,10 @@ public sealed class LanguageInfo
     public bool? DottedI;
     /// <summary>The translations that may be headings, in a language with <see cref="DottedI"/>.</summary>
     public readonly HashSet<string> Headings = new(StringComparer.Ordinal);
+    /// <summary>Words of foreign names, which keep a capital I without a dot in a language with <see cref="DottedI"/>.</summary>
+    public readonly HashSet<string> Names = new(StringComparer.Ordinal);
+    /// <summary>A font of the game ("Oswald-Bold SDF") → how much higher its lines are in this language.</summary>
+    public readonly Dictionary<string, float> LineHeights = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Every translation, for <see cref="Localisation.Translated"/>; null until asked.</summary>
     public HashSet<string> Own;
     /// <summary>English → translation.</summary>

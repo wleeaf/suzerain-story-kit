@@ -64,7 +64,7 @@ public static class InterfaceHooks
             }
             catch (Exception e) { Plugin.Log.Warning("Translations: cannot write interface-texts.txt: " + e.Message); }
         }
-        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && !_dotted && Localisation.FontFiles.Count == 0 && _collect == null) return;
+        if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && !_dotted && _info?.LineHeights.Count is not > 0 && Localisation.FontFiles.Count == 0 && _collect == null) return;
         _installed = true;
         Plugin.PatchInterface();
         Plugin.Log.Msg($"Translations: {Localisation.Name(_lang)} on screen: {Localisation.InterfaceCount(_lang)} interface text(s)" +
@@ -227,6 +227,11 @@ public static class InterfaceHooks
     static void FontsOf(TMP_FontAsset font)
     {
         if (_fontsSeen.Count <= 25) Describe(font);
+        if (_info != null && _info.LineHeights.TryGetValue(font.name, out var by))
+        {
+            var face = font.faceInfo; face.m_LineHeight *= by; font.faceInfo = face;
+            Plugin.Log.Msg($"Translations: the lines of {font.name} are {by:0.##} times as high ({face.m_LineHeight:0.#}).");
+        }
         if (Localisation.FontFiles.Count == 0) return;
         if (!_fontsMade)
         {

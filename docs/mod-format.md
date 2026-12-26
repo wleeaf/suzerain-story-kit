@@ -207,6 +207,13 @@ Azerbaijani (or any language file with `"capitals": "turkish"`) the kit writes t
 shows as "EKONOMİ"; `"capitals": "latin"` turns that off. Only the translation's own words change: a name that is the
 same in English ("LIVIA SUNO") and a text without a translation keep their `I`.
 
+**Names in capitals.** `"names": ["Armadine Industries", "Rizia"]` lists names whose words keep a plain I when a heading is
+shown in capitals: "ARMADINE INDUSTRIES ELEKTRONİKTE ÖNCÜ".
+
+**Line spacing.** The game's fonts are spaced for English capitals; accents above and tails below them crowd a heading of
+several lines. `"lineHeights": {"Oswald-Bold": 1.2}` makes the lines of one of the game's fonts that much higher while the
+language is shown (Oswald-Bold: the newspapers' headlines).
+
 **Fonts.** The game's own fonts fall back to Noto fonts for Arabic, Chinese, Japanese, Korean, Thai, Bengali and
 Devanagari (its Noto Sans Arabic has every Arabic presentation form), so most languages need no font. A mod may bring
 fonts in `fonts/` (`.ttf` or `.otf`, with the font's licence next to it): the kit makes a TextMeshPro font of each

@@ -3425,6 +3425,13 @@ static class SelfTest
             Localisation.Read("Italian", """{"texts": [{"id": "0xT1", "source": "Economy", "text": "Economia"}]}""", tr);
             Ok(Localisation.Capitals(Localisation.LanguageOf("Italian"), "Economia", true) == "Economia", "another language: nothing");
             Localisation.Read("Tatar", """{"capitals": "turkish", "texts": [{"id": "0xT1", "source": "Economy", "text": "Iqtisadi"}]}""", tr);
+            Localisation.Read("Kazakh", """{"capitals": "turkish", "names": ["Armadine Industries", "Rizia"], "texts": [{"id": "0xT1", "source": "Economy", "text": "Armadine Industries elektronikte öncü"}, {"id": "0xT1", "source": "News", "text": "Rizia'nın yeni kralı"}]}""", tr);
+            Ok(Localisation.Capitals(Localisation.LanguageOf("Kazakh"), "Armadine Industries elektronikte öncü", true) == "Armadine Industries elektronİkte öncü", "names keep their I in capitals");
+            Ok(Localisation.Capitals(Localisation.LanguageOf("Kazakh"), "Rizia'nın yeni kralı", true) == "Rizia'nIn yenİ kralI", "a name with a suffix: only the suffix changes");
+            int had = tr.Problems.Count;
+            Localisation.Read("Uzbek", """{"lineHeights": {"Oswald-Bold": 1.2, "Lora-Bold SDF": 1.1, "Anton-Regular": 9}, "texts": [{"id": "0xT1", "source": "Economy", "text": "x"}]}""", tr);
+            var lh = Localisation.InfoOf(Localisation.LanguageOf("Uzbek")).LineHeights;
+            Ok(lh.Count == 2 && lh["Oswald-Bold SDF"] == 1.2f && lh["Lora-Bold SDF"] == 1.1f && tr.Problems.Count == had + 1, "line heights by font; one out of bounds is reported");
             Ok(Localisation.Capitals(Localisation.LanguageOf("Tatar"), "Iqtisadi", true) == "Iqtİsadİ", "asked for with \"capitals\"");
             Localisation.Clear();
         }

@@ -39,6 +39,8 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   ("EKONOMİ", not "EKONOMI"). Names that are the same in English stay as they are.
 - **Letters the game's fonts lack, in the same typeface**: a font file named as one of the game's fonts
   (`fonts/Lora-Bold SDF.ttf`) fills in for that font only.
+- **Names in capital headings** keep a plain I in Turkish and the like: `"names"` in a language file.
+- **Room between the lines of headings** for languages with accents on capitals: `"lineHeights"` in a language file.
 - **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
   the scene ends.
 - **A check for things that go through each other** (`tests/SceneTest`): plays a mod's scene without the game and lists
