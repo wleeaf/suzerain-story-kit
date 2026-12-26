@@ -57,7 +57,7 @@ public static class Plugin
         Patch(typeof(UnitsOnDeployment), typeof(UnitsOnProduction), typeof(UnitsOnTrainingDone), typeof(UnitsOnNewGame), typeof(UnitsOnLoad), typeof(UnitsOnRefund));
         Patch(typeof(NewsPictureOnArticle), typeof(NewsOrderOnSetup), typeof(PlacesBeforeTokenSetup), typeof(MapPaintOnLayers), typeof(MapPaintOnFragment), typeof(WarMapBeforeTiles), typeof(WarMapCameraCentre), typeof(WarMapCameraDeploy));
         Patch(typeof(SaveKeepsQuotes), typeof(TextVersionsOnFormat), typeof(TurnStartFacts), typeof(TurnStartFactsAfterInstruction));
-        Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow), typeof(MenuMarkerOnPage), typeof(MenuMarkerOnHide), typeof(ModOptionsOnMainMenu), typeof(ModOptionsOnPause));
+        Patch(typeof(LuaChunkCache), typeof(MemoryAfterDatabase), typeof(CreditsOnShow), typeof(CreditsOnRoll), typeof(MenuMarkerOnShow), typeof(MenuMarkerOnPage), typeof(MenuMarkerOnHide), typeof(ModOptionsOnMainMenu), typeof(ModOptionsOnPause));
         Patch(typeof(PrologueHeadingOnSetup), typeof(PrologueHeadingOnShow), typeof(PrologueHeadingOnText));
         Patch(typeof(SaveImportNewCampaign), typeof(SaveImportOnLoad), typeof(SaveImportAfterDump), typeof(SaveImportAfterSet), typeof(SaveImportBeforeStep));
         Patch(typeof(SceneOrderOnEvaluate), typeof(SceneOrderOnAnnounce), typeof(SceneOrderEndTurnButton), typeof(SceneOrderEndTurn));
@@ -80,6 +80,8 @@ public static class Plugin
     /// <summary>The translation hooks: put in after the merge, and only when a mod needs them (LocalisationHooks.Install).</summary>
     internal static void PatchLocalisation() => Patch(typeof(LocalizeText), typeof(LocalizeKey), typeof(LocalizeDynamic));
     internal static void PatchInterface() => Patch(typeof(InterfaceOnParse), typeof(InterfaceOnSetText));
+
+    internal static void PatchSurfaces() => Patch(typeof(SurfaceImages.OnRun), typeof(SurfaceImages.OnApply), typeof(SurfaceImages.OnRelease));
 
     /// <summary>The Suzerain Modding Kit stand-in's hooks: put in at the merge, and only when a mod uses SMK (SmkBridge).</summary>
     internal static void PatchSmk() => Patch(typeof(SmkOnEvaluate), typeof(SmkOnStepEnd), typeof(SmkOnTurnEnd), typeof(SmkOnDecisionSetup), typeof(SmkOnOptionClick),
@@ -176,6 +178,7 @@ static class MergeBeforeParse
             Plugin.Log.Msg($"Merged {Plugin.LastMerge.Count(r => r.Error == null)} of {Plugin.LastMerge.Count} mod file(s) into the database in {sw.ElapsedMilliseconds} ms.");
             // Translations: hooked only when a mod ships one or changed a game text (or for research, see LocalisationHooks).
             try { LocalisationHooks.Install(Plugin.ModsDir); } catch (Exception e) { Plugin.Log.Warning("Translations: " + e.Message); }
+            try { SurfaceImages.Install(); } catch (Exception e) { Plugin.Log.Warning("Images: " + e.Message); }   // after the language is chosen
             // The merge's copies are garbage now, and so are the game's texts of the files it replaced.
             if (Plugin.Mods.Count > 0) Memory.Trim("the merge", game: true);
         }

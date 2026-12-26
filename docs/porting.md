@@ -112,7 +112,7 @@ the mod (it names texts by their English's fingerprint):
 | `global-metadata.dat` | `interface`: the code's texts the pack changed (same game build only); format strings (`{0} Assigned`) become patterns |
 | Scene and prefab bundles | `interface`: TextMeshPro texts and StaticUIText keys the pack changed (same game build only). `data.unity3d`'s objects have no type information, so a change there is counted in the report but not read |
 | XUnity.AutoTranslator `Text/*.txt` | `interface`: its `English=translation` lines, and its `r:`/`sr:` regexes as patterns |
-| Translated pictures | not texts: `tools/convert-asset-mod.py`. Pictures the game loads by name (the newspapers' logos) are replaced; textures the game's scenes use directly (the maps' painted names) can't be |
+| Translated pictures | not texts: `tools/convert-asset-mod.py`. Pictures the game loads by name (the newspapers' logos) are replaced; so are the maps with their painted names (Story Kit 0.8.0). For one language only, put them in `lang/<Language>/` |
 | A font baked into the game's font asset | not converted (the pack has no font file): put the font's `.ttf` in the mod's `fonts/` |
 
 A right-to-left pack is noticed from its letters: texts already in Arabic presentation forms are written

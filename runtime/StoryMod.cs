@@ -37,6 +37,8 @@ public class StoryMod
     public Dictionary<string, string> Audio = new(StringComparer.Ordinal);
     /// <summary>lang/&lt;Language&gt;.json: the mod's translations (<see cref="Localisation"/>), language → path.</summary>
     public Dictionary<string, string> LangFiles = new(StringComparer.Ordinal);
+    /// <summary>lang/&lt;Language&gt;/*.png|dds: the game's pictures as that language shows them, language → picture name → path.</summary>
+    public Dictionary<string, Dictionary<string, string>> LangImages = new(StringComparer.Ordinal);
     /// <summary>fonts/*.ttf|otf: fonts for the mod's translations, used where the game's fonts lack a letter; full paths.</summary>
     public List<string> Fonts = new();
     /// <summary>code/**/*.cs: the mod's C# source, compiled by the kit (<see cref="CodeMods"/>); full paths, in order.</summary>
@@ -177,7 +179,7 @@ public class StoryMod
                     {
                         var name = Path.GetFileName(file);
                         if (name.StartsWith(".", StringComparison.Ordinal)) continue;
-                        if (!Path.GetExtension(file).Equals(".png", StringComparison.OrdinalIgnoreCase)) { info?.Invoke($"{m.Id}: images/game/{name} is not a .png file; ignored."); continue; }
+                        if (!ImageKit.IsPicture(name)) { info?.Invoke($"{m.Id}: images/game/{name} is not a .png or .dds file; ignored."); continue; }
                         var key = Path.GetFileNameWithoutExtension(file);
                         if (!ImageKit.GameNameOk(key)) { info?.Invoke($"{m.Id}: images/game/{name}: the name can't be a game picture's; ignored."); continue; }
                         m.GameImages[key] = file;
@@ -203,6 +205,25 @@ public class StoryMod
                         int l = Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase) ? Localisation.LanguageOf(name) : -1;
                         if (l < 0) { info?.Invoke($"{m.Id}: lang/{name} is not a translation (lang/<Language>.json: one of {string.Join(", ", Localisation.Languages.Skip(1))}, or a language the game doesn't have, named in letters, such as Italian.json); ignored."); continue; }
                         m.LangFiles[Localisation.Name(l)] = file;
+                    }
+                if (Directory.Exists(lang))
+                    foreach (var folderOf in Directory.GetDirectories(lang).OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var language = Path.GetFileName(folderOf);
+                        if (language.StartsWith(".", StringComparison.Ordinal)) continue;
+                        // beside its lang/<Language>.json, so a folder never starts a language of its own
+                        int l = m.LangFiles.Keys.Any(k => k.Equals(language, StringComparison.OrdinalIgnoreCase)) ? Localisation.LanguageOf(language) : -1;
+                        if (l < Localisation.FirstKitLanguage) { info?.Invoke($"{m.Id}: lang/{language}/ holds pictures of a language, which needs lang/{language}.json beside it and a language the game doesn't have; ignored."); continue; }
+                        var of = new Dictionary<string, string>(StringComparer.Ordinal);
+                        foreach (var file in Directory.GetFiles(folderOf).OrderBy(p => p, StringComparer.Ordinal))
+                        {
+                            var name = Path.GetFileName(file);
+                            if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+                            var key = Path.GetFileNameWithoutExtension(file);
+                            if (!ImageKit.IsPicture(name) || !ImageKit.GameNameOk(key)) { info?.Invoke($"{m.Id}: lang/{language}/{name} is not a .png or .dds picture named as one of the game's; ignored."); continue; }
+                            of[key] = file;
+                        }
+                        if (of.Count > 0) m.LangImages[Localisation.Name(l)] = of;
                     }
                 var fonts = Path.Combine(dir, "fonts");
                 if (Directory.Exists(fonts))

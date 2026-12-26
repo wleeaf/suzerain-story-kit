@@ -40,6 +40,11 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 - **Letters the game's fonts lack, in the same typeface**: a font file named as one of the game's fonts
   (`fonts/Lora-Bold SDF.ttf`) fills in for that font only.
 - **Names in capital headings** keep a plain I in Turkish and the like: `"names"` in a language file.
+- **Pictures of a language**: a translation can bring the game's pictures with their words translated, the maps too
+  (`lang/<Language>/<picture name>.png` or `.dds`). They show only while that language does.
+- **The credits in your language**: a translation's interface texts now reach the credits roll.
+- **Mods' lines in the credits show** (`Credits`): the game never asked the kit for them, so they were missing from the roll.
+- **Map pictures can be replaced**: `images/game/` works for the pictures on the game's maps, and takes `.dds` files.
 - **Room between the lines of headings** for languages with accents on capitals: `"lineHeights"` in a language file.
 - **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
   the scene ends.

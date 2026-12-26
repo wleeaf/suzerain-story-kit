@@ -212,11 +212,26 @@ public static class ImageKit
         return dot > 0 && n.Length - dot <= 5 ? n.Substring(0, dot) : n;
     }
 
-    /// <summary>The size of a PNG file from its header, or why it can't be used.</summary>
+    /// <summary>The key of a game picture as a language shows it (lang/&lt;Language&gt;/&lt;name&gt;.png): "lang:&lt;Language&gt;/&lt;name&gt;".</summary>
+    public static string LangKey(string language, string name) => $"lang:{language}/{name}";
+
+    /// <summary>The key of the picture to show in place of the game's of that name: the kit language's first, then a
+    /// mod's replacement (images/game/), or null: the game's own.</summary>
+    public static string ReplacementOf(string name, int language, Func<string, bool> has)
+    {
+        if (language >= 0 && LangKey(Localisation.Name(language), name) is var l && has(l)) return l;
+        return GameKey(name) is var g && has(g) ? g : null;
+    }
+
+    /// <summary>A picture that stands in for one of the game's may also be a .dds file (<see cref="Dds"/>).</summary>
+    public static bool IsPicture(string path) => path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || Dds.Is(path);
+
+    /// <summary>The size of a picture file (PNG, or DDS) from its header, or why it can't be used.</summary>
     public static (int w, int h, string problem) Check(string path)
     {
         try
         {
+            if (Dds.Is(path)) return Dds.Check(path);
             var len = new FileInfo(path).Length;
             if (len > MaxBytes) return (0, 0, $"is {len >> 20} MB; a picture may be at most {MaxBytes >> 20} MB");
             using var f = File.OpenRead(path);
@@ -231,6 +246,73 @@ public static class ImageKit
             return (w, h, null);
         }
         catch (Exception e) { return (0, 0, "can't be read: " + e.Message); }
+    }
+}
+
+/// <summary>
+/// DDS pictures: already packed for the graphics card (DXT1, or DXT5 with transparency), as the game keeps its own big
+/// pictures. A 4096x4096 map piece is 8 MB on disk and in video memory and is there at once, where a PNG of it has to be
+/// decoded and packed first. Only the full-size picture is used, not the smaller copies a file may also hold.
+/// </summary>
+public static class Dds
+{
+    public const int Header = 128;
+    public const long MaxBytes = 24 << 20;
+    public static bool Is(string path) => path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Size and kind from the header (alpha: DXT5), or why the file can't be used.</summary>
+    public static (int w, int h, bool alpha, string problem) Read(byte[] head, long length)
+    {
+        uint U(int o) => BitConverter.ToUInt32(head, o);
+        if (head.Length < Header || U(0) != 0x20534444 || U(4) != 124) return (0, 0, false, "is not a DDS file");
+        int h = (int)U(12), w = (int)U(16);
+        var kind = System.Text.Encoding.ASCII.GetString(head, 84, 4);
+        if ((U(80) & 4) == 0 || kind is not "DXT1" and not "DXT5") return (w, h, false, "is a DDS file of another kind; save it as DXT1 (BC1), or DXT5 (BC3) with transparency");
+        if (w <= 0 || h <= 0 || w % 4 != 0 || h % 4 != 0) return (w, h, false, $"is {w}x{h}; a DDS picture's sides must be multiples of 4");
+        if (w > ImageKit.MaxSide || h > ImageKit.MaxSide) return (w, h, false, $"is {w}x{h}; a picture may be at most {ImageKit.MaxSide}x{ImageKit.MaxSide}");
+        bool alpha = kind == "DXT5";
+        return length < Header + Size(w, h, alpha) ? (w, h, alpha, "is a damaged DDS file (too short)") : (w, h, alpha, null);
+    }
+
+    public static int Size(int w, int h, bool alpha) => w / 4 * (h / 4) * (alpha ? 16 : 8);
+
+    public static (int w, int h, string problem) Check(string path)
+    {
+        var len = new FileInfo(path).Length;
+        if (len > MaxBytes) return (0, 0, $"is {len >> 20} MB; a DDS picture may be at most {MaxBytes >> 20} MB");
+        using var f = File.OpenRead(path);
+        var head = new byte[Header];
+        if (f.Read(head, 0, Header) < Header) return (0, 0, "is not a DDS file (too short)");
+        var (w, h, _, problem) = Read(head, len);
+        return (w, h, problem);
+    }
+
+    /// <summary>The picture's packed blocks with the bottom row first, as Unity keeps them (a DDS has the top one first):
+    /// the rows of blocks change places, and the four rows inside each block.</summary>
+    public static byte[] FromBottom(byte[] file, int w, int h, bool alpha)
+    {
+        int size = alpha ? 16 : 8, row = w / 4 * size, rows = h / 4;
+        var to = new byte[row * rows];
+        for (int y = 0; y < rows; y++)
+        {
+            int at = (rows - 1 - y) * row;
+            Buffer.BlockCopy(file, Header + y * row, to, at, row);
+            for (int b = at; b < at + row; b += size)
+            {
+                int c = b;
+                if (alpha)
+                {   // 16 numbers of 3 bits after the two ends: 12 bits a row
+                    ulong bits = 0;
+                    for (int i = 0; i < 6; i++) bits |= (ulong)to[b + 2 + i] << (8 * i);
+                    bits = (bits & 0xFFF) << 36 | (bits >> 12 & 0xFFF) << 24 | (bits >> 24 & 0xFFF) << 12 | bits >> 36 & 0xFFF;
+                    for (int i = 0; i < 6; i++) to[b + 2 + i] = (byte)(bits >> (8 * i));
+                    c += 8;
+                }
+                (to[c + 4], to[c + 7]) = (to[c + 7], to[c + 4]);
+                (to[c + 5], to[c + 6]) = (to[c + 6], to[c + 5]);
+            }
+        }
+        return to;
     }
 }
 

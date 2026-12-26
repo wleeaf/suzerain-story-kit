@@ -66,7 +66,7 @@ public static class Kit
 
     public static void Clear()
     {
-        Operations.Clear(); Scenes3D.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); GameImageOwners.Clear(); Audio.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear(); SceneOrders.Clear(); Paints.Clear(); Credits.Clear(); SaveImports.Clear(); MenuLooks.Clear();
+        Operations.Clear(); Scenes3D.Clear(); Objectives.Clear(); UnitTypes.Clear(); Images.Clear(); GameImageOwners.Clear(); AnyLangImages = false; Audio.Clear(); NewsPictures.Clear(); Places.Clear(); WarMaps.Clear(); SceneOrders.Clear(); Paints.Clear(); Credits.Clear(); SaveImports.Clear(); MenuLooks.Clear();
     }
 
     /// <summary>Reads one kit file of a mod. Returns what it holds, to be committed with <see cref="Commit"/> once the
@@ -264,17 +264,33 @@ public static class Kit
             var (w, h, problem) = ImageKit.Check(path);
             rec.ItemKeys.Add(("image", key));
             rec.Items.Add(JsonDocument.Parse(JsonSerializer.Serialize(new { key, w, h })).RootElement.Clone());
-            if (problem != null) { rec.Problems.Add($"images/game/{name}.png {problem}; left out"); continue; }
+            if (problem != null) { rec.Problems.Add($"images/game/{Path.GetFileName(path)} {problem}; left out"); continue; }
             if (GameImageOwners.TryGetValue(key, out var first)) { rec.Problems.Add($"images/game/{name}.png: {first} replaces that game picture too, and loads first; its picture is used"); continue; }
             GameImageOwners[key] = mod.Id;
             Images[key] = path;
             rec.Added.Add(key);
         }
+        // a language's pictures: a later mod's wins, as with its texts
+        foreach (var (language, files) in mod.LangImages.OrderBy(p => p.Key, StringComparer.Ordinal))
+            foreach (var (name, path) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                var key = ImageKit.LangKey(language, name);
+                var (w, h, problem) = ImageKit.Check(path);
+                rec.ItemKeys.Add(("image", key));
+                rec.Items.Add(JsonDocument.Parse(JsonSerializer.Serialize(new { key, w, h })).RootElement.Clone());
+                if (problem != null) { rec.Problems.Add($"lang/{language}/{Path.GetFileName(path)} {problem}; left out"); continue; }
+                Images[key] = path;
+                AnyLangImages = true;
+                rec.Added.Add(key);
+            }
     }
 
     /// <summary>Which mod replaces each game picture (the first loaded).</summary>
     public static readonly Dictionary<string, string> GameImageOwners = new(StringComparer.Ordinal);
-    public static bool AnyGameImages => GameImageOwners.Count > 0;
+    public static bool AnyGameImages => GameImageOwners.Count > 0 || AnyLangImages;
+    static bool AnyLangImages;
+    /// <summary>The key of the picture shown in place of the game's of that name (see <see cref="ImageKit.ReplacementOf"/>), or null.</summary>
+    public static string ReplacementOf(string name) => AnyGameImages ? ImageKit.ReplacementOf(name, Localisation.KitLanguage, Images.ContainsKey) : null;
 
     /// <summary>Checks a mod's music and sounds and keeps the good ones under their keys; a bad file is reported and
     /// left out (it never leaves the mod out).</summary>

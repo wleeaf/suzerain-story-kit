@@ -22,16 +22,31 @@ static class ImageBridge
             string key = path;
             if (!path.StartsWith(ImageKit.Prefix, StringComparison.Ordinal))
             {
-                // a game picture a mod replaces (images/game/<name>.png), by the last part of its path
+                // a game picture a mod replaces (images/game/<name>.png, lang/<Language>/<name>.png), by the last part of its path
                 if (!Kit.AnyGameImages) return IntPtr.Zero;
-                key = ImageKit.GameKey(ImageKit.GameNameOf(path));
-                if (!Kit.Images.ContainsKey(key)) return IntPtr.Zero;
+                key = Kit.ReplacementOf(ImageKit.GameNameOf(path));
+                if (key == null) return IntPtr.Zero;
             }
             var s = Sprite(key);
             if (s == null) return IntPtr.Zero;
             if (method != IntPtr.Zero && method == AssetHook.TextureMethod) return s.texture.Pointer;
             return s.Pointer;
         });
+    }
+
+    /// <summary>A texture of a .dds file (checked when the mod loaded), straight to the graphics card.</summary>
+    public static Texture2D DdsTexture(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        var (w, h, alpha, problem) = Dds.Read(bytes, bytes.Length);
+        if (problem != null) throw new InvalidDataException($"{file} {problem}");
+        var data = Dds.FromBottom(bytes, w, h, alpha);
+        var tex = new Texture2D(w, h, alpha ? TextureFormat.DXT5 : TextureFormat.DXT1, false);
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { tex.LoadRawTextureData(pin.AddrOfPinnedObject(), data.Length); }
+        finally { pin.Free(); }
+        tex.Apply(false, true);
+        return tex;
     }
 
     /// <summary>The sprite of a mod picture, or null (reported once) when no loaded mod has it.</summary>
@@ -47,6 +62,7 @@ static class ImageBridge
         // a big picture decoded in the background once the mods loaded (ImagePrep) is only uploaded here
         var pre = ImagePrep.Take(key);
         if (pre != null) tex = ImagePrep.Texture(pre);
+        else if (Dds.Is(file)) tex = DdsTexture(file);
         else
         {
             var bytes = File.ReadAllBytes(file);

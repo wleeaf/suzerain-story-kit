@@ -12,6 +12,7 @@ StoryMods/<mod>/
   data/<File>.json         {"items": [ ... ]}  merged into the game's database file <File>
   kit/<Type>.json          {"format": 1, "items": [ ... ]}  things the game keeps outside its database (see Kit files)
   images/<name>.png        pictures of the mod, used as "mod:<mod id>/<name>" (see Images)
+  lang/<Language>/<name>.png   the game's pictures as that language shows them (see Languages the game doesn't have)
   images/game/<name>.png   replacements for the game's own pictures, by name (see Images)
   audio/<name>.ogg|.wav    music and sounds of the mod, played as "mod:<mod id>/<name>" (see Music and sounds)
   lang/<Language>.json     the mod's texts in another language: one of the game's, or any other (see Translations)
@@ -225,6 +226,12 @@ Most of the game's own fonts have the letters of Western Europe only: `ğ ı ş 
 shows beside the game's typefaces. A font file named as one of the game's fonts (`fonts/Lora-Bold SDF.ttf`; the log
 names each font as it is first used) is used for that font only, before the others: the same typeface with the
 missing letters. A playtest's `texts.txt` lists the letters that came from another font, and texts that don't fit.
+
+**Pictures with words in them** (the names of seas and countries on the maps, a poster) go beside the language file, in
+a folder with its name: `lang/Turkish/T_Map_World_01.dds` is shown in place of the game's `T_Map_World_01` while Turkish
+is the language, and the game's own otherwise. Names, sizes and kinds are as in `images/game/` (see
+[Images](#images)); a language's picture goes before one in `images/game/`, and when two mods bring one, the later mod's
+is shown, as with texts. A folder without its `lang/<Language>.json` is ignored with a note in the report.
 
 `tools/convert-translation.py` turns a translation made by overwriting the game's files into such a mod (see
 [porting.md](porting.md#translations)).
@@ -552,10 +559,13 @@ Other files in `images/` are ignored with a note in the report; a mod may hold o
 
 **Replacing the game's pictures.** A PNG in `images/game/` replaces the game's own picture of the same name, wherever
 the game loads it by path: `images/game/p_albin.png` replaces `Portraits/p_albin` (Albin Clavin's portrait), the name
-being the last part of the path (the game's data names the path, as `CharacterData`'s `PortraitImagePath`). Nothing
-else is needed: no data file names it. When two mods replace the same picture, the one loaded first is used and the
+being the last part of the path (the game's data names the path, as `CharacterData`'s `PortraitImagePath`). The big
+pictures on the game's 3D surfaces, such as its maps (`T_Map_Sordland_01` to `_04`, `T_Map_World_01` to `_06`), are
+replaced the same way. Nothing else is needed: no data file names it. When two mods replace the same picture, the one loaded first is used and the
 other's load report says so. Pictures the game doesn't load through its asset loader (some interface art built into
-its scenes) can't be replaced this way. This is what portrait packs become: [tools/convert-asset-mod.py](../tools/convert-asset-mod.py)
+its scenes) can't be replaced this way. A replacement may also be a `.dds` file
+(DXT1/BC1, or DXT5/BC3 with transparency; sides in multiples of 4), which the graphics card takes as it is: better for a
+map, whose pieces are 4096x4096. Give it the size and colours of the original. This is what portrait packs become: [tools/convert-asset-mod.py](../tools/convert-asset-mod.py)
 turns an asset-bundle portrait mod into such a folder.
 
 **How it runs.** The game loads every picture through one generic method, `AssetLoader.LoadAsset<T>(key, extension)`,
@@ -703,6 +713,8 @@ The game reads a story's credits from a CSV of `Text,Type` rows; the runtime giv
 after the header row (`at: "start"`) or after the last row (`"end"`), each mod in load order. A row's type is one the
 game styles: `primary-group-title` (a heading), `primary-name` or `primary-role`. A row with a comma is quoted for the
 game's reader. A row of another type, a row over several lines or a story that doesn't exist is reported at load.
+
+In a kit language, the rows show their translation where the language file's `interface` has their text; names stay.
 
 ### MainMenuLook (format 1)
 

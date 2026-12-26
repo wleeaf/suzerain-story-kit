@@ -67,4 +67,47 @@ public static class CreditsKit
         }
         return sb.ToString();
     }
+
+    /// <summary>The credits CSV with every row's text through <paramref name="change"/> (text, type → its text in the shown
+    /// language, or null to leave it), the header row and the types as they are. Null when nothing changed. A row is one
+    /// line; the text is the first field, quoted when it holds a comma or a quote.</summary>
+    public static string Translate(string csv, Func<string, string, string> change)
+    {
+        if (string.IsNullOrEmpty(csv)) return null;
+        var lines = csv.Split('\n');
+        bool any = false;
+        for (int i = 1; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd('\r');
+            var tail = lines[i][line.Length..];
+            if (line.Length == 0) continue;
+            string text; int at;
+            if (line[0] == '"')
+            {
+                var sb = new StringBuilder();
+                for (at = 1; at < line.Length; at++)
+                {
+                    if (line[at] != '"') { sb.Append(line[at]); continue; }
+                    if (at + 1 < line.Length && line[at + 1] == '"') { sb.Append('"'); at++; continue; }
+                    break;
+                }
+                text = sb.ToString(); at++;
+            }
+            else { at = line.IndexOf(','); if (at < 0) continue; text = line[..at]; }
+            if (at >= line.Length || line[at] != ',') continue;
+            var t = change(text, line[(at + 1)..].Trim());
+            if (string.IsNullOrEmpty(t) || t == text || t.IndexOfAny(new[] { '\r', '\n' }) >= 0) continue;
+            lines[i] = Field(t) + line[at..] + tail;
+            any = true;
+        }
+        return any ? string.Join("\n", lines) : null;
+    }
+
+    /// <summary>A credits row in <paramref name="lang"/>: its interface text if there is one. The game puts headings and
+    /// names in capitals itself, so the letters whose capital differs from English (i → İ) are put right first.</summary>
+    public static string InLanguage(int lang, string text, string type)
+    {
+        var t = Localisation.Interface(lang, text) ?? text;
+        return type.EndsWith("-role", StringComparison.Ordinal) ? t : Localisation.Capitals(lang, t, true);
+    }
 }

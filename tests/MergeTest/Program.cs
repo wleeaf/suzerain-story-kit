@@ -2888,6 +2888,55 @@ static class SelfTest
             Ok(got == "Text,Type\r\nThe Bridge, a mod,primary-group-title\r\n\"Ada, Bo\",primary-name\r\nStudio,primary-group-title\r\nSomeone,primary-name\r\nThanks,primary-role\r\n".Replace("The Bridge, a mod", "\"The Bridge, a mod\""),
                 "the mod's rows after the header and at the end, quoted where they hold a comma: " + got);
             Ok(CreditsKit.Compose(csv, "StoryPack_Other", cs) == null, "another story's roll is left alone");
+            var tr = CreditsKit.Translate("Text,Type\r\nThanks,primary-group-title\r\n\"Ministry of A, B\",primary-role\r\n\"Say \"\"hi\"\"\",primary-role\r\nAda,primary-name\r\n",
+                (t, type) => type == "primary-role" ? (t.StartsWith("Ministry") ? "B ve A Bakanlığı" : t == "Say \"hi\"" ? "De, \"selam\"" : null) : t == "Thanks" ? "Teşekkürler" : null);
+            Ok(tr == "Text,Type\r\nTeşekkürler,primary-group-title\r\nB ve A Bakanlığı,primary-role\r\n\"De, \"\"selam\"\"\",primary-role\r\nAda,primary-name\r\n", "the roll in another language, quotes and line ends kept: " + tr);
+            Ok(CreditsKit.Translate(csv, (_, _) => null) == null && CreditsKit.Translate(csv, (t, _) => t) == null, "a roll with nothing to translate is left as it is");
+        }
+
+        Case("pictures of a language: lang/<Language>/ and .dds files");
+        {
+            var sm = NewStoryMods("langpics");
+            var dir = Mod(sm, "tr", M("tr"));
+            var folder = Path.Combine(dir, "lang", "Testish"); Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(Path.Combine(dir, "lang", "Orphanish")); Directory.CreateDirectory(Path.Combine(dir, "images", "game"));
+            File.WriteAllText(Path.Combine(dir, "lang", "Testish.json"), """{"texts": [], "interface": [{"source": "Map", "text": "Pam"}]}""");
+            // 8x8, DXT1: four blocks, each with its number and rows 1 2 3 4
+            byte[] DdsFile(string kind, int w, int h, int bytes)
+            {
+                var f = new byte[128 + bytes];
+                void U(int o, uint v) => BitConverter.GetBytes(v).CopyTo(f, o);
+                U(0, 0x20534444); U(4, 124); U(12, (uint)h); U(16, (uint)w); U(76, 32); U(80, 4); System.Text.Encoding.ASCII.GetBytes(kind).CopyTo(f, 84);
+                return f;
+            }
+            var dxt1 = DdsFile("DXT1", 8, 8, 32);
+            for (int b = 0; b < 4; b++) { dxt1[128 + b * 8] = (byte)(b + 1); for (int r = 0; r < 4; r++) dxt1[128 + b * 8 + 4 + r] = (byte)(r + 1); }
+            File.WriteAllBytes(Path.Combine(folder, "T_Map_X.dds"), dxt1);
+            File.WriteAllBytes(Path.Combine(folder, "T_Odd.dds"), DdsFile("DXT1", 6, 8, 32));
+            File.WriteAllBytes(Path.Combine(folder, "T_Short.dds"), DdsFile("DXT5", 8, 8, 32));
+            File.WriteAllText(Path.Combine(folder, "readme.txt"), "x");
+            File.WriteAllBytes(Path.Combine(dir, "images", "game", "T_Map_X.dds"), dxt1);
+            File.WriteAllBytes(Path.Combine(dir, "images", "game", "T_Map_Y.dds"), dxt1);
+            var said = new List<string>(); var probs = new List<ModProblem>();
+            var m = StoryMod.Discover(sm, probs, said.Add).Single();
+            Ok(m.LangImages.Count == 1 && m.LangImages["Testish"].Count == 3, "the pictures beside lang/Testish.json are found: " + string.Join(",", m.LangImages.Keys));
+            Ok(said.Any(s => s.Contains("lang/Orphanish/")) && said.Any(s => s.Contains("readme.txt")), "a folder without its language file, and another file, are named: " + string.Join(" | ", said));
+            Kit.Clear();
+            var rec = new MergeRecord { ModId = "tr", File = "kit/images" };
+            Kit.AddImages(m, rec);
+            Ok(rec.Problems.Count == 2 && rec.Problems.Any(p => p.Contains("T_Odd.dds") && p.Contains("multiples of 4")) && rec.Problems.Any(p => p.Contains("T_Short.dds") && p.Contains("too short")), "bad .dds files are reported and left out: " + string.Join(" | ", rec.Problems));
+            int lang = Localisation.LanguageOf("Testish");
+            Ok(ImageKit.ReplacementOf("T_Map_X", lang, Kit.Images.ContainsKey) == "lang:Testish/T_Map_X", "in its language the language's picture is shown");
+            Ok(ImageKit.ReplacementOf("T_Map_X", -1, Kit.Images.ContainsKey) == "game:T_Map_X" && ImageKit.ReplacementOf("T_Map_Y", lang, Kit.Images.ContainsKey) == "game:T_Map_Y", "without it, or where it has none, the mod's replacement");
+            Ok(ImageKit.ReplacementOf("T_Other", lang, Kit.Images.ContainsKey) == null, "else the game's own");
+            var up = Dds.FromBottom(dxt1, 8, 8, false);
+            Ok(up[0] == 3 && up[8] == 4 && up[16] == 1 && up[24] == 2 && up[4] == 4 && up[5] == 3 && up[6] == 2 && up[7] == 1, "the picture is turned bottom row first, block rows and the rows in a block");
+            var dxt5 = DdsFile("DXT5", 4, 4, 16);
+            ulong rows = 0x111UL | 0x222UL << 12 | 0x333UL << 24 | 0x444UL << 36;
+            dxt5[128] = 9; dxt5[129] = 8; for (int i = 0; i < 6; i++) dxt5[130 + i] = (byte)(rows >> (8 * i));
+            var a = Dds.FromBottom(dxt5, 4, 4, true); ulong back = 0; for (int i = 0; i < 6; i++) back |= (ulong)a[2 + i] << (8 * i);
+            Ok(a[0] == 9 && a[1] == 8 && back == (0x444UL | 0x333UL << 12 | 0x222UL << 24 | 0x111UL << 36), "and its transparency");
+            Kit.Clear();
         }
 
         Case("main menu look: kit/MainMenuLook.json reads; the last mod in load order wins and says so; the layout");

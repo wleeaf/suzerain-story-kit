@@ -233,6 +233,7 @@ SKIP_KEYS = {"Id", "Parent", "NameInDatabase", "Path", "Notes", "Speaker", "IsEn
              "Instruction", "Condition", "Expression", "Dialogue", "TypeString", "Newspaper", "Topic", "Category",
              "AssignedToken", "StoryPacks", "Tags", "Color", "OnStepStartInstruction", "OnTurnStartInstruction"}
 IDENT = re.compile(r"^[A-Za-z0-9_./\\:-]+$")
+INNER_DOT = re.compile(r"\w\.\w")  # a.b is a name; "Nod." and "...worried." are texts
 
 
 def leaves(o, path=()):
@@ -261,7 +262,7 @@ def english_texts(item):
     """{place: English} of a record's or line's texts worth translating (not identifiers, not empty)."""
     out = {}
     for p, v in leaves(item):
-        if norm(v) and not (IDENT.match(v) and " " not in v and ("_" in v or "." in v or v.startswith("0x"))):
+        if norm(v) and not (IDENT.match(v) and " " not in v and ("_" in v or INNER_DOT.search(v) or v.startswith("0x"))):
             out[p] = v
     return out
 
