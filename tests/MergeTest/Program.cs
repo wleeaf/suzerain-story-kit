@@ -3394,6 +3394,7 @@ static class SelfTest
             Ok(label == "\n<color=#D9D6D6><size=21><uppercase>Opzioni</uppercase></size> :", "a text put together from tags around an interface text: " + label);
             Ok(Localisation.Interface(it, "<b>Nothing here</b> at all") == null, "pieces that are no interface texts: nothing");
             Ok(Localisation.Interface(it, "Campaign: Mine") == "Campagna: Mine", "... or keeps them");
+            Ok(Localisation.Interface(it, "Resolution:") == "Risoluzione:" && Localisation.Interface(it, "Nope:") == null, "a label the game puts a colon behind");
             Ok(Localisation.Interface(it, "Unknown") == null && Localisation.Interface(it, "Unknown") == null, "a miss (twice: cached)");
             Ok(Localisation.Interface(1, "Resolution") == null, "another language has none");
             said = Localisation.Choose("English");

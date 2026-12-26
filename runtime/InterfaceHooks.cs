@@ -205,35 +205,59 @@ public static class InterfaceHooks
         catch { return ""; }
     }
 
-    /// <summary>The mods' fonts, made once, put first in the fallbacks of each font asset the first time a text uses it.</summary>
+    /// <summary>The mods' fonts, put first in the fallbacks of each font asset the first time a text uses it. A file named
+    /// as one of the game's fonts ("Lora-Bold SDF.ttf") goes to that font only, before the others: letters the game's copy
+    /// of a typeface lacks, from the same typeface.</summary>
     static void Fonts(TMP_Text t)
     {
         var font = t.font;
         if (font == null || !_fontsSeen.Add(font.Pointer)) return;
+        FontsOf(font);
+        // the fonts it turns to for bold and italic
+        try
+        {
+            if (Localisation.FontFiles.Count == 0 || font.fontWeightTable is not { } pairs) return;
+            foreach (var pair in pairs)
+                foreach (var f in new[] { pair.regularTypeface, pair.italicTypeface })
+                    if (f != null && _fontsSeen.Add(f.Pointer)) FontsOf(f);
+        }
+        catch (Exception e) { Once("font weights", e); }
+    }
+
+    static void FontsOf(TMP_FontAsset font)
+    {
         if (_fontsSeen.Count <= 25) Describe(font);
         if (Localisation.FontFiles.Count == 0) return;
         if (!_fontsMade)
         {
             _fontsMade = true;
-            foreach (var path in Localisation.FontFiles)
-            {
-                try
-                {
-                    var fa = TMP_FontAsset.CreateFontAsset(path, 0, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
-                    if (fa == null) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be read; not used."); continue; }
-                    fa.name = "StoryKit " + Path.GetFileNameWithoutExtension(path);
-                    UnityEngine.Object.DontDestroyOnLoad(fa);
-                    _modFonts.Add(fa);
-                    Plugin.Log.Msg($"Translations: font {Path.GetFileName(path)} ready ({fa.faceInfo.familyName}).");
-                }
-                catch (Exception e) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be made: {e.Message}"); }
-            }
+            foreach (var path in Localisation.FontFiles.Where(p => !Localisation.ForOneFont(p)))
+                if (MakeFont(path) is { } fa) _modFonts.Add(fa);
         }
-        if (_modFonts.Count == 0 || _modFonts.Any(m => m.Pointer == font.Pointer)) return;
+        if (font.name.StartsWith(MadeName, StringComparison.Ordinal)) return;
+        var add = Localisation.FontFiles.Where(p => Localisation.ForOneFont(p) && string.Equals(Path.GetFileNameWithoutExtension(p), font.name, StringComparison.OrdinalIgnoreCase))
+            .Select(MakeFont).Where(f => f != null).Concat(_modFonts).ToList();
+        if (add.Count == 0) return;
         var table = font.fallbackFontAssetTable;
         if (table == null) { table = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>(); font.fallbackFontAssetTable = table; }
-        for (int i = _modFonts.Count - 1; i >= 0; i--) table.Insert(0, _modFonts[i]);
+        for (int i = add.Count - 1; i >= 0; i--) table.Insert(0, add[i]);
         if (_fontsSeen.Count <= 25) Plugin.Log.Msg($"Translations: the mods' fonts put first in the fallbacks of {font.name} (now {table.Count}).");
+    }
+
+    const string MadeName = "StoryKit ";
+
+    static TMP_FontAsset MakeFont(string path)
+    {
+        try
+        {
+            var fa = TMP_FontAsset.CreateFontAsset(path, 0, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
+            if (fa == null) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be read; not used."); return null; }
+            fa.name = MadeName + Path.GetFileNameWithoutExtension(path);
+            UnityEngine.Object.DontDestroyOnLoad(fa);
+            Plugin.Log.Msg($"Translations: font {Path.GetFileName(path)} ready ({fa.faceInfo.familyName}).");
+            return fa;
+        }
+        catch (Exception e) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be made: {e.Message}"); return null; }
     }
 
     /// <summary>For the log: a font asset the game draws with, and what it falls back to.</summary>

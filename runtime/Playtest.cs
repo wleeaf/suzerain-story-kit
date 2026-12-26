@@ -25,7 +25,7 @@ namespace ModKit.Runtime;
 /// "TurnSave_….json" (start from that save file, any campaign; for tools/run-headless.sh's test prefix, seeded with SEED_SAVES),
 /// "actions": [{"at": "turn 2" | "turn 2 step 3" | "after Fragment" | "enabled Fragment" | "endturn 2" | "war 1 2" | "deploy 1", "lua": "...",
 /// "enact": "Decree" (enacted at once, as a change would), "sign": "Decree" (the decree panel opened on it and its
-/// own button pressed, as the player does: its counsel message and conversation come first when its rule holds), "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name" | "place:Name" | "menu" | "menu:OnOptionsClick" (the escape menu, and its buttons pressed) | "connections" | "connections:Page" (the posts and who holds them to the transcript) | "tutorial:Name" | "tutorial:Name/2" (its third page),
+/// own button pressed, as the player does: its counsel message and conversation come first when its rule holds), "capture": ["19"], "lose": ["20"] (the enemy takes it), "order": ["12>13"], "fight": ["MyMod_Guard"], "show": "news" | "overview" | "overview:Military/0/Title" | "report:Name" | "decree:Name" | "codex:Name" | "graph:Name" | "journal" | "journal:text" | "reminder:Name" | "collection:Name" | "place:Name" | "bill:Name" | "decrees:Name" | "profile" | "country" | "summary" | "credits:StoryPack" | "menu" | "menu:OnOptionsClick" (the escape menu, and its buttons pressed) | "connections" | "connections:Page" (the posts and who holds them to the transcript) | "tutorial:Name" | "tutorial:Name/2" (its third page),
 /// "map": "world" | "main" (the camera on the world map or back on the nation's, as the HUD's button; photograph it
 /// with a "shot" in the next action), "talk": "Conversation" (play it again, with "prefer" in place of the run's), "probe": "label", "shot": "label", "key": "F9" (a key pressed and let go through the game's input system, as the keyboard does; a "shot" in the next action shows what it opened),
 /// "pan": "front" | "Tile" | true (the camera check: the war map camera moved with real keyboard and mouse input, see
@@ -237,6 +237,7 @@ public static class Playtest
         try
         {
             ScreenCapture.CaptureScreenshot(Path.Combine(_dir, "shots", $"{++_shot:D3}_{name}.png"), 1);
+            PlaytestText.Look(_dir, $"{_shot:D3}_{name}");
             // Where the camera is, for shots of the maps.
             var cam = Camera.main;
             if (cam != null && (PlaytestWar.OnWarMap() || name.Contains("place") || name.Contains("valley")))
@@ -1182,6 +1183,22 @@ public static class Playtest
                 };
                 // Back from the page to the menu, then the menu closed.
                 _shown = () => { try { p.OnHeaderBackClick(); } catch { } p.Hide(); }; break;
+            }
+            case "bill":
+            {
+                // A bill as it lies on the desk to be signed.
+                var d = EntityDataManager.BillsData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                var p = Find<BillPanel>(); p.Setup(d); p.Show(); _shown = () => p.Hide(); break;
+            }
+            case "profile": { var p = Find<CharacterDetailsPanel>(); p.Setup(); p.Show(); _shown = () => p.OnCloseButtonClick(); break; }
+            case "country": { var p = Find<CountryDetailsPanel>(); p.Setup(); p.Show(); _shown = () => p.OnCloseButtonClick(); break; }
+            case "summary": { var p = Find<SummaryPanel>(); p.Setup(); p.Show(); _shown = () => p.Hide(); break; }
+            case "credits": { var p = Find<CreditsPanel>(); p.Show(name); _shown = () => p.OnMainMenuClick(); break; }
+            case "decrees":
+            {
+                // The page of decrees signed once (Sordland's).
+                var d = EntityDataManager.OneTimeDecreesPanelData.ToArray().FirstOrDefault(x => x.NameInDatabase == name);
+                var p = Find<OneTimeDecreesPanel>(); p.Setup(d); p.Show(); _shown = () => p.Hide(); break;
             }
             case "menu":
             {

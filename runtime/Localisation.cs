@@ -76,6 +76,8 @@ public static class Localisation
 
     /// <summary>The loaded mods' fonts (fonts/*.ttf|otf), in mod order.</summary>
     public static readonly List<string> FontFiles = new();
+    /// <summary>A font file named as the game's font assets are ("Lora-Bold SDF.ttf") is for the one of that name.</summary>
+    public static bool ForOneFont(string path) => Path.GetFileNameWithoutExtension(path).EndsWith(" SDF", StringComparison.OrdinalIgnoreCase);
 
     public static void Clear()
     {
@@ -328,6 +330,8 @@ public static class Localisation
         var core = s > 0 || e < english.Length ? english[s..e] : english;
         if (!ReferenceEquals(core, english) && info.Ui.TryGetValue(core, out t)) return english[..s] + t + english[e..];
         if (info.UiByPrint.Count > 0 && info.UiByPrint.TryGetValue(Fingerprint.Text(core), out t)) return english[..s] + t + english[e..];
+        // The game puts a colon behind some labels itself ("Population" and ":").
+        if (core.Length > 1 && core[^1] == ':' && Lookup(info, core[..^1], 2) is { } label) return english[..s] + label + ":" + english[e..];
         if (depth > 1) return null;
         foreach (var p in info.Patterns)
         {

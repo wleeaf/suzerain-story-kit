@@ -37,6 +37,8 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
   the next movement goes on from its speed. A handshake made with it is ready to copy (`parts/hands`).
 - **Turkish capitals**: headings the game shows in capitals write a Turkish or Azerbaijani translation's `i` as `İ`
   ("EKONOMİ", not "EKONOMI"). Names that are the same in English stay as they are.
+- **Letters the game's fonts lack, in the same typeface**: a font file named as one of the game's fonts
+  (`fonts/Lora-Bold SDF.ttf`) fills in for that font only.
 - **Quieter music while a scene is open**: `scene.Music(0.25)`, as a part of how loud the player has it. It comes back when
   the scene ends.
 - **A check for things that go through each other** (`tests/SceneTest`): plays a mod's scene without the game and lists

@@ -214,6 +214,11 @@ fonts in `fonts/` (`.ttf` or `.otf`, with the font's licence next to it): the ki
 font lacks comes from the mod's font before the game's own fallbacks. Use a font whose licence lets you ship it
 (the SIL Open Font License does).
 
+Most of the game's own fonts have the letters of Western Europe only: `ğ ı ş İ` and others come from Noto Serif, which
+shows beside the game's typefaces. A font file named as one of the game's fonts (`fonts/Lora-Bold SDF.ttf`; the log
+names each font as it is first used) is used for that font only, before the others: the same typeface with the
+missing letters. A playtest's `texts.txt` lists the letters that came from another font, and texts that don't fit.
+
 `tools/convert-translation.py` turns a translation made by overwriting the game's files into such a mod (see
 [porting.md](porting.md#translations)).
 
