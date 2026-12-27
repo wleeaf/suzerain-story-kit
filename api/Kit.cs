@@ -34,7 +34,11 @@ internal sealed class Owner
     public readonly ModInfo Mod;
     public readonly ModLog Log;
     public int Errors;
-    public bool Disabled;
+    bool _failed;
+    /// <summary>Its code doesn't run: it failed too often (for the session), or the player switched the mod off.</summary>
+    public bool Disabled { get => _failed || Paused; set => _failed = value; }
+    /// <summary>The player switched the mod off (the main menu's Mods page); its code waits until it is on again.</summary>
+    public bool Paused;
     /// <summary>After this many exceptions the mod's code is switched off for the session.</summary>
     public const int MaxErrors = 5;
 

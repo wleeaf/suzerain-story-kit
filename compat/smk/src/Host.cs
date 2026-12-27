@@ -51,6 +51,8 @@ internal enum SmkLogLevel { Msg, Warning, Error }
 internal static class SmkHost
 {
     public static ISmkHost Current;
+    /// <summary>Whether the player switched a mod off (its assembly): SMK's events don't reach it then. Set by the runtime.</summary>
+    internal static Func<Assembly, bool> IsOff;
 
     static readonly Assembly Self = typeof(SmkHost).Assembly;
 

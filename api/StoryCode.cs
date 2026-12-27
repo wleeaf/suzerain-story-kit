@@ -34,6 +34,14 @@ public abstract class StoryCode
 
     /// <summary>Every frame, from the main menu on. Keep it light.</summary>
     public virtual void Update() { }
+
+    /// <summary>The player switched the mod off on the main menu's Mods page. From here on none of its code runs: no events, no
+    /// <see cref="Update"/>, no Harmony patches, no components of its own. Put back what else it changed in the game here.</summary>
+    public virtual void SwitchedOff() { }
+
+    /// <summary>The player switched the mod on again after <see cref="SwitchedOff"/>, in the same session. <see cref="Start"/> isn't
+    /// called again; what it subscribed to works again by itself.</summary>
+    public virtual void SwitchedOn() { }
 }
 
 /// <summary>A story mod, as its mod.json describes it.</summary>

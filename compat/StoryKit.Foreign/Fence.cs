@@ -17,7 +17,12 @@ public sealed class Fence
     /// <summary>The mod's assembly, whose Harmony patches go when it is switched off.</summary>
     public Assembly Assembly { get; }
     public int Errors { get; private set; }
-    public bool Off { get; private set; }
+    /// <summary>Nothing of the mod runs: it was switched off after errors, or by the player (<see cref="Paused"/>).</summary>
+    public bool Off => _off || Paused;
+    bool _off;
+    /// <summary>The player switched the mod off (the main menu's Mods page); it goes on where it was when on again. Its
+    /// Harmony patches are the runtime's to take off and put back (<see cref="PatchShelf"/>).</summary>
+    public bool Paused { get; internal set; }
     /// <summary>Why it was switched off.</summary>
     public string Reason { get; private set; }
     /// <summary>Raised once when the mod is switched off.</summary>
@@ -59,8 +64,8 @@ public sealed class Fence
 
     public void SwitchOff(string reason)
     {
-        if (Off) return;
-        Off = true;
+        if (_off) return;
+        _off = true;
         Reason = reason;
         int n = 0;
         try { n = ForeignHost.Unpatch(Assembly); } catch { }

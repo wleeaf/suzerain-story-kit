@@ -86,11 +86,14 @@ public static class LoadReport
                 .Select(g => (object)new { Id = g.Key, Name = g.Select(p => p.ModName).FirstOrDefault(n => n != null) ?? g.Key, Version = "", loaded = false,
                     needsKit = g.Select(p => p.NeedsKit).FirstOrDefault(n => n != null) }))
             .ToList();
+        var off = ModSwitch.All.Where(i => !i.Now).Select(i => i.Key).ToList();
         var doc = new
         {
             runtime = Plugin.Version,
             time = DateTime.Now.ToString("s", CultureInfo.InvariantCulture),
             mods = modList,
+            // Switched off by the player on the main menu's Mods page.
+            off,
             files = report,
             // MelonLoader mods and BepInEx plugins in StoryMods (docs/other-mods.md).
             otherMods = ForeignMods.Status.Select(f => new
@@ -104,6 +107,7 @@ public static class LoadReport
         var summary = MenuMarkerText.From(mods, m => !merges.Any(r => r.ModId == m.Id && r.ModLeftOut), problems, report.Count(r => Problems(r)));
         summary.ForeignRunning = doc.otherMods.Count(f => f.running);
         summary.ForeignNotRunning = doc.otherMods.Count - summary.ForeignRunning;
+        summary.Off = off.Count;
         Files.WriteAtomic(path, JsonSerializer.Serialize(doc, Files.JsonIndented));
         summary.State = MenuMarkerText.ReportState.Written;
         Last = summary;

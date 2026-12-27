@@ -51,6 +51,9 @@ public static class TextVersions
         return map;
     }
 
+    /// <summary>The database is read again with other mods: the records too.</summary>
+    internal static void Forget() { _byVariable = null; _builtFrom = -1; }
+
     static bool WrittenOnce(ConditionalInstructionData ci)
     {
         var rows = ci.ConditionalInstructionProperties?.ConditionalInstructions;

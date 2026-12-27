@@ -232,6 +232,8 @@ static class SelfTest
             var made = SmkCompile.Compile(Game(), m => m == a ? ("a", "Mod A") : ("b", "Mod B"));
             Ok(made.Single(c => c.MelonId == "a") is { Refused.Count: 0, Decisions: 1 }, "Mod A's, made twice (a field read again): one record, nothing to tell");
             var second = made.Single(c => c.MelonId == "b");
+            var without = SmkCompile.Compile(Game(), m => m == a ? ("a", "Mod A") : ("b", "Mod B"), null, x => x != a);
+            Ok(without.Count == 1 && without[0] is { MelonId: "b", Decisions: 1, Refused.Count: 0 }, "with Mod A switched off, Mod B's is the one");
             Ok(second.Decisions == 0 && second.Refused.Count == 1 && second.Refused[0].Contains("Dec_Same") && second.Refused[0].Contains("Mod A"), "Mod B is told: " + string.Join("; ", second.Refused));
             SmkHost.Reset();
         }

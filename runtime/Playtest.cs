@@ -18,6 +18,7 @@ namespace ModKit.Runtime;
 /// Optional: "play" (fragments to play like targets, without waiting for them), "fast" (finish every other conversation
 /// and narration without playing it), "picks" ({"Decision": "option text regex" or 1-based number}), "prefer" (regexes
 /// for conversation responses, tried in order), "scenes3d" (what to click in each 3D scene, see PlaytestScene3D), "watch" and "vars" (what the probes describe, see PlaytestProbe), and
+/// "switch": [["my-mod"], ["my-mod"]] (first switches mods on the menu's Mods page, a round at a time, by id),
 /// "menuOnly": true (photograph the main menu and stop), "prologue": true (a new campaign plays the story's prologue instead
 /// of skipping it; every prologue line is photographed, as at the end of the story), "stopAfter": "regex" (the run stops a
 /// few seconds after a line matching it is shown, photographed), "load": 4 (start from the newest save of the campaign "campaign" at the start of that turn, instead of a new campaign:
@@ -159,6 +160,9 @@ public static class Playtest
                 _deadline = 60f * (r.TryGetProperty("maxMinutes", out var m) ? m.GetSingle() : 15f);
                 _play = StrList(r, "play");
                 _fast = r.TryGetProperty("fast", out var fa) && fa.ValueKind == JsonValueKind.True;
+                _switch.Clear();
+                if (r.TryGetProperty("switch", out var sw) && sw.ValueKind == JsonValueKind.Array)
+                    foreach (var round in sw.EnumerateArray()) _switch.Add(round.EnumerateArray().Select(x => x.GetString()).ToArray());
                 _menuOnly = r.TryGetProperty("menuOnly", out var mo) && mo.ValueKind == JsonValueKind.True;
                 _prologue = r.TryGetProperty("prologue", out var pr) && pr.ValueKind == JsonValueKind.True;
                 if (r.TryGetProperty("stopAfter", out var sa) && sa.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(sa.GetString())) _stopAfter = sa.GetString();
@@ -375,12 +379,13 @@ public static class Playtest
             case 1:
             {
                 var menu = UnityEngine.Object.FindObjectOfType<MainMenuPanel>();
-                if (menu == null) { _stage = 0; _at = now + 2; return; }
+                if (menu == null) { if (_switchStep == 4) { _at = now + .25f; return; } _stage = 0; _at = now + 2; return; }
                 // The screenshot is written at the end of the frame: whatever starts the game in this frame would hide
                 // the menu (and the kit's line on it) first, so the next step goes on.
                 if (!_menuShot) { _menuShot = true; Shot("menu"); _at = now + 1; return; }
                 if (_menuOnly && !_modPage) { _modPage = true; bool on = ModOptions.Press(); Say("the menu's Mod Options: " + on); if (on) { _at = now + 1.5f; return; } }
                 if (_menuOnly && !_modShot) { _modShot = true; Shot("mod-options"); _at = now + 1; return; }
+                if (_switch.Count > 0) { SwitchRound(now, menu); return; }
                 if (_menuOnly) { Stop("the main menu (\"menuOnly\")"); return; }
                 if (_loadTurn > 0 || _loadFile != null) { LoadStart(now); return; }
                 menu.OnNewGameClick();
@@ -451,6 +456,25 @@ public static class Playtest
         }
         catch (Exception e) { return "? " + e.Message; }
         return names.Count == 0 ? "no panel showing" : string.Join(", ", names.Distinct());
+    }
+
+    /// <summary>"switch": rounds of mods switched on the Mods page, one round after the other, then the run goes on (with
+    /// "menuOnly" it stops). Each: the page opened, the switches clicked, the page left, the menu waited for and photographed.</summary>
+    static readonly List<string[]> _switch = new();
+    static int _switchStep, _switchRound;
+    static void SwitchRound(float now, MainMenuPanel menu)
+    {
+        switch (_switchStep)
+        {
+            case 0: Say($"Mods page, round {++_switchRound}: {ModOptions.Press()}; now {string.Join(", ", ModSwitch.All.Select(i => $"{i.Key} {(i.Now ? "on" : "off")}"))}"); _switchStep = 1; _at = now + 1.5f; return;
+            case 1: foreach (var id in _switch[0]) Say($"  {id} clicked: {ModOptions.Switch(id)}"); _switchStep = 2; _at = now + 1; return;
+            case 2: Shot("mods-" + _switchRound); _switchStep = 3; _at = now + 1; return;
+            case 3: menu.OnHeaderBackClick(); Say($"  left; {Memory.WorkingSetMB()} MB"); _switchStep = 4; _saveAt = now; _at = now + 1; return;
+            case 4:
+                if (ModSwitch.Clock != null || !menu.IsShowing()) { if (now - _saveAt > 90) Stop("the menu didn't come back after the mods were switched"); else _at = now + .25f; return; }
+                Say($"  the menu is back after {now - _saveAt:0.0} s; {Memory.WorkingSetMB()} MB; the kit's line: {MenuMarkerText.Make(Plugin.Version, LoadReport.Last).Replace("\n", " / ")}"); _switchStep = 5; _at = now + 4; return;
+            default: Shot("menu-" + _switchRound); _switch.RemoveAt(0); _switchStep = 0; _at = now + 1; return;
+        }
     }
 
     static void LoadStart(float now)

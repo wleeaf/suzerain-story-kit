@@ -318,6 +318,24 @@ static class SelfTest
         return _fail;
     }
 
+    /// <summary>The Mods page's choices, in StoryMods/.kit-settings.json beside the player's other settings.</summary>
+    static void Choices(string dir)
+    {
+        var file = Path.Combine(dir, ModChoices.FileName);
+        Ok(ModChoices.Load(dir).On("a") && !ModChoices.Load(dir).On("a", byItself: false), "nothing chosen: as the mod comes");
+        File.WriteAllText(file, """{"language": "Turkish", "mods": {"Zille-War": false, "odd": "x"}}""");
+        var c = ModChoices.Load(dir);
+        Ok(!c.On("zille-war") && c.On("odd") && c.On("new-mod"), "read, whatever the case; what isn't true or false doesn't count");
+        Ok(c.Choose("b", false) == null && c.Choose("off", true, byItself: false) == null, "kept");
+        var again = ModChoices.Load(dir); var text = File.ReadAllText(file);
+        Ok(!again.On("b") && again.On("off", byItself: false) && !again.On("zille-war") && text.Contains("\"Turkish\""), "for the next start too, with the other settings: " + text);
+        Ok(c.Choose("zille-war", true) == null && c.Choose("b", true) == null && c.Choose("off", false, byItself: false) == null && !File.ReadAllText(file).Contains("ille"), "back as it comes: not in the file any more: " + File.ReadAllText(file));
+        File.WriteAllText(file, "{ broken");
+        c = ModChoices.Load(dir);
+        Ok(c.On("a") && c.Choose("a", false) != null && !c.On("a") && File.ReadAllText(file) == "{ broken", "a broken file is left alone; the choice counts for the session");
+        File.Delete(file);
+    }
+
     static void Discovery()
     {
         Case("discovery: order, nesting, broken manifests, duplicates, BOM");
@@ -342,6 +360,8 @@ static class SelfTest
         var bom = Mod(sm, "bom", null, ("_Variables.json", """{"items": []}"""));
         File.WriteAllBytes(Path.Combine(bom, "mod.json"), Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("{\"id\": \"bom\", // a comment\n \"name\": \"Bom\", }")).ToArray());
         var problems = new List<ModProblem>();
+        Ok(StoryMod.Discover(sm, new List<ModProblem>(), withOff: true).Single(m => m.Id == "off") is { Enabled: false, HasData: true }, "for the Mods page, a mod off by its mod.json is found too");
+        Choices(sm);
         var mods = StoryMod.Discover(sm, problems);
         var ids = mods.Select(m => m.Id).ToList();
         Ok(string.Join(",", ids) == "a,a2,b,bom,noid", "mods sorted by folder, case-insensitively: " + string.Join(",", ids));
@@ -3629,6 +3649,10 @@ static class SelfTest
             Ok(MenuMarkerText.Make("0.1.0", S()) == "Suzerain Story Kit 0.1.0 · no story mods", "no mods: " + MenuMarkerText.Make("0.1.0", S()));
             var one = MenuMarkerText.Make("0.1.0", S(zw));
             Ok(one == "Suzerain Story Kit 0.1.0 · <noparse>The Zille War</noparse> <noparse>2.0.0</noparse>", "one mod, by name and version: " + one);
+            var off = S(zw); off.Off = 2;
+            Ok(MenuMarkerText.Make("0.1.0", off).EndsWith("2.0.0</noparse> · 2 off"), "mods switched off are counted: " + MenuMarkerText.Make("0.1.0", off));
+            var allOff = S(); allOff.Off = 1;
+            Ok(MenuMarkerText.Make("0.1.0", allOff) == "Suzerain Story Kit 0.1.0 · no story mods on · 1 off", "every mod off: " + MenuMarkerText.Make("0.1.0", allOff));
             var two = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("The Borrowed Crown", "", true)));
             Ok(two.EndsWith("· <noparse>The Borrowed Crown</noparse>") && !two.Contains('\n'), "two mods, a mod with no version: " + two);
             var three = MenuMarkerText.Make("0.1.0", S(zw, new MenuMarkerText.Mod("B", "1", true), new MenuMarkerText.Mod("C", "1", true)));

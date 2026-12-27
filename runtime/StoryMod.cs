@@ -24,6 +24,7 @@ public class StoryMod
     public int Format;
     /// <summary>mod.json's "api": the Story Kit API major version the mod's code is written for (1 when not given).</summary>
     public int Api = 1;
+    /// <summary>mod.json's "enabled" (true when not given): whether the mod is on until the player says otherwise (<see cref="ModChoices"/>).</summary>
     public bool Enabled = true;
     /// <summary>Game file name (without .json) → path of the mod's file for it.</summary>
     public Dictionary<string, string> DataFiles = new(StringComparer.Ordinal);
@@ -45,6 +46,10 @@ public class StoryMod
     public List<string> CodeSources = new();
     /// <summary>code/*.dll: libraries and prebuilt code the mod ships; full paths, in order.</summary>
     public List<string> CodeLibraries = new();
+
+    /// <summary>Whether the mod puts anything into the game's data (records, kit files, pictures, sounds, translations):
+    /// switching it on or off means reading the game's database again.</summary>
+    public bool HasData => DataFiles.Count + KitFiles.Count + Images.Count + GameImages.Count + Audio.Count + LangFiles.Count + LangImages.Count + Fonts.Count > 0;
 
     public const int SupportedFormat = 1;
     /// <summary>The folder of a mod's C# code.</summary>
@@ -69,7 +74,9 @@ public class StoryMod
     /// <paramref name="problems"/>; one bad folder never stops the others.</summary>
     /// <param name="kitVersion">The Story Kit's version (Plugin.Version): a mod whose "requiresKit" is newer is left out,
     /// with a problem that names the version it needs (<see cref="ModProblem.NeedsKit"/>). Null: not checked.</param>
-    public static List<StoryMod> Discover(string modsDir, List<ModProblem> problems, Action<string> info = null, string kitVersion = null)
+    /// <param name="withOff">Mods whose mod.json has "enabled": false are returned too (<see cref="Enabled"/> false), for the
+    /// Mods page, where the player can switch them on; else they are left out.</param>
+    public static List<StoryMod> Discover(string modsDir, List<ModProblem> problems, Action<string> info = null, string kitVersion = null, bool withOff = false)
     {
         var mods = new List<StoryMod>();
         string[] dirs;
@@ -116,7 +123,7 @@ public class StoryMod
                     RequiresKit = RequiresKitOf(r, out var badKit),
                     Api = r.TryGetProperty("api", out var ap) && ap.ValueKind == JsonValueKind.Number && ap.TryGetInt32(out var api) ? api : 1,
                 };
-                if (!m.Enabled) { info?.Invoke($"{m.Id}: disabled in mod.json, skipped."); continue; }
+                if (!m.Enabled && !withOff) { info?.Invoke($"{m.Id}: disabled in mod.json, skipped."); continue; }
                 // A requiresKit that isn't a version: the mod loads as one without the field would (a typo shouldn't
                 // lock a mod out), and the load report says so, so the author sees it.
                 if (badKit != null)

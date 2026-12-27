@@ -28,20 +28,26 @@ static class ForeignMods
     static ForeignRetarget _retarget;
     static string _stamp, _cache;
     static bool _started, _lateStarted;
+    /// <summary>Every MelonLoader mod and BepInEx plugin found that this game can run, those switched off too.</summary>
+    static readonly List<ForeignFile> Found = new();
+    internal static IReadOnlyList<ForeignFile> All => Found;
+    /// <summary>The mods the player switched off, by the file they put in StoryMods.</summary>
+    static readonly HashSet<string> Off = new(StringComparer.OrdinalIgnoreCase);
     static IKitLog Log => Plugin.Log;
 
     /// <summary>Foreign mods are running (the API bridges and hooks are on for them).</summary>
     internal static bool Any => Modules.Count > 0;
 
     /// <summary>For the load report and the main menu: every MelonLoader mod and BepInEx plugin found.</summary>
-    internal static IEnumerable<ForeignStatus> Status => Loaders.SelectMany(l => l.Status)
+    internal static IEnumerable<ForeignStatus> Status => Loaders.SelectMany(l => l.Status).Where(s => !Off.Any(f => ForeignScan.Rel(Plugin.ModsDir, f) == s.File || Path.GetFileName(f) == s.File))
         .Concat(Skipped.Select(s => new ForeignStatus(Path.GetFileNameWithoutExtension(s.file), "", "", "", ForeignScan.Rel(Plugin.ModsDir, s.file)) { Problem = s.why }));
 
     internal static IReadOnlyList<string> MissingFor(string display) => MissingOf.TryGetValue(display, out var l) ? l : Array.Empty<string>();
 
     /// <summary>From Plugin.Initialize: the first scene is up, which is when MelonLoader starts its mods
     /// (OnInitializeMelon); BepInEx's IL2CPP chainloader starts plugins about then too.</summary>
-    public static void Begin()
+    /// <param name="on">Whether the player has a mod switched on; the others are found, not loaded.</param>
+    public static void Begin(Func<ForeignFile, bool> on)
     {
         var game = Plugin.Host.GameRoot;
         WarnAboutRealLoaders(game);
@@ -131,7 +137,20 @@ static class ForeignMods
         // The libraries mods need: prepared now, loaded when first asked for.
         foreach (var lib in LibraryFiles.Values) Libraries[lib.Name] = Prepare(lib, out _);
 
-        foreach (var f in mods)
+        Found.AddRange(mods);
+        foreach (var f in mods.Where(f => !on(f))) Off.Add(f.Path);
+        LoadModules(mods.Where(on));
+
+        sw.Stop(); // the kit's own hooks go on between Begin and Start: not counted
+        _sw = sw;
+    }
+
+    /// <summary>Loads mods' assemblies (retargeted when needed), with the stand-ins they refer to; <see cref="StartModules"/>
+    /// starts them. Returns the new modules in the order they start.</summary>
+    static List<ForeignModule> LoadModules(IEnumerable<ForeignFile> files)
+    {
+        var fresh = new List<ForeignModule>();
+        foreach (var f in files)
         {
             var rel = ForeignScan.Rel(Plugin.ModsDir, f.Path);
             var path = Prepare(f, out var missing);
@@ -141,7 +160,7 @@ static class ForeignMods
             catch (Exception e) { Skip(f.Path, $"it couldn't be loaded: {e.Message}"); continue; }
             var m = new ForeignModule { Original = f.Path, Loaded = path, Root = f.Root, Kind = f.Kind, Assembly = asm, Missing = missing };
             ForeignHost.Register(m);
-            Modules.Add(m);
+            fresh.Add(m);
             if (missing.Count > 0)
             {
                 MissingOf[m.Display] = missing;
@@ -150,16 +169,16 @@ static class ForeignMods
         }
         _retarget?.Dispose();
         _retarget = null;
-        if (Modules.Count == 0) return;
+        if (fresh.Count == 0) return fresh;
 
         // The API bridges, for compat code that uses the Story Kit (a SuzerainModdingKit stand-in).
         try { CodeMods.WireApi(); } catch (Exception e) { Log.Error("Other loaders' mods: the Story Kit API: " + e.Message); }
-        foreach (var m in Modules) CodeMods.Adopt(m.Assembly, m.Display, Path.GetFileNameWithoutExtension(m.Original), "", m.Root);
+        foreach (var m in fresh) CodeMods.Adopt(m.Assembly, m.Display, Path.GetFileNameWithoutExtension(m.Original), "", m.Root);
 
         // A stand-in in compat that the mods refer to and that is itself a mod (a SuzerainModdingKit stand-in) runs first.
-        foreach (var name in Modules.SelectMany(m => m.Assembly.GetReferencedAssemblies()).Select(n => n.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        foreach (var name in fresh.SelectMany(m => m.Assembly.GetReferencedAssemblies()).Select(n => n.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
         {
-            if (!Compat.TryGetValue(name, out var path)) continue;
+            if (!Compat.TryGetValue(name, out var path) || Modules.Any(m => m.Loaded == path)) continue;
             var kind = ForeignWorld.Classify(path);
             if (kind is not ("melonloader" or "bepinex")) continue;
             try
@@ -167,15 +186,60 @@ static class ForeignMods
                 var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
                 var m = new ForeignModule { Original = path, Loaded = path, Root = Plugin.ModsDir, Kind = kind, Assembly = asm };
                 ForeignHost.Register(m);
-                Modules.Insert(0, m);
+                fresh.Insert(0, m);
                 CodeMods.Adopt(asm, name, name, asm.GetName().Version?.ToString(3) ?? "", Plugin.ModsDir);
                 Log.Msg($"{name} (the Story Kit's stand-in) runs for the mods that use it.");
             }
             catch (Exception e) { Log.Error($"{name} (the Story Kit's stand-in) couldn't be loaded: {e.Message}"); }
         }
 
-        sw.Stop(); // the kit's own hooks go on between Begin and Start: not counted
-        _sw = sw;
+        Modules.AddRange(fresh);
+        return fresh;
+    }
+
+    // ---- Switched off and on by the player (ModSwitch) ----
+
+    internal static ForeignModule ModuleOf(ForeignFile f) => Modules.Find(m => m.Original == f.Path);
+    internal static bool IsPaused(Assembly a) => ForeignHost.FenceOf(a)?.Paused == true;
+
+    /// <summary>Whether what the mod registers is merged as data (a Suzerain Modding Kit mod), so switching it means
+    /// reading the database again.</summary>
+    internal static bool HasData(ForeignFile f)
+    {
+        try { return ModuleOf(f) is { } m ? SmkBridge.IsSmk(m.Assembly) : ForeignWorld.References(f.Path).Contains("SuzerainModdingKit"); }
+        catch { return true; }
+    }
+
+    /// <summary>Nothing of the mod runs until it is switched on again: no callbacks, coroutines, Harmony patches or
+    /// components, and no Story Kit events.</summary>
+    internal static void SwitchOff(ForeignFile f)
+    {
+        if (!Off.Add(f.Path) || ModuleOf(f) is not { } m) return;
+        int patches = PatchShelf.Take(m.Assembly), components = ModComponents.Stop(m.Assembly);
+        if (ForeignHost.FenceOf(m.Assembly) is { } fence) fence.Paused = true;
+        CodeMods.Pause(m.Assembly, true);
+        Log.Msg($"{m.Name ?? f.Name} is off ({patches} Harmony patch(es) and {components} component(s) with it).");
+    }
+
+    /// <summary>The mod goes on where it was, or is loaded and started now, as its loader would.</summary>
+    internal static void SwitchOn(ForeignFile f)
+    {
+        if (!Off.Remove(f.Path)) return;
+        if (ModuleOf(f) is { } m)
+        {
+            var problems = new List<string>();
+            int patches = PatchShelf.PutBack(m.Assembly, problems);
+            ModComponents.Go(m.Assembly);
+            if (ForeignHost.FenceOf(m.Assembly) is { } fence) fence.Paused = false;
+            CodeMods.Pause(m.Assembly, false);
+            foreach (var why in problems) Log.Warning($"{m.Name ?? f.Name}: a Harmony patch of it couldn't be put back: {why}");
+            Log.Msg($"{m.Name ?? f.Name} is on again ({patches} Harmony patch(es) put back).");
+            return;
+        }
+        SmkBridge.Register();
+        var fresh = LoadModules(new[] { f });
+        Plugin.PatchCodeHooks();
+        StartModules(fresh);
     }
 
     static bool _patchesGuarded;
@@ -193,6 +257,7 @@ static class ForeignMods
     }
 
     static System.Diagnostics.Stopwatch _sw;
+    static readonly Dictionary<string, IForeignLoader> _loaderOf = new();
 
     /// <summary>The loaders have started their mods: every OnInitializeMelon and BepInEx Load has run.</summary>
     internal static bool Started => _started;
@@ -211,34 +276,47 @@ static class ForeignMods
     public static void Start()
     {
         if (Modules.Count == 0 || _started) return;
-        var sw = _sw ?? new System.Diagnostics.Stopwatch();
+        StartModules(Modules);
+    }
+
+    /// <summary>The loaders start these modules: all of them when the game starts, one that the player switches on later.</summary>
+    static void StartModules(List<ForeignModule> modules)
+    {
+        if (modules.Count == 0) return;
+        bool first = !_started;
+        var sw = first ? null : new System.Diagnostics.Stopwatch();
+        sw ??= _sw ?? new System.Diagnostics.Stopwatch();
         sw.Start();
         // The game side, then the loaders: BepInEx's chainloader first (it starts before MelonLoader's mods would
         // initialise in a real install), then MelonLoader.
-        ForeignUnity.Install();
+        if (first) ForeignUnity.Install();
+        var lateLoaders = new List<IForeignLoader>();
         foreach (var kind in new[] { "bepinex", "melonloader" })
         {
-            var mine = Modules.Where(m => m.Kind == kind).ToList();
+            var mine = modules.Where(m => m.Kind == kind).ToList();
             if (mine.Count == 0) continue;
-            var loader = MakeLoader(kind);
+            bool made = _loaderOf.TryGetValue(kind, out var loader);
+            if (!made) loader = MakeLoader(kind);
             if (loader == null)
             {
                 foreach (var m in mine) Skip(m.Original, $"the Story Kit's {kind} stand-in is missing from KitLoader/Mods/libs/compat; reinstall the Story Kit");
                 continue;
             }
-            Loaders.Add(loader);
+            if (!made) { _loaderOf[kind] = loader; Loaders.Add(loader); if (_lateStarted) lateLoaders.Add(loader); }
             try { loader.Start(mine); }
             catch (Exception e) { Log.Error($"{loader.Name} failed to start its mods: {e}"); }
         }
         _started = true;
-        foreach (var m in Modules)
+        // A loader first needed now: its mods' late start is due as well.
+        foreach (var l in lateLoaders) Call(l, "late start", l.LateStart);
+        foreach (var m in modules)
         {
             var fence = ForeignHost.FenceOf(m.Assembly);
             var asm = m.Assembly;
             if (fence != null) fence.SwitchedOff += _ => CodeMods.Disown(asm);
         }
         CodeHooks.Active = true;
-        ForeignUnity.FirstScene();
+        if (first) ForeignUnity.FirstScene();
         var running = Status.Count(s => s.Problem == null);
         Log.Msg($"Other loaders' mods: {running} running, {Status.Count() - running} not ({sw.ElapsedMilliseconds} ms): {string.Join(", ", Status.Select(s => $"{s.Name} {s.Version}{(s.Problem == null ? "" : " (not running)")}"))}");
     }

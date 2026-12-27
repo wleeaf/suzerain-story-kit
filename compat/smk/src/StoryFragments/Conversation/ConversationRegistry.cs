@@ -43,6 +43,12 @@ public static class ConversationRegistry
         IsRegistrationClosed = true;
     }
 
+    /// <summary>A mod the player switches on during the session registers before the next merge.</summary>
+    internal static void OpenRegistration()
+    {
+        IsRegistrationClosed = false;
+    }
+
     /// <summary>The mod that registered each injection.</summary>
     internal static readonly Dictionary<ConversationInjection, System.Reflection.Assembly> Owners = new(ReferenceEqualityComparer.Instance);
 

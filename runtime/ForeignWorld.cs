@@ -256,6 +256,15 @@ sealed class ForeignWorld
         catch { return "unreadable"; }
     }
 
+    /// <summary>The assemblies a DLL refers to, without loading it.</summary>
+    public static List<string> References(string path)
+    {
+        using var fs = File.OpenRead(path);
+        using var pe = new PEReader(fs);
+        var md = pe.GetMetadataReader();
+        return md.AssemblyReferences.Select(h => md.GetString(md.GetAssemblyReference(h).Name)).ToList();
+    }
+
     /// <summary>The module version ID, to tell builds apart.</summary>
     public static string Mvid(string path)
     {

@@ -13,6 +13,7 @@
     <Compile Include="../../runtime/JsonMerge.cs" />
     <Compile Include="../../runtime/GameFlowOps.cs" />
     <Compile Include="../../runtime/StoryMod.cs" />
+    <Compile Include="../../runtime/ModChoices.cs" />
     <Compile Include="../../runtime/DatabaseMerger.cs" />
     <Compile Include="../../runtime/FlowData.cs" />
     <Compile Include="../../runtime/DialogueIndex.cs" />

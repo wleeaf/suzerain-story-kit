@@ -84,8 +84,17 @@ features it uses, such as 0.5.0 for translations).
 |---|---|
 | `Start()` | Once, when the game's database (with every mod's data) is loaded. Subscribe to events here. |
 | `Update()` | Every frame from the main menu on. Keep it light. |
+| `SwitchedOff()` | The player switched the mod off on the main menu's Mods page (Story Kit 0.8.0). See below. |
+| `SwitchedOn()` | The player switched it on again in the same session. `Start` isn't called a second time. |
 | `Mod` | `Id`, `Name`, `Version`, `Folder`, `File("data/notes.txt")` |
 | `Log` (a `ModLog`) | `Info`, `Warn`, `Error`: lines in `KitLoader.log`, marked with the mod's id. Safe from any thread (a background task, a timer, a network callback). |
+
+The player can switch any mod off and on in the main menu. While yours is off the kit calls none of its code: events,
+`Update` and the functions it gave the game's scripts wait, its Harmony patches are taken off the game's methods, and
+components of its own classes are disabled. All of it goes on where it was when the mod is switched on again. Use
+`SwitchedOff` to undo what stays behind by itself: something you added to the screen, a value you changed in the game's
+own objects, a timer or thread of your own. `SwitchedOn` is the place to do it again. A mod that is off when the game
+starts isn't loaded at all; it gets `Start` when the player switches it on.
 
 ### Story: where the player is, and what happens
 
@@ -154,7 +163,7 @@ editor's rules should see too, declare a variable in the editor and use `Vars`.
 | `Settings.Changed += key => …` | The player changed one of your settings in the menu. Ask for it again to have its new value. |
 | `Settings.Set("key", value)` | Changes one (a counter, a remembered choice). The file is written a moment after the last change and when the game closes, so it may change every frame. |
 
-The player changes them in the game: **Mod Options**, under Options in the main menu and in the pause menu, lists every
+The player changes them in the game: the **Mods** page of the main menu and **Mod Options** in the pause menu list every
 setting your code asked for with a label, under your mod's name, and a change counts at once. So ask for all of them in
 `Start` (a setting first asked for in the middle of a story isn't on the page before that), give each a short label, and
 don't keep the answer in a field: call `Settings` again when you need it, or listen to `Settings.Changed`. A setting

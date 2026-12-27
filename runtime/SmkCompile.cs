@@ -55,8 +55,11 @@ public static class SmkCompile
 
     /// <summary>Compiles everything registered so far. <paramref name="melonOf"/> names the mod behind an assembly (id for
     /// files, name for people); a null assembly (not known) is "unknown".</summary>
-    public static List<SmkCompiled> Compile(IDatabaseTexts db, Func<Assembly, (string id, string name)> melonOf, Action<string> log = null)
+    public static List<SmkCompiled> Compile(IDatabaseTexts db, Func<Assembly, (string id, string name)> melonOf, Action<string> log = null, Func<Assembly, bool> on = null)
     {
+        // on: the mods that are switched on (null: all); what the others registered is left out.
+        bool On(Assembly a) => a == null || on == null || on(a);
+        MissingConversations.Clear();
         var byMelon = new Dictionary<string, SmkCompiled>(StringComparer.Ordinal);
         SmkCompiled For(Assembly a)
         {
@@ -67,7 +70,7 @@ public static class SmkCompile
 
         // ---- Story fragments and reports ----
         List<(Assembly owner, object fragment)> constructed;
-        lock (SmkHost.Constructed) constructed = SmkHost.Constructed.ToList();
+        lock (SmkHost.Constructed) constructed = SmkHost.Constructed.Where(x => On(x.owner)).ToList();
         var records = new Dictionary<string, Dictionary<string, JsonArray>>(StringComparer.Ordinal);
         var seen = new Dictionary<string, SmkCompiled>(StringComparer.Ordinal);
         foreach (var (owner, f) in constructed)
@@ -95,8 +98,8 @@ public static class SmkCompile
         }
 
         // ---- Custom conversations and conversation injections ----
-        var injections = ConversationRegistry.Injections.ToList();
-        var customs = SmkHost.RegisteredConversations.ToList();
+        var injections = ConversationRegistry.Injections.Where(i => !ConversationRegistry.Owners.TryGetValue(i, out var o) || On(o)).ToList();
+        var customs = SmkHost.RegisteredConversations.Where(x => On(x.owner)).ToList();
         var fragments = constructed.Select(x => x.fragment).OfType<CustomConversationFragment>().ToList();
         if (injections.Count > 0 || customs.Count > 0 || fragments.Count > 0)
         {

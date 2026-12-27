@@ -33,7 +33,10 @@ StoryMods/SomeMod/BepInEx/plugins/SomeMod/SomeMod.dll                         a 
 Libraries that come with a mod (DiscordRPC.dll, Newtonsoft.Json.dll, a `UserLibs` folder, native DLLs) stay where the
 mod put them. Story mods (folders with a `mod.json`) are not searched for these.
 
-To switch such a mod off, move it out of `StoryMods`.
+To switch such a mod off, clear its check box on the main menu's **Mods** page (Story Kit 0.8.0), or move it out of
+`StoryMods`. While it is off none of its callbacks, coroutines, Harmony patches or components run. What it already
+changed in the game's own objects stays until the game's next start, as its loader has no way to undo that; a mod that is
+off when the game starts isn't loaded.
 
 ## What runs
 

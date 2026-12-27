@@ -19,6 +19,12 @@ StoryMods/<mod>/
   fonts/*.ttf|otf          fonts for a translation whose letters the game's fonts lack (see Translations)
 ```
 
+The player switches mods on and off on the main menu's **Mods** page (Story Kit 0.8.0). The choices are in
+`StoryMods/.kit-settings.json`, by the mod's id: `{"mods": {"my-mod": false}}`; a MelonLoader or BepInEx mod goes by its
+DLL's name, `"dll:SomeMod"`. A mod without a choice there is on, or off when its `mod.json` says `"enabled": false`.
+Leaving the page loads the main menu again, and the game's database with the mods that are on when a mod with data was
+switched.
+
 `<File>` is a game database file name: `FlowDialogueFragmentData`, `ConversationData`, `_Variables`, ... Each item is
 matched to a game item by key: variables and enums by `name`, flow nodes by `Id`, story packs by `NameInDatabase`,
 everything else by `Id` or `NameInDatabase`. A matching item replaces the game's, a new one is added. A new item may

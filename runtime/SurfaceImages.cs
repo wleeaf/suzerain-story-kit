@@ -15,12 +15,11 @@ static class SurfaceImages
     static IntPtr _load;
     static bool _installed;
 
-    /// <summary>Put in after the merge, once, and only when a mod replaces game pictures.</summary>
+    /// <summary>After each merge; the hooks go in once, and only when a mod replaces game pictures.</summary>
     public static void Install()
     {
-        if (_installed || !Kit.AnyGameImages) return;
-        _installed = true;
-        Plugin.PatchSurfaces();
+        if (!Kit.AnyGameImages) return;
+        if (!_installed) { _installed = true; Plugin.PatchSurfaces(); }
         Dress();
     }
 

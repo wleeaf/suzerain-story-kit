@@ -86,6 +86,8 @@ namespace BepInEx.Unity.IL2CPP
         public void Start(IReadOnlyList<ForeignModule> modules)
         {
             KeyboardShortcut.RegisterConverter();
+            // Called again for a plugin the player switches on later: what runs already counts as installed.
+            bool first = IL2CPPChainloader.Instance == null;
             var chain = IL2CPPChainloader.Instance ??= new IL2CPPChainloader();
 
             var found = new List<(PluginInfo info, ForeignModule module, Type type, ForeignStatus status)>();
@@ -121,6 +123,7 @@ namespace BepInEx.Unity.IL2CPP
             var usable = new List<(PluginInfo info, ForeignModule module, Type type, ForeignStatus status)>();
             foreach (var p in found)
             {
+                if (chain.Plugins.ContainsKey(p.info.Metadata.GUID)) { Skip(p.status, $"another copy of {p.info.Metadata.GUID} is running already"); continue; }
                 var procs = p.info.Processes.ToList();
                 if (procs.Count > 0 && !procs.Any(x => string.Equals(Bare(x.ProcessName), ForeignHost.ProcessName, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -152,7 +155,7 @@ namespace BepInEx.Unity.IL2CPP
                     bool hard = (d.Flags & BepInDependency.DependencyFlags.HardDependency) != 0;
                     if (!byGuid.TryGetValue(d.DependencyGUID, out var dep))
                     {
-                        if (hard && !IsProvided(d.DependencyGUID)) { why = $"it needs {d.DependencyGUID}, which isn't installed"; break; }
+                        if (hard && !IsProvided(d.DependencyGUID) && !chain.Plugins.ContainsKey(d.DependencyGUID)) { why = $"it needs {d.DependencyGUID}, which isn't installed"; break; }
                         continue;
                     }
                     if (d.VersionRange != null && dep.info.Metadata.Version != null && !d.VersionRange.IsSatisfied(dep.info.Metadata.Version))
@@ -160,7 +163,7 @@ namespace BepInEx.Unity.IL2CPP
                         if (hard) { why = $"it needs {d.DependencyGUID} {d.VersionRange}, and {dep.info.Metadata.Version} is installed"; break; }
                     }
                 }
-                var clash = p.info.Incompatibilities.FirstOrDefault(i => byGuid.ContainsKey(i.IncompatibilityGUID));
+                var clash = p.info.Incompatibilities.FirstOrDefault(i => byGuid.ContainsKey(i.IncompatibilityGUID) || chain.Plugins.ContainsKey(i.IncompatibilityGUID));
                 if (why == null && clash != null) why = $"it doesn't work alongside {clash.IncompatibilityGUID}";
                 if (why != null)
                 {
@@ -219,7 +222,7 @@ namespace BepInEx.Unity.IL2CPP
                 Log.Msg($"Loaded plugin {p.info.Metadata.Name} {p.info.Metadata.Version} ({p.status.File}).");
                 try { chain.Loaded(p.info); } catch { }
             }
-            try { chain.Done(); } catch { }
+            if (first) try { chain.Done(); } catch { }
             if (found.Count > 0) Log.Msg($"{order.Count(x => x.status.Problem == null)} of {found.Count} BepInEx plugin(s) running.");
         }
 

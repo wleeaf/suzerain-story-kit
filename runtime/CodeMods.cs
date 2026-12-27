@@ -20,39 +20,89 @@ static class CodeMods
         public readonly List<Assembly> Assemblies = new();
         public readonly List<StoryCode> Codes = new();
         public readonly List<StoryCode> Updating = new();
+        /// <summary>Being compiled; null for a mod without source.</summary>
+        public Task Building;
+        /// <summary>Loaded and started (or tried).</summary>
+        public bool Started;
+        /// <summary>The player switched the mod off (ModSwitch).</summary>
+        public bool Off;
     }
 
     static readonly List<Entry> Entries = new();
-    static Task _building;
     static CodeLibraries _libraries;
-    static bool _started;
 
     /// <summary>Mods with code (for the save slots the merge declares).</summary>
     internal static IEnumerable<StoryMod> WithCode => Entries.Select(e => e.Mod);
 
-    /// <summary>From Plugin.Initialize: starts compiling the mods' code on a background thread.</summary>
-    public static void Begin(List<StoryMod> mods)
+    static bool HasCode(StoryMod m) => m.CodeSources.Count > 0 || m.CodeLibraries.Count > 0;
+
+    /// <summary>From Plugin.Initialize, and for a mod the player switches on later: starts compiling the mods' code on a
+    /// background thread.</summary>
+    public static void Begin(IEnumerable<StoryMod> mods)
     {
-        foreach (var m in mods.Where(m => m.CodeSources.Count > 0 || m.CodeLibraries.Count > 0))
-            Entries.Add(new Entry { Mod = m });
-        if (Entries.Count == 0) return;
-        WireApi();
-        ForeignMods.GuardPatches();
+        var fresh = mods.Where(HasCode).Select(m => new Entry { Mod = m }).ToList();
+        if (fresh.Count == 0) return;
+        if (Entries.Count == 0)
+        {
+            WireApi();
+            ForeignMods.GuardPatches();
+            AssemblyLoadContext.Default.Resolving += ResolveFromCode;
+        }
+        Entries.AddRange(fresh);
         _libraries = new CodeLibraries(Entries.SelectMany(e => e.Mod.CodeLibraries));
-        AssemblyLoadContext.Default.Resolving += ResolveFromCode;
         var refs = References();
         var stamp = Stamp();
         var cache = Path.Combine(Plugin.ModsDir, ".code");
-        _building = Task.Run(() =>
+        var building = Task.Run(() =>
         {
-            foreach (var e in Entries)
+            foreach (var e in fresh)
             {
                 if (e.Mod.CodeSources.Count == 0) continue;
                 try { e.Build = CodeCompiler.Build(e.Mod.Id, e.Mod.Dir, e.Mod.CodeSources, e.Mod.CodeLibraries, refs, cache, stamp); }
                 catch (Exception x) { e.Build = new CodeCompiler.Result { Ok = false, Errors = { "the compiler failed: " + x.Message } }; }
             }
         });
+        foreach (var e in fresh) e.Building = building;
     }
+
+    /// <summary>The player switched a mod off: its code hears it, then nothing of it runs (events, Update, functions for
+    /// the story's scripts, Harmony patches, components) until <see cref="SwitchOn"/>.</summary>
+    internal static void SwitchOff(StoryMod m)
+    {
+        var e = Entries.Find(x => x.Mod == m);
+        if (e == null || e.Off) return;
+        e.Off = true;
+        if (e.Owner == null) return;
+        foreach (var c in e.Codes) StoryKit.KitCore.Guard(e.Owner, $"{c.GetType().Name}.SwitchedOff", c.SwitchedOff);
+        int patches = 0, components = 0;
+        foreach (var asm in Own(e)) { patches += StoryKit.Foreign.PatchShelf.Take(asm); components += ModComponents.Stop(asm); }
+        e.Owner.Paused = true;
+        Plugin.Log.Msg($"{m.Id}: its code is off ({patches} Harmony patch(es) and {components} component(s) with it).");
+    }
+
+    /// <summary>The player switched a mod on: its code goes on where it was, or is compiled now and started once the game's
+    /// scene is loaded again (<see cref="Start"/>).</summary>
+    internal static void SwitchOn(StoryMod m)
+    {
+        var e = Entries.Find(x => x.Mod == m);
+        if (e == null) { Begin(new[] { m }); return; }
+        if (!e.Off) return;
+        e.Off = false;
+        if (e.Owner == null) return;   // never started: Start does it
+        var problems = new List<string>();
+        int patches = 0;
+        foreach (var asm in Own(e)) { patches += StoryKit.Foreign.PatchShelf.PutBack(asm, problems); ModComponents.Go(asm); }
+        e.Owner.Paused = false;
+        foreach (var why in problems) Plugin.Log.Warning($"{m.Id}: a Harmony patch of it couldn't be put back: {why}");
+        foreach (var c in e.Codes) StoryKit.KitCore.Guard(e.Owner, $"{c.GetType().Name}.SwitchedOn", c.SwitchedOn);
+        Plugin.Log.Msg($"{m.Id}: its code is on again ({patches} Harmony patch(es) put back).");
+    }
+
+    /// <summary>The mod's assemblies, without a library it shares with another mod that loaded it first.</summary>
+    static IEnumerable<Assembly> Own(Entry e) => e.Assemblies.Where(a => StoryKit.KitCore.Owners.TryGetValue(a, out var o) && o == e.Owner);
+
+    /// <summary>The mod's code needs its saved-data variable declared, and the database as it is doesn't have it.</summary>
+    internal static bool NeedsSlot(StoryMod m) => HasCode(m) && !GameBridge.Declared(GameBridge.SlotOf(m.Id));
 
     static bool _wired;
 
@@ -103,6 +153,12 @@ static class CodeMods
         Foreign[owner] = asm;
     }
 
+    /// <summary>The player switched another loader's mod off or on: its Story Kit API handlers with it.</summary>
+    internal static void Pause(Assembly asm, bool off)
+    {
+        if (asm != null && StoryKit.KitCore.Owners.TryGetValue(asm, out var o) && Foreign.ContainsKey(o)) o.Paused = off;
+    }
+
     /// <summary>A foreign mod's fence switched it off: its API handlers stop too.</summary>
     internal static void Disown(Assembly asm)
     {
@@ -136,29 +192,30 @@ static class CodeMods
     static Assembly ResolveFromCode(AssemblyLoadContext ctx, AssemblyName name) =>
         _libraries.FileOf(name.Name) is { } lib ? ctx.LoadFromAssemblyPath(lib) : null;
 
-    /// <summary>From the database's load (before the load report): waits for the compiler, loads each mod's code and
-    /// calls its Start.</summary>
+    /// <summary>From the database's load (before the load report): waits for the compiler, loads the code of each mod that
+    /// hasn't started yet and calls its Start.</summary>
     public static void Start()
     {
-        if (_started || Entries.Count == 0) return;
-        _started = true;
+        var waiting = Entries.Where(e => !e.Started && !e.Off).ToList();
+        if (waiting.Count == 0) return;
         try
         {
             // In short waits, each a sign that it is the kit that waits, not a mod for its own async code (MainThread).
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            while (_building != null && !_building.Wait(MainThread.StuckMs / 4) && sw.Elapsed < TimeSpan.FromMinutes(3)) MainThread.Beat();
-            if (_building is { IsCompleted: false })
+            var building = Task.WhenAll(waiting.Select(e => e.Building ?? Task.CompletedTask));
+            while (!building.Wait(MainThread.StuckMs / 4) && sw.Elapsed < TimeSpan.FromMinutes(3)) MainThread.Beat();
+            if (!building.IsCompleted)
                 Plugin.Log.Error("Story code: compiling the mods' code took over 3 minutes; mods whose code isn't ready run without it.");
         }
         catch (Exception e) { Plugin.Log.Error("Story code: " + e.Message); }
-        foreach (var e in Entries) Load(e);
+        foreach (var e in waiting) { e.Started = true; Load(e); }
         // The settings the mods asked for in Start, written once for all of them.
         try { Settings.FlushAll(); } catch (Exception x) { Plugin.Log.Warning("Story code: settings: " + x.Message); }
-        HooksFor(Entries.Count > 0);
+        CodeHooks.Active = true;
         // The saved-data variables the merge declared: the game keeps only declared variables in its saves.
         try
         {
-            var missing = Entries.Where(e => e.Owner != null && !e.Owner.Disabled).Select(e => GameBridge.SlotOf(e.Mod.Id)).Where(n => !GameBridge.Declared(n)).ToList();
+            var missing = waiting.Where(e => e.Owner != null && !e.Owner.Disabled).Select(e => GameBridge.SlotOf(e.Mod.Id)).Where(n => !GameBridge.Declared(n)).ToList();
             if (missing.Count > 0) Plugin.Log.Error($"Story code: the game didn't take the saved-data variable(s) {string.Join(", ", missing)}; saved data lasts only until the game closes.");
         }
         catch (Exception x) { Plugin.Log.Warning("Story code: saved data check: " + x.Message); }
@@ -255,7 +312,7 @@ static class CodeMods
     /// <summary>Every frame (Plugin.Update).</summary>
     public static void Update()
     {
-        if (!_started) return;
+        if (Entries.Count == 0) return;
         try { CodeScreen.Update(); } catch (Exception x) { Plugin.Log.Error("Story code: " + x.Message); }
         for (int i = 0; i < Entries.Count; i++)
         {
@@ -268,16 +325,10 @@ static class CodeMods
     /// <summary>The game is closing: the mods' Game.Quitting, then their changed settings written.</summary>
     public static void Quit()
     {
-        if (!_started) return;
+        if (!Entries.Any(e => e.Started)) return;
         Game.FireQuitting();
         MainThread.Pump();   // no frame comes after this one
         Settings.FlushAll();
-    }
-
-    static void HooksFor(bool any)
-    {
-        if (!any) return;
-        CodeHooks.Active = true;
     }
 
     // ---- Saved data: a text variable per mod, declared in the database so the game saves and loads it ----
@@ -292,12 +343,13 @@ static class CodeMods
 
     public static void DeclareSaveSlots(IDatabaseTexts db)
     {
-        if (Entries.Count == 0 && ExtraSlots.Count == 0 || !db.Has("_Variables")) return;
+        var on = Entries.Where(e => !e.Off).ToList();
+        if (on.Count == 0 && ExtraSlots.Count == 0 || !db.Has("_Variables")) return;
         var json = db.Get("_Variables");
         int end = json.LastIndexOf(']');
         if (end < 0) { Plugin.Log.Error("Story code: the game's variable list has no items list; saved data won't be kept."); return; }
         var sb = new StringBuilder();
-        foreach (var e in Entries)
+        foreach (var e in on)
         {
             var name = GameBridge.SlotOf(e.Mod.Id);
             if (json.Contains("\"" + name + "\"", StringComparison.Ordinal)) continue;
@@ -318,7 +370,7 @@ static class CodeMods
         db.Set("_Variables", json.Substring(0, end) + insert + json.Substring(end));
         // A save keeps only the variables of its story pack's variable sets: StoryKit_Saved joins every pack's.
         if (!SaveSetInPacks(db)) { Plugin.Log.Error("Story code: the game's story packs couldn't be read; saved data won't be kept."); return; }
-        Plugin.Log.Msg($"Story code: saved-data variables declared for {Entries.Count + ExtraSlots.Count} mod(s).");
+        Plugin.Log.Msg($"Story code: saved-data variables declared for {on.Count + ExtraSlots.Count} mod(s).");
     }
 
     /// <summary>Adds StoryKit_Saved to every story pack's VariableSets (the variable families its saves keep).</summary>

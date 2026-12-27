@@ -46,11 +46,14 @@ sealed class SmkBridge : ISmkHost
         foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
         {
             if (a == self || a == facade || a.IsDynamic) continue;
-            try { if (a.GetReferencedAssemblies().Any(r => r.Name == "SuzerainModdingKit")) list.Add(a); }
+            try { if (IsSmk(a) && !ForeignMods.IsPaused(a)) list.Add(a); }
             catch { }
         }
         return list;
     }
+
+    /// <summary>The assembly is a mod made for the Suzerain Modding Kit: what it registers is merged as data.</summary>
+    internal static bool IsSmk(Assembly a) => a.GetReferencedAssemblies().Any(r => r.Name == "SuzerainModdingKit");
 
     /// <summary>A mod's id (its assembly's name, for files) and name (MelonInfo's, for people).</summary>
     internal static (string id, string name) MelonOf(Assembly a)
@@ -71,13 +74,15 @@ sealed class SmkBridge : ISmkHost
     internal static void BeforeMerge(IDatabaseTexts db)
     {
         Mods = FindMods();
-        if (Mods.Count == 0) return;
+        CodeMods.ExtraSlots.RemoveAll(s => s.name == Slot);
+        if (Mods.Count == 0) { Compiled = new(); return; }
         SmkHost.Current = Instance;
+        SmkHost.IsOff = ForeignMods.IsPaused;
         Plugin.Log.Msg($"Suzerain Modding Kit mods: {string.Join(", ", Mods.Select(a => MelonOf(a).name))}; SMK 2.4's API is the Story Kit's own stand-in.");
         Plugin.Log.Msg("SMK: the debug overlay (Ctrl+D) is not available on Suzerain 4.0.");
         ConversationRegistry.CloseRegistration();
         SmkCompile.Harvest(Mods, s => Plugin.Log.Msg(s));
-        Compiled = SmkCompile.Compile(db, MelonOf, s => Plugin.Log.Msg(s));
+        Compiled = SmkCompile.Compile(db, MelonOf, s => Plugin.Log.Msg(s), a => !ForeignMods.IsPaused(a));
         Learned.AddTo(Compiled);
         foreach (var c in Compiled)
         {
@@ -119,6 +124,9 @@ sealed class SmkBridge : ISmkHost
             Plugin.Problems.Add(new ModProblem(ported.Id, "", msg) { ModName = ported.Name });
         }
     }
+
+    /// <summary>A mod is about to start after the merge (the player switched it on): it may register; the merge that follows closes it.</summary>
+    internal static void Register() => ConversationRegistry.OpenRegistration();
 
     static void Patch()
     {

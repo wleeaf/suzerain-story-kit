@@ -7,11 +7,16 @@ The Suzerain Story Kit: the kit players install (KitLoader and ModKit Runtime) a
 
 ### For players
 
-- **Mod Options.** Mods with settings have a page of their own in the game, under Options in the main menu and in the
-  pause menu: switches, choices, sliders and keys, mod by mod. A change counts at once, no restart and no file to edit.
+- **Switch mods on and off in the game.** The main menu has a **Mods** page with a check box for every mod: story mods,
+  translations, and MelonLoader, BepInEx and Suzerain Modding Kit mods. The changes take effect when you go back: the menu
+  loads again, which takes a few seconds, and there is no restart. Your choices are kept for the next time you play.
+- **Mods' settings in the game.** What a mod lets you set is on the same page, and in the pause menu under **Mod Options**:
+  switches, choices, sliders and keys, mod by mod. A change counts at once, no restart and no file to edit.
 
 ### For writers
 
+- **`SwitchedOff()` and `SwitchedOn()`** in `StoryCode` tell your code that the player switched the mod off or on again in
+  the main menu. The kit stops and restarts everything it runs for you, Harmony patches and components included.
 - **Settings reach the player**: every setting your code asks for with a label is on that page (`Settings`), and
   `Settings.Changed` tells you when one was changed. Numbers can have limits and are sliders then.
 - **Sounds and voices in 3D scenes**: `scene.Sound(…)`, and `scene.Say(line, speaker, voice)` speaks a line. They follow

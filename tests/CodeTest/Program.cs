@@ -237,6 +237,15 @@ else
     Run(1);
     Check(fowner.Disabled, $"patch errors count toward the limit of {Owner.MaxErrors}: the mod is switched off");
     Check(Run(2) == 6, "once the mod is off, its patches step aside");
+    // A mod the player switches off: its handlers and Update wait, and go on when it is on again.
+    var pausedOwner = new Owner(new ModInfo("p", "P", "1", fenceSrc), new ModLog((l, s) => { }));
+    int ranWhile = 0;
+    pausedOwner.Paused = true; KitCore.Guard(pausedOwner, "x", () => ranWhile++);
+    Check(pausedOwner.Disabled && ranWhile == 0, "nothing of a mod that is switched off runs");
+    pausedOwner.Paused = false; KitCore.Guard(pausedOwner, "x", () => ranWhile++);
+    Check(!pausedOwner.Disabled && ranWhile == 1, "switched on again, it goes on");
+    pausedOwner.Disabled = true; pausedOwner.Paused = true; pausedOwner.Paused = false;
+    Check(pausedOwner.Disabled, "one that failed too often stays off for the session");
     ((HarmonyLib.Harmony)fasm.GetType("FenceMod").GetField("H").GetValue(null)).UnpatchSelf();
 }
 

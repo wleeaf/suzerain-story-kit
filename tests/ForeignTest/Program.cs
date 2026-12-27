@@ -535,6 +535,18 @@ static class Program
         onLine.Invoke(handler, new[] { NewLine("Narrator", "again") });
         Ok(string.Join(" ", seen) == "manual:again game:again attr:Narrator:again:True", "patching it again works (the same wrapper): " + string.Join(" ", seen));
 
+        // The player switches the mod off and on: its patches are taken off, and put back as they were.
+        int taken = StoryKit.Foreign.PatchShelf.Take(modAsm);
+        seen.Clear();
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "shelf") });
+        Ok(taken == 2 && string.Join(" ", seen) == "game:shelf", $"switched off by the player: its patches are off ({taken}): " + string.Join(" ", seen));
+        var shelfProblems = new List<string>();
+        int put = StoryKit.Foreign.PatchShelf.PutBack(modAsm, shelfProblems);
+        seen.Clear();
+        onLine.Invoke(handler, new[] { NewLine("Narrator", "back") });
+        Ok(put == 2 && shelfProblems.Count == 0 && string.Join(" ", seen) == "manual:back game:back attr:Narrator:back:True" && HarmonyLib.Harmony.GetPatchInfo(onLine).Postfixes.Single().owner == "adaptmod",
+            $"switched on again: they are back, with their owner ({put}): " + string.Join(" ", seen) + " " + string.Join("; ", shelfProblems));
+
         int n = StoryKit.Foreign.ForeignHost.Unpatch(modAsm);
         seen.Clear();
         onLine.Invoke(handler, new[] { NewLine("Narrator", "again") });

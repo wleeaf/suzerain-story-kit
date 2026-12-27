@@ -40,20 +40,43 @@ public static class InterfaceHooks
     static readonly HashSet<IntPtr> _fontsSeen = new();
     static readonly List<TMP_FontAsset> _modFonts = new();
     static bool _fontsMade;
+    /// <summary>The mods' fonts by file, kept for the session: a mod switched off and on again uses the same.</summary>
+    static readonly Dictionary<string, TMP_FontAsset> _byFile = new(StringComparer.Ordinal);
+    /// <summary>The game's font assets the kit changed: their own line height, and the fonts put into their fallbacks.</summary>
+    static readonly List<(TMP_FontAsset font, float? lineHeight, List<TMP_FontAsset> added)> _changed = new();
     static long _seen, _translated, _ticks, _lastSay = Stopwatch.GetTimestamp();
     static StreamWriter _collect;
     static readonly HashSet<string> _collected = new(StringComparer.Ordinal);
 
+    /// <summary>The language isn't shown any more, until the next merge says so again (ModSwitch): texts are left alone, and
+    /// the game's fonts are as they were.</summary>
+    internal static void Forget()
+    {
+        _lang = -1; _info = null; _rtl = _shape = _dotted = false;
+        _shaped.Clear();
+        foreach (var (font, height, added) in _changed)
+        {
+            try
+            {
+                if (font == null) continue;
+                if (height is { } h) { var face = font.faceInfo; face.m_LineHeight = h; font.faceInfo = face; }
+                if (font.fallbackFontAssetTable is { } table) foreach (var a in added) table.Remove(a);
+            }
+            catch (Exception e) { Once("fonts back", e); }
+        }
+        _changed.Clear(); _fontsSeen.Clear(); _modFonts.Clear(); _fontsMade = false;
+    }
+
     public static void Install(string modsDir = null)
     {
-        if (_installed || Localisation.KitLanguage < 0) return;
+        if (Localisation.KitLanguage < 0) return;
         _lang = Localisation.KitLanguage;
         _info = Localisation.InfoOf(_lang);
         _rtl = _info?.RightToLeft == true;
         _shape = _rtl && _info.KitShapes;
         _dotted = _info?.DottedI == true;
         var flag = modsDir == null ? null : Path.Combine(modsDir, ".interface-texts");
-        if (flag != null && File.Exists(flag) && DateTime.Now - File.GetLastWriteTime(flag) < TimeSpan.FromDays(1))
+        if (_collect == null && flag != null && File.Exists(flag) && DateTime.Now - File.GetLastWriteTime(flag) < TimeSpan.FromDays(1))
         {
             var path = Path.Combine(modsDir, "interface-texts.txt");
             try
@@ -65,8 +88,7 @@ public static class InterfaceHooks
             catch (Exception e) { Plugin.Log.Warning("Translations: cannot write interface-texts.txt: " + e.Message); }
         }
         if (Localisation.InterfaceCount(_lang) == 0 && !_rtl && !_dotted && _info?.LineHeights.Count is not > 0 && Localisation.FontFiles.Count == 0 && _collect == null) return;
-        _installed = true;
-        Plugin.PatchInterface();
+        if (!_installed) { _installed = true; Plugin.PatchInterface(); }
         Plugin.Log.Msg($"Translations: {Localisation.Name(_lang)} on screen: {Localisation.InterfaceCount(_lang)} interface text(s)" +
             (_rtl ? $", right to left ({(_shape ? "shaped by the kit" : "prepared by the mod")})" : "") +
             (Localisation.FontFiles.Count > 0 ? $", {Localisation.FontFiles.Count} font(s) of the mods" : "") + ".");
@@ -101,6 +123,7 @@ public static class InterfaceHooks
     /// <summary>TMP_Text.ParseInputText: the component's text (when it came from its text field) translated and prepared.</summary>
     internal static void OnParse(TMP_Text t)
     {
+        if (_lang < 0) return;
         long at = Stopwatch.GetTimestamp();
         try
         {
@@ -119,6 +142,7 @@ public static class InterfaceHooks
     /// <summary>TMP_Text.SetText(string, bool): the text translated and prepared before the component takes it.</summary>
     internal static void OnSetText(TMP_Text t, ref string text)
     {
+        if (_lang < 0) return;
         long at = Stopwatch.GetTimestamp();
         try
         {
@@ -229,7 +253,9 @@ public static class InterfaceHooks
         if (_fontsSeen.Count <= 25) Describe(font);
         if (_info != null && _info.LineHeights.TryGetValue(font.name, out var by))
         {
-            var face = font.faceInfo; face.m_LineHeight *= by; font.faceInfo = face;
+            var face = font.faceInfo;
+            _changed.Add((font, face.m_LineHeight, new()));
+            face.m_LineHeight *= by; font.faceInfo = face;
             Plugin.Log.Msg($"Translations: the lines of {font.name} are {by:0.##} times as high ({face.m_LineHeight:0.#}).");
         }
         if (Localisation.FontFiles.Count == 0) return;
@@ -246,6 +272,7 @@ public static class InterfaceHooks
         var table = font.fallbackFontAssetTable;
         if (table == null) { table = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>(); font.fallbackFontAssetTable = table; }
         for (int i = add.Count - 1; i >= 0; i--) table.Insert(0, add[i]);
+        _changed.Add((font, null, add));
         if (_fontsSeen.Count <= 25) Plugin.Log.Msg($"Translations: the mods' fonts put first in the fallbacks of {font.name} (now {table.Count}).");
     }
 
@@ -253,12 +280,14 @@ public static class InterfaceHooks
 
     static TMP_FontAsset MakeFont(string path)
     {
+        if (_byFile.TryGetValue(path, out var have) && have != null) return have;
         try
         {
             var fa = TMP_FontAsset.CreateFontAsset(path, 0, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
             if (fa == null) { Plugin.Log.Warning($"Translations: the font {Path.GetFileName(path)} could not be read; not used."); return null; }
             fa.name = MadeName + Path.GetFileNameWithoutExtension(path);
             UnityEngine.Object.DontDestroyOnLoad(fa);
+            _byFile[path] = fa;
             Plugin.Log.Msg($"Translations: font {Path.GetFileName(path)} ready ({fa.faceInfo.familyName}).");
             return fa;
         }

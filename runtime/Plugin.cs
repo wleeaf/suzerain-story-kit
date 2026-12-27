@@ -30,7 +30,7 @@ public static class Plugin
         try
         {
             Directory.CreateDirectory(ModsDir);
-            Mods = StoryMod.Discover(ModsDir, Problems, s => Log.Msg(s), Version);
+            Mods = ModSwitch.Stories(StoryMod.Discover(ModsDir, Problems, s => Log.Msg(s), Version, withOff: true));
             foreach (var p in Problems) Log.Warning($"{p.Mod}: {p.Message}");
             Log.Msg($"{Mods.Count} story mod(s) in {ModsDir}: {string.Join(", ", Mods.Select(m => $"{m.Id} {m.Version}"))}");
         }
@@ -42,7 +42,7 @@ public static class Plugin
         if (!Playtest.Bare) { try { CodeMods.Begin(Mods); } catch (Exception e) { Log.Error("Story code: " + e); } }
         // MelonLoader mods and BepInEx plugins in StoryMods: found and loaded, then started once the kit's own hooks are
         // on, still in this first frame, which is when their own loaders start them.
-        if (!Playtest.Bare && !Playtest.NoMods) { try { ForeignMods.Begin(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e); } }
+        if (!Playtest.Bare && !Playtest.NoMods) { try { ForeignMods.Begin(ModSwitch.IsOn); ModSwitch.Others(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e); } }
         if (!Playtest.Bare) PatchKit();
         if (Playtest.Armed) PtPatches();
         if (!Playtest.Bare && !Playtest.NoMods) { try { ForeignMods.Start(); } catch (Exception e) { Log.Error("Other loaders' mods: " + e); } }
@@ -66,9 +66,20 @@ public static class Plugin
         Patch(typeof(KeepsakeCardOnInspect));
         Patch(typeof(Scene3DOnRoll), typeof(Scene3DOnLeave));
         Patch(typeof(ModAudioOnLoadClip), typeof(ModAudioOnLoadAudioClip));
-        if (CodeMods.WithCode.Any() || ForeignMods.Any)
-            Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnLoadCheckpoint), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
-                typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLineContinue), typeof(CodeLine2), typeof(CodeLine3));
+        Patch(typeof(ModsPageOnLeave));
+        if (CodeMods.WithCode.Any() || ForeignMods.Any) PatchCodeHooks();
+    }
+
+    static bool _codeHooks;
+
+    /// <summary>The hooks behind the Story Kit API's events: put in once, when a mod with code is on (at the start of the
+    /// game, or when the player switches one on).</summary>
+    internal static void PatchCodeHooks()
+    {
+        if (_codeHooks || !(CodeMods.WithCode.Any() || ForeignMods.Any)) return;
+        _codeHooks = true;
+        Patch(typeof(CodeOnNewCampaign), typeof(CodeOnLoad), typeof(CodeOnLoadCheckpoint), typeof(CodeOnMainMenu), typeof(CodeOnEvaluate), typeof(CodeOnAdvanceTurn), typeof(CodeOnFragment), typeof(CodeOnFragmentWar),
+            typeof(CodeOnDecisionShown), typeof(CodeOnDecisionFinished), typeof(CodeOnBillFinished), typeof(CodeLine1), typeof(CodeLineContinue), typeof(CodeLine2), typeof(CodeLine3));
     }
 
     static void PtPatches()
@@ -156,7 +167,19 @@ sealed class GameDatabaseTexts : IDatabaseTexts
 [HarmonyPatch(typeof(VeinsDatabaseManager), nameof(VeinsDatabaseManager.ParseFlowNodes))]
 static class MergeBeforeParse
 {
+    /// <summary>Problems the last merge found: gone when the mods are merged again (ModSwitch).</summary>
+    static List<ModProblem> _found = new();
+
     static void Prefix()
+    {
+        Plugin.Problems.RemoveAll(_found.Contains);
+        int before = Plugin.Problems.Count;
+        if (!Playtest.NoMods) Plugin.Mods = ModSwitch.StoriesOn;   // without what an earlier merge added (the SMK mods')
+        try { Merge(); }
+        finally { _found = Plugin.Problems.Skip(before).ToList(); }
+    }
+
+    static void Merge()
     {
         try
         {
@@ -197,13 +220,14 @@ static class ReportAfterLoad
         try { GameIndex.Finish(Plugin.Log); }
         catch (Exception e) { Plugin.Log.Error("Game index failed: " + e); }
         try { CodeMods.Start(); } catch (Exception e) { Plugin.Log.Error("Story code: " + e); }
-        try { LoadReport.Write(Plugin.Mods, Plugin.LastMerge, Plugin.Problems, Plugin.ModsDir, Plugin.Log); }
+        try { LoadReport.Write(Plugin.Mods, Plugin.LastMerge, Plugin.Problems.Where(p => !ModSwitch.IsOff(p.Mod)).ToList(), Plugin.ModsDir, Plugin.Log); }
         catch (Exception e)
         {
             Plugin.Log.Error("Load report failed: " + e);
             LoadReport.Last = new MenuMarkerText.Summary { State = MenuMarkerText.ReportState.Failed, Mods = Plugin.Mods.Select(m => new MenuMarkerText.Mod(m.Name ?? m.Id, m.Version, true, m.Id)).ToList() };
         }
         MenuMarker.Refresh();
+        ModSwitch.Done();
         try { WarMapPrep.Start(); } catch (Exception e) { Plugin.Log.Warning("War map: the tile masks can't be made in the background: " + e.Message); }
         try { WarIndexStart.Start(); } catch (Exception e) { Plugin.Log.Warning("War index at start: " + e.Message); }
     }

@@ -44,9 +44,16 @@ public static class LocalisationHooks
         catch (Exception e) { Plugin.Log.Warning($"Translations: {SettingsFile} is not valid JSON ({e.Message}); ignored."); return null; }
     }
 
+    /// <summary>The mods' translations are gone until the next merge (ModSwitch): the game's own texts show.</summary>
+    internal static void Forget()
+    {
+        _said = -1;
+        InterfaceHooks.Forget();
+    }
+
+    /// <summary>After each merge: the language is chosen among the mods that are on; the hooks go in once.</summary>
     public static void Install(string modsDir)
     {
-        if (_installed) return;
         var said = Localisation.Choose(LanguageSetting(modsDir));
         if (said != null)
         {
@@ -56,8 +63,10 @@ public static class LocalisationHooks
         var flag = Path.Combine(modsDir, ".localisation-keys");
         bool research = File.Exists(flag) && DateTime.Now - File.GetLastWriteTime(flag) < TimeSpan.FromHours(1);
         if (!research && !Localisation.Active) return;
+        bool first = !_installed;
         _installed = true;
-        if (research)
+        if (!first) research = _keys != null;   // asked for when the game started, or not at all
+        else if (research)
         {
             try
             {
@@ -73,10 +82,10 @@ public static class LocalisationHooks
             try { _keys = new StreamWriter(Path.Combine(modsDir, "localisation-keys.txt"), false) { AutoFlush = true }; }
             catch (Exception e) { Plugin.Log.Warning("Translations: cannot write localisation-keys.txt: " + e.Message); }
         }
-        Plugin.PatchLocalisation();
+        if (first) Plugin.PatchLocalisation();
         try { InterfaceHooks.Install(modsDir); } catch (Exception e) { Plugin.Log.Warning("Translations: interface texts: " + e.Message); }
-        if (Localisation.KitLanguage >= 0) InterfaceHooks.DescribeFallbacks();
-        Plugin.Log.Msg($"Translations: hooked ({Localisation.ChangedCount} game record(s) and line(s) with texts the mods changed; mods' translations: " +
+        if (first && Localisation.KitLanguage >= 0) InterfaceHooks.DescribeFallbacks();
+        Plugin.Log.Msg($"Translations: {(first ? "hooked" : "chosen again")} ({Localisation.ChangedCount} game record(s) and line(s) with texts the mods changed; mods' translations: " +
             string.Join(", ", Enumerable.Range(1, Localisation.LanguageCount - 1).Select(l => $"{Localisation.Name(l)} {Localisation.TranslationCount(l)}")) +
             (research ? $"; writing localisation-keys.txt{(_noFix ? "; nofix: the game's choice is left as it is" : "")}{(_inject.Count > 0 ? $"; {_inject.Values.Sum(v => v.Count)} game translation text(s) to put in" : "")}" : "") + ").");
     }

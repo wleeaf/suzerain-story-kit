@@ -184,6 +184,7 @@ public static class Events
 
         foreach (Delegate subscriber in eventHandler.GetInvocationList())
         {
+            if (subscriber.Method.DeclaringType is { } of && SmkHost.IsOff?.Invoke(of.Assembly) == true) continue;
             try
             {
                 _ = subscriber.DynamicInvoke([null, args]);

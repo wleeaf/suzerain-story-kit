@@ -31,10 +31,13 @@ public sealed class StandIn : IForeignLoader
 
     static IForeignLog Log => ForeignHost.Log("MelonLoader");
 
+    /// <summary>Called again for a mod the player switches on later: only the new melons are started, and the events that
+    /// come once in a game (OnPreInitialization and the like) aren't raised a second time for the others.</summary>
     public void Start(IReadOnlyList<ForeignModule> modules)
     {
+        bool first = _current == null;
         _current = this;
-        MelonPreferences.Load();
+        if (first) MelonPreferences.Load();
         var made = new List<MelonBase>();
         foreach (var m in modules)
         {
@@ -51,18 +54,18 @@ public sealed class StandIn : IForeignLoader
             Call(p, nameof(MelonPlugin.OnPreInitialization), p.OnPreInitialization, true);
             Call(p, nameof(MelonPlugin.OnApplicationEarlyStart), p.OnApplicationEarlyStart, true);
         }
-        MelonEvents.OnPreInitialization.Invoke();
-        MelonEvents.OnApplicationEarlyStart.Invoke();
+        if (first) MelonEvents.OnPreInitialization.Invoke();
+        if (first) MelonEvents.OnApplicationEarlyStart.Invoke();
         foreach (var p in plugins) Call(p, nameof(MelonPlugin.OnPreModsLoaded), p.OnPreModsLoaded, true);
-        MelonEvents.OnPreModsLoaded.Invoke();
+        if (first) MelonEvents.OnPreModsLoaded.Invoke();
         foreach (var p in plugins) Call(p, nameof(MelonPlugin.OnApplicationStarted), p.OnApplicationStarted, true);
         foreach (var m in made) Call(m, nameof(MelonBase.OnPreSupportModule), m.OnPreSupportModule, true);
-        MelonEvents.OnPreSupportModule.Invoke();
+        if (first) MelonEvents.OnPreSupportModule.Invoke();
 
         foreach (var m in plugins.Cast<MelonBase>().Concat(mods)) Start(m);
-        MelonEvents.OnApplicationStart.Invoke();
+        if (first) MelonEvents.OnApplicationStart.Invoke();
 
-        _wantsGui = made.Any(m => Overrides(m, nameof(MelonBase.OnGUI))) || MelonEvents.OnGUI.Any;
+        _wantsGui |= made.Any(m => Overrides(m, nameof(MelonBase.OnGUI))) || MelonEvents.OnGUI.Any;
         MelonPreferences.Save();
         int running = made.Count(m => m.Registered);
         if (made.Count > 0) Log.Msg($"{running} of {made.Count} MelonLoader mod(s) running.");

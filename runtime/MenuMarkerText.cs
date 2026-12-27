@@ -29,6 +29,8 @@ public static class MenuMarkerText
         public ReportState State = ReportState.Pending;
         /// <summary>MelonLoader mods and BepInEx plugins in StoryMods: how many run, and how many were found but don't.</summary>
         public int ForeignRunning, ForeignNotRunning;
+        /// <summary>Mods the player switched off on the Mods page.</summary>
+        public int Off;
     }
 
     /// <summary>The summary of a load: the mods found (<paramref name="loaded"/>: whether each reached the game), and the
@@ -62,12 +64,13 @@ public static class MenuMarkerText
         var loaded = s.Mods.Where(m => m.Loaded && !IsSmkData(m.Key)).ToList();
         string list = loaded.Count switch
         {
-            0 => "no story mods",
+            0 => s.Off > 0 ? "no story mods on" : "no story mods",
             <= 2 => string.Join(" · ", loaded.Select(m => Plain(Short(m.Name)) + (string.IsNullOrWhiteSpace(m.Version) ? "" : " " + Plain(Short(m.Version, 16))))),
             _ => $"{loaded.Count} mods",
         };
         var line = head + " · " + list;
         if (s.ForeignRunning > 0) line += $" · {s.ForeignRunning} other mod{(s.ForeignRunning == 1 ? "" : "s")}";
+        if (s.Off > 0) line += $" · {s.Off} off";
         // Mods that need a newer kit are told apart: the player can fix that by updating the kit.
         // One line per mod, not per folder: copies of a mod that all need a newer kit are one mod (the newest need
         // counts). Failed: the mods that did not load and that no copy of needs a newer kit (updating fixes those).
@@ -99,5 +102,5 @@ public static class MenuMarkerText
     }
 
     /// <summary>Text shown as written: the game's text component reads tags in it otherwise.</summary>
-    static string Plain(string s) => s.Length == 0 ? s : "<noparse>" + s.Replace("</noparse>", "</ noparse>") + "</noparse>";
+    internal static string Plain(string s) => s.Length == 0 ? s : "<noparse>" + s.Replace("</noparse>", "</ noparse>") + "</noparse>";
 }
